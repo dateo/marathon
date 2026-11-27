@@ -1,0 +1,215 @@
+#!/usr/bin/env python3
+"""Smoke tests requiring only Python, bash and optionally PyYAML."""
+import importlib.util
+import json
+import os
+import re
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+module_spec = importlib.util.spec_from_file_location('claude_identity', ROOT / 'agents/claude-identity.py')
+identity_module = importlib.util.module_from_spec(module_spec)
+module_spec.loader.exec_module(identity_module)
+
+
+class IdentityTests(unittest.TestCase):
+    def test_account_modes_and_no_credentials(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            (home / '.claude.json').write_text(json.dumps({'oauthAccount': {
+                'emailAddress': 'developer@example.org',
+                'organizationName': 'Engineering',
+            }, 'secretValue': 'do-not-expose'}))
+            for mode, expected in [('email', 'developer@example.org'),
+                                   ('localpart', 'developer'),
+                                   ('organization', 'Engineering'),
+                                   ('manual', 'review')]:
+                env = {'AGENT_ID': 'agent-1', 'AGENT_FALLBACK_LABEL': 'review',
+                       'AGENT_DISPLAY_MODE': mode}
+                data = identity_module.identity(home=home, environ=env)
+                self.assertEqual(data['label'], expected)
+                self.assertNotIn('do-not-expose', str(data))
+
+    def test_agent_color_is_stable_and_readable_on_white_text(self):
+        def luminance(hex_color):
+            def channel(value):
+                value /= 255
+                return value / 12.92 if value <= 0.03928 else ((value + 0.055) / 1.055) ** 2.4
+            r, g, b = (int(hex_color[i:i + 2], 16) for i in (1, 3, 5))
+            return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b)
+
+        colors = [identity_module.color(f'agent-{i}') for i in range(1, 6)]
+        self.assertEqual(len(set(colors)), 5)
+        for color in colors:
+            self.assertRegex(color, r'^#[0-9A-F]{6}$')
+            self.assertGreaterEqual(1.05 / (luminance(color) + 0.05), 7.0)
+        # Unknown ids still resolve, and the id survives into the metadata.
+        self.assertIn(identity_module.color('claude'), colors)
+        env = {'AGENT_ID': 'agent-3', 'AGENT_DISPLAY_MODE': 'manual'}
+        self.assertEqual(identity_module.identity(environ=env)['color'], colors[2])
+
+    def test_tmux_conf_keeps_literal_hash_out_of_run_shell(self):
+        """tmux format-expands run-shell args: a literal '#F' becomes window flags."""
+        conf = (ROOT / 'agents/tmux.conf').read_text()
+        run_shell = [l for l in conf.splitlines() if l.startswith('run-shell')]
+        self.assertTrue(run_shell)
+        for line in run_shell:
+            # '#' must be either absent or doubled; a bare one is silently mangled.
+            self.assertNotRegex(line, r'(?<!#)#(?!#)',
+                                f'unescaped # in run-shell: {line}')
+        out = subprocess.run(
+            ['python3', str(ROOT / 'agents/claude-identity.py'), '--tmux-style'],
+            capture_output=True, text=True,
+            env={**os.environ, 'AGENT_ID': 'agent-4', 'HOME': '/nonexistent'})
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertEqual(out.stdout.strip(),
+                         f'bg={identity_module.color("agent-4")},fg=#FFFFFF')
+
+    def test_malformed_metadata_is_safe(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            (home / '.claude.json').write_text('{broken')
+            self.assertEqual(identity_module.identity(home=home)['label'], 'claude')
+            (home / '.claude.json').write_text(json.dumps({'oauthAccount': {
+                'emailAddress': 'danger\x1b]1337;evil#(curl)' }}))
+            label = identity_module.identity(home=home)['label']
+            self.assertNotIn('\x1b', label)
+            self.assertNotIn('#', label)
+            self.assertNotIn('(', label)
+
+
+class SharedSkillTests(unittest.TestCase):
+    def test_add_remove_and_preserve_agent_local_skills(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            shared = root / 'shared'
+            private = root / 'home' / '.claude' / 'skills'
+            shared.mkdir()
+            private.mkdir(parents=True)
+            script = root / 'sync-skills.sh'
+            script.write_text((ROOT / 'agents/sync-skills.sh').read_text().replace(
+                'source_dir=/opt/claude-shared-skills', f'source_dir={shared}'))
+            def sync():
+                subprocess.run(['bash', str(script)], check=True,
+                               env={**os.environ, 'HOME': str(root/'home')},
+                               stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            (shared / 'sample').mkdir()
+            (shared / 'sample' / 'SKILL.md').write_text('---\nname: sample\ndescription: demo\n---\n')
+            (shared / 'local').mkdir()
+            (shared / 'local' / 'SKILL.md').write_text('shared version')
+            (private / 'local').mkdir()
+            (private / 'local' / 'SKILL.md').write_text('private version')
+            sync()
+            self.assertTrue((private / 'sample').is_symlink())
+            self.assertEqual((private / 'sample' / 'SKILL.md').read_text().splitlines()[1], 'name: sample')
+            self.assertFalse((private / 'local').is_symlink())
+            self.assertEqual((private / 'local' / 'SKILL.md').read_text(), 'private version')
+            (shared / 'sample' / 'SKILL.md').unlink()
+            sync()
+            self.assertFalse((private / 'sample').exists())
+            self.assertFalse((private / 'sample').is_symlink())
+            self.assertEqual((private / 'local' / 'SKILL.md').read_text(), 'private version')
+
+
+class ComposeTests(unittest.TestCase):
+    def test_agent_mounts(self):
+        try:
+            import yaml
+        except ImportError:
+            self.skipTest('PyYAML not installed')
+        compose = yaml.safe_load((ROOT / 'compose.yaml').read_text())
+        for i in range(1, 6):
+            service = compose['services'][f'claude-{i}']
+            self.assertEqual(service['environment']['AGENT_ID'], f'agent-{i}')
+            mounts = service['volumes']
+            matching = [m for m in mounts if isinstance(m, dict)
+                        and m.get('target') == '/opt/claude-shared-skills']
+            self.assertEqual(len(matching), 1)
+            self.assertTrue(matching[0]['read_only'])
+            self.assertIn(f'instances-{i}', service['profiles'])
+
+
+class ToolchainPathTests(unittest.TestCase):
+    """Login shells source /etc/profile, which hard-resets PATH and throws away
+    the image's ENV PATH. tmux panes run $SHELL -l, so the Go toolchain must be
+    restored from /etc/profile.d, not only from the Dockerfile ENV."""
+
+    PROFILE = ROOT / 'agents/profile.sh'
+
+    def test_profile_script_is_installed_into_profile_d(self):
+        dockerfile = (ROOT / 'agents/Dockerfile').read_text()
+        self.assertIn('COPY agents/profile.sh /etc/profile.d/', dockerfile)
+
+    def test_env_path_covers_non_login_shells(self):
+        dockerfile = (ROOT / 'agents/Dockerfile').read_text()
+        path_line = next(l for l in dockerfile.splitlines() if l.strip().startswith('PATH='))
+        self.assertIn('/opt/host-go/bin', path_line)
+        self.assertIn('/go/bin', path_line)
+
+    def test_profile_prepends_toolchain_without_duplicating(self):
+        script = self.PROFILE.read_text()
+        probe = f'HOME=/home/dev GOPATH=/home/dev/go; . {self.PROFILE}; . {self.PROFILE}; echo "$PATH"'
+        out = subprocess.run(['bash', '-c', probe], capture_output=True, text=True, check=True).stdout.strip()
+        entries = out.split(':')
+        self.assertIn('/opt/host-go/bin', entries)
+        self.assertIn('/home/dev/go/bin', entries)
+        # Sourcing twice (nested login shells) must not grow PATH.
+        self.assertEqual(entries.count('/opt/host-go/bin'), 1)
+        self.assertEqual(entries.count('/home/dev/go/bin'), 1)
+        self.assertIn('export GOROOT=/opt/host-go', script)
+
+    def test_entrypoint_does_not_duplicate_path_setup(self):
+        entrypoint = (ROOT / 'agents/agent-entrypoint.sh').read_text()
+        # The .bashrc block is append-once-guarded, so PATH must not live there:
+        # existing homes would never receive later edits.
+        self.assertNotIn('export PATH="/opt/host-go/bin', entrypoint)
+
+
+class CgoToolchainTests(unittest.TestCase):
+    """The host Go SDK is bind-mounted without a C compiler, so cgo builds
+    (gopacket/libpcap, go-sqlite3, -race) depend on image-provided packages."""
+
+    def test_image_installs_cgo_and_pcap_packages(self):
+        dockerfile = (ROOT / 'agents/Dockerfile').read_text()
+        apt = dockerfile.split('apt-get install')[1].split('rm -rf')[0]
+        for package in ('gcc', 'libc6-dev', 'libpcap-dev', 'pkg-config', 'make'):
+            self.assertRegex(apt, rf'(?m)^\s*{re.escape(package)} \\\\?$',
+                             f'{package} missing from the apt install list')
+
+    def test_cgo_is_enabled_in_env(self):
+        dockerfile = (ROOT / 'agents/Dockerfile').read_text()
+        self.assertIn('CGO_ENABLED=1', dockerfile)
+
+
+class DevToolingTests(unittest.TestCase):
+    """helm, golangci-lint and Chrome are downloaded at build time, so each must
+    stay pinned and checksum- or signature-verified."""
+
+    def test_cli_tools_are_pinned_and_verified(self):
+        dockerfile = (ROOT / 'agents/Dockerfile').read_text()
+        for arg in ('HELM_VERSION', 'GOLANGCI_LINT_VERSION', 'CHROME_DEVTOOLS_MCP_VERSION'):
+            self.assertRegex(dockerfile, rf'(?m)^ARG {arg}=\S+$', f'{arg} not pinned')
+        self.assertIn('sha256sum -c "$tarball.sha256sum"', dockerfile)
+        self.assertIn('-checksums.txt', dockerfile)
+        self.assertIn('signed-by=/etc/apt/keyrings/google-chrome.asc', dockerfile)
+        self.assertIn('chrome-devtools-mcp@${CHROME_DEVTOOLS_MCP_VERSION}', dockerfile)
+
+    def test_bootstrap_registers_local_chrome_devtools(self):
+        bootstrap = (ROOT / 'agents/bootstrap.mjs').read_text()
+        self.assertIn("'chrome-devtools-local'", bootstrap)
+        self.assertIn('--no-sandbox', bootstrap)
+
+    def test_agents_get_browser_sized_shm(self):
+        try:
+            import yaml
+        except ImportError:
+            self.skipTest('PyYAML not installed')
+        compose = yaml.safe_load((ROOT / 'compose.yaml').read_text())
+        self.assertIn('shm_size', compose['services']['agent-base'])
+
+
+if __name__ == '__main__':
+    unittest.main(verbosity=2)

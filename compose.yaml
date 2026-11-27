@@ -1,0 +1,329 @@
+name: claude-dev-stack
+
+x-agent-env: &agent-env
+  HOME: /home/${USER_NAME:-developer}
+  AGENT_DISPLAY_MODE: ${AGENT_DISPLAY_MODE:-email}
+  SONARQUBE_TOKEN: ${SONARQUBE_TOKEN:?Set SONARQUBE_TOKEN in .env}
+  MCP_GATEWAY_KEY: ${MCP_GATEWAY_KEY:?Set MCP_GATEWAY_KEY in .env}
+  CGC_MCP_URL: ${CGC_MCP_URL:-https://cgc-mcp.example.com/sse}
+  GRAPHIFY_MCP_URL: ${GRAPHIFY_MCP_URL:-https://graphify-mcp.example.com/sse}
+  NODE_EXTRA_CA_CERTS: ${NODE_EXTRA_CA_CERTS:-}
+  MEGALINTER_CLIENT_TIMEOUT: ${MEGALINTER_CLIENT_TIMEOUT:-1300}
+  GITLAB_PERSONAL_ACCESS_TOKEN: ${GITLAB_PERSONAL_ACCESS_TOKEN:?Set GITLAB_PERSONAL_ACCESS_TOKEN}
+  GITLAB_TOKEN: ${GITLAB_PERSONAL_ACCESS_TOKEN:?Set GITLAB_PERSONAL_ACCESS_TOKEN}
+  GOROOT: /opt/host-go
+  GOPATH: /home/${USER_NAME:-developer}/go
+  GOMODCACHE: /home/${USER_NAME:-developer}/go/pkg/mod
+  GOCACHE: /home/${USER_NAME:-developer}/.cache/go-build
+  GIT_CONFIG_GLOBAL: /etc/claude-shared/gitconfig
+
+x-agent-volumes:
+  go-sdk: &go-sdk "${HOST_GOROOT}:/opt/host-go:ro"
+  ssh: &ssh "${HOST_SSH_PATH}:/home/${USER_NAME:-developer}/.ssh:ro"
+  kube: &kube "${HOST_KUBE_PATH}:/home/${USER_NAME:-developer}/.kube:ro"
+  go-path: &go-path "${HOST_GOPATH}:/home/${USER_NAME:-developer}/go:ro"
+  go-cache: &go-cache "${HOST_GOCACHE}:/home/${USER_NAME:-developer}/.cache/go-build:rw"
+  git-config: &git-config "${HOST_GIT_CONFIG}:/etc/claude-shared/gitconfig:ro"
+  root-skill: &root-skill
+    type: bind
+    source: ${SHARED_REPOS_DIR}/team/documentation/CLAUDE.md
+    target: /home/${USER_NAME:-developer}/src/repos/example/SKILL.md
+    read_only: true
+    bind:
+      create_host_path: false
+
+  shared-skills: &shared-skills
+    type: bind
+    source: ${SHARED_SKILLS_DIR:-./skills}
+    target: /opt/claude-shared-skills
+    read_only: true
+    bind:
+      create_host_path: false
+
+  repos: &repos
+    type: bind
+    source: ${SHARED_REPOS_DIR:?Set SHARED_REPOS_DIR in .env}
+    target: /home/${USER_NAME:-developer}/src/repos
+    bind:
+      create_host_path: false
+
+  github-repos: &github-repos
+    type: bind
+    source: ${HOME}/src/github.com
+    target: /home/${USER_NAME:-developer}/src/github.com
+    bind:
+      create_host_path: false
+
+  # Overlays the cluster kubeconfig onto ~/.kube/config inside the kube mount.
+  kube-config: &kube-config
+    type: bind
+    source: ${HOST_KUBE_PATH}/cluster-kubeconfig
+    target: /home/${USER_NAME:-developer}/.kube/config
+    read_only: true
+    bind:
+      create_host_path: false
+
+  env-sh: &env-sh
+    type: bind
+    source: ${HOME}/env.sh
+    target: /home/${USER_NAME:-developer}/env.sh
+    read_only: true
+    bind:
+      create_host_path: false
+
+x-shared-mounts: &shared-mounts
+  - *ssh
+  - *kube
+  - *kube-config
+  - *env-sh
+  - *go-sdk
+  - *go-path
+  - *go-cache
+  - *git-config
+  - *root-skill
+  - *shared-skills
+  - *repos
+  - *github-repos
+
+x-agent: &agent
+  build:
+    context: .
+    dockerfile: agents/Dockerfile
+    args:
+      USER_NAME: ${USER_NAME:-developer}
+      HOST_UID: ${HOST_UID:-1000}
+      HOST_GID: ${HOST_GID:-1000}
+      CLAUDE_CODE_VERSION: ${CLAUDE_CODE_VERSION:-latest}
+  image: local/claude-tmux:latest
+  init: true
+  tty: true
+  stdin_open: true
+  restart: unless-stopped
+  command: ["sleep", "infinity"]
+  # Chrome inside the agent (chrome-devtools-local) needs more than the 64m default /dev/shm.
+  shm_size: ${BROWSER_SHM_SIZE:-1gb}
+  networks: [mcp-net]
+  depends_on:
+    - gitlab-mcp
+    - sentry-mcp
+    - sonarqube-mcp
+    - playwright-mcp
+    - chrome-devtools-mcp
+    - megalinter
+  security_opt:
+    - no-new-privileges:true
+  volumes: *shared-mounts
+
+# Select a single profile in .env: instances-1 through instances-5.
+# Each profile activates exactly that number of agents, sharing /workspace.
+# Claude authentication is intentionally NOT shared; /home/node differs by agent.
+services:
+  agent-base:
+    <<: *agent
+    profiles: ["template-only"]
+
+
+  claude-1:
+    extends:
+      service: agent-base
+    hostname: claude-1
+    profiles: [instances-1, instances-2, instances-3, instances-4, instances-5]
+    environment:
+      <<: *agent-env
+      AGENT_ID: agent-1
+      AGENT_FALLBACK_LABEL: ${AGENT_1_LABEL:-claude-1}
+    volumes:
+      - claude_1_home:/home/${USER_NAME:-developer}
+      - claude_1_state:/home/${USER_NAME:-developer}/.claude
+
+  claude-2:
+    extends:
+      service: agent-base
+    hostname: claude-2
+    profiles: [instances-2, instances-3, instances-4, instances-5]
+    environment:
+      <<: *agent-env
+      AGENT_ID: agent-2
+      AGENT_FALLBACK_LABEL: ${AGENT_2_LABEL:-claude-2}
+    volumes:
+      - claude_2_home:/home/${USER_NAME:-developer}
+      - claude_2_state:/home/${USER_NAME:-developer}/.claude
+
+  claude-3:
+    extends:
+      service: agent-base
+    hostname: claude-3
+    profiles: [instances-3, instances-4, instances-5]
+    environment:
+      <<: *agent-env
+      AGENT_ID: agent-3
+      AGENT_FALLBACK_LABEL: ${AGENT_3_LABEL:-claude-3}
+    volumes:
+      - claude_3_home:/home/${USER_NAME:-developer}
+      - claude_3_state:/home/${USER_NAME:-developer}/.claude
+ 
+  claude-4:
+    extends:
+      service: agent-base
+    hostname: claude-4
+    profiles: [instances-4, instances-5]
+    environment:
+      <<: *agent-env
+      AGENT_ID: agent-4
+      AGENT_FALLBACK_LABEL: ${AGENT_4_LABEL:-claude-4}
+    volumes:
+      - claude_4_home:/home/${USER_NAME:-developer}
+      - claude_4_state:/home/${USER_NAME:-developer}/.claude
+
+  claude-5:
+    extends:
+      service: agent-base
+    hostname: claude-5
+    profiles: [instances-5]
+    environment:
+      <<: *agent-env
+      AGENT_ID: agent-5
+      AGENT_FALLBACK_LABEL: ${AGENT_5_LABEL:-claude-5}
+    volumes:
+      - claude_5_home:/home/${USER_NAME:-developer}
+      - claude_5_state:/home/${USER_NAME:-developer}/.claude
+
+  gitlab-mcp:
+    build:
+      context: .
+      dockerfile: mcp-bridge/Dockerfile
+    image: local/claude-mcp-bridge:latest
+    restart: unless-stopped
+    init: true
+    environment:
+      GITLAB_API_URL: ${GITLAB_API_URL:?Set GITLAB_API_URL}
+      GITLAB_PERSONAL_ACCESS_TOKEN: ${GITLAB_PERSONAL_ACCESS_TOKEN:?Set GITLAB_PERSONAL_ACCESS_TOKEN}
+      MCP_GATEWAY_KEY: ${MCP_GATEWAY_KEY:?Set MCP_GATEWAY_KEY}
+      NODE_EXTRA_CA_CERTS: ${NODE_EXTRA_CA_CERTS:-}
+    command:
+      - bash
+      - -ec
+      - |
+        exec supergateway --stdio 'node /opt/mcp-bridge/run-gitlab.mjs' \
+          --outputTransport streamableHttp --stateful \
+          --port 8000 --apiKey "$$MCP_GATEWAY_KEY"
+    networks: [mcp-net]
+    security_opt: [no-new-privileges:true]
+
+  sentry-mcp:
+    image: local/claude-mcp-bridge:latest
+    build:
+      context: .
+      dockerfile: mcp-bridge/Dockerfile
+    restart: unless-stopped
+    init: true
+    environment:
+      SENTRY_AUTH_TOKEN: ${SENTRY_AUTH_TOKEN:?Set SENTRY_AUTH_TOKEN}
+      SENTRY_BASE_URL: ${SENTRY_BASE_URL:?Set SENTRY_BASE_URL with /api/0/}
+      SENTRY_ORG_SLUG: ${SENTRY_ORG_SLUG:?Set SENTRY_ORG_SLUG}
+      MCP_GATEWAY_KEY: ${MCP_GATEWAY_KEY:?Set MCP_GATEWAY_KEY}
+      NODE_EXTRA_CA_CERTS: ${NODE_EXTRA_CA_CERTS:-}
+    command:
+      - bash
+      - -ec
+      - |
+        exec supergateway --stdio 'node /opt/sentry/build/index.js' \
+          --outputTransport streamableHttp --stateful \
+          --port 8000 --apiKey "$$MCP_GATEWAY_KEY"
+    networks: [mcp-net]
+    security_opt: [no-new-privileges:true]
+
+  sonarqube-mcp:
+    image: mcp/sonarqube:latest
+    restart: unless-stopped
+    init: true
+    environment:
+      SONARQUBE_TRANSPORT: http
+      SONARQUBE_HTTP_HOST: 0.0.0.0
+      SONARQUBE_URL: ${SONARQUBE_URL:?Set SONARQUBE_URL}
+      SONARQUBE_TOKEN: ${SONARQUBE_TOKEN:?Set SONARQUBE_TOKEN}
+      SONARQUBE_TOOLSETS: ${SONARQUBE_TOOLSETS:-analysis,issues,security-hotspots,quality-gates,rules,duplications,measures,dependency-risks,coverage}
+    networks: [mcp-net]
+    security_opt: [no-new-privileges:true]
+
+  playwright-mcp:
+    image: mcr.microsoft.com/playwright/mcp:latest
+    restart: unless-stopped
+    init: true
+    entrypoint: ["node"]
+    command:
+      - /app/cli.js
+      - --headless
+      - --browser
+      - chromium
+      - --no-sandbox
+      - --port
+      - "8931"
+      - --host
+      - 0.0.0.0
+    shm_size: ${BROWSER_SHM_SIZE:-1gb}
+    networks: [mcp-net]
+    security_opt: [no-new-privileges:true]
+
+  chrome-devtools-mcp:
+    build:
+      context: .
+      dockerfile: chrome-devtools/Dockerfile
+    image: local/chrome-devtools-mcp:latest
+    restart: unless-stopped
+    init: true
+    shm_size: ${BROWSER_SHM_SIZE:-1gb}
+    environment:
+      MCP_GATEWAY_KEY: ${MCP_GATEWAY_KEY:?Set MCP_GATEWAY_KEY}
+    command:
+      - bash
+      - -ec
+      - |
+        exec supergateway --stdio 'chrome-devtools-mcp --headless --isolated --executablePath=/usr/bin/chromium --chromeArg=--no-sandbox' \
+          --outputTransport streamableHttp --stateful \
+          --port 8000 --apiKey "$$MCP_GATEWAY_KEY"
+    networks: [mcp-net]
+    security_opt: [no-new-privileges:true]
+
+  megalinter:
+    build:
+      context: .
+      dockerfile: megalinter/Dockerfile
+    image: local/megalinter-service:v10
+    restart: unless-stopped
+    init: true
+    # Run as the host user so reports in the shared checkout are not root-owned.
+    user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
+    environment:
+      HOME: /tmp
+      MEGALINTER_API_KEY: ${MCP_GATEWAY_KEY:?Set MCP_GATEWAY_KEY}
+      MEGALINTER_TIMEOUT: ${MEGALINTER_TIMEOUT:-1200}
+      LOG_LEVEL: ERROR
+      VALIDATE_ALL_CODEBASE: "true"
+      APPLY_FIXES: none
+      REPORT_OUTPUT_FOLDER: megalinter-reports
+    volumes:
+      - type: bind
+        source: ${SHARED_REPOS_DIR:?Set SHARED_REPOS_DIR in .env to an absolute host path}
+        target: /home/developer/src/repos
+        bind:
+          create_host_path: false
+    networks: [mcp-net]
+    security_opt: [no-new-privileges:true]
+
+networks:
+  mcp-net:
+    driver: bridge
+
+volumes:
+  claude_1_home:
+  claude_2_home:
+  claude_3_home:
+  claude_4_home:
+  claude_5_home:
+
+  claude_1_state:
+  claude_2_state:
+  claude_3_state:
+  claude_4_state:
+  claude_5_state:
