@@ -1,0 +1,92 @@
+@import "tailwindcss";
+
+/* The dateo Design System's tokens (public/vendor/dateo/tokens.css) are the only source of
+   colour, radius, shadow and type: Tailwind's theme just points at them, the way molekai
+   themes shadcn/ui. Dark mode follows data-theme, as tokens.css does. */
+@custom-variant dark (&:where([data-theme=dark], [data-theme=dark] *));
+
+@theme inline {
+  --font-sans: "IBM Plex Sans", "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+  --font-mono: "IBM Plex Mono", "Cascadia Mono", Consolas, ui-monospace, monospace;
+  --color-page: var(--bg-page);
+  --color-surface: var(--bg-surface);
+  --color-subtle: var(--bg-subtle);
+  --color-sunken: var(--bg-sunken);
+  --color-hover: var(--bg-hover);
+  --color-selected: var(--bg-selected);
+  --color-line: var(--border);
+  --color-line-strong: var(--border-strong);
+  --color-fg: var(--fg);
+  --color-muted: var(--fg-muted);
+  --color-faint: var(--fg-subtle);
+  --color-brand: var(--brand);
+  --color-brand-hover: var(--brand-hover);
+  --color-brand-ink: var(--brand-ink);
+  --color-brand-soft: var(--brand-soft);
+  --color-success: var(--success);
+  --color-success-soft: var(--success-soft);
+  --color-warning: var(--warning);
+  --color-warning-soft: var(--warning-soft);
+  --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
+  --color-nav: var(--nav-bg);
+  --color-nav-fg: var(--nav-fg);
+  --color-nav-active: var(--nav-fg-active);
+  --color-nav-hover: var(--nav-hover);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-chart-6: var(--chart-6);
+  --color-chart-7: var(--chart-7);
+  --color-chart-8: var(--chart-8);
+  --radius-sm: var(--radius-sm);
+  --radius-md: var(--radius-md);
+  --radius-lg: var(--radius-lg);
+  --shadow-sm: var(--shadow-sm);
+  --shadow-md: var(--shadow-md);
+  --shadow-lg: var(--shadow-lg);
+  --ease-ui: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+/* Type styles of the design system (textMetrics). */
+@utility text-page-title { font-size: 22px; line-height: 28px; font-weight: 600; letter-spacing: -0.01em; }
+@utility text-section { font-size: 16px; line-height: 24px; font-weight: 600; }
+@utility text-object { font-size: 18px; line-height: 24px; font-weight: 600; }
+@utility text-body { font-size: 14px; line-height: 20px; }
+@utility text-table { font-size: 13px; line-height: 18px; }
+@utility text-label { font-size: 13px; line-height: 18px; font-weight: 500; }
+@utility text-caption { font-size: 12px; line-height: 16px; }
+@utility text-data { font-family: var(--font-mono); font-size: 12.5px; line-height: 18px; }
+
+@layer base {
+  :root { color-scheme: light; }
+  [data-theme=dark] { color-scheme: dark; }
+  html, body, #root { height: 100%; }
+  body { margin: 0; background: var(--bg-page); color: var(--fg); font-family: var(--font-sans); font-size: 14px; line-height: 20px; -webkit-font-smoothing: antialiased; }
+  :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  [hidden] { display: none !important; }
+  /* Phones: iOS Safari zooms into any text field under 16px when it gets focus,
+     and a zoomed chat or form is unusable. 16px on touch screens; zoom itself
+     stays allowed (Interface rules: never user-scalable=no). */
+  @media (pointer: coarse) {
+    input:not([type=checkbox]):not([type=radio]), textarea, select,
+    .xterm .xterm-helper-textarea { font-size: 16px !important; }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}
+
+/* Trace "running": the words shimmer (dateo Trace, the skeleton's 1.4s cycle). */
+@keyframes trace-shimmer { from { background-position: 100% 0; } to { background-position: -100% 0; } }
+@utility shimmer {
+  background: linear-gradient(90deg, var(--fg-muted) 30%, var(--fg) 50%, var(--fg-muted) 70%) 0 0 / 200% 100%;
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+  animation: trace-shimmer 1.4s linear infinite;
+}
+
+/* The bottom edge on phones with a home indicator: keep controls above it. */
+@utility pb-safe { padding-bottom: max(0.75rem, env(safe-area-inset-bottom)); }

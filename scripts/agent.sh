@@ -16,4 +16,6 @@ if ((instance > count)); then
   exit 2
 fi
 echo "Attaching claude-$instance (account: $(docker compose exec -T "claude-$instance" claude-identity 2>/dev/null || echo unavailable))"
-exec docker compose exec "claude-$instance" tmux new-session -A -s code
+# A new tmux session starts with Claude in its first window (shell after exit);
+# an existing session is just attached.
+exec docker compose exec "claude-$instance" tmux new-session -A -s code -n claude 'claude; exec bash -l'

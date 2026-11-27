@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 
 const home = process.env.HOME || '/home/node';
@@ -24,6 +25,12 @@ const managed = {
   sonarqube: {
     type: 'http', url: 'http://sonarqube-mcp:8080/mcp',
     headers: { Authorization: 'Bearer ${SONARQUBE_TOKEN}' },
+  },
+  // The stack's own MCP server (session-broker): ask the human without blocking,
+  // report long work. X-Agent names this agent, as on the inbox hooks.
+  stack: {
+    type: 'http', url: 'http://session-broker:8790/mcp',
+    headers: { ...withBridgeAuth, 'X-Agent': process.env.STACK_AGENT_NAME || os.hostname() },
   },
   'cgc-mcp': { type: 'sse', url: process.env.CGC_MCP_URL },
   'graphify-mcp': { type: 'sse', url: process.env.GRAPHIFY_MCP_URL },
@@ -59,4 +66,4 @@ const temp = `${filename}.tmp-${process.pid}`;
 fs.writeFileSync(temp, `${JSON.stringify(settings, null, 2)}\n`, { mode: 0o600 });
 fs.renameSync(temp, filename);
 fs.chmodSync(filename, 0o600);
-console.log(`[bootstrap] Registered GitLab, Sentry, SonarQube, CGC, Graphify, local Chrome DevTools (${installedPlugin ? 'browser plugin' : 'browser MCP fallback'}).`);
+console.log(`[bootstrap] Registered the stack inbox, GitLab, Sentry, SonarQube, CGC, Graphify, local Chrome DevTools (${installedPlugin ? 'browser plugin' : 'browser MCP fallback'}).`);

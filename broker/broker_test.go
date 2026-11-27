@@ -1,0 +1,471 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"io/fs"
+	"net/http"
+	"net/http/httptest"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestOpenItems(t *testing.T) {
+	cases := map[string][]string{
+		"Done.\n\nStill open:\n- choose a database\n- confirm the deploy window": {"choose a database", "confirm the deploy window"},
+		"**Still open:**\n1. Pick a name\n2) **Review** the API\n\nThanks":       {"Pick a name", "**Review** the API"},
+		"## Noch offen\n* Datenbank wählen\n":                                    {"Datenbank wählen"},
+		"Still open: decide on retries":                                          {"decide on retries"},
+		"Still open: none":                                                       nil,
+		"Nothing is still open here.":                                            nil,
+		"Still open:\n- old\n\nlater text\n\nOpen questions:\n- newest wins":     {"newest wins"},
+	}
+	for in, want := range cases {
+		if got := OpenItems(in); !reflect.DeepEqual(got, want) {
+			t.Errorf("OpenItems(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestComposeReply(t *testing.T) {
+	got := ComposeReply([]string{"db", "window"}, []string{"Postgres", ""}, "Go ahead")
+	want := "Go ahead\n\nAnswers to the open points:\n1. db\n   Postgres"
+	if got != want {
+		t.Fatalf("got %q", got)
+	}
+	if ComposeReply([]string{"db"}, []string{" "}, "") != "" {
+		t.Fatal("empty reply expected")
+	}
+}
+
+type harness struct {
+	b        *Broker
+	hook, ui *httptest.Server
+}
+
+func newHarness(t *testing.T) *harness {
+	b := &Broker{cfg: Config{HookToken: "hook", UIToken: "ui", QuestionWait: 5 * time.Second}, store: NewStore()}
+	h := &harness{b: b, hook: httptest.NewServer(b.hookMux()), ui: httptest.NewServer(b.uiMux())}
+	t.Cleanup(func() { h.hook.Close(); h.ui.Close() })
+	return h
+}
+
+func (h *harness) post(ctx context.Context, base, path, token string, body any, hdr map[string]string) (*http.Response, map[string]any) {
+	raw, _ := json.Marshal(body)
+	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, base+path, bytes.NewReader(raw))
+	req.Header.Set("Authorization", "Bearer "+token)
+	for k, v := range hdr {
+		req.Header.Set(k, v)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return nil, nil
+	}
+	defer resp.Body.Close()
+	var out map[string]any
+	_ = json.NewDecoder(resp.Body).Decode(&out)
+	return resp, out
+}
+
+func (h *harness) inbox(t *testing.T) []Item {
+	req, _ := http.NewRequest(http.MethodGet, h.ui.URL+"/api/inbox", nil)
+	req.Header.Set("Authorization", "Bearer ui")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var out struct{ Items []Item }
+	_ = json.NewDecoder(resp.Body).Decode(&out)
+	return out.Items
+}
+
+func (h *harness) waitItems(t *testing.T, n int) []Item {
+	for i := 0; i < 100; i++ {
+		if items := h.inbox(t); len(items) == n {
+			return items
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Fatalf("inbox never reached %d items", n)
+	return nil
+}
+
+func action(id, name string, ctx map[string]any) map[string]any {
+	return map[string]any{"version": "1.0", "action": map[string]any{"name": name, "surfaceId": id, "context": ctx}}
+}
+
+var hdr = map[string]string{"X-Agent": "claude-1", "X-Tmux-Pane": "%3"}
+
+func TestPermissionAllowDenyAndCancel(t *testing.T) {
+	h := newHarness(t)
+	perm := map[string]any{"hook_event_name": "PermissionRequest", "session_id": "s1", "cwd": "/w", "tool_name": "Bash",
+		"tool_input":             map[string]any{"command": "touch x", "description": "Create x"},
+		"permission_suggestions": []any{map[string]any{"type": "addRules", "rules": []any{}}, map[string]any{"type": "setMode", "mode": "acceptEdits"}}}
+
+	if resp, _ := h.post(context.Background(), h.hook.URL, "/hook", "wrong", perm, hdr); resp.StatusCode != 401 {
+		t.Fatalf("bad hook token accepted: %d", resp.StatusCode)
+	}
+
+	for _, tc := range []struct {
+		name     string
+		behavior string
+	}{{"allow_always", "allow"}, {"deny", "deny"}} {
+		done := make(chan map[string]any)
+		go func() { _, out := h.post(context.Background(), h.hook.URL, "/hook", "hook", perm, hdr); done <- out }()
+		items := h.waitItems(t, 1)
+		it := items[0]
+		if it.Kind != "permission" || it.Summary != "Create x" || it.Detail != "touch x" || len(it.Suggestions) != 1 || len(it.A2UI) != 1 {
+			t.Fatalf("unexpected item %+v", it)
+		}
+		if resp, _ := h.post(context.Background(), h.ui.URL, "/api/action", "ui", action(it.ID, tc.name, map[string]any{"reason": "no"}), nil); resp.StatusCode != 200 {
+			t.Fatalf("action status %d", resp.StatusCode)
+		}
+		out := <-done
+		dec := out["hookSpecificOutput"].(map[string]any)["decision"].(map[string]any)
+		if dec["behavior"] != tc.behavior {
+			t.Fatalf("%s: decision %v", tc.name, dec)
+		}
+		if tc.name == "allow_always" && len(dec["updatedPermissions"].([]any)) != 1 {
+			t.Fatalf("setMode suggestion must be filtered: %v", dec)
+		}
+		if tc.name == "deny" && dec["message"] != "no" {
+			t.Fatalf("deny message: %v", dec)
+		}
+		h.waitItems(t, 0)
+	}
+
+	// Answered in the terminal: Claude drops the connection, the item vanishes.
+	ctx, cancel := context.WithCancel(context.Background())
+	go h.post(ctx, h.hook.URL, "/hook", "hook", perm, hdr)
+	h.waitItems(t, 1)
+	cancel()
+	h.waitItems(t, 0)
+}
+
+func TestQuestion(t *testing.T) {
+	h := newHarness(t)
+	q := map[string]any{"hook_event_name": "PreToolUse", "session_id": "s1", "tool_name": "AskUserQuestion",
+		"tool_input": map[string]any{"questions": []any{
+			map[string]any{"question": "Color?", "options": []any{map[string]any{"label": "Red"}, map[string]any{"label": "Blue"}}},
+			map[string]any{"question": "Sizes?", "multiSelect": true, "options": []any{map[string]any{"label": "S"}, map[string]any{"label": "M"}}},
+		}}}
+	done := make(chan map[string]any)
+	go func() { _, out := h.post(context.Background(), h.hook.URL, "/hook", "hook", q, hdr); done <- out }()
+	it := h.waitItems(t, 1)[0]
+	if it.Kind != "question" || len(it.Questions) != 2 || it.Deadline == nil {
+		t.Fatalf("item %+v", it)
+	}
+	resp, out := h.post(context.Background(), h.ui.URL, "/api/action", "ui",
+		action(it.ID, "answer", map[string]any{"answers": []any{[]any{"Blue"}, []any{"S", "M"}}, "other": []any{"", "XL"}}), nil)
+	if resp.StatusCode != 200 {
+		t.Fatalf("answer: %d %v", resp.StatusCode, out)
+	}
+	got := (<-done)["hookSpecificOutput"].(map[string]any)
+	answers := got["updatedInput"].(map[string]any)["answers"].(map[string]any)
+	if got["permissionDecision"] != "allow" || answers["Color?"] != "Blue" || answers["Sizes?"] != "S, M, XL" {
+		t.Fatalf("reply %v", got)
+	}
+	if _, ok := got["updatedInput"].(map[string]any)["questions"]; !ok {
+		t.Fatal("updatedInput must keep the original questions")
+	}
+}
+
+func TestIdleReplyRelay(t *testing.T) {
+	h := newHarness(t)
+	stop := map[string]any{"hook_event_name": "Stop", "session_id": "s9", "cwd": "/w",
+		"last_assistant_message": "Did it.\n\nStill open:\n- choose a database\n- confirm the window"}
+	h.post(context.Background(), h.hook.URL, "/hook", "hook", stop, hdr)
+	h.post(context.Background(), h.hook.URL, "/hook", "hook", stop, hdr) // replaces, not duplicates
+	it := h.waitItems(t, 1)[0]
+	if it.Kind != "idle" || len(it.OpenItems) != 2 || it.Pane != "%3" {
+		t.Fatalf("idle item %+v", it)
+	}
+	raw, _ := json.Marshal(it.A2UI)
+	if !strings.Contains(string(raw), `"open1"`) || !strings.Contains(string(raw), `"Send to Claude"`) {
+		t.Fatalf("surface lacks open-point fields: %s", raw)
+	}
+	if resp, _ := h.post(context.Background(), h.ui.URL, "/api/action", "ui",
+		action(it.ID, "reply", map[string]any{"open": []any{"Postgres", ""}, "prompt": "continue"}), nil); resp.StatusCode != 409 {
+		t.Fatalf("reply without a relay must be refused, got %d", resp.StatusCode)
+	}
+	h.b.store.mu.Lock()
+	h.b.store.relaySeen["claude-1"] = time.Now()
+	h.b.store.mu.Unlock()
+	if resp, _ := h.post(context.Background(), h.ui.URL, "/api/action", "ui",
+		action(it.ID, "reply", map[string]any{"open": []any{"Postgres", ""}, "prompt": "continue"}), nil); resp.StatusCode != 202 {
+		t.Fatalf("reply status %d", resp.StatusCode)
+	}
+	req, _ := http.NewRequest(http.MethodGet, h.hook.URL+"/relay/next?agent=claude-1", nil)
+	req.Header.Set("Authorization", "Bearer hook")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil || resp.StatusCode != 200 {
+		t.Fatalf("relay next: %v %v", err, resp)
+	}
+	var d Delivery
+	_ = json.NewDecoder(resp.Body).Decode(&d)
+	resp.Body.Close()
+	if d.Pane != "%3" || d.Text != "continue\n\nAnswers to the open points:\n1. choose a database\n   Postgres" {
+		t.Fatalf("delivery %+v", d)
+	}
+	h.post(context.Background(), h.hook.URL, "/relay/done", "hook", map[string]any{"id": d.ID, "ok": true}, nil)
+	h.waitItems(t, 0)
+
+	// A prompt typed in the terminal clears the idle item as well.
+	h.post(context.Background(), h.hook.URL, "/hook", "hook", stop, hdr)
+	h.waitItems(t, 1)
+	h.post(context.Background(), h.hook.URL, "/hook", "hook", map[string]any{"hook_event_name": "UserPromptSubmit", "session_id": "s9"}, hdr)
+	h.waitItems(t, 0)
+}
+
+func TestReleaseOnPostToolUseAndStop(t *testing.T) {
+	h := newHarness(t)
+	perm := map[string]any{"hook_event_name": "PermissionRequest", "session_id": "s1", "tool_name": "Bash",
+		"tool_input": map[string]any{"command": "touch x"}}
+	done := make(chan map[string]any, 2)
+	go func() { _, out := h.post(context.Background(), h.hook.URL, "/hook", "hook", perm, hdr); done <- out }()
+	h.waitItems(t, 1)
+	// A different call must not release it.
+	other := map[string]any{"hook_event_name": "PostToolUse", "session_id": "s1", "tool_name": "Bash", "tool_input": map[string]any{"command": "ls"}}
+	h.post(context.Background(), h.hook.URL, "/hook", "hook", other, hdr)
+	h.waitItems(t, 1)
+	same := map[string]any{"hook_event_name": "PostToolUse", "session_id": "s1", "tool_name": "Bash", "tool_input": map[string]any{"command": "touch x"}}
+	h.post(context.Background(), h.hook.URL, "/hook", "hook", same, hdr)
+	if out := <-done; len(out) != 0 {
+		t.Fatalf("released hook must get an empty reply, got %v", out)
+	}
+	h.waitItems(t, 0)
+
+	// Stop releases whatever is still waiting and leaves one idle item.
+	go func() { _, out := h.post(context.Background(), h.hook.URL, "/hook", "hook", perm, hdr); done <- out }()
+	h.waitItems(t, 1)
+	h.post(context.Background(), h.hook.URL, "/hook", "hook", map[string]any{"hook_event_name": "Stop", "session_id": "s1", "last_assistant_message": "ok"}, hdr)
+	<-done
+	if items := h.waitItems(t, 1); items[0].Kind != "idle" {
+		t.Fatalf("expected only the idle item, got %+v", items)
+	}
+}
+
+func TestPruneIdleByProcess(t *testing.T) {
+	h := newHarness(t)
+	h2 := map[string]string{"X-Agent": "claude-1", "X-Tmux-Pane": "%0", "X-Claude-Proc": "42:1000"}
+	h.post(context.Background(), h.hook.URL, "/hook", "hook", map[string]any{"hook_event_name": "Stop", "session_id": "s1", "last_assistant_message": "hi"}, h2)
+	it := h.waitItems(t, 1)[0]
+	if it.Proc != "42:1000" {
+		t.Fatalf("proc not recorded: %+v", it)
+	}
+	poll := func(alive string) {
+		req, _ := http.NewRequest(http.MethodGet, h.hook.URL+"/relay/next?agent=claude-1&alive="+alive, nil)
+		req.Header.Set("Authorization", "Bearer hook")
+		ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+		defer cancel()
+		if resp, err := http.DefaultClient.Do(req.WithContext(ctx)); err == nil {
+			resp.Body.Close()
+		}
+	}
+	poll("42:1000,7:1") // still alive
+	h.waitItems(t, 1)
+	poll("42:999") // same pid, different start time: a new process
+	h.waitItems(t, 0)
+}
+
+func TestWebSignInAndCSRF(t *testing.T) {
+	h := newHarness(t)
+	ui := h.ui.URL
+	post := func(path, origin, ctype string, body string, cookie *http.Cookie) *http.Response {
+		req, _ := http.NewRequest(http.MethodPost, ui+path, strings.NewReader(body))
+		if ctype != "" {
+			req.Header.Set("Content-Type", ctype)
+		}
+		if origin != "" {
+			req.Header.Set("Origin", origin)
+		}
+		if cookie != nil {
+			req.AddCookie(cookie)
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		return resp
+	}
+	if r := post("/api/login", ui, "application/json", `{"token":"nope"}`, nil); r.StatusCode != 401 {
+		t.Fatalf("wrong token: %d", r.StatusCode)
+	}
+	if r := post("/api/login", "https://evil.example", "application/json", `{"token":"ui"}`, nil); r.StatusCode != 403 {
+		t.Fatalf("cross-site login: %d", r.StatusCode)
+	}
+	r := post("/api/login", ui, "application/json", `{"token":"ui"}`, nil)
+	if r.StatusCode != 204 || len(r.Cookies()) != 1 || !r.Cookies()[0].HttpOnly || r.Cookies()[0].SameSite != http.SameSiteStrictMode {
+		t.Fatalf("login: %d %+v", r.StatusCode, r.Cookies())
+	}
+	cookie := r.Cookies()[0]
+
+	get := func(path string, c *http.Cookie) *http.Response {
+		req, _ := http.NewRequest(http.MethodGet, ui+path, nil)
+		if c != nil {
+			req.AddCookie(c)
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		return resp
+	}
+	if get("/api/inbox", nil).StatusCode != 401 || get("/api/inbox", cookie).StatusCode != 200 {
+		t.Fatal("cookie auth for the inbox")
+	}
+	forged := *cookie
+	forged.Value = strings.Replace(cookie.Value, ".", "0.", 1)
+	if get("/api/session", &forged).StatusCode != 401 {
+		t.Fatal("tampered cookie accepted")
+	}
+	// Cookie-authenticated changes must be same-origin JSON.
+	act := `{"version":"1.0","action":{"name":"allow","surfaceId":"x"}}`
+	if r := post("/api/action", "https://evil.example", "application/json", act, cookie); r.StatusCode != 403 {
+		t.Fatalf("cross-site action: %d", r.StatusCode)
+	}
+	if r := post("/api/action", ui, "text/plain", act, cookie); r.StatusCode != 403 {
+		t.Fatalf("non-JSON action: %d", r.StatusCode)
+	}
+	if r := post("/api/action", ui, "application/json", act, cookie); r.StatusCode != 410 {
+		t.Fatalf("same-origin action should reach the handler (410 for unknown item), got %d", r.StatusCode)
+	}
+
+	page := get("/", nil)
+	if page.StatusCode != 200 || !strings.Contains(page.Header.Get("Content-Security-Policy"), "script-src 'self'") {
+		t.Fatalf("index: %d %q", page.StatusCode, page.Header.Get("Content-Security-Policy"))
+	}
+	assets, _ := fs.Glob(webFiles, "web/assets/*")
+	if len(assets) == 0 {
+		t.Fatal("no built assets: run make web")
+	}
+	for _, p := range append([]string{"/vendor/dateo/tokens.css", "/vendor/dateo/fonts/ibm-plex-sans-latin-wght-normal.woff2"},
+		strings.TrimPrefix(assets[0], "web")) {
+		if r := get(p, nil); r.StatusCode != 200 {
+			t.Fatalf("%s: %d", p, r.StatusCode)
+		}
+	}
+}
+
+func TestStripOpenBlock(t *testing.T) {
+	in := "Done.\n\n```\nok\n```\n\nStill open:\n- a\n- b\n\nThanks."
+	if got := StripOpenBlock(in); got != "Done.\n\n```\nok\n```\n\n\nThanks." && got != "Done.\n\n```\nok\n```\n\nThanks." {
+		t.Fatalf("got %q", got)
+	}
+	if got := StripOpenBlock("No list here."); got != "No list here." {
+		t.Fatalf("got %q", got)
+	}
+}
+
+func TestStartSessionViaRelay(t *testing.T) {
+	h := newHarness(t)
+	start := action(newSessionSurface, "start_session", map[string]any{"agent": []any{"claude-2"}, "folder": "/w/most", "prompt": "Review MR 12"})
+	if resp, _ := h.post(context.Background(), h.ui.URL, "/api/action", "ui", start, nil); resp.StatusCode != 409 {
+		t.Fatalf("without a relay: %d", resp.StatusCode)
+	}
+	h.b.store.mu.Lock()
+	h.b.store.relaySeen["claude-2"] = time.Now()
+	h.b.store.mu.Unlock()
+
+	// The surface offers the connected agent.
+	req, _ := http.NewRequest(http.MethodGet, h.ui.URL+"/api/new-session", nil)
+	req.Header.Set("Authorization", "Bearer ui")
+	resp, _ := http.DefaultClient.Do(req)
+	var surf struct{ Agents []string }
+	_ = json.NewDecoder(resp.Body).Decode(&surf)
+	resp.Body.Close()
+	if len(surf.Agents) != 1 || surf.Agents[0] != "claude-2" {
+		t.Fatalf("agents %v", surf.Agents)
+	}
+
+	done := make(chan map[string]any)
+	go func() { _, out := h.post(context.Background(), h.ui.URL, "/api/action", "ui", start, nil); done <- out }()
+	req, _ = http.NewRequest(http.MethodGet, h.hook.URL+"/relay/next?agent=claude-2", nil)
+	req.Header.Set("Authorization", "Bearer hook")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil || resp.StatusCode != 200 {
+		t.Fatalf("relay next: %v %v", err, resp)
+	}
+	var d Delivery
+	_ = json.NewDecoder(resp.Body).Decode(&d)
+	resp.Body.Close()
+	if d.Kind != "start" || d.Cwd != "/w/most" || d.Text != "Review MR 12" {
+		t.Fatalf("delivery %+v", d)
+	}
+	h.post(context.Background(), h.hook.URL, "/relay/done", "hook", map[string]any{"id": d.ID, "ok": true, "pane": "%5"}, nil)
+	if out := <-done; out["pane"] != "%5" || out["ok"] != true {
+		t.Fatalf("start result %v", out)
+	}
+}
+
+func TestActivityMergesInbox(t *testing.T) {
+	h := newHarness(t)
+	h.post(context.Background(), h.hook.URL, "/relay/activity", "hook", map[string]any{"agent": "claude-1",
+		"identity": map[string]any{"email": "a@b.c"},
+		"sessions": []any{map[string]any{"sessionId": "s1", "status": "busy", "title": "Fix it", "since": 2},
+			map[string]any{"sessionId": "s2", "status": "idle", "since": 1}}}, nil)
+	perm := map[string]any{"hook_event_name": "PermissionRequest", "session_id": "s1", "tool_name": "Bash", "tool_input": map[string]any{"command": "x"}}
+	go h.post(context.Background(), h.hook.URL, "/hook", "hook", perm, hdr)
+	h.waitItems(t, 1)
+	req, _ := http.NewRequest(http.MethodGet, h.ui.URL+"/api/activity", nil)
+	req.Header.Set("Authorization", "Bearer ui")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var out struct {
+		Agents []struct {
+			Agent     string
+			Connected bool
+			Sessions  []SessionActivity
+		}
+	}
+	_ = json.NewDecoder(resp.Body).Decode(&out)
+	if len(out.Agents) != 1 || !out.Agents[0].Connected || len(out.Agents[0].Sessions) != 2 {
+		t.Fatalf("activity %+v", out)
+	}
+	s := out.Agents[0].Sessions[0]
+	if s.SessionID != "s1" || s.Waiting != "permission" || s.WaitingItem == "" {
+		t.Fatalf("waiting not merged: %+v", s)
+	}
+	// The turn ends: the waiting hook is released, so the test server can close.
+	h.post(context.Background(), h.hook.URL, "/hook", "hook", map[string]any{"hook_event_name": "Stop", "session_id": "s1"}, hdr)
+}
+
+// A turn that ends with background shells still running is not "done": the item
+// says so, and it goes away once the session uses a tool again.
+func TestStopWithBackgroundShells(t *testing.T) {
+	h := newHarness(t)
+	bg := map[string]string{"X-Agent": "claude-1", "X-Tmux-Pane": "%3", "X-Background-Shells": "2"}
+	h.post(context.Background(), h.hook.URL, "/hook", "hook",
+		map[string]any{"hook_event_name": "Stop", "session_id": "s5", "last_assistant_message": "Tests run in the background."}, bg)
+	it := h.waitItems(t, 1)[0]
+	if it.Kind != "idle" || it.Background != 2 {
+		t.Fatalf("item %+v", it)
+	}
+	raw, _ := json.Marshal(it.A2UI)
+	if !strings.Contains(string(raw), "2 shells are still running in the background") {
+		t.Fatalf("surface does not say the session continues: %s", raw)
+	}
+	// Another session's tool use leaves it alone; this session's removes it.
+	h.post(context.Background(), h.hook.URL, "/hook", "hook",
+		map[string]any{"hook_event_name": "PostToolUse", "session_id": "other", "tool_name": "Bash", "tool_input": map[string]any{}}, hdr)
+	h.waitItems(t, 1)
+	h.post(context.Background(), h.hook.URL, "/hook", "hook",
+		map[string]any{"hook_event_name": "PostToolUse", "session_id": "s5", "tool_name": "Bash", "tool_input": map[string]any{"command": "make test"}}, hdr)
+	h.waitItems(t, 0)
+
+	// Without the header (or with 0) it is an ordinary idle item.
+	h.post(context.Background(), h.hook.URL, "/hook", "hook",
+		map[string]any{"hook_event_name": "Stop", "session_id": "s6", "last_assistant_message": "Done."}, hdr)
+	if it := h.waitItems(t, 1)[0]; it.Background != 0 {
+		t.Fatalf("background %d", it.Background)
+	}
+}

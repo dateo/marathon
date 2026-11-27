@@ -7,17 +7,17 @@ from pathlib import Path
 import re
 
 
-# Dark, saturated backgrounds for the tmux toolbar. Every entry keeps at least
-# a 7:1 (WCAG AAA) contrast ratio against white text, and the hues stay far
-# enough apart that five agents side by side remain tellable at a glance.
+# tmux toolbar backgrounds: the dateo Design System's chart-1 ... chart-5 (dark
+# theme values), the same agent colours stackctl and the web inbox use. Text on
+# them is brand-ink (#0A1222); every pair reaches at least 6.3:1.
 AGENT_COLORS = (
-    "#28598A",  # agent-1 blue
-    "#6F37BE",  # agent-2 violet
-    "#962C73",  # agent-3 magenta
-    "#7E4A25",  # agent-4 amber
-    "#1D6340",  # agent-5 green
+    "#5C95F2",  # agent-1 chart-1 blue
+    "#3CC7B4",  # agent-2 chart-2 teal
+    "#F0A536",  # agent-3 chart-3 amber
+    "#E27AB8",  # agent-4 chart-4 pink
+    "#8FA0F0",  # agent-5 chart-5 periwinkle
 )
-AGENT_FOREGROUND = "#FFFFFF"
+AGENT_FOREGROUND = "#0A1222"
 
 
 def color(agent):
@@ -65,7 +65,7 @@ def main():
     p = argparse.ArgumentParser(description="Show Claude profile label without exposing tokens")
     p.add_argument("--tmux", action="store_true", help="Print tmux status-left")
     p.add_argument("--color", action="store_true",
-                   help="Print the agent's tmux toolbar colour (dark, white-text safe)")
+                   help="Print the agent's tmux toolbar colour (design system chart-N)")
     p.add_argument("--tmux-style", action="store_true",
                    help="Print the whole tmux status-style string for this agent")
     p.add_argument("--json", action="store_true", help="Print non-secret identity metadata")

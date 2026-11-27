@@ -1,0 +1,97 @@
+---
+type: Howto
+title: "How do I answer what the agents wait for?"
+description: "Answer permission prompts, questions, finished turns with open points, interrupted sessions and ask_user questions from the web UI or stackctl, and stop a working session."
+tags: [howto, inbox, open-points, web-ui, stackctl]
+aliases: [approve, freigeben, open points, still open]
+status: stable
+timestamp: "2026-11-27T18:00:00Z"
+generated: {by: claude-code/opus-5-5, at: "2026-11-27T18:00:00Z"}
+sources:
+  - broker/a2ui.go
+  - broker/openpoints.go
+  - broker/interrupted.go
+  - agents/managed-CLAUDE.md
+---
+
+# How do I answer what the agents wait for?
+
+Open the **Inbox** (web UI or stackctl tab 4), pick a request and answer it there. The terminal
+keeps working at the same time: whichever answer comes first wins.
+
+# How do I answer a permission prompt?
+
+The request names the tool and shows what it wants to do: the command, the diff or the file.
+**Allow** runs it once, **Always allow** also adds the rule Claude suggests, **Deny** stops it with
+an optional reason that Claude reads. stackctl: `a`, `A`, `d` (with reason), `D`.
+
+# How do I answer a question from AskUserQuestion?
+
+Pick one option per question (several where the question allows it) or write your own answer
+in the field below. **Answer in the terminal** hands the question back to tmux. If nobody
+answers within `BROKER_QUESTION_WAIT` seconds (default 300), the terminal asks.
+
+# How do I answer a finished turn with open points?
+
+![A finished turn with three open points: a choice, yes/no and a question](../images/inbox.png)
+
+When Claude ends a turn with a `Still open:` list, every point becomes its own answer:
+
+- A yes/no question gets **Yes** and **No**.
+- A question that names alternatives ("…, or …?", "A / B") gets one button per alternative.
+- A plain question gets a text field; a statement gets an optional comment.
+- Every point with buttons also has a comment field for what the buttons do not cover. Tap a
+  selected button again to clear it.
+
+Add a **Next prompt** if you like, then **Send to Claude**. Claude receives your next prompt,
+then "Answers to the open points:" with each answered point and your answer below it (a picked
+option and a comment are joined, for example `DNP3 only — keep the IEC Dockerfile as a draft`).
+Points you left empty are skipped. The reply is typed into the session's tmux pane. In stackctl, options show as
+`[1 Yes / 2 No]` and typing the number picks the option.
+
+# How do I get better buttons from Claude?
+
+Agents are told (in `/etc/claude-code/CLAUDE.md`) to name the options of a point in brackets:
+
+```markdown
+Still open:
+- Keep both targets? [both | DNP3 only | IEC 61850 only]
+- Commit on a branch and open an MR? [yes | no]
+```
+
+Bracketed options are used exactly as written; without them the inbox guesses from the wording.
+
+# What does a session marked "Background" mean?
+
+The turn ended while Bash commands still run in the background. Claude continues by itself when
+they finish; a prompt sent now starts right away. The request disappears when the session uses a
+tool again.
+
+# How do I continue an interrupted session?
+
+**Interrupted** means a background command was stopped because the session's Claude process
+ended, typically when the agent container was recreated. Claude does not pick that up by
+itself. **Continue the task** types an instruction that names the stopped commands and their
+output files and asks Claude to check partial results, re-run what is needed and continue; add
+your own instruction in the field if you like. **Dismiss** hides it.
+
+# How do I answer an ask_user question?
+
+Agents ask through the stack MCP server when the question should not stop them. Answer with
+**Yes** or **No**, an option, text, or a form; the answer goes back typed through the MCP tool,
+not into tmux. Unanswered questions expire after their timeout (default 24 hours), and the agent
+then gets its default answer if it gave one.
+
+# How do I stop a session that is working?
+
+**Stop** on the Agents page or in the conversation sends Esc to the session's pane, as in the
+terminal: Claude ends the current turn and waits for your next prompt. The button appears only
+for agents whose relay supports it.
+
+# What if an answer is not delivered?
+
+| What you see | What it means | What to do |
+|---|---|---|
+| "Not delivered: that Claude session is no longer running in pane %3" | The session ended or was restarted after the request was made | Resume the session, or answer in the terminal |
+| "No stack-inbox-relay is running in claude-1" | The agent's relay is down or the image predates it | Check `/tmp/stack-inbox-relay.log` in the agent; rebuild the agent image |
+| "This session does not run in tmux" | The session was started outside tmux | Answer in its terminal |

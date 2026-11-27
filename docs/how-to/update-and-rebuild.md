@@ -1,0 +1,55 @@
+---
+type: Howto
+title: "How do I update the stack?"
+description: "Update Claude Code, the agent image, the broker and the MCP services, know which updates end running Claude sessions, and pick up changes to .env and compose.yaml."
+tags: [howto, update, rebuild, containers]
+aliases: [upgrade, aktualisieren, rebuild agents]
+status: stable
+timestamp: "2026-11-27T18:00:00Z"
+generated: {by: claude-code/opus-5-5, at: "2026-11-27T18:00:00Z"}
+sources:
+  - Makefile
+  - scripts/up.sh
+  - tui/stackops.go
+  - compose.yaml
+---
+
+# How do I update the stack?
+
+Use stackctl's **Containers** tab (or the web UI's Containers page): `c` checks for updates, `u`
+updates the selected service, `U` updates everything, `A` applies `.env` and compose changes.
+From the shell: `make build` and `make up`.
+
+![Containers page: state, image freshness and configuration per service](../images/containers.png)
+
+# Which updates end my Claude sessions?
+
+| Update | Command | Ends tmux and Claude sessions? |
+|---|---|---|
+| Broker (`session-broker`) | `docker compose build session-broker && docker compose up -d --no-deps session-broker` | No. The inbox is rebuilt from the agents, see [State and restarts](../architecture/state-and-restarts.md). |
+| An MCP service or MegaLinter | `u` on the service | No, but tools of that server fail while it restarts. |
+| Agent image (Claude Code, hooks, relay, managed settings) | `u` on an agent, or `make build && make up` | **Yes**: recreating an agent ends its tmux server. Logins and transcripts stay. |
+| `.env` or `compose.yaml` changes | `A`, or `./scripts/up.sh` | Only for containers whose configuration changed. |
+| stackctl itself | `make tui-build` (and `make serve-install` for the service) | No |
+
+stackctl and the web UI ask before an operation that ends sessions and say how many. After an
+agent update, resume the sessions from the **Sessions** tab or page; a session whose background
+command was cut off shows as **Interrupted** with **Continue the task**.
+
+# Steps for a Claude Code update
+
+1. Set `CLAUDE_CODE_VERSION` in `.env` (`latest` or a version), or leave `latest`.
+2. Containers tab, `c`: stackctl compares the installed version with npm.
+3. `u` on each agent (or `U`): rebuilds the agent image with that version and recreates the
+   agents.
+
+# Why should I use scripts/up.sh after lowering the number of agents?
+
+`COMPOSE_PROFILES` selects `instances-1` … `instances-5`. When you lower it, plain
+`docker compose up` can leave the higher-numbered agents running; `scripts/up.sh` removes them.
+It never deletes their home volumes, so their logins return when you raise the number again.
+
+# What must I never run?
+
+`docker compose down -v`: it deletes every agent's home and state volume, with logins and
+history. `make down` stops all profiles and keeps the volumes.

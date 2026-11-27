@@ -1,0 +1,192 @@
+package main
+
+import (
+	"context"
+	_ "embed"
+	"encoding/json"
+	"fmt"
+	"regexp"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+)
+
+//go:embed sessions.py
+var sessionsScript string
+
+type Session struct {
+	Agent        string           `json:"-"`
+	ID           string           `json:"id"`
+	Project      string           `json:"project"`
+	Cwd          string           `json:"cwd"`
+	GitBranch    string           `json:"gitBranch"`
+	Title        string           `json:"title"`
+	FirstPrompt  string           `json:"firstPrompt"`
+	Prompts      int              `json:"prompts"`
+	Started      int64            `json:"started"`
+	LastActivity int64            `json:"lastActivity"`
+	Size         int64            `json:"size"`
+	Pending      bool             `json:"pending"` // running, but no prompt/transcript yet
+	Model        string           `json:"model"`   // model of the last response
+	Models       map[string]int64 `json:"models"`  // output tokens per model
+	Context      int64            `json:"context"` // tokens sent with the last main-thread request
+	Usage        TokenWindow      `json:"usage"`
+	Live         *struct {
+		Pid    int    `json:"pid"`
+		Status string `json:"status"`
+		Name   string `json:"name"`
+		Tmux   string `json:"tmux"`   // session:window.pane, empty outside tmux
+		Window string `json:"window"` // tmux window name
+	} `json:"live"`
+}
+
+func (s Session) Label() string {
+	if s.Pending {
+		return "New Claude session (no prompt yet)"
+	}
+	if s.Title != "" {
+		return s.Title
+	}
+	if s.FirstPrompt != "" {
+		return s.FirstPrompt
+	}
+	return "(no prompt)"
+}
+
+var srcPrefix = regexp.MustCompile(`^/home/[^/]+/src/[^/]+/`)
+var homePrefix = regexp.MustCompile(`^/home/[^/]+`)
+
+// ShortCwd drops /home/<user>/src/<host>/ so "opsanio/most" is what remains.
+func (s Session) ShortCwd() string {
+	if s.Cwd == "" {
+		return s.Project
+	}
+	if p := srcPrefix.ReplaceAllString(s.Cwd, ""); p != s.Cwd {
+		return p
+	}
+	return homePrefix.ReplaceAllString(s.Cwd, "~")
+}
+
+func (s Session) Matches(q string) bool {
+	q = strings.ToLower(q)
+	fields := []string{s.Label(), s.FirstPrompt, s.Cwd, s.ID, s.Agent, s.GitBranch}
+	if s.Live != nil {
+		fields = append(fields, s.Live.Tmux, s.Live.Name)
+	}
+	for _, f := range fields {
+		if strings.Contains(strings.ToLower(f), q) {
+			return true
+		}
+	}
+	return false
+}
+
+// Sessions lists every session of every running agent, newest first.
+func (s *Stack) Sessions(ctx context.Context, snap Snapshot) ([]Session, map[string]string) {
+	var all []Session
+	errs := map[string]string{}
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	for _, st := range snap.Services {
+		if !st.Agent || st.Orphan || !st.Running() {
+			continue
+		}
+		wg.Add(1)
+		go func(name string) {
+			defer wg.Done()
+			cctx, cancel := context.WithTimeout(ctx, 60*time.Second)
+			defer cancel()
+			out, err := s.output(cctx, "docker", "compose", "exec", "-T", name, "python3", "-c", sessionsScript, "list")
+			var list []Session
+			if err == nil {
+				err = json.Unmarshal([]byte(out), &list)
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			if err != nil {
+				errs[name] = err.Error()
+				return
+			}
+			for i := range list {
+				list[i].Agent = name
+			}
+			all = append(all, list...)
+		}(st.Name)
+	}
+	wg.Wait()
+	sort.SliceStable(all, func(i, j int) bool { return all[i].LastActivity > all[j].LastActivity })
+	return all, errs
+}
+
+func (s *Stack) DeleteSession(ctx context.Context, agent, id string) error {
+	out, err := s.output(ctx, "docker", "compose", "exec", "-T", agent, "python3", "-c", sessionsScript, "delete", id)
+	var res struct {
+		OK    bool   `json:"ok"`
+		Error string `json:"error"`
+	}
+	if jerr := json.Unmarshal([]byte(out), &res); jerr != nil {
+		if err != nil {
+			return err
+		}
+		return fmt.Errorf("unexpected output: %v", jerr)
+	}
+	if !res.OK {
+		return fmt.Errorf("%s", res.Error)
+	}
+	return nil
+}
+
+// resumeScript runs in the agent (bash -c, args: cwd id pid). A live session
+// is focused in the tmux pane that hosts it; otherwise it is resumed in a new
+// window of the agent's "code" tmux session. Detach with Ctrl-b d.
+const resumeScript = `
+cwd=$1 id=$2 pid=$3
+[ -d "$cwd" ] || cwd=$HOME
+if [ -n "$pid" ]; then
+  panes=$(tmux list-panes -a -F '#{pane_pid} #{session_name}:#{window_index}.#{pane_index}' 2>/dev/null)
+  p=$pid
+  while [ -n "$p" ] && [ "$p" -gt 1 ]; do
+    target=$(printf '%s\n' "$panes" | awk -v p="$p" '$1==p {print $2; exit}')
+    if [ -n "$target" ]; then
+      tmux select-window -t "${target%.*}" && tmux select-pane -t "$target"
+      ` + claudeKeyBinding + `
+      exec tmux attach -t "${target%%:*}"
+    fi
+    p=$(ps -o ppid= -p "$p" | tr -d ' ')
+  done
+  echo "Session $id is running (pid $pid) but not inside tmux; cannot attach to it."
+  sleep 4
+  exit 1
+fi
+cmd="claude --resume $id; exec bash -l"
+if tmux has-session -t code 2>/dev/null; then
+  tmux new-window -t code: -c "$cwd" -n claude "$cmd"
+else
+  tmux new-session -d -s code -c "$cwd" -n claude "$cmd"
+fi
+` + claudeKeyBinding + `
+exec tmux attach -t code
+`
+
+// attachScript attaches to the agent's "code" tmux session. A new session
+// starts with Claude in its first window; when Claude exits the window drops
+// to a login shell instead of closing.
+const attachScript = `
+if ! tmux has-session -t code 2>/dev/null; then
+  tmux new-session -d -s code -n claude 'claude; exec bash -l'
+fi
+` + claudeKeyBinding + `
+exec tmux attach -t code
+`
+
+// claudeKeyBinding prepares the running tmux server (it also lives in
+// agents/tmux.conf, this makes it work before the image is rebuilt):
+//   - Ctrl-b C opens a new window running Claude.
+//   - copy-command: tmux 3.3 sends no OSC 52 clipboard sequence for mouse-drag
+//     copies, so every copy is also piped here and written to all attached
+//     clients as OSC 52; the TUI forwards it to the real clipboard.
+const claudeKeyBinding = `tmux bind-key C new-window -n claude -c '#{pane_current_path}' 'claude; exec bash -l' 2>/dev/null || true
+tmux set -s copy-command ` + "'" + tmuxCopyCommand + "'" + ` 2>/dev/null || true`
+
+const tmuxCopyCommand = `b=$(base64 -w0); for t in $(tmux list-clients | cut -d: -f1); do printf "\033]52;c;%s\007" "$b" > "$t" 2>/dev/null; done`

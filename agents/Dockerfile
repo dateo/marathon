@@ -1,5 +1,8 @@
 
-FROM node:22-bookworm-slim
+# Docker Hub images come through DOCKER_REGISTRY (a pull-through cache, default
+# docker.autonubil.net; docker.io for Docker Hub itself) to avoid its rate limit.
+ARG DOCKER_REGISTRY=docker.autonubil.net
+FROM ${DOCKER_REGISTRY}/node:22-bookworm-slim
 
 ARG USER_NAME=developer
 ARG HOST_UID=1000
@@ -142,12 +145,20 @@ COPY agents/agent-entrypoint.sh /usr/local/bin/agent-entrypoint
 COPY agents/megalint.sh /usr/local/bin/megalint
 COPY agents/profile.sh /etc/profile.d/10-claude-stack.sh
 COPY claude-marketplace /opt/claude-marketplace
+# Session inbox: hooks hand permission prompts, questions and idle sessions to
+# the session-broker service; the relay pastes replies back into tmux.
+COPY agents/inbox-hook.py /usr/local/bin/stack-inbox-hook
+COPY agents/inbox-relay.py /usr/local/bin/stack-inbox-relay
+COPY agents/managed-settings.json /etc/claude-code/managed-settings.json
+COPY agents/managed-CLAUDE.md /etc/claude-code/CLAUDE.md
 
 RUN chmod +x \
     /usr/local/bin/agent-entrypoint \
     /usr/local/bin/megalint \
     /usr/local/bin/claude-identity \
-    /usr/local/bin/sync-claude-skills
+    /usr/local/bin/sync-claude-skills \
+    /usr/local/bin/stack-inbox-hook \
+    /usr/local/bin/stack-inbox-relay
 
 USER ${USER_NAME}
 WORKDIR "/home/$USER_NAME/src/gitlab.autonubil.net/opsanio"

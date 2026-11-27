@@ -7,6 +7,13 @@ chmod 700 "$HOME/.claude"
 # Refresh shared skill links (not a copy). Agents can also create personal skills.
 sync-claude-skills
 
+# Inbox relay: pastes replies from the session broker into this agent's tmux
+# panes. Restarted by the loop if it ever exits.
+if command -v stack-inbox-relay >/dev/null 2>&1; then
+  nohup sh -c 'while true; do stack-inbox-relay; sleep 5; done' \
+    >/tmp/stack-inbox-relay.log 2>&1 </dev/null &
+fi
+
 # The Go toolchain PATH is NOT set here: /etc/profile resets PATH for login
 # shells, so it lives in /etc/profile.d/10-claude-stack.sh instead.
 #
@@ -25,8 +32,11 @@ fi
 # The agents also ship their own Chrome (chrome-devtools-local, see bootstrap.mjs).
 if [[ ! -e "$HOME/.claude/.docker-browser-plugin-installed" ]]; then
   echo '[bootstrap] Registering shared-browser-tools Claude plugin...'
-  if timeout 75 claude plugin marketplace add /opt/claude-marketplace && \
-     timeout 75 claude plugin install shared-browser-tools@docker-local --scope user; then
+  # stdin from /dev/null: with tty: true, `timeout` runs claude in a background
+  # process group; touching the terminal there stops it (SIGTTIN/SIGTTOU) and
+  # the entrypoint would hang forever before bootstrap.mjs runs.
+  if timeout 75 claude plugin marketplace add /opt/claude-marketplace </dev/null && \
+     timeout 75 claude plugin install shared-browser-tools@docker-local --scope user </dev/null; then
     touch "$HOME/.claude/.docker-browser-plugin-installed"
     echo '[bootstrap] Shared Playwright + Chrome DevTools plugin installed.'
   else

@@ -1,0 +1,40 @@
+import { useEffect, useRef } from "react";
+import { X } from "lucide-react";
+import { Button } from "@/components/ui/button";
+
+// dateo SideSheet: docked to the right below the top bar, no scrim, the list
+// stays usable; full screen below 900px. Focus moves to its title on open.
+export function SidePanel({ title, head, onClose, children, foot }) {
+  const titleRef = useRef(null);
+  useEffect(() => { titleRef.current?.focus(); }, [title]);
+  useEffect(() => {
+    const onKey = (e) => { if (e.key === "Escape") onClose(); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+  return (
+    <aside aria-labelledby="panel-title"
+      className="fixed inset-x-0 bottom-0 top-[52px] z-20 flex flex-col overscroll-contain border-l border-line bg-surface shadow-lg min-[900px]:left-auto min-[900px]:w-[560px]">
+      <div className="flex flex-col gap-2 border-b border-line px-5 pb-4 pt-4">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex min-w-0 flex-wrap items-center gap-2">{head}</div>
+          <Button variant="ghost" size="icon" aria-label="Close" title="Close" onClick={onClose}><X /></Button>
+        </div>
+        <h2 id="panel-title" ref={titleRef} tabIndex={-1} className="m-0 text-object break-words focus-visible:outline-none">{title}</h2>
+      </div>
+      <div className="flex flex-1 flex-col gap-4 overflow-auto p-5">{children}</div>
+      {foot && <div className="flex flex-wrap items-center gap-2 border-t border-line bg-subtle px-5 py-3">{foot}</div>}
+    </aside>
+  );
+}
+
+export function Facts({ rows }) {
+  return (
+    <dl className="m-0 grid grid-cols-[minmax(110px,36%)_minmax(0,1fr)] gap-x-4 gap-y-2 text-table">
+      {rows.filter(([, v]) => v).map(([k, v, mono]) => [
+        <dt key={`k${k}`} className="text-muted">{k}</dt>,
+        <dd key={`v${k}`} className={`m-0 min-w-0 break-words ${mono ? "text-data" : ""}`} translate={mono ? "no" : undefined}>{v}</dd>,
+      ])}
+    </dl>
+  );
+}

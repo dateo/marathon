@@ -1,0 +1,100 @@
+import { describe, it, expect, afterEach } from "vitest";
+import { render, screen, fireEvent, cleanup } from "@testing-library/react";
+import { Surface, FootButtons, resolve } from "@/components/a2ui";
+
+// The renderer must show what the broker sends (A2UI v1.0, Basic Catalog
+// subset) and send back exactly what the user entered.
+
+afterEach(cleanup);
+
+const surface = (components, dataModel = {}) => [{
+  version: "1.0",
+  createSurface: { surfaceId: "s1", catalogId: "https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json", components, dataModel },
+}];
+
+const btn = (id, label, name, context, variant) => [
+  { id: `${id}_label`, component: "Text", text: label },
+  { id, component: "Button", child: `${id}_label`, ...(variant ? { variant } : {}), action: { event: { name, context } } },
+];
+
+function renderSurface(messages) {
+  let out;
+  render(<Surface id="s1" messages={messages}>{(r) => { out = r; return <div>{r.body}<FootButtons buttons={r.buttons} busy={null} onAct={() => {}} /></div>; }}</Surface>);
+  return () => out;
+}
+
+describe("resolve", () => {
+  it("binds only {@path}", () => {
+    const model = { a: { b: "x" }, list: ["p"] };
+    expect(resolve({ "@path": "/a/b" }, model)).toBe("x");
+    expect(resolve({ v: { "@path": "/list" }, lit: true }, model)).toEqual({ v: ["p"], lit: true });
+    // "path" is not a data binding in A2UI v1.0 (only ChildList templates use it).
+    expect(resolve({ path: "/a/b" }, model)).toEqual({ path: "/a/b" });
+  });
+});
+
+describe("Surface", () => {
+  const form = surface([
+    { id: "title", component: "Text", text: "**claude-1** asks" },
+    { id: "evil", component: "Text", text: "<img src=x onerror=alert(1)> stays text" },
+    { id: "name", component: "TextField", label: "Version", value: { "@path": "/form/version" }, placeholder: "4.2.0" },
+    { id: "n", component: "TextField", label: "Replicas", variant: "number", value: { "@path": "/form/replicas" } },
+    { id: "pick", component: "ChoicePicker", label: "Channel", variant: "mutuallyExclusive", value: { "@path": "/form/channel" },
+      options: [{ label: "stable", value: "stable" }, { label: "beta", value: "beta" }] },
+    ...btn("later", "Later", "ask.later", {}, "borderless"),
+    ...btn("send", "Send answer", "ask.answer", { value: { "@path": "/form" } }, "primary"),
+    { id: "buttons", component: "Row", children: ["later", "send"] },
+    { id: "content", component: "Column", children: ["title", "evil", "name", "n", "pick", "buttons"] },
+    { id: "root", component: "Card", child: "content" },
+  ], { form: { version: "", replicas: "", channel: [] } });
+
+  it("renders text, fields and the footer", () => {
+    renderSurface(form);
+    expect(screen.getByText("claude-1").tagName).toBe("STRONG");
+    expect(screen.getByText(/stays text/).textContent).toContain("<img"); // shown, never parsed as HTML
+    expect(document.querySelector("img")).toBeNull();
+    expect(screen.getByLabelText("Version").getAttribute("placeholder")).toBe("4.2.0");
+    expect(screen.getByLabelText("Replicas").getAttribute("inputmode")).toBe("decimal");
+    // A Row of only buttons becomes the footer, primary first.
+    const names = screen.getAllByRole("button").map((b) => b.textContent);
+    expect(names.slice(-2)).toEqual(["Send answer", "Later"]);
+  });
+
+  it("sends what was entered, with the event name and the button id", () => {
+    const get = renderSurface(form);
+    fireEvent.change(screen.getByLabelText("Version"), { target: { value: "4.2.1" } });
+    fireEvent.change(screen.getByLabelText("Replicas"), { target: { value: "3" } });
+    fireEvent.click(screen.getByRole("radio", { name: "beta" }));
+    const send = get().buttons.find((b) => b.id === "send");
+    expect(send.event.name).toBe("ask.answer");
+    expect(send.primary).toBe(true);
+    expect(send.context()).toEqual({ value: { version: "4.2.1", replicas: "3", channel: ["beta"] } });
+    expect(get().buttons.find((b) => b.id === "later").borderless).toBe(true);
+  });
+
+  it("renders chips and sends the picked option", () => {
+    const get = renderSurface(surface([
+      { id: "pick", component: "ChoicePicker", label: "Answer to point 1", variant: "mutuallyExclusive", displayStyle: "chips",
+        value: { "@path": "/choice/0" }, options: [{ label: "Yes", value: "Yes" }, { label: "No", value: "No" }] },
+      ...btn("reply", "Send to Claude", "idle.reply", { choice: { "@path": "/choice" } }, "primary"),
+      { id: "buttons", component: "Row", children: ["reply"] },
+      { id: "col", component: "Column", children: ["pick", "buttons"] },
+      { id: "root", component: "Card", child: "col" },
+    ], { choice: [[]] }));
+    fireEvent.click(screen.getByRole("radio", { name: "No" }));
+    expect(screen.getByRole("radio", { name: "No" }).getAttribute("aria-checked")).toBe("true");
+    expect(get().buttons[0].context()).toEqual({ choice: [["No"]] });
+    fireEvent.click(screen.getByRole("radio", { name: "No" })); // a second tap clears it
+    expect(get().buttons[0].context()).toEqual({ choice: [[]] });
+  });
+
+  it("keeps literal context values", () => {
+    const get = renderSurface(surface([
+      ...btn("yes", "Yes", "ask.answer", { value: true }, "primary"),
+      ...btn("no", "No", "ask.answer", { value: false }),
+      { id: "buttons", component: "Row", children: ["yes", "no"] },
+      { id: "root", component: "Card", child: "buttons" },
+    ]));
+    expect(get().buttons.map((b) => [b.id, b.context()])).toEqual([["yes", { value: true }], ["no", { value: false }]]);
+  });
+});

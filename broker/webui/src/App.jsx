@@ -1,0 +1,221 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { CircleX, LogOut } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Toaster, kindWord } from "@/components/common";
+import { AgentsPage } from "@/pages/Agents";
+import { InboxPage } from "@/pages/Inbox";
+import { ItemPanel, NewSessionPanel } from "@/pages/Panels";
+import { LoginPage } from "@/pages/Login";
+import { UsagePage } from "@/pages/Usage";
+import { ContainersPage } from "@/pages/Containers";
+import { SessionsPage } from "@/pages/Sessions";
+import { ChatPage } from "@/pages/Chat";
+import { termLink } from "@/lib/format";
+
+function ForwardToTerminal({ agent, pane, back }) {
+  useEffect(() => { location.replace(termLink(agent, pane, back.startsWith("#") ? `/${back}` : back)); }, [agent, pane, back]);
+  return null;
+}
+import { api, signIn, sleep, SignedOut } from "@/lib/api";
+
+// Routes live in the URL (Interface rules): #/agents, #/agents/new?agent=…,
+// #/inbox, #/inbox/r/<id>, #/inbox/new, #/usage?range=7d&metric=cost,
+// #/containers, #/containers/job/<id>, #/sessions?q=&agent=&live=1&sort=usage,
+// #/sessions/s/<agent>/<id>, #/chat/<agent>/<session id>, #/terminal/<agent>?pane=%3&back=….
+function parseRoute(hash) {
+  const [path, query = ""] = hash.replace(/^#/, "").split("?");
+  const parts = path.split("/").filter(Boolean);
+  const page = ["inbox", "usage", "containers", "sessions", "chat", "terminal"].includes(parts[0]) ? parts[0] : "agents";
+  const q = new URLSearchParams(query);
+  let panel = null;
+  if (parts[1] === "r" && parts[2]) panel = { type: "item", id: parts[2] };
+  if (parts[1] === "new") panel = { type: "new", agent: q.get("agent") || "" };
+  if (parts[1] === "job" && parts[2]) panel = { type: "job", id: parts[2] };
+  if (parts[1] === "s" && parts[2] && parts[3]) panel = { type: "session", agent: parts[2], id: parts[3] };
+  if (page === "terminal") return { page, panel: null, query: q, terminal: { agent: parts[1] || "", pane: q.get("pane") || "", back: q.get("back") || "#/agents" } };
+  if (page === "chat") return { page, panel: null, query: q, chat: { agent: parts[1] || "", id: parts[2] || "" } };
+  return { page, panel, query: q, range: q.get("range") || "", metric: q.get("metric") || "" };
+}
+
+function useTheme() {
+  const [theme, setTheme] = useState(() => (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"));
+  useEffect(() => {
+    const mq = matchMedia("(prefers-color-scheme: dark)");
+    const on = () => setTheme(mq.matches ? "dark" : "light");
+    mq.addEventListener("change", on);
+    return () => mq.removeEventListener("change", on);
+  }, []);
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    const bg = getComputedStyle(document.documentElement).getPropertyValue("--bg-page").trim();
+    if (bg) document.querySelector('meta[name="theme-color"]')?.setAttribute("content", bg);
+  }, [theme]);
+  return theme;
+}
+
+export default function App() {
+  const theme = useTheme();
+  const [auth, setAuth] = useState({ state: "checking", message: "" });
+  const [route, setRoute] = useState(() => parseRoute(location.hash));
+  const [inbox, setInbox] = useState({ items: [], version: 0, loaded: false, updated: null });
+  const [activity, setActivity] = useState(null);
+  const [connected, setConnected] = useState(true);
+  const [live, setLive] = useState("");
+  const seen = useRef(new Set());
+  const answered = useRef(new Set()); // requests answered from this page
+
+  const signedOut = useCallback(() => setAuth({ state: "out", message: "Your sign-in ended. Sign in again with the inbox token." }), []);
+
+  useEffect(() => {
+    const on = () => setRoute(parseRoute(location.hash));
+    window.addEventListener("hashchange", on);
+    return () => window.removeEventListener("hashchange", on);
+  }, []);
+
+  // Sign-in link from stackctl: #token=… (fragments never reach the server).
+  useEffect(() => {
+    (async () => {
+      const m = location.hash.match(/token=([A-Za-z0-9_-]{16,256})/);
+      if (m) { history.replaceState(null, "", location.pathname); setRoute(parseRoute("")); await signIn(m[1]).catch(() => false); }
+      const ok = await fetch("/api/session", { credentials: "same-origin" }).then((r) => r.ok).catch(() => false);
+      setAuth({ state: ok ? "in" : "out", message: "" });
+    })();
+  }, []);
+
+  // Inbox: long-poll, the broker answers when something changes.
+  useEffect(() => {
+    if (auth.state !== "in") return;
+    let stop = false;
+    (async () => {
+      let version = 0;
+      let first = true;
+      while (!stop) {
+        try {
+          const d = await api(`/api/inbox?since=${version}&wait=25`);
+          if (stop) return;
+          version = d.version;
+          setConnected(true);
+          const items = d.items || [];
+          for (const it of items) {
+            if (!seen.current.has(it.id)) {
+              seen.current.add(it.id);
+              if (!first) setLive(`New request from ${it.agent}: ${kindWord(it.kind)}. ${it.summary}`);
+            }
+          }
+          first = false;
+          setInbox({ items, version, loaded: true, updated: new Date() });
+        } catch (e) {
+          if (e instanceof SignedOut) { signedOut(); return; }
+          setConnected(false);
+          await sleep(3000);
+        }
+      }
+    })();
+    return () => { stop = true; };
+  }, [auth.state, signedOut]);
+
+  // Activity: what the sessions do, every few seconds.
+  useEffect(() => {
+    if (auth.state !== "in") return;
+    let stop = false;
+    const load = () => api("/api/activity").then((d) => !stop && setActivity(d)).catch((e) => e instanceof SignedOut && signedOut());
+    load();
+    const t = setInterval(load, 4000);
+    return () => { stop = true; clearInterval(t); };
+  }, [auth.state, signedOut]);
+
+  useEffect(() => {
+    const n = inbox.items.length;
+    document.title = `${n ? `(${n}) ` : ""}${{ inbox: "Inbox", usage: "Usage", containers: "Containers", sessions: "Sessions", chat: "Conversation", terminal: "Terminal" }[route.page] || "Agents"} · claude stack`;
+  }, [inbox.items.length, route.page]);
+
+  // Keyboard: ↑ ↓ (or j k) walk the inbox, n starts a session.
+  useEffect(() => {
+    const onKey = (e) => {
+      if (auth.state !== "in" || e.target.closest("input, textarea, select, [role=radio], [role=checkbox]") || e.altKey || e.ctrlKey || e.metaKey) return;
+      if (e.key === "n" && !route.panel) { e.preventDefault(); location.hash = `#/${route.page}/new`; return; }
+      if (route.page !== "inbox" || !inbox.items.length) return;
+      const ids = inbox.items.map((it) => it.id);
+      const at = route.panel?.type === "item" ? ids.indexOf(route.panel.id) : -1;
+      if (e.key === "ArrowDown" || e.key === "j") { e.preventDefault(); location.hash = `#/inbox/r/${ids[Math.min(ids.length - 1, at + 1)]}`; }
+      if (e.key === "ArrowUp" || e.key === "k") { e.preventDefault(); location.hash = `#/inbox/r/${ids[Math.max(0, at - 1)]}`; }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [auth.state, route, inbox.items]);
+
+  const closePanel = useCallback(() => { location.hash = `#/${route.page}`; }, [route.page]);
+  const afterAnswer = useCallback((id) => {
+    answered.current.add(id);
+    const next = inbox.items.find((it) => it.id !== id && !answered.current.has(it.id) && it.kind !== "idle")
+      || inbox.items.find((it) => it.id !== id && !answered.current.has(it.id));
+    location.hash = next ? `#/inbox/r/${next.id}` : "#/inbox";
+  }, [inbox.items]);
+  // A reply is confirmed when its request disappears: then move on, not "closed".
+  useEffect(() => {
+    const id = route.panel?.type === "item" ? route.panel.id : null;
+    if (id && inbox.loaded && answered.current.has(id) && !inbox.items.some((it) => it.id === id)) afterAnswer(id);
+  }, [inbox, route, afterAnswer]);
+
+  const waiting = inbox.items.length;
+  const nav = (page, label, count) => {
+    const on = route.page === page || (page === "sessions" && route.page === "chat");
+    return (
+    <a href={`#/${page}`} aria-current={on ? "page" : undefined}
+      className={`flex h-[52px] items-center gap-2 border-b-2 px-2 text-label sm:px-3 no-underline ${on ? "border-brand text-nav-active" : "border-transparent text-nav-fg hover:text-nav-active"}`}>
+      {label}
+      {count > 0 && <span className="rounded-full bg-warning px-1.5 text-caption font-semibold text-surface">{count}</span>}
+    </a>
+  );
+  };
+
+  return (
+    <>
+      <a href="#main" className="absolute -top-24 left-2 z-50 rounded-md bg-surface px-3 py-2 text-fg focus:top-2">Skip to the content</a>
+      {auth.state !== "out" && (
+      <header className="sticky top-0 z-30 flex h-[52px] items-center gap-1 bg-nav px-3 text-nav-fg sm:gap-2 sm:px-4">
+        <span className="mr-3 whitespace-nowrap text-section text-nav-active max-sm:hidden" translate="no">claude stack</span>
+        {auth.state === "in" && <nav className="flex min-w-0 shrink items-center overflow-x-auto [scrollbar-width:none]" aria-label="Pages">{nav("agents", "Agents")}{nav("sessions", "Sessions")}{nav("inbox", "Inbox", waiting)}{nav("usage", "Usage")}{nav("containers", "Containers")}</nav>}
+        <span className="flex-1" />
+        {auth.state === "in" && (
+          <>
+            <span className="flex items-center gap-1.5 text-caption max-sm:hidden">
+              <i className={`size-2 rounded-full ${connected ? "bg-success" : "bg-danger"}`} />{connected ? "Connected" : "Not connected"}
+            </span>
+            <Button variant="ghost" className="text-nav-fg hover:bg-nav-hover hover:text-nav-active max-sm:px-2" aria-label="Sign out" title="Sign out"
+              onClick={async () => { await fetch("/api/logout", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" } }); location.reload(); }}>
+              <LogOut className="sm:hidden" aria-hidden /><span className="max-sm:hidden">Sign out</span>
+            </Button>
+          </>
+        )}
+      </header>
+      )}
+
+      {auth.state === "out" && <LoginPage message={auth.message} onSignedIn={() => setAuth({ state: "in", message: "" })} />}
+      {auth.state === "in" && (
+        <>
+          {!connected && (
+            <div role="alert" className="mx-3 mt-3 flex items-start gap-3 rounded-md border border-danger-soft bg-danger-soft px-4 py-3 text-table sm:mx-6">
+              <CircleX className="mt-0.5 size-4 shrink-0 text-danger" aria-hidden />
+              <p className="m-0"><b>The session broker does not answer.</b> Requests still appear in the terminals of the agents. This page retries every few seconds.</p>
+            </div>
+          )}
+          {route.page === "agents" && <AgentsPage activity={activity} theme={theme} />}
+          {route.page === "inbox" && <InboxPage items={inbox.items} updated={inbox.updated} openId={route.panel?.id} panelOpen={!!route.panel} />}
+          {route.page === "usage" && <UsagePage range={route.range} metric={route.metric} onSignedOut={signedOut} />}
+          {route.page === "terminal" && <ForwardToTerminal {...route.terminal} />}
+          {route.page === "chat" && <ChatPage agent={route.chat.agent} session={route.chat.id} activity={activity} inbox={inbox.items} onSignedOut={signedOut} />}
+          {route.page === "sessions" && <SessionsPage activity={activity} query={route.query} open={route.panel?.type === "session" ? route.panel : null} onSignedOut={signedOut} />}
+          {route.page === "containers" && <ContainersPage activity={activity} jobId={route.panel?.type === "job" ? route.panel.id : ""} onSignedOut={signedOut} />}
+          {route.panel?.type === "item" && inbox.loaded && (
+            <ItemPanel item={inbox.items.find((it) => it.id === route.panel.id)} onClose={closePanel} onDone={afterAnswer}
+              onReplied={(id) => answered.current.add(id)} onSignedOut={signedOut} />
+          )}
+          {route.panel?.type === "new" && <NewSessionPanel agent={route.panel.agent} onClose={closePanel} onSignedOut={signedOut} />}
+        </>
+      )}
+      <Toaster />
+      <div aria-live="polite" className="sr-only">{live}</div>
+    </>
+  );
+}

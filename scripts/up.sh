@@ -37,4 +37,5 @@ for ((i=count+1; i<=5; i++)); do extra+=("claude-$i"); done
 if (( ${#extra[@]} )); then
   docker compose --profile instances-5 rm --stop --force "${extra[@]}"
 fi
+export_claude_version
 exec docker compose up -d --build --remove-orphans

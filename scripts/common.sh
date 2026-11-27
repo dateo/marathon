@@ -28,3 +28,17 @@ config_agent_count() {
   fi
   printf '%s\n' "${profile#instances-}"
 }
+
+# Resolve CLAUDE_CODE_VERSION=latest to the concrete npm version. The agent
+# image's npm-install layer is cached by its build-arg value, so a literal
+# "latest" would keep reusing whatever version was current at the first build.
+export_claude_version() {
+  local configured v
+  configured="${CLAUDE_CODE_VERSION:-$(grep -E '^CLAUDE_CODE_VERSION=' .env 2>/dev/null | tail -n 1 | cut -d= -f2- | tr -d "\"' " || true)}"
+  if [[ -z "$configured" || "$configured" == latest ]]; then
+    if v="$(curl -fsS --max-time 8 https://registry.npmjs.org/@anthropic-ai/claude-code/latest 2>/dev/null |
+            python3 -c 'import json,sys; print(json.load(sys.stdin)["version"])' 2>/dev/null)" && [[ -n "$v" ]]; then
+      export CLAUDE_CODE_VERSION="$v"
+    fi
+  fi
+}
