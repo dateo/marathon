@@ -1,0 +1,93 @@
+---
+type: Howto
+title: "How do I run a test broker?"
+description: "Run a second session-broker on local ports with test tokens, feed it hook events and relay reports by hand, and look at the web UI on phone and desktop widths without touching the real stack."
+tags: [developer, testing, session-broker, web-ui]
+aliases: [local broker, dev server]
+status: stable
+timestamp: "2026-11-27T18:00:00Z"
+generated: {by: claude-code/opus-5-5, at: "2026-11-27T18:00:00Z"}
+sources:
+  - broker/main.go
+  - broker/webui/vite.config.js
+---
+
+# How do I run a test broker?
+
+Build the broker and start it on free local ports with test tokens. It needs no Docker and no
+agents: you play the hooks and the relay with `curl`.
+
+# Steps
+
+1. Build the web UI and the broker (the binary embeds `broker/web/`):
+
+   ```bash
+   make web
+   cd broker && go build -o /tmp/test-broker .
+   ```
+
+2. Start it on other ports than the real stack, with test tokens:
+
+   ```bash
+   BROKER_HOOK_TOKEN=hooktest BROKER_UI_TOKEN=uitest-0123456789abcdef \
+   BROKER_HOOK_ADDR=127.0.0.1:18790 BROKER_UI_ADDR=127.0.0.1:18791 /tmp/test-broker
+   ```
+
+3. Open `http://127.0.0.1:18791/#token=uitest-0123456789abcdef` to sign in.
+
+# How do I create inbox items by hand?
+
+Send hook payloads to `/hook` as the agent's hook would:
+
+```bash
+H=(-H "Authorization: Bearer hooktest" -H "Content-Type: application/json" -H "X-Agent: claude-3" -H "X-Tmux-Pane: %4")
+
+# a finished turn with open points
+curl -s "${H[@]}" http://127.0.0.1:18790/hook -d '{
+  "hook_event_name": "Stop", "session_id": "7a1b0c11-0000-4000-8000-000000000031", "cwd": "/home/dev/src/demo",
+  "last_assistant_message": "Done.\n\nStill open:\n- Keep both targets? [both | DNP3 only]\n- Which port should the API use?"}'
+
+# a permission prompt (blocks until answered; run it in the background)
+curl -s "${H[@]}" http://127.0.0.1:18790/hook -d '{
+  "hook_event_name": "PermissionRequest", "session_id": "7a1b0c11-0000-4000-8000-000000000032",
+  "tool_name": "Bash", "tool_input": {"command": "make migrate", "description": "Run the migration"}}' &
+```
+
+# How do I play the relay?
+
+Post an activity report every few seconds, so the Agents and Sessions pages have sessions, and
+answer deliveries from `/relay/next`:
+
+```bash
+curl -s -H "Authorization: Bearer hooktest" -H "Content-Type: application/json" \
+  http://127.0.0.1:18790/relay/activity -d '{"agent": "claude-3", "features": ["interrupt"],
+  "sessions": [{"sessionId": "9d2b0c11-0000-4000-8000-000000000041", "pid": 77, "pane": "%4",
+  "proc": "77:1234", "cwd": "/home/dev/src/demo", "title": "Demo", "status": "busy",
+  "tool": {"name": "Bash", "detail": "Run the tests"}}]}'
+
+# take one delivery and report it done
+d=$(curl -s -H "Authorization: Bearer hooktest" "http://127.0.0.1:18790/relay/next?agent=claude-3&alive=77:1234")
+echo "$d"
+curl -s -H "Authorization: Bearer hooktest" -H "Content-Type: application/json" \
+  http://127.0.0.1:18790/relay/done -d "{\"id\": $(echo "$d" | jq .id), \"ok\": true}"
+```
+
+A report replaces the agent's previous one; a session missing from the next report is gone.
+Without a fresh report the agent counts as disconnected after a minute.
+
+# How do I work on the web UI with hot reload?
+
+`cd broker/webui && npm run dev` starts Vite; it proxies `/api` to `127.0.0.1:8791`. Point it at
+the test broker by changing the proxy target locally, or run the test broker's UI listener on
+`127.0.0.1:8791` while the real stack's broker is published elsewhere.
+
+# How do I check a page at phone width?
+
+Use a browser's device mode (or Playwright) at 390 × 844 with touch, and check that the page has
+no sideways scroll, inputs use at least 16-pixel text, and tap targets are large enough.
+
+# Limitations
+
+- Terminals and container operations need a host worker; the test broker has none unless you run
+  `stackctl serve` against it.
+- Never use the real `BROKER_TOKEN` or `MCP_GATEWAY_KEY` for tests.

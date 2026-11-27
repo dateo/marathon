@@ -1,0 +1,796 @@
+// session-broker collects what Claude Code sessions in the agent containers are
+// waiting for (permission prompts, AskUserQuestion, idle sessions with their
+// "Still open:" points), describes each as an A2UI surface and turns the
+// user's actions back into hook decisions or prompts for the session.
+//
+// Two listeners:
+//   - hook listener (BROKER_HOOK_ADDR, default :8790), only on the internal
+//     Docker network: Claude Code hooks and the agent-side relay talk to it,
+//     authenticated with BROKER_HOOK_TOKEN.
+//   - UI listener (BROKER_UI_ADDR, default :8791), published on the interface
+//     chosen in stackctl: inbox and A2UI action API, authenticated with
+//     BROKER_UI_TOKEN.
+package main
+
+import (
+	"crypto/subtle"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"log"
+	"net"
+	"net/http"
+	"os"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+)
+
+type Config struct {
+	HookAddr, UIAddr   string
+	HookToken, UIToken string
+	QuestionWait       time.Duration
+}
+
+func env(k, def string) string {
+	if v := os.Getenv(k); v != "" {
+		return v
+	}
+	return def
+}
+
+func main() {
+	health := flag.Bool("health", false, "check the UI listener and exit (for the container healthcheck)")
+	flag.Parse()
+	cfg := Config{
+		HookAddr:  env("BROKER_HOOK_ADDR", ":8790"),
+		UIAddr:    env("BROKER_UI_ADDR", ":8791"),
+		HookToken: os.Getenv("BROKER_HOOK_TOKEN"),
+		UIToken:   os.Getenv("BROKER_UI_TOKEN"),
+	}
+	wait, _ := strconv.Atoi(env("BROKER_QUESTION_WAIT", "300"))
+	cfg.QuestionWait = time.Duration(wait) * time.Second
+	if *health {
+		resp, err := http.Get("http://127.0.0.1" + cfg.UIAddr[strings.LastIndex(cfg.UIAddr, ":"):] + "/healthz")
+		if err != nil || resp.StatusCode != http.StatusOK {
+			os.Exit(1)
+		}
+		os.Exit(0)
+	}
+	if cfg.HookToken == "" {
+		log.Print("WARNING: BROKER_HOOK_TOKEN is empty; hook endpoint is unauthenticated")
+	}
+	if cfg.UIToken == "" {
+		log.Print("WARNING: BROKER_UI_TOKEN is empty; the inbox API is disabled")
+	}
+	b := &Broker{cfg: cfg, store: NewStore()}
+	allow, err := parseAllow(os.Getenv("BROKER_ALLOW"))
+	if err != nil {
+		log.Fatalf("BROKER_ALLOW: %v", err)
+	}
+	b.access = accessList{nets: allow, local: defaultGateways()}
+	if bind := net.ParseIP(os.Getenv("BROKER_BIND")); bind != nil && !bind.IsUnspecified() {
+		b.access.local = append(b.access.local, bind)
+	}
+	if len(allow) > 0 {
+		log.Printf("web inbox: this machine and %s only", os.Getenv("BROKER_ALLOW"))
+	}
+	go b.store.Janitor()
+	go func() { log.Fatal(listen(cfg.HookAddr, b.hookMux())) }()
+	log.Fatal(listen(cfg.UIAddr, b.uiMux()))
+}
+
+func listen(addr string, h http.Handler) error {
+	log.Printf("listening on %s", addr)
+	srv := &http.Server{Addr: addr, Handler: h, ReadHeaderTimeout: 10 * time.Second}
+	return srv.ListenAndServe()
+}
+
+type Broker struct {
+	cfg      Config
+	store    *Store
+	activity activityStore
+	usage    usageStore
+	host     hostStore
+	asks     askStore
+	access   accessList
+	term     termStore
+	restore  restoreState // finished turns put back after restarts (restore.go)
+}
+
+func bearer(r *http.Request, token string) bool {
+	if token == "" {
+		return false
+	}
+	got := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+	return subtle.ConstantTimeCompare([]byte(got), []byte(token)) == 1
+}
+
+func writeJSON(w http.ResponseWriter, code int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(code)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func fail(w http.ResponseWriter, code int, msg string) {
+	writeJSON(w, code, map[string]string{"error": msg})
+}
+
+// ---- hook listener -------------------------------------------------------------
+
+func (b *Broker) hookMux() http.Handler {
+	mux := http.NewServeMux()
+	auth := func(h http.HandlerFunc) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			if b.cfg.HookToken != "" && !bearer(r, b.cfg.HookToken) {
+				fail(w, http.StatusUnauthorized, "bad token")
+				return
+			}
+			h(w, r)
+		}
+	}
+	mux.HandleFunc("POST /hook", auth(b.handleHook))
+	mux.HandleFunc("GET /relay/next", auth(b.handleRelayNext))
+	mux.HandleFunc("POST /relay/done", auth(b.handleRelayDone))
+	mux.HandleFunc("POST /relay/activity", auth(b.handleRelayActivity))
+	mux.HandleFunc("POST /relay/usage", auth(b.handleRelayUsage))
+	// The stack's MCP server for the agents (ask_user, notify_*), see mcp.go.
+	mcpH := b.mcpHandler()
+	mux.Handle("/mcp", auth(mcpH.ServeHTTP))
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
+	return mux
+}
+
+var agentRe = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,62}$`)
+var paneRe = regexp.MustCompile(`^%\d+$`)
+var procRe = regexp.MustCompile(`^\d+:\d+$`)
+
+func str(m map[string]any, k string) string {
+	if v, ok := m[k].(string); ok {
+		return v
+	}
+	return ""
+}
+
+func (b *Broker) handleHook(w http.ResponseWriter, r *http.Request) {
+	var p map[string]any
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<20)).Decode(&p); err != nil {
+		fail(w, http.StatusBadRequest, "bad payload")
+		return
+	}
+	agent := r.Header.Get("X-Agent")
+	if !agentRe.MatchString(agent) {
+		agent = "unknown"
+	}
+	pane := r.Header.Get("X-Tmux-Pane")
+	if !paneRe.MatchString(pane) {
+		pane = ""
+	}
+	proc := r.Header.Get("X-Claude-Proc")
+	if !procRe.MatchString(proc) {
+		proc = ""
+	}
+	base := Item{ID: newID(), Agent: agent, SessionID: str(p, "session_id"), Cwd: str(p, "cwd"),
+		Pane: pane, Proc: proc, Created: time.Now(), Status: "pending"}
+
+	switch ev := str(p, "hook_event_name"); ev {
+	case "PermissionRequest":
+		if str(p, "tool_name") == "AskUserQuestion" {
+			// Claude asks permission for a question it could not get answered
+			// earlier (PreToolUse waited and handed it to the terminal): show the
+			// question again, not its tool input, and answer with updatedInput.
+			it := base
+			it.Kind, it.Tool, it.Hook = "question", "AskUserQuestion", "PermissionRequest"
+			it.Input, _ = p["tool_input"].(map[string]any)
+			raw, _ := json.Marshal(it.Input["questions"])
+			_ = json.Unmarshal(raw, &it.Questions)
+			if len(it.Questions) == 0 {
+				writeJSON(w, http.StatusOK, map[string]any{})
+				return
+			}
+			it.Summary = it.Questions[0].Question
+			b.store.RemoveSession(it.SessionID, "question") // never the same question twice
+			log.Printf("%s: question (%d) via permission request", agent, len(it.Questions))
+			b.block(w, r, &entry{Item: it, reply: make(chan any, 1)}, 0)
+			return
+		}
+		it := base
+		it.Kind = "permission"
+		it.Tool = str(p, "tool_name")
+		it.Input, _ = p["tool_input"].(map[string]any)
+		it.Summary, it.Detail, it.DetailFormat = describeTool(it.Tool, it.Input)
+		if raw, ok := p["permission_suggestions"].([]any); ok {
+			for _, s := range raw {
+				if m, ok := s.(map[string]any); ok && str(m, "type") != "setMode" {
+					j, _ := json.Marshal(m)
+					it.Suggestions = append(it.Suggestions, j)
+				}
+			}
+		}
+		log.Printf("%s: permission request for %s", agent, it.Tool)
+		b.block(w, r, &entry{Item: it, reply: make(chan any, 1)}, 0)
+
+	case "PreToolUse":
+		if str(p, "tool_name") != "AskUserQuestion" {
+			writeJSON(w, http.StatusOK, map[string]any{})
+			return
+		}
+		it := base
+		it.Kind, it.Tool = "question", "AskUserQuestion"
+		it.Input, _ = p["tool_input"].(map[string]any)
+		raw, _ := json.Marshal(it.Input["questions"])
+		_ = json.Unmarshal(raw, &it.Questions)
+		if len(it.Questions) == 0 {
+			writeJSON(w, http.StatusOK, map[string]any{})
+			return
+		}
+		it.Summary = it.Questions[0].Question
+		if b.cfg.QuestionWait > 0 {
+			d := time.Now().Add(b.cfg.QuestionWait)
+			it.Deadline = &d
+		}
+		log.Printf("%s: question (%d)", agent, len(it.Questions))
+		b.block(w, r, &entry{Item: it, reply: make(chan any, 1)}, b.cfg.QuestionWait)
+
+	case "PostToolUse":
+		// The tool ran, so a permission prompt for exactly this call was answered
+		// (possibly in the terminal, which leaves the hook waiting otherwise).
+		tool := str(p, "tool_name")
+		input, _ := p["tool_input"].(map[string]any)
+		want, _ := json.Marshal(input)
+		b.store.Release(base.SessionID, func(it *Item) bool {
+			got, _ := json.Marshal(it.Input)
+			return it.Kind == "permission" && it.Tool == tool && string(got) == string(want)
+		})
+		// A tool ran, so the session works again (for example after its background
+		// shells finished): an earlier "waiting for your prompt" is out of date.
+		b.store.RemoveSession(base.SessionID, "idle")
+		b.store.SettleInterrupted(base.SessionID)
+		writeJSON(w, http.StatusOK, map[string]any{})
+
+	case "Stop":
+		// The turn is over: nothing can still be waiting for a decision.
+		b.store.Release(base.SessionID, nil)
+		// One idle item per session: the newest answer replaces the old one.
+		b.store.RemoveSession(base.SessionID, "idle")
+		b.store.SettleInterrupted(base.SessionID)
+		bg, _ := strconv.Atoi(r.Header.Get("X-Background-Shells"))
+		b.store.Add(&entry{Item: idleItem(base, str(p, "last_assistant_message"), bg)})
+		writeJSON(w, http.StatusOK, map[string]any{})
+
+	case "UserPromptSubmit":
+		b.store.Release(base.SessionID, nil)
+		b.store.RemoveSession(base.SessionID, "idle")
+		b.store.SettleInterrupted(base.SessionID)
+		writeJSON(w, http.StatusOK, map[string]any{})
+
+	case "SessionEnd":
+		b.store.Release(base.SessionID, nil)
+		b.store.RemoveSession(base.SessionID)
+		writeJSON(w, http.StatusOK, map[string]any{})
+
+	default:
+		writeJSON(w, http.StatusOK, map[string]any{})
+	}
+}
+
+// block keeps the hook request open until the user decides, the session stops
+// waiting (answered in the terminal: Claude closes the connection) or maxWait
+// passes. An empty response means "no decision": Claude asks in the terminal.
+func (b *Broker) block(w http.ResponseWriter, r *http.Request, e *entry, maxWait time.Duration) {
+	b.store.Add(e)
+	defer b.store.Remove(e.ID)
+	var timeout <-chan time.Time
+	if maxWait > 0 {
+		t := time.NewTimer(maxWait)
+		defer t.Stop()
+		timeout = t.C
+	}
+	select {
+	case rep := <-e.reply:
+		writeJSON(w, http.StatusOK, rep)
+	case <-r.Context().Done():
+		log.Printf("%s: %s answered elsewhere", e.Agent, e.Kind)
+	case <-timeout:
+		writeJSON(w, http.StatusOK, map[string]any{})
+	}
+}
+
+func firstLine(s string) string {
+	for _, l := range strings.Split(s, "\n") {
+		if l = strings.TrimSpace(strings.Trim(l, "#*_ ")); l != "" {
+			return l
+		}
+	}
+	return "finished"
+}
+
+func clip(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	return s[:n] + "\n…"
+}
+
+// describeTool says what a tool call wants to do: a summary line and the
+// detail, as code (commands, diffs, file contents) or as text (Markdown: a plan,
+// a prompt, the arguments of other tools). Never raw JSON.
+func describeTool(tool string, in map[string]any) (summary, detail, format string) {
+	switch tool {
+	case "Bash":
+		summary = str(in, "description")
+		if summary == "" {
+			summary = "Run a shell command"
+		}
+		return summary, clip(str(in, "command"), 4000), "code"
+	case "Edit", "MultiEdit":
+		var b strings.Builder
+		edits := []map[string]any{in}
+		if raw, ok := in["edits"].([]any); ok {
+			edits = nil
+			for _, e := range raw {
+				if m, ok := e.(map[string]any); ok {
+					edits = append(edits, m)
+				}
+			}
+		}
+		for _, e := range edits {
+			for _, l := range strings.Split(str(e, "old_string"), "\n") {
+				b.WriteString("- " + l + "\n")
+			}
+			for _, l := range strings.Split(str(e, "new_string"), "\n") {
+				b.WriteString("+ " + l + "\n")
+			}
+		}
+		return "Edit " + str(in, "file_path"), clip(b.String(), 4000), "code"
+	case "Write":
+		return "Write " + str(in, "file_path"), clip(str(in, "content"), 3000), "code"
+	case "NotebookEdit":
+		return "Edit notebook " + str(in, "notebook_path"), clip(str(in, "new_source"), 3000), "code"
+	case "Read":
+		return "Read " + str(in, "file_path"), "", ""
+	case "Glob", "Grep":
+		what := "Search the code for " + str(in, "pattern")
+		if tool == "Glob" {
+			what = "List files matching " + str(in, "pattern")
+		}
+		if p := str(in, "path"); p != "" {
+			what += " in " + p
+		}
+		return what, "", ""
+	case "WebFetch":
+		return "Fetch " + str(in, "url"), str(in, "prompt"), "text"
+	case "WebSearch":
+		return "Search the web for " + str(in, "query"), "", ""
+	case "ExitPlanMode":
+		return "Start working on this plan", clip(str(in, "plan"), 8000), "text"
+	case "Task", "Agent":
+		what := "Start an agent"
+		if d := str(in, "description"); d != "" {
+			what += ": " + d
+		}
+		if t := str(in, "subagent_type"); t != "" {
+			what += " (" + t + ")"
+		}
+		return what, clip(str(in, "prompt"), 4000), "text"
+	case "Skill":
+		return "Use the skill " + firstNonEmptyStr(str(in, "skill"), str(in, "command")), str(in, "args"), "text"
+	case "SlashCommand":
+		return "Run " + str(in, "command"), "", ""
+	case "KillShell", "KillBash":
+		return "Stop a background shell", "", ""
+	}
+	return toolTitle(tool), argsText(in), "text"
+}
+
+// toolTitle names an MCP or unknown tool in words: mcp__gitlab__get_merge_request
+// becomes "Use get merge request (gitlab)".
+func toolTitle(tool string) string {
+	if parts := strings.Split(tool, "__"); len(parts) >= 3 && parts[0] == "mcp" {
+		return "Use " + strings.ReplaceAll(parts[len(parts)-1], "_", " ") + " (" + parts[1] + ")"
+	}
+	return "Use " + tool
+}
+
+// argsText lists a tool's arguments as Markdown: one line per argument, long
+// text clipped, nested values as compact inline code.
+func argsText(in map[string]any) string {
+	keys := make([]string, 0, len(in))
+	for k := range in {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	var b strings.Builder
+	for _, k := range keys {
+		var v string
+		switch x := in[k].(type) {
+		case string:
+			v = clip(strings.Join(strings.Fields(x), " "), 400)
+		case nil:
+			continue
+		case bool, float64:
+			v = fmt.Sprint(x)
+		default:
+			j, _ := json.Marshal(x)
+			v = "`" + clip(string(j), 300) + "`"
+		}
+		b.WriteString("- **" + strings.ReplaceAll(k, "_", " ") + ":** " + v + "\n")
+	}
+	return clip(b.String(), 4000)
+}
+
+func firstNonEmptyStr(vals ...string) string {
+	for _, v := range vals {
+		if v != "" {
+			return v
+		}
+	}
+	return ""
+}
+
+// ---- relay (agent side pastes replies into tmux) ----------------------------------
+
+func (b *Broker) handleRelayNext(w http.ResponseWriter, r *http.Request) {
+	agent := r.URL.Query().Get("agent")
+	if !agentRe.MatchString(agent) {
+		fail(w, http.StatusBadRequest, "agent required")
+		return
+	}
+	if q := r.URL.Query(); q.Has("alive") {
+		alive := map[string]bool{}
+		for _, p := range strings.Split(q.Get("alive"), ",") {
+			if procRe.MatchString(p) {
+				alive[p] = true
+			}
+		}
+		b.store.PruneIdle(agent, alive)
+	}
+	d := b.store.Next(agent, 25*time.Second, r.Context().Done())
+	if d == nil {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	writeJSON(w, http.StatusOK, d)
+}
+
+func (b *Broker) handleRelayDone(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		ID string `json:"id"`
+		DeliveryResult
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		fail(w, http.StatusBadRequest, "bad request")
+		return
+	}
+	b.store.Done(req.ID, req.DeliveryResult)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// ---- UI listener ------------------------------------------------------------------
+
+func (b *Broker) uiMux() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/inbox", b.authUI(b.handleInbox))
+	mux.HandleFunc("POST /api/action", b.authUI(b.handleAction))
+	mux.HandleFunc("GET /api/session", b.authUI(b.handleSession))
+	mux.HandleFunc("GET /api/new-session", b.authUI(b.handleNewSessionSurface))
+	mux.HandleFunc("GET /api/activity", b.authUI(b.handleActivity))
+	mux.HandleFunc("GET /api/chat", b.authUI(b.handleChat))
+	mux.HandleFunc("POST /api/chat/send", b.authUI(b.handleChatSend))
+	mux.HandleFunc("POST /api/chat/interrupt", b.authUI(b.handleChatInterrupt))
+	mux.HandleFunc("GET /api/usage", b.authUI(b.handleUsage))
+	mux.HandleFunc("GET /api/containers", b.authUI(b.handleContainers))
+	mux.HandleFunc("GET /api/containers/job", b.authUI(b.handleContainerJob))
+	mux.HandleFunc("POST /api/containers/action", b.authUI(b.handleContainerAction))
+	// The host worker (stackctl on the host) reaches the broker on this listener,
+	// the only one published to the host.
+	mux.HandleFunc("POST /host/report", b.bearerOnly(b.handleHostReport))
+	mux.HandleFunc("GET /host/next", b.bearerOnly(b.handleHostNext))
+	mux.HandleFunc("POST /host/job", b.bearerOnly(b.handleHostJob))
+	mux.HandleFunc("POST /host/sessions", b.bearerOnly(b.handleHostSessions))
+	mux.HandleFunc("GET /host/term-next", b.bearerOnly(b.handleHostTermNext))
+	mux.HandleFunc("GET /host/term", b.bearerOnly(b.handleHostTerm))
+	mux.HandleFunc("GET /api/term", b.authUI(b.handleTerm))
+	mux.HandleFunc("GET /api/sessions", b.authUI(b.handleSessions))
+	mux.HandleFunc("POST /api/login", b.handleLogin)
+	mux.HandleFunc("GET /api/node", b.handleNode) // before sign-in: which stack this is
+	mux.HandleFunc("POST /api/logout", b.handleLogout)
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
+	mux.Handle("GET /", staticHandler())
+	// Unknown API paths answer in JSON, like the rest of the API.
+	apiNotFound := func(w http.ResponseWriter, r *http.Request) { writeError(w, r, notFoundPage(r.URL.Path)) }
+	mux.HandleFunc("GET /api/", apiNotFound)
+	mux.HandleFunc("POST /api/", apiNotFound)
+	return b.restrict(securityHeaders(mux))
+}
+
+// handleInbox returns all items. With ?since=<version>&wait=<s> it long-polls
+// until something changes.
+func (b *Broker) handleInbox(w http.ResponseWriter, r *http.Request) {
+	since, _ := strconv.ParseInt(r.URL.Query().Get("since"), 10, 64)
+	wait, _ := strconv.Atoi(r.URL.Query().Get("wait"))
+	items, version, changed := b.store.Snapshot()
+	if since > 0 && since == version && wait > 0 {
+		t := time.NewTimer(time.Duration(min(wait, 60)) * time.Second)
+		defer t.Stop()
+		select {
+		case <-changed:
+			items, version, _ = b.store.Snapshot()
+		case <-t.C:
+		case <-r.Context().Done():
+			return
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"version": version, "items": items})
+}
+
+// actionMessage is an A2UI renderer-to-agent message (v1.0; v0.9 has the same shape).
+type actionMessage struct {
+	Version string `json:"version"`
+	Action  struct {
+		Name              string         `json:"name"`
+		SurfaceID         string         `json:"surfaceId"`
+		SourceComponentID string         `json:"sourceComponentId"`
+		Timestamp         string         `json:"timestamp"`
+		Context           map[string]any `json:"context"`
+	} `json:"action"`
+}
+
+func strList(v any) []string {
+	var out []string
+	if list, ok := v.([]any); ok {
+		for _, x := range list {
+			switch t := x.(type) {
+			case string:
+				out = append(out, t)
+			case []any:
+				var parts []string
+				for _, y := range t {
+					if s, ok := y.(string); ok {
+						parts = append(parts, s)
+					}
+				}
+				out = append(out, strings.Join(parts, ", "))
+			default:
+				out = append(out, "")
+			}
+		}
+	}
+	return out
+}
+
+func (b *Broker) handleAction(w http.ResponseWriter, r *http.Request) {
+	var msg actionMessage
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&msg); err != nil {
+		fail(w, http.StatusBadRequest, "expected an A2UI action message")
+		return
+	}
+	a := msg.Action
+	if a.SurfaceID == newSessionSurface {
+		b.handleStartSession(w, r, a.Name, a.Context)
+		return
+	}
+	e := b.store.Get(a.SurfaceID)
+	if e == nil {
+		fail(w, http.StatusGone, "this request is no longer open")
+		return
+	}
+	name, err := actionName(a.Name, e.Kind)
+	if err != nil {
+		fail(w, http.StatusBadRequest, capitalizeFirst(err.Error())+".")
+		return
+	}
+	a.Name = name
+	var reply any
+	switch e.Kind + "/" + a.Name {
+	case "permission/allow", "permission/allow_always":
+		dec := map[string]any{"behavior": "allow"}
+		if a.Name == "allow_always" && len(e.Suggestions) > 0 {
+			dec["updatedPermissions"] = e.Suggestions
+		}
+		reply = permissionReply(dec)
+	case "permission/deny":
+		reason, _ := a.Context["reason"].(string)
+		if strings.TrimSpace(reason) == "" {
+			reason = "Denied from the stackctl inbox."
+		}
+		reply = permissionReply(map[string]any{"behavior": "deny", "message": reason})
+	case "question/answer":
+		sel, other := strList(a.Context["answers"]), strList(a.Context["other"])
+		answers := map[string]string{}
+		for i, q := range e.Questions {
+			var parts []string
+			if i < len(sel) && sel[i] != "" {
+				parts = append(parts, sel[i])
+			}
+			if i < len(other) && strings.TrimSpace(other[i]) != "" {
+				parts = append(parts, strings.TrimSpace(other[i]))
+			}
+			if len(parts) == 0 {
+				fail(w, http.StatusBadRequest, "answer every question: "+q.Question)
+				return
+			}
+			answers[q.Question] = strings.Join(parts, ", ")
+		}
+		input := map[string]any{}
+		for k, v := range e.Input {
+			input[k] = v
+		}
+		input["answers"] = answers
+		if e.Hook == "PermissionRequest" {
+			reply = permissionReply(map[string]any{"behavior": "allow", "updatedInput": input})
+		} else {
+			reply = map[string]any{"hookSpecificOutput": map[string]any{
+				"hookEventName": "PreToolUse", "permissionDecision": "allow", "updatedInput": input}}
+		}
+	case "question/release":
+		reply = map[string]any{}
+	case "ask/answer":
+		via := "web"
+		if bearer(r, b.cfg.UIToken) {
+			via = "stackctl"
+		}
+		if err := b.answerQuestion(e.ID, a.Context["value"], via); err != nil {
+			fail(w, http.StatusBadRequest, capitalizeFirst(err.Error())+".")
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+		return
+	case "idle/reply", "interrupted/continue":
+		if e.Pane == "" {
+			fail(w, http.StatusConflict, "this session does not run in tmux")
+			return
+		}
+		if !b.store.RelayConnected(e.Agent) {
+			fail(w, http.StatusConflict, "no stack-inbox-relay is running in "+e.Agent+
+				", so the reply cannot be pasted. Rebuild the agent image (stackctl, Containers, u) or reply in the terminal")
+			return
+		}
+		prompt, _ := a.Context["prompt"].(string)
+		if e.Kind == "interrupted" {
+			b.store.Dismiss(stoppedKey(e.SessionID, e.Stopped))
+			b.store.Update(e.ID, func(it *Item) { it.Status, it.Error = "sending", "" })
+			b.store.Enqueue(&Delivery{ID: newID(), Kind: "reply", ItemID: e.ID, Agent: e.Agent, Pane: e.Pane, Proc: e.Proc,
+				Text: ContinueText(e.Stopped, prompt)})
+			writeJSON(w, http.StatusAccepted, map[string]any{"ok": true, "status": "sending"})
+			return
+		}
+		text := ComposeReply(e.OpenItems, mergeAnswers(len(e.OpenItems), a.Context["choice"], strList(a.Context["open"])), prompt)
+		if text == "" {
+			fail(w, http.StatusBadRequest, "nothing to send: answer an open point or write a prompt")
+			return
+		}
+		b.store.Dismiss(idleKey(e.SessionID, e.Message))
+		b.store.Update(e.ID, func(it *Item) { it.Status, it.Error = "sending", "" })
+		b.store.Enqueue(&Delivery{ID: newID(), Kind: "reply", ItemID: e.ID, Agent: e.Agent, Pane: e.Pane, Proc: e.Proc, Text: text})
+		writeJSON(w, http.StatusAccepted, map[string]any{"ok": true, "status": "sending"})
+		return
+	case "idle/dismiss", "interrupted/dismiss":
+		if e.Kind == "interrupted" {
+			b.store.Dismiss(stoppedKey(e.SessionID, e.Stopped))
+		} else {
+			b.store.Dismiss(idleKey(e.SessionID, e.Message))
+		}
+		b.store.Remove(e.ID)
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+		return
+	default:
+		fail(w, http.StatusBadRequest, fmt.Sprintf("unknown action %q for a %s item", a.Name, e.Kind))
+		return
+	}
+	select {
+	case e.reply <- reply:
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+	default:
+		fail(w, http.StatusGone, "this request was already answered")
+	}
+}
+
+// idleItem is the inbox item of a finished turn: its last message, the
+// "Still open:" points in it, and background shells that still run.
+func idleItem(base Item, msg string, background int) Item {
+	it := base
+	it.Kind = "idle"
+	it.Message = msg
+	it.OpenItems = OpenItems(msg)
+	for _, o := range it.OpenItems {
+		it.OpenPoints = append(it.OpenPoints, classifyOpenPoint(o))
+	}
+	it.Summary = firstLine(msg)
+	if background > 0 {
+		it.Background = min(background, 99)
+	}
+	if len(it.OpenItems) > 0 {
+		noun := "open points"
+		if len(it.OpenItems) == 1 {
+			noun = "open point"
+		}
+		it.Summary = fmt.Sprintf("%d %s: %s", len(it.OpenItems), noun, it.OpenItems[0])
+	}
+	return it
+}
+
+func permissionReply(decision map[string]any) map[string]any {
+	return map[string]any{"hookSpecificOutput": map[string]any{
+		"hookEventName": "PermissionRequest", "decision": decision}}
+}
+
+// ---- new sessions ---------------------------------------------------------------------
+
+const newSessionSurface = "new-session"
+
+func (b *Broker) handleNewSessionSurface(w http.ResponseWriter, r *http.Request) {
+	agents := b.store.Agents()
+	writeJSON(w, http.StatusOK, map[string]any{"agents": agents, "a2ui": NewSessionSurface(agents)})
+}
+
+func (b *Broker) handleStartSession(w http.ResponseWriter, r *http.Request, name string, ctx map[string]any) {
+	if n, err := actionName(name, "new_session"); err == nil && n == "start" {
+		name = "start_session"
+	}
+	if name != "start_session" {
+		fail(w, http.StatusBadRequest, "unknown action "+name)
+		return
+	}
+	agent := ""
+	if list := strList(ctx["agent"]); len(list) > 0 {
+		agent = list[0]
+	} else if s, ok := ctx["agent"].(string); ok {
+		agent = s
+	}
+	if !agentRe.MatchString(agent) {
+		fail(w, http.StatusBadRequest, "choose an agent")
+		return
+	}
+	if !b.store.RelayConnected(agent) {
+		fail(w, http.StatusConflict, "no stack-inbox-relay is running in "+agent+
+			", so no session can be started from here. Rebuild the agent image (stackctl, Containers, u)")
+		return
+	}
+	cwd, _ := ctx["folder"].(string)
+	prompt, _ := ctx["prompt"].(string)
+	d := &Delivery{ID: newID(), Kind: "start", Agent: agent, Cwd: strings.TrimSpace(cwd),
+		Text: strings.TrimSpace(prompt), result: make(chan DeliveryResult, 1)}
+	b.store.Enqueue(d)
+	log.Printf("%s: new session requested", agent)
+	select {
+	case res := <-d.result:
+		if !res.OK {
+			fail(w, http.StatusBadGateway, res.Error)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "agent": agent, "pane": res.Pane})
+	case <-time.After(40 * time.Second):
+		fail(w, http.StatusGatewayTimeout, "the relay in "+agent+" did not answer")
+	case <-r.Context().Done():
+	}
+}
+
+func capitalizeFirst(s string) string {
+	if s == "" {
+		return s
+	}
+	return strings.ToUpper(s[:1]) + s[1:]
+}
+
+// mergeAnswers puts a point's chosen option and its comment together:
+// "DNP3 only — keep the build files", or just one of them.
+func mergeAnswers(n int, choice any, comments []string) []string {
+	picks, _ := choice.([]any)
+	out := make([]string, n)
+	for i := range out {
+		var parts []string
+		if i < len(picks) {
+			if sel := strList(picks[i]); len(sel) > 0 && strings.TrimSpace(sel[0]) != "" {
+				parts = append(parts, strings.TrimSpace(sel[0]))
+			}
+		}
+		if i < len(comments) && strings.TrimSpace(comments[i]) != "" {
+			parts = append(parts, strings.TrimSpace(comments[i]))
+		}
+		out[i] = strings.Join(parts, " — ")
+	}
+	return out
+}

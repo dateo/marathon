@@ -18,12 +18,12 @@ x-agent-env: &agent-env
   GIT_CONFIG_GLOBAL: /etc/claude-shared/gitconfig
 
 x-agent-volumes:
-  go-sdk: &go-sdk "${HOST_GOROOT}:/opt/host-go:ro"
-  ssh: &ssh "${HOST_SSH_PATH}:/home/${USER_NAME:-developer}/.ssh:ro"
-  kube: &kube "${HOST_KUBE_PATH}:/home/${USER_NAME:-developer}/.kube:ro"
-  go-path: &go-path "${HOST_GOPATH}:/home/${USER_NAME:-developer}/go:ro"
-  go-cache: &go-cache "${HOST_GOCACHE}:/home/${USER_NAME:-developer}/.cache/go-build:rw"
-  git-config: &git-config "${HOST_GIT_CONFIG}:/etc/claude-shared/gitconfig:ro"
+  go-sdk: &go-sdk "${HOST_GOROOT:?Set HOST_GOROOT in .env (run ./scripts/setup.sh)}:/opt/host-go:ro"
+  ssh: &ssh "${HOST_SSH_PATH:?Set HOST_SSH_PATH in .env (run ./scripts/setup.sh)}:/home/${USER_NAME:-developer}/.ssh:ro"
+  kube: &kube "${HOST_KUBE_PATH:?Set HOST_KUBE_PATH in .env (run ./scripts/setup.sh)}:/home/${USER_NAME:-developer}/.kube:ro"
+  go-path: &go-path "${HOST_GOPATH:?Set HOST_GOPATH in .env (run ./scripts/setup.sh)}:/home/${USER_NAME:-developer}/go:ro"
+  go-cache: &go-cache "${HOST_GOCACHE:?Set HOST_GOCACHE in .env (run ./scripts/setup.sh)}:/home/${USER_NAME:-developer}/.cache/go-build:rw"
+  git-config: &git-config "${HOST_GIT_CONFIG:?Set HOST_GIT_CONFIG in .env (run ./scripts/setup.sh)}:/etc/claude-shared/gitconfig:ro"
   root-skill: &root-skill
     type: bind
     source: ${SHARED_REPOS_DIR}/team/documentation/CLAUDE.md
@@ -57,7 +57,7 @@ x-agent-volumes:
   # Overlays the cluster kubeconfig onto ~/.kube/config inside the kube mount.
   kube-config: &kube-config
     type: bind
-    source: ${HOST_KUBE_PATH}/cluster-kubeconfig
+    source: ${HOST_KUBE_PATH:?Set HOST_KUBE_PATH in .env (run ./scripts/setup.sh)}/cluster-kubeconfig
     target: /home/${USER_NAME:-developer}/.kube/config
     read_only: true
     bind:
@@ -94,6 +94,7 @@ x-agent: &agent
       HOST_UID: ${HOST_UID:-1000}
       HOST_GID: ${HOST_GID:-1000}
       CLAUDE_CODE_VERSION: ${CLAUDE_CODE_VERSION:-latest}
+      DOCKER_REGISTRY: ${DOCKER_REGISTRY:-docker.io}
   image: local/claude-tmux:latest
   init: true
   tty: true
@@ -104,6 +105,7 @@ x-agent: &agent
   shm_size: ${BROWSER_SHM_SIZE:-1gb}
   networks: [mcp-net]
   depends_on:
+    - session-broker
     - gitlab-mcp
     - sentry-mcp
     - sonarqube-mcp
@@ -192,6 +194,8 @@ services:
     build:
       context: .
       dockerfile: mcp-bridge/Dockerfile
+      args:
+        DOCKER_REGISTRY: ${DOCKER_REGISTRY:-docker.io}
     image: local/claude-mcp-bridge:latest
     restart: unless-stopped
     init: true
@@ -215,6 +219,8 @@ services:
     build:
       context: .
       dockerfile: mcp-bridge/Dockerfile
+      args:
+        DOCKER_REGISTRY: ${DOCKER_REGISTRY:-docker.io}
     restart: unless-stopped
     init: true
     environment:
@@ -234,7 +240,7 @@ services:
     security_opt: [no-new-privileges:true]
 
   sonarqube-mcp:
-    image: mcp/sonarqube:latest
+    image: ${DOCKER_REGISTRY:-docker.io}/mcp/sonarqube:latest
     restart: unless-stopped
     init: true
     environment:
@@ -269,6 +275,8 @@ services:
     build:
       context: .
       dockerfile: chrome-devtools/Dockerfile
+      args:
+        DOCKER_REGISTRY: ${DOCKER_REGISTRY:-docker.io}
     image: local/chrome-devtools-mcp:latest
     restart: unless-stopped
     init: true
@@ -308,6 +316,35 @@ services:
         target: /home/developer/src/repos
         bind:
           create_host_path: false
+    networks: [mcp-net]
+    security_opt: [no-new-privileges:true]
+
+  # Session inbox: collects permission prompts, questions and idle sessions from
+  # the agents' hooks and serves them (A2UI surfaces + action API) to stackctl
+  # and, later, the web. The hook port 8790 stays on mcp-net; only the UI port is
+  # published, on the interface chosen in stackctl (BROKER_BIND, default loopback).
+  session-broker:
+    build:
+      context: .
+      dockerfile: broker/Dockerfile
+      args:
+        DOCKER_REGISTRY: ${DOCKER_REGISTRY:-docker.io}
+    image: local/session-broker:latest
+    restart: unless-stopped
+    init: true
+    environment:
+      BROKER_HOOK_TOKEN: ${MCP_GATEWAY_KEY:?Set MCP_GATEWAY_KEY}
+      BROKER_UI_TOKEN: ${BROKER_TOKEN:-}
+      BROKER_QUESTION_WAIT: ${BROKER_QUESTION_WAIT:-300}
+      # Who may use the web inbox besides this machine (IPs and CIDR networks).
+      BROKER_ALLOW: ${BROKER_ALLOW:-}
+      BROKER_BIND: ${BROKER_BIND:-127.0.0.1}
+    ports:
+      - "${BROKER_BIND:-127.0.0.1}:${BROKER_PORT:-8791}:8791"
+    healthcheck:
+      test: ["CMD", "/session-broker", "-health"]
+      interval: 30s
+      timeout: 5s
     networks: [mcp-net]
     security_opt: [no-new-privileges:true]
 

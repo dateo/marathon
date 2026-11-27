@@ -1,9 +1,9 @@
 SHELL := /bin/bash
-.PHONY: setup build up down ps check agents skills agent-1 agent-2 agent-3 agent-4 agent-5 logs
+.PHONY: setup build up down ps check agents skills agent-1 agent-2 agent-3 agent-4 agent-5 logs tui tui-build web test serve-install
 setup:
 	./scripts/setup.sh
 build:
-	docker compose build
+	source scripts/common.sh && export_claude_version && docker compose build
 up:
 	./scripts/up.sh
 ps:
@@ -21,3 +21,20 @@ logs:
 down:
 	@echo 'Removing ALL instance profiles, preserving named Claude home volumes'
 	docker compose --profile instances-5 down --remove-orphans
+tui-build:
+	cd tui && go build -o ../bin/stackctl .
+tui: tui-build
+	./bin/stackctl
+# Host worker for the web UI's Containers page (stackctl serve) as a systemd user service.
+serve-install: tui-build
+	mkdir -p $(HOME)/.config/systemd/user
+	sed "s|@ROOT@|$(CURDIR)|g" scripts/stackctl-serve.service > $(HOME)/.config/systemd/user/stackctl-serve.service
+	systemctl --user daemon-reload
+	@echo "Installed. Start it with: systemctl --user enable --now stackctl-serve"
+web:
+	cd broker/webui && npm ci --no-audit --no-fund && npm run build
+# Tests: broker (incl. A2UI v1.0 schema checks), stackctl, web renderer.
+test:
+	cd broker && go test ./...
+	cd tui && go test ./...
+	cd broker/webui && npm test

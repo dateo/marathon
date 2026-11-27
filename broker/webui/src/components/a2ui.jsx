@@ -1,0 +1,131 @@
+import { useMemo, useReducer, useRef } from "react";
+import { Button } from "@/components/ui/button";
+import { Field, Input, Textarea } from "@/components/ui/input";
+import { RadioGroup, RadioItem, CheckItem } from "@/components/ui/choice";
+import { Markdown } from "@/components/markdown";
+
+// Renders an A2UI v1.0 createSurface (Basic Catalog subset the broker emits:
+// Card, Column, Row, Text, TextField, ChoicePicker, Button). Rows of only
+// Buttons become the inspector footer. All text is rendered as text.
+
+const unescape = (p) => p.replace(/~1/g, "/").replace(/~0/g, "~");
+function get(obj, path) {
+  let cur = obj;
+  for (const part of path.split("/").slice(1)) { if (cur == null) return undefined; cur = cur[unescape(part)]; }
+  return cur;
+}
+function set(obj, path, value) {
+  const parts = path.split("/").slice(1).map(unescape);
+  let cur = obj;
+  parts.slice(0, -1).forEach((p, i) => { if (cur[p] == null) cur[p] = /^\d+$/.test(parts[i + 1]) ? [] : {}; cur = cur[p]; });
+  cur[parts[parts.length - 1]] = value;
+}
+// A data binding is {"@path": "/a/b"} (A2UI v1.0 DataBinding), nothing else.
+const isBound = (v) => v && typeof v === "object" && !Array.isArray(v) && "@path" in v;
+const pathOf = (v) => v["@path"];
+export function resolve(value, model) {
+  if (isBound(value)) return get(model, pathOf(value));
+  if (value && typeof value === "object" && !Array.isArray(value))
+    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, resolve(v, model)]));
+  return value;
+}
+
+// Text components are Markdown (markdown.jsx); re-exported for the chat.
+export { Markdown };
+
+// children({ body, buttons }) places the surface: body in the inspector,
+// buttons (with their resolved context) in its footer.
+export function Surface({ id, messages, children }) {
+  const create = (messages || []).map((m) => m.createSurface).find(Boolean);
+  const model = useRef(null);
+  if (model.current === null || model.current.__id !== id) {
+    model.current = structuredClone(create?.dataModel || {});
+    Object.defineProperty(model.current, "__id", { value: id });
+  }
+  const [, redraw] = useReducer((x) => x + 1, 0);
+  const comps = useMemo(() => new Map((create?.components || []).map((c) => [c.id, c])), [create]);
+  if (!create) return null;
+  const foot = [];
+
+  const node = (cid) => {
+    const c = comps.get(cid);
+    if (!c) return null;
+    switch (c.component) {
+      case "Card": return node(c.child);
+      case "Column": return <div key={cid} className="flex flex-col gap-4">{(c.children || []).map(node)}</div>;
+      case "Row": {
+        const kids = (c.children || []).map((k) => comps.get(k));
+        if (kids.length && kids.every((k) => k?.component === "Button")) { foot.push(...kids); return null; }
+        return <div key={cid} className="flex flex-wrap items-center gap-2">{(c.children || []).map(node)}</div>;
+      }
+      case "Text": return <Markdown key={cid} text={c.text} caption={c.variant === "caption"} />;
+      case "TextField": {
+        const fid = `f-${id}-${cid}`;
+        const path = isBound(c.value) ? pathOf(c.value) : null;
+        const placeholder = c.placeholder == null ? undefined : String(resolve(c.placeholder, model.current) ?? "");
+        const props = { id: fid, name: cid, placeholder, defaultValue: (path && get(model.current, path)) || "",
+          onChange: (e) => path && set(model.current, path, e.target.value) };
+        const input = c.variant === "longText" ? <Textarea {...props} />
+          : c.variant === "number" ? <Input {...props} type="text" inputMode="decimal" />
+          : <Input {...props} type={c.variant === "obscured" ? "password" : "text"} />;
+        return <Field key={cid} label={c.label} htmlFor={fid}>{input}</Field>;
+      }
+      case "ChoicePicker": {
+        const path = isBound(c.value) ? pathOf(c.value) : null;
+        const current = (path && get(model.current, path)) || [];
+        const store = (v) => { if (path) { set(model.current, path, v); redraw(); } };
+        if (c.displayStyle === "chips") {
+          // Options as chips (Basic Catalog displayStyle "chips"): one tap answers.
+          const multi = c.variant === "multipleSelection";
+          return (
+            <div key={cid} role={multi ? "group" : "radiogroup"} aria-label={c.label} className="flex flex-wrap gap-2">
+              {(c.options || []).map((o) => {
+                const on = current.includes(o.value);
+                return (
+                  <button key={o.value} type="button" role={multi ? "checkbox" : "radio"} aria-checked={on}
+                    onClick={() => store(multi ? (on ? current.filter((v) => v !== o.value) : [...current, o.value]) : (on ? [] : [o.value]))}
+                    className={`min-h-9 rounded-md border px-3 py-1.5 text-left text-table transition-colors duration-150 pointer-coarse:min-h-11 ${on ? "border-brand bg-brand-soft font-medium text-brand" : "border-line-strong bg-surface text-fg hover:bg-hover"}`}>
+                    {o.label}
+                  </button>
+                );
+              })}
+            </div>
+          );
+        }
+        return (
+          <fieldset key={cid} className="m-0 flex min-w-0 flex-col gap-1.5 border-0 p-0">
+            <legend className="mb-1.5 p-0 text-label">{c.label}</legend>
+            {c.variant === "multipleSelection"
+              ? (c.options || []).map((o, n) => (
+                <CheckItem key={o.value} id={`${id}-${cid}-${n}`} label={o.label} checked={current.includes(o.value)}
+                  onCheckedChange={(on) => store(on ? [...current, o.value] : current.filter((v) => v !== o.value))} />))
+              : <RadioGroup value={current[0] || ""} onValueChange={(v) => store([v])} aria-label={c.label}>
+                  {(c.options || []).map((o, n) => <RadioItem key={o.value} id={`${id}-${cid}-${n}`} value={o.value} label={o.label} />)}
+                </RadioGroup>}
+          </fieldset>
+        );
+      }
+      default: return null;
+    }
+  };
+
+  const body = node("root");
+  // Primary action first, as the inspector footer lays it out.
+  const buttons = foot.sort((a, b) => (b.variant === "primary") - (a.variant === "primary"));
+  const label = (b) => comps.get(b.child)?.text ?? b.id;
+  return children({
+    body: <div className="flex flex-col gap-4">{body}</div>,
+    buttons: buttons.map((b) => ({
+      id: b.id, label: label(b), primary: b.variant === "primary", borderless: b.variant === "borderless", event: b.action?.event,
+      context: () => resolve(b.action?.event?.context || {}, model.current),
+    })),
+  });
+}
+
+export function FootButtons({ buttons, busy, onAct }) {
+  return buttons.map((b) => (
+    <Button key={b.id} variant={b.primary ? "primary" : b.borderless ? "ghost" : "default"} disabled={!!busy} onClick={() => onAct(b)}>
+      {busy === b.id ? "Sending…" : b.label}
+    </Button>
+  ));
+}

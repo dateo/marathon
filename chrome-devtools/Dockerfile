@@ -1,4 +1,7 @@
-FROM node:22-bookworm-slim
+# Docker Hub images come through DOCKER_REGISTRY (a pull-through cache, default
+# docker.io; docker.io for Docker Hub itself) to avoid its rate limit.
+ARG DOCKER_REGISTRY=docker.io
+FROM ${DOCKER_REGISTRY}/node:22-bookworm-slim
 RUN apt-get update && apt-get install -y --no-install-recommends \
       chromium ca-certificates fonts-liberation fonts-noto-color-emoji && \
     rm -rf /var/lib/apt/lists/*

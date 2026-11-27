@@ -8,28 +8,62 @@ from pathlib import Path
 import os
 import re
 import secrets
+import shutil
+import subprocess
+
+home = Path.home()
+
+def go_env(name, fallback):
+    go = shutil.which('go')
+    if go:
+        try:
+            value = subprocess.run([go, 'env', name], capture_output=True, text=True, check=True).stdout.strip()
+            if value:
+                return value
+        except (OSError, subprocess.CalledProcessError):
+            pass
+    return str(fallback)
+
+# Host paths bind-mounted into the agent containers (see x-agent-volumes in compose.yaml).
+host_paths = {
+    'HOST_GOROOT': go_env('GOROOT', '/usr/local/go'),
+    'HOST_GOPATH': go_env('GOPATH', home / 'go'),
+    'HOST_GOCACHE': go_env('GOCACHE', home / '.cache/go-build'),
+    'HOST_SSH_PATH': str(home / '.ssh'),
+    'HOST_KUBE_PATH': str(home / '.kube'),
+    'HOST_GIT_CONFIG': str(home / '.gitconfig'),
+}
 
 p = Path('.env')
 created = not p.exists()
 if created:
     data = Path('.env.example').read_text()
-    data = data.replace('CHANGE_ME_TO_A_RANDOM_64_HEX_STRING', secrets.token_hex(32))
+    data = re.sub('CHANGE_ME_TO_A_RANDOM_64_HEX_STRING', lambda _m: secrets.token_hex(32), data)
     data = data.replace('${HOME}/src/gitlab.company.org', str(Path.home() / 'src/gitlab.company.org'))
     data = re.sub(r'(?m)^HOST_UID=1000$', 'HOST_UID=' + str(os.getuid()), data)
     data = re.sub(r'(?m)^HOST_GID=1000$', 'HOST_GID=' + str(os.getgid()), data)
+    for key, value in host_paths.items():
+        data = re.sub(rf'(?m)^{key}=.*$', lambda _m, k=key, v=value: f'{k}={v}', data)
     print('Created .env, populated host paths/UID/GID and a random MCP gateway key.')
 else:
     data = p.read_text()
     # Existing installations keep their values. Only introduce the new knobs.
     defaults = {
       'COMPOSE_PROFILES': 'instances-2',
+      'DOCKER_REGISTRY': 'docker.io',
       'SHARED_REPOS_DIR': str(Path.home() / 'src/gitlab.company.org'),
       'CLAUDE_CODE_VERSION': 'latest',
       'MEGALINTER_CLIENT_TIMEOUT': '1300',
       'BROWSER_SHM_SIZE': '1gb',
       'SHARED_SKILLS_DIR': './skills',
       'AGENT_DISPLAY_MODE': 'email',
+      'BROKER_TOKEN': secrets.token_hex(32),
+      'BROKER_BIND': '127.0.0.1',
+      'BROKER_PORT': '8791',
+      'BROKER_ALLOW': '',
+      'BROKER_QUESTION_WAIT': '300',
       **{f'AGENT_{i}_LABEL': f'claude-{i}' for i in range(1, 6)},
+      **host_paths,
     }
     keys = set(re.findall(r'(?m)^([A-Za-z_][A-Za-z0-9_]*)=', data))
     added = [f'{key}={value}' for key, value in defaults.items() if key not in keys]
@@ -42,3 +76,12 @@ p.write_text(data)
 p.chmod(0o600)
 PYSETUP
 printf 'Set real service credentials in .env and verify SHARED_REPOS_DIR exists before starting.\n'
+
+# Warn about bind-mount sources that do not exist on this host.
+for var in SHARED_REPOS_DIR HOST_GOROOT HOST_GOPATH HOST_GOCACHE HOST_SSH_PATH HOST_KUBE_PATH HOST_GIT_CONFIG; do
+  path="$(grep -E "^${var}=" .env | tail -n1 | cut -d= -f2- | sed -e 's/^["'\'']//' -e 's/["'\'']$//')"
+  path="${path//\$\{HOME\}/$HOME}"
+  if [ -z "$path" ] || [ ! -e "$path" ]; then
+    printf 'WARNING: %s=%s does not exist on this host.\n' "$var" "${path:-<unset>}" >&2
+  fi
+done

@@ -1,0 +1,16 @@
+---
+okf_version: "0.2"
+---
+
+# claude-compose-stack documentation
+
+Documentation of the Claude Code Docker Compose stack: one to five Claude Code agents with
+shared repositories and MCP services, a session inbox for phone and terminal, and the
+stackctl host tool. Start with [Set up the stack](how-to/get-started.md) or the
+[architecture overview](architecture/overview.md).
+
+* [How-to guides](how-to/) - Tasks for running and using the stack, start to finish.
+* [Architecture](architecture/) - How the stack is built: services, data flows, state and security.
+* [Developer guide](developer/) - Building, testing and changing the stack's own code.
+* [Glossary](glossary.md) - The terms used across the stack's documentation and interfaces, from agent and session to open point, relay and host worker.
+* [Change log](log.md) - What changed in this documentation, newest first.

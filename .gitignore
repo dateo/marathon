@@ -7,3 +7,6 @@ certs/*
 !certs/.gitkeep
 .remember/
 megalinter-reports/
+bin/
+.playwright-mcp/
+broker/webui/node_modules/

@@ -1,0 +1,142 @@
+import { useEffect, useRef, useState } from "react";
+import { ChevronLeft, Keyboard, LoaderCircle, Unplug } from "lucide-react";
+import { Terminal } from "@xterm/xterm";
+import { FitAddon } from "@xterm/addon-fit";
+import "@xterm/xterm/css/xterm.css";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { AgentChip } from "@/components/common";
+
+// An agent's tmux in the browser: the host worker attaches it in a pty (like
+// stackctl's embedded terminal) and the broker connects it here over a
+// WebSocket. Detaching ends only this view; tmux and Claude keep running.
+// Route: #/terminal/<agent>?pane=%3 (the pane of a session) or without pane.
+
+// What phone keyboards lack: Esc, Tab, Ctrl, arrows, the tmux prefix.
+const KEYS = [
+  ["Esc", "\x1b"], ["Tab", "\t"], ["Ctrl", null], ["^C", "\x03"], ["^B", "\x02"],
+  ["←", "\x1b[D"], ["↑", "\x1b[A"], ["↓", "\x1b[B"], ["→", "\x1b[C"], ["PgUp", "\x1b[5~"], ["PgDn", "\x1b[6~"],
+];
+
+const LEGEND = [
+  ["Leave", [["Detach", "back to the page; tmux keeps running"], ["^b d", "detach (same)"]]],
+  ["Windows", [["^b C", "new Claude window"], ["^b c", "new shell window"], ["^b n / p", "next / previous"], ["^b 0…9 / w", "go to / pick"]]],
+  ["Panes", [["^b % / \"", "split │ / ─"], ["^b ←↑→↓", "move to pane"], ["^b z / x", "zoom / close"]]],
+  ["Scroll", [["^b [", "scroll (q ends)"], ["PgUp / PgDn", "in scroll mode"]]],
+  ["Claude Code", [["Esc", "interrupt Claude"], ["Esc Esc", "rewind / edit"], ["/", "slash commands"], ["Shift+Tab", "permission mode"]]],
+];
+
+const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+
+export function TerminalPage({ agent, pane, back, standalone }) {
+  const box = useRef(null);
+  const term = useRef(null);
+  const ws = useRef(null);
+  const [state, setState] = useState("connecting"); // connecting | open | closed
+  const [reason, setReason] = useState("");
+  const [ctrl, setCtrl] = useState(false);
+  const [legend, setLegend] = useState(false);
+  const ctrlRef = useRef(false);
+  ctrlRef.current = ctrl;
+
+  useEffect(() => {
+    const t = new Terminal({
+      fontFamily: '"IBM Plex Mono", ui-monospace, monospace', fontSize: 13, cursorBlink: true, scrollback: 5000,
+      allowProposedApi: false, macOptionIsMeta: true,
+      theme: { background: css("--nav-bg") || "#0f1724", foreground: "#e6eaf0", cursor: css("--brand") || "#5c95f2", selectionBackground: "#2a3a5c" },
+    });
+    const fit = new FitAddon();
+    t.loadAddon(fit);
+    t.open(box.current);
+    fit.fit();
+    term.current = t;
+
+    const enc = new TextEncoder();
+    const url = `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/api/term?agent=${encodeURIComponent(agent)}` +
+      `${pane ? `&pane=${encodeURIComponent(pane)}` : ""}&cols=${t.cols}&rows=${t.rows}`;
+    const sock = new WebSocket(url);
+    sock.binaryType = "arraybuffer";
+    ws.current = sock;
+    const send = (s) => { if (sock.readyState === WebSocket.OPEN) sock.send(enc.encode(s)); };
+    sock.onopen = () => { setState("open"); t.focus(); };
+    sock.onmessage = (e) => { if (e.data instanceof ArrayBuffer) t.write(new Uint8Array(e.data)); };
+    sock.onclose = (e) => {
+      setState("closed");
+      setReason(e.reason || (e.code === 1006 ? "The connection to the broker was lost." : "The terminal ended."));
+    };
+    const onData = t.onData((d) => {
+      if (ctrlRef.current && d.length === 1) { // sticky Ctrl from the key bar
+        const c = d.toUpperCase().charCodeAt(0);
+        if (c >= 64 && c <= 95) d = String.fromCharCode(c - 64);
+        setCtrl(false);
+      }
+      send(d);
+    });
+    const onResize = t.onResize(({ cols, rows }) => {
+      if (sock.readyState === WebSocket.OPEN) sock.send(JSON.stringify({ type: "resize", cols, rows }));
+    });
+    const ro = new ResizeObserver(() => { try { fit.fit(); } catch { /* not visible */ } });
+    ro.observe(box.current);
+    term.sendKey = send;
+    return () => { ro.disconnect(); onData.dispose(); onResize.dispose(); sock.close(1000, "detached"); t.dispose(); };
+  }, [agent, pane]);
+
+  const key = (seq) => {
+    if (seq === null) { setCtrl((c) => !c); term.current?.focus(); return; }
+    term.current?.sendKey?.(seq);
+    term.current?.focus();
+  };
+  const detach = () => { ws.current?.close(1000, "detached"); location.href = back; };
+
+  return (
+    <main id="main" className={`flex ${standalone ? "h-dvh" : "h-[calc(100dvh-52px)]"} flex-col bg-nav`}>
+      <header className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-white/10 px-3 py-2 text-nav-fg sm:px-4">
+        <a href={back} className="flex items-center gap-0.5 text-label text-nav-fg no-underline hover:text-nav-active"><ChevronLeft className="size-4" aria-hidden />Back</a>
+        <span className="rounded-sm bg-surface px-1.5 py-0.5"><AgentChip agent={agent} /></span>
+        <span className="text-data text-nav-fg" translate="no">tmux{pane ? ` ${pane}` : ""}</span>
+        {state === "connecting" && <Badge tone="info"><LoaderCircle className="animate-spin" aria-hidden />Connecting</Badge>}
+        {state === "open" && <Badge tone="success">Connected</Badge>}
+        {state === "closed" && <Badge tone="neutral">Ended</Badge>}
+        <span className="flex-1" />
+        <Button variant="ghost" size="sm" className="text-nav-fg hover:bg-nav-hover hover:text-nav-active" aria-pressed={legend} onClick={() => setLegend((l) => !l)}>
+          <Keyboard />Shortcuts
+        </Button>
+        <Button size="sm" onClick={detach}><Unplug />Detach</Button>
+      </header>
+
+      {state === "closed" && (
+        <p role="alert" className="m-0 border-b border-white/10 bg-danger-soft px-4 py-2 text-table text-fg">
+          {reason} tmux and its sessions keep running. <a href={back} className="text-brand">Back</a> or reload to attach again.
+        </p>
+      )}
+
+      <div className="flex min-h-0 flex-1">
+        <div ref={box} className="min-w-0 flex-1 p-1.5" aria-label={`Terminal of ${agent}`} />
+        {legend && (
+          <aside className="w-64 shrink-0 overflow-y-auto border-l border-white/10 p-3 text-caption text-nav-fg max-sm:hidden" aria-label="tmux shortcuts">
+            <p className="m-0 mb-2 text-label text-nav-active">tmux shortcuts</p>
+            <p className="m-0 mb-3 text-nav-fg/70">^b = Ctrl-b, then the key</p>
+            {LEGEND.map(([title, rows]) => (
+              <section key={title} className="mb-3">
+                <h3 className="m-0 mb-1 text-label text-nav-active">{title}</h3>
+                <dl className="m-0 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5">
+                  {rows.map(([k, v]) => [<dt key={`k${k}`} className="font-mono text-nav-active">{k}</dt>, <dd key={`v${k}`} className="m-0">{v}</dd>])}
+                </dl>
+              </section>
+            ))}
+          </aside>
+        )}
+      </div>
+
+      <nav aria-label="Keys" className="flex gap-1 overflow-x-auto border-t border-white/10 px-2 pt-1.5 pb-safe [scrollbar-width:none]">
+        {KEYS.map(([label, seq]) => (
+          <button key={label} type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => key(seq)}
+            aria-pressed={seq === null ? ctrl : undefined}
+            className={`h-9 min-w-11 shrink-0 rounded-md border px-2 font-mono text-[12.5px] ${seq === null && ctrl ? "border-brand bg-brand text-brand-ink" : "border-white/15 bg-white/5 text-nav-active hover:bg-white/10"}`}>
+            {label}
+          </button>
+        ))}
+      </nav>
+    </main>
+  );
+}

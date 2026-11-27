@@ -33,7 +33,7 @@ class IdentityTests(unittest.TestCase):
                 self.assertEqual(data['label'], expected)
                 self.assertNotIn('do-not-expose', str(data))
 
-    def test_agent_color_is_stable_and_readable_on_white_text(self):
+    def test_agent_color_is_stable_and_readable_with_its_foreground(self):
         def luminance(hex_color):
             def channel(value):
                 value /= 255
@@ -43,9 +43,13 @@ class IdentityTests(unittest.TestCase):
 
         colors = [identity_module.color(f'agent-{i}') for i in range(1, 6)]
         self.assertEqual(len(set(colors)), 5)
+        # The design system's chart-1 ... chart-5, as in stackctl and the web inbox.
+        self.assertEqual(colors, ['#5C95F2', '#3CC7B4', '#F0A536', '#E27AB8', '#8FA0F0'])
+        fg = luminance(identity_module.AGENT_FOREGROUND)
         for color in colors:
             self.assertRegex(color, r'^#[0-9A-F]{6}$')
-            self.assertGreaterEqual(1.05 / (luminance(color) + 0.05), 7.0)
+            light, dark = max(luminance(color), fg), min(luminance(color), fg)
+            self.assertGreaterEqual((light + 0.05) / (dark + 0.05), 4.5)
         # Unknown ids still resolve, and the id survives into the metadata.
         self.assertIn(identity_module.color('claude'), colors)
         env = {'AGENT_ID': 'agent-3', 'AGENT_DISPLAY_MODE': 'manual'}
@@ -66,7 +70,7 @@ class IdentityTests(unittest.TestCase):
             env={**os.environ, 'AGENT_ID': 'agent-4', 'HOME': '/nonexistent'})
         self.assertEqual(out.returncode, 0, out.stderr)
         self.assertEqual(out.stdout.strip(),
-                         f'bg={identity_module.color("agent-4")},fg=#FFFFFF')
+                         f'bg={identity_module.color("agent-4")},fg=#0A1222')
 
     def test_malformed_metadata_is_safe(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -11,3 +11,4 @@ megalinter-reports/
 workspaces/
 node_modules/
 *.zip
+bin/

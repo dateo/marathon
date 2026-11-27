@@ -1,0 +1,16 @@
+# systemd user unit for the host worker of the web UI's Containers page.
+# Install with `make serve-install` (fills in the checkout path), then
+# `systemctl --user enable --now stackctl-serve`. To keep it running without a
+# login session: `loginctl enable-linger $USER`.
+[Unit]
+Description=stackctl host worker (Containers page of the claude stack web UI)
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+ExecStart=@ROOT@/bin/stackctl -C @ROOT@ serve
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target

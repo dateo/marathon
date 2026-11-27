@@ -1,0 +1,67 @@
+---
+type: Reference
+title: "Conventions"
+description: "The rules the stack's code and docs follow: dependencies and registries, security boundaries, A2UI usage, UI design and accessibility, compatibility with running agents, and the documentation format."
+tags: [developer, conventions, security, design, docs]
+status: stable
+timestamp: "2026-11-27T18:00:00Z"
+generated: {by: claude-code/opus-5-5, at: "2026-11-27T18:00:00Z"}
+---
+
+# Conventions
+
+# How are dependencies chosen and pinned?
+
+- Pin exact versions (`react@19.3.1`, not `^19`), in `package.json`, `go.mod` and Dockerfile
+  `ARG`s, and choose releases that are at least two weeks old.
+- Verify downloaded binaries against the published checksums, as the agent Dockerfile does for
+  helm and golangci-lint.
+- Docker Hub images are pulled through `DOCKER_REGISTRY` (`docker.io`); images from
+  ghcr.io, mcr.microsoft.com and gcr.io come from those registries.
+
+# Which security rules must every change keep?
+
+- No container gets the Docker socket. Docker work goes through the host worker and its fixed
+  list of operations.
+- Only the broker's UI listener is published, loopback by default. New endpoints go behind the
+  access list and `authUI` (or `bearerOnly` for host worker endpoints).
+- Browser-facing writes need JSON and a same-origin `Origin`. Keep the strict Content Security
+  Policy: no inline scripts or styles; only `/terminal.html` may use inline styles (xterm.js).
+- Secrets never go into logs, test fixtures or chat transcripts. Tests use test tokens such as
+  `hooktest` and `uitest-0123456789abcdef`.
+- The relay types into a tmux pane only after checking that the item's Claude process still owns
+  it.
+
+# How do we stay compatible with running agents?
+
+Agent changes need a rebuild that ends tmux sessions, so the broker must keep working with
+older relays and hooks. New delivery kinds are announced in the relay's `features` and only used
+when announced. New fields in reports and payloads are optional on both sides.
+
+# How is A2UI used?
+
+- A2UI v1.0, Basic Catalog components only: Card, Column, Row, Text, TextField, ChoicePicker,
+  Button. Bindings are `{"@path": "/…"}`.
+- Action names are qualified by the item kind (`idle.reply`), and the broker checks the kind.
+- Every surface variant has a sample in `broker/a2ui_test.go`, validated against the vendored
+  schemas.
+
+# Which UI rules apply?
+
+- Both UIs follow the dateo Design System, see [UI design](ui-design.md): its tokens, wording
+  and components. The stack has no logo; its name is set in plain type, "claude stack".
+- Phone first: inputs use 16-pixel text on touch screens (no zoom), touch targets at least 40 to
+  44 pixels, no sideways page scroll; wide content such as tables scrolls inside its box.
+- Plain words in the interface: say what happens and what to do next, in full sentences.
+
+# How are the docs written?
+
+- English, plain words, question-shaped headings with the answer first; every section stands
+  on its own.
+- The `docs/` folder is an [OKF](https://github.com/GoogleCloudPlatform/knowledge-catalog/blob/main/okf/SPEC.md)
+  bundle: every page has YAML frontmatter with `type`, `title`, `description`, `tags`, `status`,
+  `timestamp` and `generated`; code-derived pages list `sources` and end with `# Citations`.
+  `index.md` files list the pages (only the root one has frontmatter); `log.md` records changes
+  under `## YYYY-MM-DD` headings, newest first.
+- Diagrams are Mermaid code blocks.
+- `README.md` stays plain Markdown without frontmatter and links into `docs/`.
