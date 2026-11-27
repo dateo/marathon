@@ -1,0 +1,15 @@
+{
+  "mcpServers": {
+    "playwright": {
+      "type": "http",
+      "url": "http://playwright-mcp:8931/mcp"
+    },
+    "chrome-devtools": {
+      "type": "http",
+      "url": "http://chrome-devtools-mcp:8000/mcp",
+      "headers": {
+        "Authorization": "Bearer ${MCP_GATEWAY_KEY}"
+      }
+    }
+  }
+}

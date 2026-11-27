@@ -1,0 +1,9 @@
+# Never commit secrets or personal credentials.
+.env
+*.log
+__pycache__/
+*.pyc
+certs/*
+!certs/.gitkeep
+.remember/
+megalinter-reports/

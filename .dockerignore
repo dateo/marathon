@@ -1,0 +1,13 @@
+# Protect local secrets and keep build context small.
+.env
+.env.*
+.git/
+.gitignore
+certs/
+*.log
+__pycache__/
+*.pyc
+megalinter-reports/
+workspaces/
+node_modules/
+*.zip
