@@ -8,15 +8,18 @@ vi.mock("@/lib/api", () => ({
   SignedOut: class extends Error {},
   api: vi.fn(async (path, body) => {
     calls.push({ path, body });
-    if (path === "/api/new-session") {
+    if (path.startsWith("/api/new-session")) {
       return { agents: ["claude-1"], a2ui: [{
         version: "1.0",
         createSurface: { surfaceId: "new-session", catalogId: "https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json",
           dataModel: { agent: ["claude-1"] }, components: [
             { id: "start_label", component: "Text", text: "Start" },
-            { id: "start", component: "Button", child: "start_label", action: { event: { name: "start", context: { agent: { path: "/agent" } } } } },
+            { id: "start", component: "Button", child: "start_label", action: { event: { name: "start", context: { agent: { "@path": "/agent" } } } } },
+            { id: "agent", component: "ChoicePicker", label: "Agent", variant: "mutuallyExclusive",
+              options: [{ label: "claude-1", value: "claude-1" }, { label: "claude-2", value: "claude-2" }], value: { "@path": "/agent" } },
             { id: "buttons", component: "Row", children: ["start"] },
-            { id: "root", component: "Card", child: "buttons" },
+            { id: "col", component: "Column", children: ["agent", "buttons"] },
+            { id: "root", component: "Card", child: "col" },
           ] },
       }] };
     }
@@ -40,5 +43,12 @@ describe("NewSessionPanel", () => {
     expect(sent.body.action.surfaceId).toBe("new-session");
     expect(sent.body.action.name).toBe("start");
     expect(screen.queryByText(/Could not start the session/)).toBeNull();
+  });
+  it("asks for the form of its agent and reloads it when the agent changes", async () => {
+    render(<NewSessionPanel agent="claude-1" onClose={() => {}} onSignedOut={() => {}} />);
+    await screen.findByRole("button", { name: "Start" });
+    expect(calls.map((c) => c.path)).toContain("/api/new-session?agent=claude-1");
+    fireEvent.click(screen.getByRole("radio", { name: "claude-2" }));
+    await waitFor(() => expect(calls.map((c) => c.path)).toContain("/api/new-session?agent=claude-2"));
   });
 });

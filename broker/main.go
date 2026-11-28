@@ -756,7 +756,17 @@ const newSessionSurface = "new-session"
 
 func (b *Broker) handleNewSessionSurface(w http.ResponseWriter, r *http.Request) {
 	agents := b.store.Agents()
-	writeJSON(w, http.StatusOK, map[string]any{"agents": agents, "a2ui": NewSessionSurface(agents, b.pastSessions(agents, 10))})
+	// The form starts on one agent (?agent=, else the first): only its earlier
+	// sessions can be continued there.
+	chosen := r.URL.Query().Get("agent")
+	if !slices.Contains(agents, chosen) && len(agents) > 0 {
+		chosen = agents[0]
+	}
+	var past []pastSession
+	if chosen != "" {
+		past = b.pastSessions([]string{chosen}, 10)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"agents": agents, "agent": chosen, "a2ui": NewSessionSurface(agents, past, chosen)})
 }
 
 // pastSessions are the n most recent finished sessions of the given agents, as

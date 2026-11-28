@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
@@ -487,12 +488,14 @@ func TestResumeFromNewSession(t *testing.T) {
 		{"agent": "claude-2", "id": "11111111-cc31-43cc-969b-72055bac7d71", "title": "running", "live": map[string]any{"pid": 7}},
 		{"agent": "claude-2", "id": "", "title": "no id yet"},
 		{"agent": "claude-1", "id": "22222222-cc31-43cc-969b-72055bac7d71", "title": "agent without relay"},
+		{"agent": "claude-2", "id": "33333333-cc31-43cc-969b-72055bac7d71", "title": "claude-2's own", "lastActivity": now - 60},
 	}})
 	h.b.host.mu.Lock()
 	h.b.host.sessions = report
 	h.b.host.mu.Unlock()
 
-	req, _ := http.NewRequest(http.MethodGet, h.ui.URL+"/api/new-session", nil)
+	// Only the sessions of the agent the form starts on (here claude-3).
+	req, _ := http.NewRequest(http.MethodGet, h.ui.URL+"/api/new-session?agent=claude-3", nil)
 	req.Header.Set("Authorization", "Bearer ui")
 	resp, _ := http.DefaultClient.Do(req)
 	var surf struct {
@@ -520,6 +523,33 @@ func TestResumeFromNewSession(t *testing.T) {
 		!strings.Contains(labels[1], "Design spec freeze") || !strings.Contains(labels[1], "plugin") ||
 		!strings.Contains(labels[2], "Fix the login") {
 		t.Fatalf("resume options %v %v", values, labels)
+	}
+
+	// Without an agent, the form preselects the first agent and lists its sessions only.
+	req, _ = http.NewRequest(http.MethodGet, h.ui.URL+"/api/new-session", nil)
+	req.Header.Set("Authorization", "Bearer ui")
+	resp, _ = http.DefaultClient.Do(req)
+	var first struct {
+		A2UI []struct {
+			CreateSurface struct {
+				Components []map[string]any `json:"components"`
+				DataModel  map[string]any   `json:"dataModel"`
+			} `json:"createSurface"`
+		} `json:"a2ui"`
+	}
+	_ = json.NewDecoder(resp.Body).Decode(&first)
+	resp.Body.Close()
+	var firstValues []string
+	for _, c := range first.A2UI[0].CreateSurface.Components {
+		if c["id"] == "resume" {
+			for _, o := range c["options"].([]any) {
+				firstValues = append(firstValues, o.(map[string]any)["value"].(string))
+			}
+		}
+	}
+	if fmt.Sprint(first.A2UI[0].CreateSurface.DataModel["agent"]) != "[claude-2]" ||
+		strings.Join(firstValues, ",") != ",claude-2/33333333-cc31-43cc-969b-72055bac7d71" {
+		t.Fatalf("first agent: %v %v", first.A2UI[0].CreateSurface.DataModel["agent"], firstValues)
 	}
 
 	start := action(newSessionSurface, "start_session", map[string]any{

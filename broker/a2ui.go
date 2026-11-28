@@ -354,7 +354,7 @@ func ago(d time.Duration) string {
 
 // NewSessionSurface is the New session form; with past sessions it also
 // offers to continue one of them (claude --resume) instead.
-func NewSessionSurface(agents []string, past []pastSession) []map[string]any {
+func NewSessionSurface(agents []string, past []pastSession, chosen string) []map[string]any {
 	var c comps
 	children := []string{
 		c.add(text("about", "Starts Claude in a new window of the agent's tmux, with the agent's account. Answer it here like any other session.", true)),
@@ -368,7 +368,10 @@ func NewSessionSurface(agents []string, past []pastSession) []map[string]any {
 		for _, a := range agents {
 			opts = append(opts, map[string]any{"label": a, "value": a})
 		}
-		data["agent"] = []any{agents[0]}
+		if chosen == "" {
+			chosen = agents[0]
+		}
+		data["agent"] = []any{chosen}
 		children = append(children,
 			c.add(map[string]any{"id": "agent", "component": "ChoicePicker", "label": "Agent",
 				"variant": "mutuallyExclusive", "options": opts, "value": path("/agent")}),
@@ -384,7 +387,7 @@ func NewSessionSurface(agents []string, past []pastSession) []map[string]any {
 			}
 			data["resume"] = []any{""}
 			children = append(children, c.add(map[string]any{"id": "resume", "component": "ChoicePicker",
-				"label":   "Or continue an earlier session (claude --resume, on its agent and in its folder; the first prompt goes to it)",
+				"label":   "Or continue an earlier session of " + chosen + " (claude --resume, in its folder; the first prompt goes to it)",
 				"variant": "mutuallyExclusive", "options": opts, "value": path("/resume")}))
 		}
 		btn := button(&c, "start", "Start session", "start", true,

@@ -85,14 +85,17 @@ export function NewSessionPanel({ agent, onClose, onStarted, onSignedOut }) {
   const [loadError, setLoadError] = useState("");
   const [busy, setBusy] = useState(null);
   const [error, setError] = useState("");
+  // The form is built for one agent: only its earlier sessions can be
+  // continued. Choosing another agent in the form loads that agent's form.
+  const [picked, setPicked] = useState(agent || "");
+  const [shownFor, setShownFor] = useState("");
   useEffect(() => {
-    api("/api/new-session").then((d) => {
-      const msgs = structuredClone(d.a2ui);
-      const cs = msgs[0]?.createSurface;
-      if (agent && cs?.dataModel && (d.agents || []).includes(agent)) cs.dataModel.agent = [agent];
-      setSurface(msgs);
+    api(`/api/new-session${picked ? `?agent=${encodeURIComponent(picked)}` : ""}`).then((d) => {
+      setShownFor(d.agent || picked);
+      setSurface(structuredClone(d.a2ui));
     }).catch((e) => (e instanceof SignedOut ? onSignedOut() : setLoadError(e.message)));
-  }, [agent, onSignedOut]);
+  }, [picked, onSignedOut]);
+  const onFormChange = (path, v) => { if (path === "/agent" && v?.[0] && v[0] !== shownFor) setPicked(v[0]); };
 
   const onAct = async (b) => {
     setBusy(b.id); setError("");
@@ -116,7 +119,7 @@ export function NewSessionPanel({ agent, onClose, onStarted, onSignedOut }) {
     );
   }
   return (
-    <Surface id={`new-${agent || ""}`} messages={surface}>
+    <Surface id={`new-${shownFor}`} messages={surface} onChange={onFormChange}>
       {({ body, buttons }) => (
         <SidePanel title="New session" onClose={onClose}
           foot={buttons.length > 0 && <>
