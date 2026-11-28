@@ -10,6 +10,7 @@ import { UsagePage } from "@/pages/Usage";
 import { ContainersPage } from "@/pages/Containers";
 import { MCPPage } from "@/pages/MCP";
 import { ChannelsPage } from "@/pages/Channels";
+import { AppSwitcher, ChatRail } from "@/components/appswitcher";
 import { SessionsPage } from "@/pages/Sessions";
 import { ChatPage } from "@/pages/Chat";
 import { termLink } from "@/lib/format";
@@ -209,10 +210,11 @@ export default function App() {
           {route.page === "inbox" && <InboxPage items={inbox.items} updated={inbox.updated} openId={route.panel?.id} panelOpen={!!route.panel} />}
           {route.page === "usage" && <UsagePage range={route.range} metric={route.metric} onSignedOut={signedOut} />}
           {route.page === "terminal" && <ForwardToTerminal {...route.terminal} />}
-          {route.page === "chat" && <ChatPage agent={route.chat.agent} session={route.chat.id} activity={activity} inbox={inbox.items} onSignedOut={signedOut} />}
+          {route.page === "chat" && <div className="relative pl-[44px]"><ChatRail activity={activity} agent={route.chat.agent} session={route.chat.id} /><ChatPage agent={route.chat.agent} session={route.chat.id} activity={activity} inbox={inbox.items} onSignedOut={signedOut} /></div>}
           {route.page === "sessions" && <SessionsPage activity={activity} query={route.query} open={route.panel?.type === "session" ? route.panel : null} onSignedOut={signedOut} />}
           {route.page === "mcp" && <MCPPage onSignedOut={signedOut} />}
           {route.page === "channels" && <ChannelsPage onSignedOut={signedOut} />}
+          <AppSwitcher activity={activity} page={route.page} chat={route.chat || null} />
           {route.page === "containers" && <ContainersPage activity={activity} jobId={route.panel?.type === "job" ? route.panel.id : ""} onSignedOut={signedOut} />}
           {route.panel?.type === "item" && inbox.loaded && (
             <ItemPanel item={inbox.items.find((it) => it.id === route.panel.id)} onClose={closePanel} onDone={afterAnswer}

@@ -31,6 +31,7 @@ type termReq struct {
 var (
 	termAgentRe = regexp.MustCompile(`^claude-\d+$`)
 	termPaneRe  = regexp.MustCompile(`^%\d+$`)
+	termViewRe  = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`) // the view id reaches tmux as a session name
 )
 
 func (w *hostWorker) termLoop(ctx context.Context) {
@@ -57,8 +58,8 @@ func (w *hostWorker) termLoop(ctx context.Context) {
 }
 
 // serveTerm runs one terminal until either side ends it.
-// termCommand is the docker command line for a terminal: tmux (the session or
-// one pane), or in login mode claude auth login. Only agents of this stack and
+// termCommand is the docker command line for a terminal: its own tmux view
+// (viewScript, optionally at one pane), or in login mode claude auth login. Only agents of this stack and
 // a pane id: nothing from the request reaches a shell.
 func termCommand(req termReq) ([]string, bool) {
 	if !termAgentRe.MatchString(req.Agent) || (req.Pane != "" && !termPaneRe.MatchString(req.Pane)) {
@@ -69,10 +70,14 @@ func termCommand(req termReq) ([]string, bool) {
 		return []string{"compose", "exec", req.Agent, "claude", "auth", "login"}, true
 	case req.Mode != "":
 		return nil, false
-	case req.Pane != "":
-		return []string{"compose", "exec", req.Agent, "bash", "-c", gotoPaneScript, "goto", req.Pane}, true
+	case !termViewRe.MatchString(req.ID):
+		return nil, false
 	}
-	return []string{"compose", "exec", req.Agent, "bash", "-c", attachScript, "attach"}, true
+	args := []string{"compose", "exec", req.Agent, "bash", "-c", viewScript, "view", req.ID}
+	if req.Pane != "" {
+		args = append(args, req.Pane)
+	}
+	return args, true
 }
 
 func (w *hostWorker) serveTerm(ctx context.Context, c *brokerClient, req termReq) {
