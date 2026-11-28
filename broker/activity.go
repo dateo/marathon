@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 )
@@ -15,7 +16,19 @@ type Activity struct {
 	Identity map[string]string `json:"identity"`
 	Features []string          `json:"features,omitempty"` // what this relay can do beyond replies, e.g. "interrupt"
 	Sessions []SessionActivity `json:"sessions"`
-	Updated  time.Time         `json:"updated"`
+	// Restarted are the sessions a container restart stopped (the relay's
+	// stack-live.json); the web UI offers to resume them.
+	Restarted []RestartedSession `json:"restarted,omitempty"`
+	Updated   time.Time          `json:"updated"`
+}
+
+// RestartedSession is a session a container restart stopped.
+type RestartedSession struct {
+	SessionID string `json:"sessionId"`
+	Cwd       string `json:"cwd"`
+	Window    string `json:"window"`
+	Team      string `json:"team"`
+	Title     string `json:"title"`
 }
 
 type SessionActivity struct {
@@ -104,10 +117,46 @@ func (b *Broker) handleActivity(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		sort.SliceStable(sessions, func(i, j int) bool { return sessions[i].Since > sessions[j].Since })
-		out = append(out, map[string]any{"agent": act.Agent, "identity": act.Identity, "sessions": sessions, "features": act.Features,
+		out = append(out, map[string]any{"agent": act.Agent, "identity": act.Identity, "sessions": sessions, "features": act.Features, "restarted": act.Restarted,
 			"updated": act.Updated, "connected": time.Since(act.Updated) < time.Minute, "runs": b.RunsOf(act.Agent)})
 	}
 	b.activity.mu.Unlock()
 	sort.Slice(out, func(i, j int) bool { return out[i]["agent"].(string) < out[j]["agent"].(string) })
 	writeJSON(w, http.StatusOK, map[string]any{"agents": out, "now": time.Now()})
+}
+
+// restartedOf is agent's session sid as its relay last reported it stopped.
+func (b *Broker) restartedOf(agent, sid string) (RestartedSession, bool) {
+	b.activity.mu.Lock()
+	defer b.activity.mu.Unlock()
+	if act := b.activity.agents[agent]; act != nil {
+		for _, r := range act.Restarted {
+			if r.SessionID == sid {
+				return r, true
+			}
+		}
+	}
+	return RestartedSession{}, false
+}
+
+// handleRestarted resumes (start with the session and its team) or forgets
+// (dismiss_restarted) a session a restart stopped: {agent, session}.
+func (b *Broker) handleRestarted(w http.ResponseWriter, r *http.Request) {
+	var in struct{ Agent, Session string }
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&in); err != nil || !agentRe.MatchString(in.Agent) || !sessionIDRe.MatchString(in.Session) {
+		fail(w, http.StatusBadRequest, "agent and session are required")
+		return
+	}
+	rs, ok := b.restartedOf(in.Agent, in.Session)
+	if !ok {
+		fail(w, http.StatusNotFound, "this session is no longer listed as stopped by a restart")
+		return
+	}
+	d := &Delivery{Kind: "start", Agent: in.Agent, Session: rs.SessionID, Team: rs.Team}
+	if strings.HasSuffix(r.URL.Path, "/dismiss") {
+		d = &Delivery{Kind: "dismiss_restarted", Agent: in.Agent, Session: rs.SessionID}
+	}
+	if res, ok := b.relayCall(w, r, d, 40*time.Second); ok {
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "pane": res.Pane})
+	}
 }

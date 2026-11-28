@@ -1,6 +1,13 @@
-import { describe, it, expect, afterEach } from "vitest";
-import { render, screen, cleanup } from "@testing-library/react";
-import { AgentsPage } from "@/pages/Agents";
+import { describe, it, expect, afterEach, vi } from "vitest";
+import { render, screen, cleanup, fireEvent, waitFor, within } from "@testing-library/react";
+
+const calls = [];
+let failResume = "";
+vi.mock("@/lib/api", () => ({
+  SignedOut: class extends Error {},
+  api: vi.fn(async (path, body) => { calls.push([path, body]); if (failResume && path.endsWith("/resume")) throw new Error(failResume); return { ok: true }; }),
+}));
+const { AgentsPage } = await import("@/pages/Agents");
 import { termLink } from "@/lib/format";
 
 // An agent without a Claude login offers to log it in, in a terminal.
@@ -21,5 +28,33 @@ describe("AgentsPage login", () => {
   it("puts the login mode into the terminal link", () => {
     expect(termLink("claude-2", "", "/#/agents", "login")).toContain("mode=login");
     expect(termLink("claude-2", "%3", "/#/agents")).not.toContain("mode");
+  });
+});
+
+describe("AgentsPage after a restart", () => {
+  const restarted = (agent) => ({ ...agent, restarted: [
+    { sessionId: "s1", cwd: "/w/shop", window: "claude", team: "", title: "Port the API" },
+    { sessionId: "s2", cwd: "/w/docs", window: "claude", team: "t_0123456789abcdef", title: "Write the docs" },
+  ] });
+  afterEach(() => { calls.length = 0; failResume = ""; });
+
+  it("lists the sessions a restart stopped, each with Resume and ×, and Resume all", async () => {
+    render(<AgentsPage activity={{ agents: [restarted(agent("claude-2", "dev@example.org"))], now: new Date().toISOString() }} theme="light" />);
+    const box = screen.getByText(/Stopped by restart/).closest("[data-restarted]");
+    expect(within(box).getByText("Port the API")).toBeTruthy();
+    fireEvent.click(within(box).getByRole("button", { name: "Resume Port the API" }));
+    await waitFor(() => expect(calls).toContainEqual(["/api/restarted/resume", { agent: "claude-2", session: "s1" }]));
+    fireEvent.click(within(box).getByRole("button", { name: "Forget Write the docs" }));
+    await waitFor(() => expect(calls).toContainEqual(["/api/restarted/dismiss", { agent: "claude-2", session: "s2" }]));
+    calls.length = 0;
+    fireEvent.click(within(box).getByRole("button", { name: "Resume all" }));
+    await waitFor(() => expect(calls.filter((c) => c[0] === "/api/restarted/resume")).toHaveLength(2));
+  });
+
+  it("shows why a resume failed", async () => {
+    failResume = "this agent has no session s1";
+    render(<AgentsPage activity={{ agents: [restarted(agent("claude-2", "dev@example.org"))], now: new Date().toISOString() }} theme="light" />);
+    fireEvent.click(screen.getByRole("button", { name: "Resume Port the API" }));
+    expect(await screen.findByText(/no session s1/)).toBeTruthy();
   });
 });

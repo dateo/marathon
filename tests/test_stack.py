@@ -515,3 +515,50 @@ class RelayTeamTests(unittest.TestCase):
     def test_relay_announces_team_sessions(self):
         text = (ROOT / 'agents/inbox-relay.py').read_text()
         self.assertTrue(re.search(r'"features": \[[^\]]*"team"', text), 'the relay does not announce "team"')
+
+
+class RelayRestartTests(unittest.TestCase):
+    """Sessions running when the container stopped come back as "stopped by
+    restart" (the relay's stack-live.json on the agent's volume)."""
+
+    def relay(self):
+        spec = importlib.util.spec_from_file_location('inbox_relay_restart', ROOT / 'agents/inbox-relay.py')
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod
+
+    E = lambda title: {'cwd': '/w', 'window': 'claude', 'team': '', 'title': title}
+
+    def test_live_sessions_become_stopped_at_start(self):
+        r = self.relay()
+        state = r.restart_start({'live': {'a': {'title': 'A'}}, 'stopped': {}})
+        self.assertEqual(state, {'live': {}, 'stopped': {'a': {'title': 'A'}}})
+
+    def test_running_again_leaves_stopped(self):
+        r = self.relay()
+        state = r.restart_pass({'live': {}, 'stopped': {'a': {'title': 'A'}, 'b': {'title': 'B'}}}, {'a': {'title': 'A2'}})
+        self.assertEqual(state, {'live': {'a': {'title': 'A2'}}, 'stopped': {'b': {'title': 'B'}}})
+
+    def test_second_restart_keeps_both(self):
+        r = self.relay()
+        state = r.restart_start({'live': {'c': {'title': 'C'}}, 'stopped': {'b': {'title': 'B'}}})
+        self.assertEqual(sorted(state['stopped']), ['b', 'c'])
+
+    def test_normal_end_is_not_a_restart(self):
+        r = self.relay()
+        state = r.restart_pass({'live': {'a': {'title': 'A'}}, 'stopped': {}}, {})
+        self.assertEqual(state, {'live': {}, 'stopped': {}})
+
+    def test_save_load_roundtrip_and_bad_file(self):
+        r = self.relay()
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'stack-live.json'
+            self.assertEqual(r.restart_load(str(path)), {'live': {}, 'stopped': {}})
+            r.restart_save(str(path), {'live': {'a': {'title': 'A'}}, 'stopped': {}})
+            self.assertEqual(r.restart_load(str(path)), {'live': {'a': {'title': 'A'}}, 'stopped': {}})
+            path.write_text('{nope')
+            self.assertEqual(r.restart_load(str(path)), {'live': {}, 'stopped': {}})
+
+    def test_dismiss_removes(self):
+        r = self.relay()
+        self.assertEqual(r.restart_dismiss({'live': {}, 'stopped': {'a': {}, 'b': {}}}, 'a'), {'live': {}, 'stopped': {'b': {}}})

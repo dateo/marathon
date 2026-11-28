@@ -482,7 +482,81 @@ def collect_activity():
         })
     # features: deliveries beyond replies that this relay understands (an older
     # relay would take an unknown kind for a reply).
-    return {"agent": AGENT, "identity": identity(), "sessions": sessions, "features": ["interrupt", "mcp", "dialog", "team"]}
+    return {"agent": AGENT, "identity": identity(), "sessions": sessions, "restarted": restart_report(sessions),
+            "features": ["interrupt", "mcp", "dialog", "team", "restarted"]}
+
+
+# ---- sessions stopped by a restart ---------------------------------------------------------
+# stack-live.json (on the agent's volume): the sessions running now ("live")
+# and those a container restart stopped ("stopped"). The relay only starts
+# with its container, so at start "live" becomes "stopped"; the web UI offers
+# to resume them. A session that ends while the relay runs leaves "live" (a
+# normal end); one running again leaves "stopped".
+
+RESTART_FILE = os.path.join(os.path.expanduser("~"), ".claude", "stack-live.json")
+_restart = {"state": {"live": {}, "stopped": {}}, "lock": threading.Lock()}
+
+
+def restart_load(path):
+    try:
+        with open(path) as f:
+            d = json.load(f)
+        return {"live": dict(d.get("live") or {}), "stopped": dict(d.get("stopped") or {})}
+    except (OSError, ValueError, AttributeError, TypeError):
+        return {"live": {}, "stopped": {}}
+
+
+def restart_save(path, state):
+    tmp = path + ".tmp"
+    try:
+        with open(tmp, "w") as f:
+            json.dump(state, f)
+        os.replace(tmp, path)
+    except OSError:
+        pass
+
+
+def restart_start(state):
+    stopped = dict(state.get("stopped") or {})
+    stopped.update(state.get("live") or {})
+    return {"live": {}, "stopped": stopped}
+
+
+def restart_pass(state, live):
+    stopped = {sid: e for sid, e in (state.get("stopped") or {}).items() if sid not in live}
+    return {"live": dict(live), "stopped": stopped}
+
+
+def restart_dismiss(state, sid):
+    stopped = dict(state.get("stopped") or {})
+    stopped.pop(sid, None)
+    return {"live": dict(state.get("live") or {}), "stopped": stopped}
+
+
+def process_team(pid):
+    """PHEI_TEAM of a Claude process (a team session), or ""."""
+    try:
+        with open("/proc/%d/environ" % pid, "rb") as f:
+            for kv in f.read().split(b"\0"):
+                if kv.startswith(b"PHEI_TEAM="):
+                    team = kv[10:].decode(errors="replace")
+                    return team if TEAM_ID.match(team) else ""
+    except OSError:
+        pass
+    return ""
+
+
+def restart_report(sessions):
+    """Records this pass's live sessions; returns the stopped ones for the broker."""
+    live = {s["sessionId"]: {"cwd": s.get("cwd") or "", "window": s.get("window") or "",
+                             "team": process_team(s["pid"]) if s.get("pid") else "", "title": s.get("title") or ""}
+            for s in sessions if s.get("sessionId")}
+    with _restart["lock"]:
+        state = restart_pass(_restart["state"], live)
+        if state != _restart["state"]:
+            _restart["state"] = state
+            restart_save(RESTART_FILE, state)
+        return [dict(e, sessionId=sid) for sid, e in sorted(state["stopped"].items())]
 
 
 def report_activity():
@@ -966,6 +1040,9 @@ def mcp_loop():
 
 
 def main():
+    with _restart["lock"]:
+        _restart["state"] = restart_start(restart_load(RESTART_FILE))
+        restart_save(RESTART_FILE, _restart["state"])
     threading.Thread(target=report_activity, daemon=True).start()
     threading.Thread(target=report_usage, daemon=True).start()
     threading.Thread(target=mcp_loop, daemon=True).start()
@@ -979,6 +1056,11 @@ def main():
             pane, data = d.get("pane", ""), None
             if d.get("kind") == "start":
                 pane, err = start_session(d.get("cwd", ""), d.get("text", ""), d.get("session", ""), d.get("team", ""))
+            elif d.get("kind") == "dismiss_restarted":
+                with _restart["lock"]:
+                    _restart["state"] = restart_dismiss(_restart["state"], d.get("session", ""))
+                    restart_save(RESTART_FILE, _restart["state"])
+                err = None
             elif d.get("kind") == "mcp_check":
                 _mcp["event"].set()
                 err = None

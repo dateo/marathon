@@ -672,3 +672,62 @@ func TestNewSessionTeams(t *testing.T) {
 		t.Fatalf("phei away at start: %d %v", resp.StatusCode, out)
 	}
 }
+
+// TestRestartedSessions: sessions a container restart stopped reach the web
+// UI; Resume starts the session again (with its team), × forgets it.
+func TestRestartedSessions(t *testing.T) {
+	h := newHarness(t)
+	const sid = "ed05b45e-cc31-43cc-969b-72055bac7d71"
+	h.post(context.Background(), h.hook.URL, "/relay/activity", "hook", map[string]any{"agent": "claude-2", "sessions": []any{},
+		"features":  []string{"restarted"},
+		"restarted": []map[string]any{{"sessionId": sid, "cwd": "/w/shop", "window": "claude", "team": "t_0123456789abcdef", "title": "Port the API"}}}, nil)
+	h.b.store.mu.Lock()
+	h.b.store.relaySeen["claude-2"] = time.Now()
+	h.b.store.mu.Unlock()
+
+	req, _ := http.NewRequest(http.MethodGet, h.ui.URL+"/api/activity", nil)
+	req.Header.Set("Authorization", "Bearer ui")
+	resp, _ := http.DefaultClient.Do(req)
+	var act struct {
+		Agents []struct {
+			Agent     string
+			Restarted []RestartedSession
+		}
+	}
+	_ = json.NewDecoder(resp.Body).Decode(&act)
+	resp.Body.Close()
+	if len(act.Agents) != 1 || len(act.Agents[0].Restarted) != 1 || act.Agents[0].Restarted[0].Title != "Port the API" {
+		t.Fatalf("activity: %+v", act)
+	}
+
+	next := func() Delivery {
+		req, _ := http.NewRequest(http.MethodGet, h.hook.URL+"/relay/next?agent=claude-2", nil)
+		req.Header.Set("Authorization", "Bearer hook")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil || resp.StatusCode != 200 {
+			t.Fatalf("relay next: %v %v", err, resp)
+		}
+		defer resp.Body.Close()
+		var d Delivery
+		_ = json.NewDecoder(resp.Body).Decode(&d)
+		return d
+	}
+	for _, c := range []struct{ path, kind string }{{"/api/restarted/resume", "start"}, {"/api/restarted/dismiss", "dismiss_restarted"}} {
+		done := make(chan *http.Response)
+		go func() {
+			resp, _ := h.post(context.Background(), h.ui.URL, c.path, "ui", map[string]any{"agent": "claude-2", "session": sid}, nil)
+			done <- resp
+		}()
+		d := next()
+		if d.Kind != c.kind || d.Session != sid || (c.kind == "start" && d.Team != "t_0123456789abcdef") {
+			t.Fatalf("%s: delivery %+v", c.path, d)
+		}
+		h.post(context.Background(), h.hook.URL, "/relay/done", "hook", map[string]any{"id": d.ID, "ok": true, "pane": "%3"}, nil)
+		if resp := <-done; resp == nil || resp.StatusCode != http.StatusOK {
+			t.Fatalf("%s: %v", c.path, resp)
+		}
+	}
+	if resp, _ := h.post(context.Background(), h.ui.URL, "/api/restarted/resume", "ui", map[string]any{"agent": "claude-2", "session": "11111111-cc31-43cc-969b-72055bac7d71"}, nil); resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("unknown session: %d", resp.StatusCode)
+	}
+}

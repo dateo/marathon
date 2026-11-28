@@ -1,12 +1,14 @@
+import { useState } from "react";
 import { BotAvatar, botAvatarTypes } from "bot-avatars";
 import { ThinkingOrb } from "thinking-orbs";
-import { Hand, LoaderCircle, LogIn, Plus, PlugZap, Bot, SquareTerminal } from "lucide-react";
+import { Hand, LoaderCircle, LogIn, Plus, PlugZap, Bot, SquareTerminal, RotateCcw, X } from "lucide-react";
 import { Card, CardHeader, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { AgentChip, EmptyState, useTick } from "@/components/common";
 import { StopButton } from "@/components/stop";
 import { agentNumber, compact, rel, shortPath, absFmt, plural, termLink } from "@/lib/format";
+import { api } from "@/lib/api";
 
 // The title page: every agent as a room, every running Claude session as a bot
 // at its desk. The bots move with the work (hop while working, sleep when idle
@@ -146,6 +148,43 @@ function Runs({ runs }) {
   );
 }
 
+// Sessions a container restart stopped: resume them (claude --resume, in
+// their folder and team) or forget them. Nothing restarts without a click.
+function Restarted({ agent, list }) {
+  const [busy, setBusy] = useState({});
+  const [errors, setErrors] = useState({});
+  const act = async (verb, s) => {
+    setBusy((b) => ({ ...b, [s.sessionId]: verb })); setErrors((e) => ({ ...e, [s.sessionId]: "" }));
+    try { await api(`/api/restarted/${verb}`, { agent, session: s.sessionId }); }
+    catch (e) { setErrors((x) => ({ ...x, [s.sessionId]: e.message })); }
+    finally { setBusy((b) => ({ ...b, [s.sessionId]: "" })); }
+  };
+  return (
+    <section data-restarted className="mb-4 flex flex-col gap-2 rounded-md border border-line bg-warning-soft/40 p-3">
+      <div className="flex items-center gap-2">
+        <h3 className="m-0 text-label">Stopped by restart</h3>
+        <span className="flex-1" />
+        {list.length > 1 && <Button size="sm" onClick={() => list.forEach((s) => act("resume", s))}><RotateCcw />Resume all</Button>}
+      </div>
+      <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
+        {list.map((s) => (
+          <li key={s.sessionId} className="flex flex-col gap-0.5">
+            <div className="flex flex-wrap items-center gap-2 text-table">
+              <span className="min-w-0 flex-1 truncate">{s.title || s.sessionId}</span>
+              <span className="text-caption text-muted">{shortPath(s.cwd)}</span>
+              <Button size="sm" variant="primary" disabled={!!busy[s.sessionId]} onClick={() => act("resume", s)} aria-label={`Resume ${s.title || s.sessionId}`}>
+                {busy[s.sessionId] === "resume" ? <LoaderCircle className="animate-spin" /> : <RotateCcw />}Resume
+              </Button>
+              <Button size="sm" variant="ghost" disabled={!!busy[s.sessionId]} onClick={() => act("dismiss", s)} aria-label={`Forget ${s.title || s.sessionId}`}><X /></Button>
+            </div>
+            {errors[s.sessionId] && <p className="m-0 text-caption text-danger">{errors[s.sessionId]}</p>}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 function Room({ a, theme }) {
   const color = chartColor(a.agent);
   const sessions = a.sessions || [];
@@ -166,6 +205,7 @@ function Room({ a, theme }) {
         <Button asChild size="sm"><a href={`#/agents/new?agent=${encodeURIComponent(a.agent)}`}><Plus />New session</a></Button>
       </CardHeader>
       <CardContent className="pt-4">
+        {a.restarted?.length > 0 && <Restarted agent={a.agent} list={a.restarted} />}
         <Runs runs={a.runs} />
         {!a.connected ? (
           <EmptyState icon={PlugZap} title={`No reports from ${a.agent}`}>
