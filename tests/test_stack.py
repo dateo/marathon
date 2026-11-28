@@ -252,6 +252,45 @@ class LocalAgentTeamTests(unittest.TestCase):
             self.assertIn(phrase, text)
 
 
+class TmuxClipboardTests(unittest.TestCase):
+    """Copies inside the agents' tmux reach the attached terminal (the web UI's
+    xterm.js copies OSC 52 to the browser clipboard). Claude Code copies with
+    `tmux load-buffer -w -` from inside its pane, which tmux 3.3 does not send on."""
+
+    def test_claude_code_copy_reaches_the_attached_terminal(self):
+        import shutil
+        import time
+        if not (shutil.which('tmux') and shutil.which('script')):
+            self.skipTest('tmux and script(1) needed')
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            bindir = tmp / 'bin'
+            bindir.mkdir()
+            (bindir / 'stack-osc52').symlink_to(ROOT / 'agents/osc52.sh')
+            (bindir / 'claude-identity').write_text('#!/bin/sh\necho test\n')
+            (bindir / 'claude-identity').chmod(0o755)
+            env = dict(os.environ, PATH=f'{bindir}:{os.environ["PATH"]}', TERM='xterm-256color')
+            env.pop('TMUX', None)
+            # A short socket path: unix sockets have a ~100 byte limit, temp dirs can be longer.
+            sock = f'/tmp/stack-osc-{os.getpid()}'
+            tmux = ['tmux', '-S', sock, '-f', str(ROOT / 'agents/tmux.conf')]
+            log = tmp / 'terminal.log'
+            subprocess.run(tmux + ['new-session', '-d', '-s', 't', '-x', '100', '-y', '30',
+                                   'sh -c "while :; do read -r l && eval \\"\\$l\\"; done"'], env=env, check=True)
+            client = subprocess.Popen(['script', '-qfc', f'tmux -S {sock} attach -t t', str(log)], env=env,
+                                      stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            try:
+                time.sleep(1.5)
+                subprocess.run(tmux + ['send-keys', '-t', 't', 'printf copied | tmux load-buffer -w -', 'Enter'], env=env, check=True)
+                deadline = time.time() + 5
+                while time.time() < deadline and b']52;c;Y29waWVk' not in log.read_bytes():
+                    time.sleep(0.2)
+                self.assertIn(b']52;c;Y29waWVk', log.read_bytes())
+            finally:
+                subprocess.run(tmux + ['kill-server'], env=env)
+                client.kill()
+
+
 class ToolchainPathTests(unittest.TestCase):
     """Login shells source /etc/profile, which hard-resets PATH and throws away
     the image's ENV PATH. tmux panes run $SHELL -l, so the Go toolchain must be
