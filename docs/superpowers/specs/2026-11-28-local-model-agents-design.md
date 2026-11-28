@@ -1,6 +1,6 @@
 # Local-model agents: design
 
-Date: 2026-11-28. Status: draft for approval.
+Date: 2026-11-28. Status: approved; phase 1 implemented and deployed 2026-11-28 (plan: `docs/superpowers/plans/2026-11-28-local-model-agents-phase1.md`).
 
 ## Intent
 
@@ -219,8 +219,11 @@ agent to phei over MCP, not through the broker.
 
 ## Open (to the user)
 
-- Which internal services may local agents reach besides the broker and phei (GitLab MCP
-  bridge, SonarQube bridge, the shared repos read-only, nothing)?
+- Which internal services may local agents reach besides the broker and phei? **Answered
+  2026-11-28: none for now** (broker and phei only).
+- Found in phase 1's live test:
+  - Claude Code does not know the model alias `local` and assumed a 1M window. `CLAUDE_CODE_MAX_CONTEXT_TOKENS=32768` is set for now; it needs adjusting when vLLM serves a model with another `max_model_len`.
+  - Claude Code sends some instructions as a `system` role inside `messages`, which vLLM refuses. The gateway moves them into the `system` prompt.
 
 ## Left to the builder
 
