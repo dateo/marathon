@@ -464,7 +464,6 @@ class PheiAgentTests(unittest.TestCase):
             'Authorization': 'Bearer ${PHEI_TOKEN}', 'X-Phei-Agent': '${PHEI_AGENT}'}}
         self.assertEqual(self.bootstrap({'mcpServers': {'phei': earlier}})['phei']['headersHelper'], 'phei mcp-headers')
 
-    @unittest.skip("headersHelper goes into the live MCP list at the deploy, after the agents carry phei mcp-headers")
     def test_stack_mcp_list_links_phei_mcp_to_the_hook_session(self):
         servers = {s['name']: s for s in json.loads((ROOT / 'config/mcp-servers.json').read_text())['servers']}
         self.assertEqual(servers['phei']['config']['headersHelper'], 'phei mcp-headers')
