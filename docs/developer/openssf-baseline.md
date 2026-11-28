@@ -5,14 +5,16 @@ description: "How marathon meets each control of the OpenSSF Open Source Project
 tags: [security, openssf, baseline, governance, ci]
 aliases: [osps baseline, security baseline]
 status: stable
-timestamp: "2026-11-28T15:00:00Z"
-generated: {by: claude-code/opus-5-5, at: "2026-11-28T15:00:00Z"}
+timestamp: "2026-11-28T16:00:00Z"
+generated: {by: claude-code/opus-5-5, at: "2026-11-28T16:00:00Z"}
 sources:
   - .github/workflows/ci.yml
   - .github/rulesets/main.json
   - scripts/hooks/pre-commit
   - scripts/github-settings.sh
   - .gitleaks.toml
+  - .github/about.json
+  - tests/requirements.txt
   - SECURITY.md
   - CONTRIBUTING.md
 ---
@@ -51,7 +53,7 @@ written down as code (`.github/rulesets/main.json`) and applied by `scripts/gith
 | OSPS-LE-03.02 | Licence included with released assets | Every tag and source archive contains LICENSE at its root. |
 | OSPS-QA-01.01 | Repository publicly readable at a static URL | https://github.com/dateo/marathon. |
 | OSPS-QA-01.02 | Public record of all changes, who made them and when | The Git history; the ruleset forbids force pushes, so `main` is never rewritten. |
-| OSPS-QA-02.01 | List of direct dependencies | `broker/go.mod`, `tui/go.mod`, `broker/webui/package.json` (with `package-lock.json`); the images pin their tools in the Dockerfiles; the relay and scripts use the Python standard library only. |
+| OSPS-QA-02.01 | List of direct dependencies | `broker/go.mod`, `tui/go.mod`, `broker/webui/package.json` (with `package-lock.json`); the images pin their tools in the Dockerfiles; `tests/requirements.txt` for the Python tests; the relay and scripts use the Python standard library only. |
 | OSPS-QA-04.01 | List of the project's codebases | README "Codebases": this repository and [phei](https://github.com/dateo/phei), optional. |
 | OSPS-QA-05.01 | No generated executable artifacts in Git | The web UI build (`broker/web/`) is ignored and built by `make web` and by the broker image; CI fails if it is committed. |
 | OSPS-QA-05.02 | No unreviewable binary artifacts in Git | No compiled binaries or libraries; CI rejects executables. The only binary files are images (`docs/images/`, the logo) and the IBM Plex fonts (SIL OFL 1.1), which the control does not cover. |
@@ -63,16 +65,31 @@ Run `GITHUB_TOKEN=… scripts/github-settings.sh` with a token that may administ
 right after the repository is made public (rulesets on private repositories, private vulnerability
 reporting and secret scanning need a paid plan otherwise). It:
 
-1. creates or updates the ruleset `main` from `.github/rulesets/main.json` (pull requests only,
+1. sets the description, homepage and topics from `.github/about.json` and makes sure issues are on;
+2. creates or updates the ruleset `main` from `.github/rulesets/main.json` (pull requests only,
    CI check `test` required, no deletion, no force push);
-2. turns on private vulnerability reporting, which SECURITY.md points to;
-3. turns on secret scanning with push protection;
-4. prints the organisation's two-factor requirement and default repository permission, which an
+3. turns on private vulnerability reporting, which SECURITY.md points to;
+4. turns on secret scanning with push protection;
+5. prints the organisation's two-factor requirement and default repository permission, which an
    organisation owner sets under the organisation's settings (Authentication security; Member
    privileges).
 
 The ruleset requires no approving review, so a single maintainer can merge after CI passes; raise
 `required_approving_review_count` when the project has more maintainers.
+
+# What do we do on the day we publish?
+
+1. Check that the last CI run on `main` passed.
+2. Settings › General › Danger zone › Change visibility › Public.
+3. Run `GITHUB_TOKEN=… scripts/github-settings.sh` and read its output: every step says "done",
+   "created", "updated" or "enabled", and the organisation shows two-factor authentication
+   required and a default permission of read or none.
+4. Settings › General › Social preview: upload `docs/images/brand/marathon-social-preview.png`
+   (1280 × 640; GitHub has no API for it).
+5. Open the repository page signed out: the README shows the logo, the CI badge is green,
+   **Security › Report a vulnerability** is offered and **Issues › New issue** offers the bug
+   report form.
+6. Try a direct push to `main`: GitHub refuses it.
 
 # What keeps it true?
 

@@ -1,0 +1,26 @@
+{
+  "description": "Run up to five Claude Code agents in Docker and answer them from your phone: one inbox for permission prompts, questions and open points, shared MCP servers, usage and plan limits, containers. Self-hosted, phone-first web UI and terminal UI. AGPL-3.0.",
+  "homepage": "https://github.com/dateo/marathon#readme",
+  "topics": [
+    "claude-code",
+    "ai-agents",
+    "coding-agents",
+    "multi-agent",
+    "agent-orchestration",
+    "mcp",
+    "model-context-protocol",
+    "docker",
+    "docker-compose",
+    "self-hosted",
+    "tmux",
+    "mobile-first",
+    "developer-tools",
+    "ai-coding-assistant",
+    "human-in-the-loop",
+    "a2ui",
+    "golang",
+    "react",
+    "openssf-baseline",
+    "agpl"
+  ]
+}

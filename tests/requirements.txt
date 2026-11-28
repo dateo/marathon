@@ -1,0 +1,3 @@
+# Python test dependencies (python3 -m unittest discover -s tests).
+# The relay and scripts themselves use the standard library only.
+pyyaml==6.0.2

@@ -17,7 +17,9 @@ marathon runs one to five Claude Code agents in Docker, each with its own Claude
 history, all working on the same repositories. Shared MCP services (GitLab, GitHub, Sentry,
 SonarQube, Playwright, Chrome DevTools) and MegaLinter run in their own containers, so their tokens
 stay out of the agents. Everything the agents wait for lands in one inbox that you answer from a
-web UI built for the phone, or from stackctl in the terminal.
+web UI built for the phone, or from stackctl in the terminal. It is self-hosted and open source
+(AGPL-3.0): it runs on your own Linux machine, and the web UI, its fonts and scripts are served
+from there.
 
 <table>
   <tr>

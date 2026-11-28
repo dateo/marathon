@@ -2,6 +2,7 @@
 
 ## 2026-11-28
 
+* **Update**: [OpenSSF Baseline Level 1](developer/openssf-baseline.md) has the steps for the day of publication; `scripts/github-settings.sh` also sets the description, homepage and topics from `.github/about.json`; `tests/requirements.txt` lists the Python test dependency; a social preview image in `images/brand/`.
 * **Creation**: [OpenSSF Baseline Level 1](developer/openssf-baseline.md): how marathon meets each Level 1 control of the OSPS Baseline (2026.08.28) and the GitHub settings it depends on; `SECURITY.md`, `CONTRIBUTING.md`, a bug report form and a pull request template at the repository root.
 * **Update**: The web UI build (`broker/web/`) is no longer in Git: the broker image builds it, `make test` builds it when missing; the [developer guide](developer/developer-guide.md) says so. CI scans for secrets, rejects build output and executables, and treats the base branch name as untrusted input.
 * **Update**: marathon has a mark, Waypoint m, in `images/brand/` (light, dark, white, black, small cut, app icon); [UI design](developer/ui-design.md) gives its rules (colours, clear space, minimum sizes, endorsement, don'ts) and the [conventions](developer/conventions.md) point to them. The web UI shows it in the top bar, on the sign-in page and the error pages, and as its favicon.
