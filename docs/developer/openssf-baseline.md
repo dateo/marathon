@@ -12,6 +12,7 @@ sources:
   - .github/rulesets/main.json
   - scripts/hooks/pre-commit
   - scripts/github-settings.sh
+  - .gitleaks.toml
   - SECURITY.md
   - CONTRIBUTING.md
 ---
@@ -39,7 +40,7 @@ written down as code (`.github/rulesets/main.json`) and applied by `scripts/gith
 | OSPS-BR-01.03 | Untrusted code never reaches privileged credentials | Pull requests run on `pull_request` (never `pull_request_target`) with a read-only token, `persist-credentials: false` and no secrets. |
 | OSPS-BR-03.01 | Project URLs only over encrypted channels | The repository, issues, docs and every link in them use HTTPS (or SSH for Git). Plain `http://` appears only for loopback and the stack's internal network. |
 | OSPS-BR-03.02 | Distribution channels authenticated | marathon is distributed as source from GitHub over HTTPS or SSH; images are built locally from that source. No other download channel exists. |
-| OSPS-BR-07.01 | No unencrypted secrets in Git | `.env` and per-install files are ignored; the pre-commit hook (`make hooks`) refuses environment files and lines that look like keys or tokens; CI scans the whole history with gitleaks (pinned, checksum verified); GitHub secret scanning with push protection. |
+| OSPS-BR-07.01 | No unencrypted secrets in Git | `.env` and per-install files are ignored; the pre-commit hook (`make hooks`) refuses environment files and lines that look like keys or tokens; CI scans the whole history with gitleaks (pinned, checksum verified; `.gitleaks.toml` allows only the documented test token `uitest-0123456789abcdef`); GitHub secret scanning with push protection. |
 | OSPS-DO-01.01 | User guides for the basic functionality | [How-to guides](../how-to/): setup, stackctl, the web UI on the phone, the inbox, MCP servers, agents and accounts, updates, the host worker, troubleshooting; destructive steps carry warnings (for example `docker compose down -v`). |
 | OSPS-DO-02.01 | A guide for reporting defects | [CONTRIBUTING.md](../../CONTRIBUTING.md) "Reporting a bug" and the bug report form in `.github/ISSUE_TEMPLATE/`. |
 | OSPS-GV-02.01 | Public discussion of changes and usage problems | [GitHub issues](https://github.com/dateo/marathon/issues), named in CONTRIBUTING.md. |
