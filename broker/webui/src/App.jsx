@@ -222,7 +222,11 @@ export default function App() {
             <ItemPanel item={inbox.items.find((it) => it.id === route.panel.id)} onClose={closePanel} onDone={afterAnswer}
               onReplied={(id) => answered.current.add(id)} onSignedOut={signedOut} />
           )}
-          {route.panel?.type === "new" && <NewSessionPanel agent={route.panel.agent} onClose={closePanel} onStarted={() => reloadActivity.current()} onSignedOut={signedOut} />}
+          {route.panel?.type === "new" && <NewSessionPanel agent={route.panel.agent} onClose={closePanel} onStarted={(started) => {
+            reloadActivity.current();
+            // Straight to the new session's terminal window (not tmux's active one).
+            if (started?.pane) location.assign(termLink(started.agent, started.pane, `/#/${route.page}`));
+          }} onSignedOut={signedOut} />}
         </>
       )}
       <Toaster />

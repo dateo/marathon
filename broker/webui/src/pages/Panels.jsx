@@ -101,8 +101,8 @@ export function NewSessionPanel({ agent, onClose, onStarted, onSignedOut }) {
     setBusy(b.id); setError("");
     try {
       const res = await sendAction("new-session", b);
-      toast(`Started a session on ${res?.agent || "the agent"}. It appears on the Agents page.`);
-      onStarted?.();
+      toast(`Started a session on ${res?.agent || "the agent"}.`);
+      onStarted?.({ agent: res?.agent || "", pane: res?.pane || "" });
       onClose();
     } catch (e) {
       if (e instanceof SignedOut) return onSignedOut();
