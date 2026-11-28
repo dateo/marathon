@@ -403,6 +403,29 @@ class PheiChannelsTests(unittest.TestCase):
             self.assertEqual(user['admin_sha256'], [sha('PHEI_BROKER_TOKEN')])
             self.assertEqual(sorted(user['token_sha256']), sorted(sha(f'PHEI_TOKEN_{i}') for i in range(1, 6)))
 
+    def test_phei_spawns_through_the_broker_with_its_own_token(self):
+        try:
+            import yaml
+        except ImportError:
+            self.skipTest('PyYAML not installed')
+        with tempfile.TemporaryDirectory() as tmp:
+            env = Path(tmp) / '.env'
+            env.write_text('USER_NAME=dev\n')
+            out = Path(tmp) / 'phei' / 'phei.yaml'
+            run = lambda: subprocess.run(['python3', str(ROOT / 'scripts/phei-config.py'), str(env), str(out)], capture_output=True, check=True)
+            run()
+            first = dict(l.split('=', 1) for l in env.read_text().splitlines() if '=' in l)['PHEI_SPAWN_TOKEN']
+            run()
+            self.assertEqual(env.read_text().count('PHEI_SPAWN_TOKEN='), 1)
+            self.assertTrue(first)
+            config = yaml.safe_load(out.read_text())
+            self.assertEqual(config['spawner'], {'url': 'http://session-broker:8790/hook/spawn', 'token_env': 'PHEI_SPAWN_TOKEN'})
+        compose = yaml.safe_load((ROOT / 'compose.yaml').read_text())
+        self.assertEqual(compose['services']['phei']['environment']['PHEI_SPAWN_TOKEN'], '${PHEI_SPAWN_TOKEN:-}')
+        self.assertEqual(compose['services']['session-broker']['environment']['PHEI_SPAWN_TOKEN'], '${PHEI_SPAWN_TOKEN:-}')
+        for i in range(1, 6):  # agents never hold it
+            self.assertNotIn('PHEI_SPAWN_TOKEN', compose['services'][f'claude-{i}']['environment'])
+
     def test_phei_gets_only_its_own_env_file(self):
         try:
             import yaml
@@ -433,8 +456,17 @@ class PheiAgentTests(unittest.TestCase):
     def test_bootstrap_registers_phei_not_stack(self):
         mcps = self.bootstrap()
         self.assertNotIn('stack', mcps)
-        self.assertEqual(mcps['phei'], {'type': 'http', 'url': 'http://phei:7777/mcp', 'headers': {
+        self.assertEqual(mcps['phei'], {'type': 'http', 'url': 'http://phei:7777/mcp', 'headersHelper': 'phei mcp-headers', 'headers': {
             'Authorization': 'Bearer ${PHEI_TOKEN}', 'X-Phei-Agent': '${PHEI_AGENT}'}})
+
+    def test_bootstrap_adds_the_headers_helper_to_the_earlier_phei_entry(self):
+        earlier = {'type': 'http', 'url': 'http://phei:7777/mcp', 'headers': {
+            'Authorization': 'Bearer ${PHEI_TOKEN}', 'X-Phei-Agent': '${PHEI_AGENT}'}}
+        self.assertEqual(self.bootstrap({'mcpServers': {'phei': earlier}})['phei']['headersHelper'], 'phei mcp-headers')
+
+    def test_stack_mcp_list_links_phei_mcp_to_the_hook_session(self):
+        servers = {s['name']: s for s in json.loads((ROOT / 'config/mcp-servers.json').read_text())['servers']}
+        self.assertEqual(servers['phei']['config']['headersHelper'], 'phei mcp-headers')
 
     def test_bootstrap_replaces_the_old_stack_entry_but_keeps_edited_ones(self):
         old = {'type': 'http', 'url': 'http://session-broker:8790/mcp',
