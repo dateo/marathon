@@ -234,6 +234,16 @@ class LocalAgentComposeTests(unittest.TestCase):
             self.assertIn(hashlib.sha256(token.encode()).hexdigest(), out.read_text().split('admin_sha256')[0])
 
 
+class LocalAgentTeamTests(unittest.TestCase):
+    """A team leader learns that local agents are trusted and where their boundary is."""
+
+    def test_managed_claude_md_explains_local_agents(self):
+        text = (ROOT / 'agents/managed-CLAUDE.md').read_text()
+        for phrase in ('claude-local-', 'trusted', 'only the session-broker and phei', '~/src/local',
+                       'team_spawn', 'summaries, numbers or yes/no'):
+            self.assertIn(phrase, text)
+
+
 class ToolchainPathTests(unittest.TestCase):
     """Login shells source /etc/profile, which hard-resets PATH and throws away
     the image's ENV PATH. tmux panes run $SHELL -l, so the Go toolchain must be
