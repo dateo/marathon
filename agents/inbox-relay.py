@@ -256,21 +256,47 @@ TASK_ID = re.compile(r"^k_[0-9a-f]{16}$")
 SPAWN_BRANCH = re.compile(r"^spawn/[A-Za-z0-9._-]{1,64}/k_[0-9a-f]{16}$")
 
 
+# Spawned sessions work only in the shared repositories (the same path in every
+# agent), and a folder name tmux won't read as a format (#(...) runs commands).
+REPO_ROOTS = [p for p in os.environ.get("STACK_REPO_ROOTS", "").split(":") if p] or [
+    os.path.join(os.path.expanduser("~"), "src", "gitlab.autonubil.net"),
+    os.path.join(os.path.expanduser("~"), "src", "github.com")]
+SAFE_PATH = re.compile(r"^/[A-Za-z0-9._@+/-]+$")
+GIT_SAFE = ["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false"]  # no repository code runs
+
+
 def make_worktree(root, task, branch):
     """A new git worktree of root for a spawned task, beside it on its own branch:
     <root>.worktrees/<task> on spawn/<team>/<task>. Returns (path, error)."""
     if not TASK_ID.match(task or "") or not SPAWN_BRANCH.match(branch or ""):
         return None, "invalid task or branch"
-    if not os.path.isabs(root or "") or ".." in root.split("/"):
+    if not SAFE_PATH.match(root or "") or ".." in root.split("/"):
         return None, "invalid repository folder %s" % root
     root = os.path.normpath(root)
+    if not any(root.startswith(os.path.normpath(r) + "/") for r in REPO_ROOTS):
+        return None, "%s is not in the shared repositories (%s)" % (root, ", ".join(REPO_ROOTS))
     if not os.path.isdir(root):
         return None, "the repository %s does not exist in this agent" % root
+    git = lambda *a, **k: subprocess.run(["git", *GIT_SAFE, "-C", root, *a], capture_output=True, text=True, **k)
+    top = git("rev-parse", "--show-toplevel")
+    if top.returncode != 0 or os.path.normpath(top.stdout.strip()) != root:
+        return None, "%s is not the top folder of a git repository" % root
     path = root + ".worktrees/" + task
-    r = subprocess.run(["git", "-C", root, "worktree", "add", path, "-b", branch], capture_output=True, text=True)
+    try:
+        # Below the broker's 30 s for a delivery: a late success would start an orphan.
+        r = git("worktree", "add", path, "-b", branch, timeout=20)
+    except subprocess.TimeoutExpired:
+        drop_worktree(root, path, branch)
+        return None, "git worktree add took too long"
     if r.returncode != 0:
         return None, "git worktree add failed: " + (r.stderr.strip() or r.stdout.strip())
     return path, None
+
+
+def drop_worktree(root, path, branch):
+    """Removes a worktree whose session could not start, and its branch."""
+    subprocess.run(["git", *GIT_SAFE, "-C", root, "worktree", "remove", "--force", path], capture_output=True)
+    subprocess.run(["git", *GIT_SAFE, "-C", root, "branch", "-D", branch], capture_output=True)
 
 
 def start_session(cwd, prompt, resume="", team="", task="", worktree=None):
@@ -288,10 +314,12 @@ def start_session(cwd, prompt, resume="", team="", task="", worktree=None):
         return None, "invalid team id"
     if task and (not TASK_ID.match(task) or not team):
         return None, "invalid task id, or a task without a team"
+    made = None
     if worktree and not resume:
         cwd, err = make_worktree(worktree.get("root", ""), task, worktree.get("branch", ""))
         if err:
             return None, err
+        made = (os.path.normpath(worktree["root"]), cwd, worktree["branch"])
     cwd = cwd or os.getcwd()
     if not os.path.isdir(cwd):
         return None, "the folder %s does not exist in this agent" % cwd
@@ -315,6 +343,8 @@ def start_session(cwd, prompt, resume="", team="", task="", worktree=None):
     else:
         r = tmux("new-session", "-d", "-P", "-F", fmt, "-s", "code", "-c", cwd, "-n", "claude", *env, cmd)
     if r.returncode != 0:
+        if made:
+            drop_worktree(*made)
         return None, r.stderr.strip() or "tmux could not start the window"
     return r.stdout.strip(), None
 

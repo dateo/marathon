@@ -17,6 +17,25 @@ import (
 
 var taskIDRe = regexp.MustCompile(`^k_[0-9a-f]{16}$`)
 
+// safePathRe: a folder tmux won't read as a format (#(...) runs a command).
+var safePathRe = regexp.MustCompile(`^/[A-Za-z0-9._@+/-]+$`)
+
+// spawnBranch is spawn/<team name>/<task>, with the team name made a valid
+// git ref part (no leading '.', no '..', no '.lock' or '.' at the end).
+func spawnBranch(team, task string) string {
+	name := strings.ReplaceAll(team, "..", "_")
+	if strings.HasPrefix(name, ".") {
+		name = "_" + name[1:]
+	}
+	if strings.HasSuffix(name, ".lock") {
+		name = strings.TrimSuffix(name, ".lock") + "_lock"
+	}
+	if strings.HasSuffix(name, ".") {
+		name = name[:len(name)-1] + "_"
+	}
+	return "spawn/" + name + "/" + task
+}
+
 func (b *Broker) handleSpawn(w http.ResponseWriter, r *http.Request) {
 	if b.cfg.SpawnToken == "" {
 		fail(w, http.StatusServiceUnavailable, "spawning is off: set PHEI_SPAWN_TOKEN for phei and the broker (scripts/phei-config.py)")
@@ -32,7 +51,7 @@ func (b *Broker) handleSpawn(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !agentRe.MatchString(in.Agent) || !teamIDRe.MatchString(in.Team) || !taskIDRe.MatchString(in.Task) ||
-		!strings.HasPrefix(in.Root, "/") || slices.Contains(strings.Split(in.Root, "/"), "..") {
+		!safePathRe.MatchString(in.Root) || slices.Contains(strings.Split(in.Root, "/"), "..") {
 		fail(w, http.StatusBadRequest, "agent, team, task or root is invalid")
 		return
 	}
@@ -55,7 +74,7 @@ func (b *Broker) handleSpawn(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	d := &Delivery{Kind: "start", Agent: in.Agent, Team: in.Team, Task: in.Task, Text: strings.TrimSpace(in.Prompt),
-		Worktree: &Worktree{Root: in.Root, Branch: "spawn/" + teams[i].Name + "/" + in.Task}}
+		Worktree: &Worktree{Root: in.Root, Branch: spawnBranch(teams[i].Name, in.Task)}}
 	if res, ok := b.relayCall(w, r, d, 40*time.Second); ok {
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "agent": in.Agent, "pane": res.Pane})
 	}

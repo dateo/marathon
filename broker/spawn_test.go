@@ -48,7 +48,7 @@ func TestHookSpawn(t *testing.T) {
 	if resp, _ := spawn("hook", body(nil)); resp.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("hook token: %d", resp.StatusCode)
 	}
-	for _, bad := range []map[string]any{{"agent": "x y"}, {"team": "shop"}, {"task": "k_1"}, {"root": "src/shop"}, {"root": "/home/../etc"}} {
+	for _, bad := range []map[string]any{{"agent": "x y"}, {"team": "shop"}, {"task": "k_1"}, {"root": "src/shop"}, {"root": "/home/../etc"}, {"root": "/home/dev/src/#(touch x)"}} {
 		if resp, _ := spawn("spawn", body(bad)); resp.StatusCode != http.StatusBadRequest {
 			t.Fatalf("%v: %d", bad, resp.StatusCode)
 		}
@@ -125,4 +125,14 @@ func TestRestartedSpawnedSessionKeepsItsTask(t *testing.T) {
 	}
 	h.post(context.Background(), h.hook.URL, "/relay/done", "hook", map[string]any{"id": d.ID, "ok": true, "pane": "%3"}, nil)
 	<-done
+}
+
+// Branch names git accepts for every phei team name.
+func TestSpawnBranch(t *testing.T) {
+	for name, want := range map[string]string{"shop": "spawn/shop/k_1", ".hidden": "spawn/_hidden/k_1", "a..b": "spawn/a_b/k_1",
+		"x.lock": "spawn/x_lock/k_1", "a.": "spawn/a_/k_1"} {
+		if got := spawnBranch(name, "k_1"); got != want {
+			t.Errorf("%q → %q, want %q", name, got, want)
+		}
+	}
 }

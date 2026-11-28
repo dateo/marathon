@@ -570,6 +570,7 @@ class RelaySpawnTests(unittest.TestCase):
         mod, calls = self.relay()
         with tempfile.TemporaryDirectory() as tmp:
             root = self.repo(tmp)
+            mod.REPO_ROOTS = [tmp]
             pane, err = mod.start_session('', 'Fix it', '', self.TEAM, self.TASK,
                                           {'root': str(root), 'branch': 'spawn/shop/' + self.TASK})
             self.assertIsNone(err)
@@ -612,6 +613,7 @@ class RelaySpawnTests(unittest.TestCase):
         mod, calls = self.relay()
         with tempfile.TemporaryDirectory() as tmp:
             root = self.repo(tmp)
+            mod.REPO_ROOTS = [tmp]
             wt = {'root': str(root), 'branch': 'spawn/shop/' + self.TASK}
             self.assertIsNone(mod.start_session('', 'x', '', self.TEAM, self.TASK, wt)[1])
             pane, err = mod.start_session('', 'x', '', self.TEAM, self.TASK, wt)
@@ -632,6 +634,48 @@ class RelaySpawnTests(unittest.TestCase):
             mod.RESTART_FILE = str(Path(tmp) / 'live.json')
             mod.restart_report([{'sessionId': 's1', 'pid': 42, 'cwd': '/w', 'window': 'claude', 'title': 'T'}])
             self.assertEqual(mod._restart['state']['live']['s1']['task'], self.TASK)
+
+    def test_repo_hooks_do_not_run(self):
+        mod, _ = self.relay()
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self.repo(tmp)
+            mod.REPO_ROOTS = [tmp]
+            hook = root / '.git' / 'hooks' / 'post-checkout'
+            hook.write_text('#!/bin/sh\ntouch "%s/PWNED"\n' % tmp)
+            hook.chmod(0o755)
+            path, err = mod.make_worktree(str(root), self.TASK, 'spawn/shop/' + self.TASK)
+            self.assertIsNone(err)
+            self.assertFalse((Path(tmp) / 'PWNED').exists(), 'the repository hook ran')
+
+    def test_roots_outside_the_shared_repos_or_with_odd_characters_are_refused(self):
+        mod, _ = self.relay()
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self.repo(tmp)
+            mod.REPO_ROOTS = [str(Path(tmp) / 'elsewhere')]
+            self.assertIn('shared', mod.make_worktree(str(root), self.TASK, 'spawn/shop/' + self.TASK)[1])
+            mod.REPO_ROOTS = [tmp]
+            odd = root / '#(touch PWNED)'
+            odd.mkdir()
+            self.assertTrue(mod.make_worktree(str(odd), self.TASK, 'spawn/shop/' + self.TASK)[1])
+            sub = root / 'src'
+            sub.mkdir()
+            self.assertIn('top', mod.make_worktree(str(sub), self.TASK, 'spawn/shop/' + self.TASK)[1])
+            self.assertFalse((Path(tmp) / 'PWNED').exists())
+
+    def test_a_failed_window_removes_the_worktree(self):
+        mod, calls = self.relay()
+
+        class Fail:
+            returncode, stdout, stderr = 1, '', 'no server'
+        mod.tmux = lambda *a: Fail()
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self.repo(tmp)
+            mod.REPO_ROOTS = [tmp]
+            pane, err = mod.start_session('', 'x', '', self.TEAM, self.TASK, {'root': str(root), 'branch': 'spawn/shop/' + self.TASK})
+            self.assertTrue(err)
+            self.assertFalse(os.path.exists(str(root) + '.worktrees/' + self.TASK))
+            branches = subprocess.run(['git', '-C', str(root), 'branch', '--list', 'spawn/*'], capture_output=True, text=True).stdout
+            self.assertEqual(branches.strip(), '')
 
     def test_relay_announces_spawn(self):
         text = (ROOT / 'agents/inbox-relay.py').read_text()
