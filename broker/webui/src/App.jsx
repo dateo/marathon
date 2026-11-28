@@ -60,6 +60,7 @@ export default function App() {
   const [route, setRoute] = useState(() => parseRoute(location.hash));
   const [inbox, setInbox] = useState({ items: [], version: 0, loaded: false, updated: null });
   const [activity, setActivity] = useState(null);
+  const reloadActivity = useRef(() => {});
   const [connected, setConnected] = useState(true);
   const [live, setLive] = useState("");
   const seen = useRef(new Set());
@@ -120,6 +121,8 @@ export default function App() {
     if (auth.state !== "in") return;
     let stop = false;
     const load = () => api("/api/activity").then((d) => !stop && setActivity(d)).catch((e) => e instanceof SignedOut && signedOut());
+    // After a new session: now, and again once its relay has reported it.
+    reloadActivity.current = () => { load(); setTimeout(load, 1500); setTimeout(load, 4000); };
     load();
     const t = setInterval(load, 4000);
     return () => { stop = true; clearInterval(t); };
@@ -213,7 +216,7 @@ export default function App() {
             <ItemPanel item={inbox.items.find((it) => it.id === route.panel.id)} onClose={closePanel} onDone={afterAnswer}
               onReplied={(id) => answered.current.add(id)} onSignedOut={signedOut} />
           )}
-          {route.panel?.type === "new" && <NewSessionPanel agent={route.panel.agent} onClose={closePanel} onSignedOut={signedOut} />}
+          {route.panel?.type === "new" && <NewSessionPanel agent={route.panel.agent} onClose={closePanel} onStarted={() => reloadActivity.current()} onSignedOut={signedOut} />}
         </>
       )}
       <Toaster />

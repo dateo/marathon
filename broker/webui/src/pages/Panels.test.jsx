@@ -30,10 +30,12 @@ afterEach(() => { cleanup(); calls.length = 0; });
 
 describe("NewSessionPanel", () => {
   it("starts the session through the new-session surface", async () => {
-    const onClose = vi.fn();
-    render(<NewSessionPanel agent="claude-1" onClose={onClose} onSignedOut={() => {}} />);
+    const onClose = vi.fn(), onStarted = vi.fn();
+    render(<NewSessionPanel agent="claude-1" onClose={onClose} onStarted={onStarted} onSignedOut={() => {}} />);
     fireEvent.click(await screen.findByRole("button", { name: "Start" }));
     await waitFor(() => expect(onClose).toHaveBeenCalled());
+    // The page reloads what the agents do, so the new session shows at once.
+    expect(onStarted).toHaveBeenCalled();
     const sent = calls.find((c) => c.path === "/api/action");
     expect(sent.body.action.surfaceId).toBe("new-session");
     expect(sent.body.action.name).toBe("start");

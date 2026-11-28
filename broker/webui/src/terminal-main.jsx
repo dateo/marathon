@@ -10,7 +10,7 @@ import { TerminalPage } from "@/pages/Terminal";
 
 function params() {
   const p = new URLSearchParams(location.hash.replace(/^#/, ""));
-  return { agent: p.get("agent") || "", pane: p.get("pane") || "", back: p.get("back") || "/#/agents" };
+  return { agent: p.get("agent") || "", pane: p.get("pane") || "", back: p.get("back") || "/#/agents", mode: p.get("mode") === "login" ? "login" : "" };
 }
 
 function TerminalApp() {
@@ -27,7 +27,7 @@ function TerminalApp() {
   if (!/^claude-\d+$/.test(p.agent)) {
     return <main className="grid h-dvh place-items-center bg-page p-6 text-table text-muted">No agent given. <a href="/#/agents">Back to the agents</a></main>;
   }
-  return <TerminalPage agent={p.agent} pane={p.pane} back={p.back} standalone />;
+  return <TerminalPage agent={p.agent} pane={p.pane} back={p.back} mode={p.mode} standalone />;
 }
 
 createRoot(document.getElementById("root")).render(<StrictMode><TerminalApp /></StrictMode>);

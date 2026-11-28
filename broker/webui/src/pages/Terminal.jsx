@@ -28,7 +28,8 @@ const LEGEND = [
 
 const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
 
-export function TerminalPage({ agent, pane, back, standalone }) {
+// mode "login": the host worker runs claude auth login in the agent instead of tmux.
+export function TerminalPage({ agent, pane, back, mode, standalone }) {
   const box = useRef(null);
   const term = useRef(null);
   const ws = useRef(null);
@@ -53,7 +54,7 @@ export function TerminalPage({ agent, pane, back, standalone }) {
 
     const enc = new TextEncoder();
     const url = `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/api/term?agent=${encodeURIComponent(agent)}` +
-      `${pane ? `&pane=${encodeURIComponent(pane)}` : ""}&cols=${t.cols}&rows=${t.rows}`;
+      `${pane ? `&pane=${encodeURIComponent(pane)}` : ""}${mode ? `&mode=${encodeURIComponent(mode)}` : ""}&cols=${t.cols}&rows=${t.rows}`;
     const sock = new WebSocket(url);
     sock.binaryType = "arraybuffer";
     ws.current = sock;
@@ -79,7 +80,7 @@ export function TerminalPage({ agent, pane, back, standalone }) {
     ro.observe(box.current);
     term.sendKey = send;
     return () => { ro.disconnect(); onData.dispose(); onResize.dispose(); sock.close(1000, "detached"); t.dispose(); };
-  }, [agent, pane]);
+  }, [agent, pane, mode]);
 
   const key = (seq) => {
     if (seq === null) { setCtrl((c) => !c); term.current?.focus(); return; }
@@ -93,7 +94,7 @@ export function TerminalPage({ agent, pane, back, standalone }) {
       <header className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-white/10 px-3 py-2 text-nav-fg sm:px-4">
         <a href={back} className="flex items-center gap-0.5 text-label text-nav-fg no-underline hover:text-nav-active"><ChevronLeft className="size-4" aria-hidden />Back</a>
         <span className="rounded-sm bg-surface px-1.5 py-0.5"><AgentChip agent={agent} /></span>
-        <span className="text-data text-nav-fg" translate="no">tmux{pane ? ` ${pane}` : ""}</span>
+        <span className="text-data text-nav-fg" translate="no">{mode === "login" ? "claude auth login" : `tmux${pane ? ` ${pane}` : ""}`}</span>
         {state === "connecting" && <Badge tone="info"><LoaderCircle className="animate-spin" aria-hidden />Connecting</Badge>}
         {state === "open" && <Badge tone="success">Connected</Badge>}
         {state === "closed" && <Badge tone="neutral">Ended</Badge>}

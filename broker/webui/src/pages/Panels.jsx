@@ -80,7 +80,7 @@ export function ItemPanel({ item, onClose, onDone, onReplied, onSignedOut }) {
 }
 
 // "New session": the broker's A2UI form for starting another Claude session on an agent.
-export function NewSessionPanel({ agent, onClose, onSignedOut }) {
+export function NewSessionPanel({ agent, onClose, onStarted, onSignedOut }) {
   const [surface, setSurface] = useState(null);
   const [loadError, setLoadError] = useState("");
   const [busy, setBusy] = useState(null);
@@ -99,6 +99,7 @@ export function NewSessionPanel({ agent, onClose, onSignedOut }) {
     try {
       const res = await sendAction("new-session", b);
       toast(`Started a session on ${res?.agent || "the agent"}. It appears on the Agents page.`);
+      onStarted?.();
       onClose();
     } catch (e) {
       if (e instanceof SignedOut) return onSignedOut();
