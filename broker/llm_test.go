@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"log"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -389,3 +390,40 @@ func TestLLMFailedListingIsCachedBriefly(t *testing.T) {
 		t.Fatalf("vLLM asked %d times within the failure cache, want 1", hits)
 	}
 }
+
+// vLLM's error answers are logged (clipped): a 400 shows why, not just that.
+func TestLLMLogsUpstreamErrors(t *testing.T) {
+	h, f := llmHarness(t, "qwen")
+	f.stream = func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusBadRequest)
+		io.WriteString(w, `{"error":{"message":"thinking is not supported"}}`)
+	}
+	buf := &lockedBuffer{}
+	log.SetOutput(buf)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	resp := llmCall(t, context.Background(), h, "/llm/v1/messages", "tok-1", msgBody)
+	body, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusBadRequest || !strings.Contains(string(body), "thinking is not supported") {
+		t.Fatalf("the agent must still get vLLM's answer: %d %s", resp.StatusCode, body)
+	}
+	for deadline := time.Now().Add(2 * time.Second); !strings.Contains(buf.String(), "thinking is not supported"); {
+		if time.Now().After(deadline) {
+			t.Fatalf("not logged: %q", buf.String())
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// lockedBuffer is a log destination the handler writes while the test reads.
+type lockedBuffer struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (l *lockedBuffer) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.Write(p)
+}
+func (l *lockedBuffer) String() string { l.mu.Lock(); defer l.mu.Unlock(); return l.b.String() }

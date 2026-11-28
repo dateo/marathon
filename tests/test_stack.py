@@ -167,6 +167,8 @@ class LocalAgentComposeTests(unittest.TestCase):
             'ANTHROPIC_BASE_URL': 'http://session-broker:8790/llm',
             'ANTHROPIC_AUTH_TOKEN': '${LLM_TOKEN_LOCAL_1:-}',
             'CLAUDE_CODE_MAX_OUTPUT_TOKENS': '4096',
+            # "local" is unknown to Claude Code, which then assumes 1M tokens of context.
+            'CLAUDE_CODE_MAX_CONTEXT_TOKENS': '32768',
             'CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC': '1',
             'STACK_LOCAL_MODEL': '1',
             'PHEI_URL': 'http://phei:7777',

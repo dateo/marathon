@@ -88,6 +88,19 @@ func newLLMGateway(vllmURL, key, statePath string, environ []string) *llmGateway
 			pr.Out.Header.Set("Authorization", "Bearer "+g.key)
 		},
 		FlushInterval: -1, // SSE: every event as it comes
+		// vLLM's error answers go to the log as well (clipped), so a 400 says why.
+		ModifyResponse: func(resp *http.Response) error {
+			if resp.StatusCode < 400 {
+				return nil
+			}
+			head, _ := io.ReadAll(io.LimitReader(resp.Body, 2048))
+			log.Printf("llm: vLLM answered %s %s: %s", resp.Request.URL.Path, resp.Status, strings.TrimSpace(string(head)))
+			resp.Body = struct {
+				io.Reader
+				io.Closer
+			}{io.MultiReader(bytes.NewReader(head), resp.Body), resp.Body}
+			return nil
+		},
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
 			if r.Context().Err() == nil {
 				log.Printf("llm: %s: %v", r.URL.Path, err)

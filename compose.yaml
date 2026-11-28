@@ -249,6 +249,9 @@ services:
       CLAUDE_CODE_SUBAGENT_MODEL: local
       # Claude Code asks for 32000 output tokens otherwise, the model's whole context.
       CLAUDE_CODE_MAX_OUTPUT_TOKENS: "4096"
+      # Claude Code does not know "local" and would assume 1M tokens of context,
+      # compacting far too late: the vLLM model has 32k (max_model_len).
+      CLAUDE_CODE_MAX_CONTEXT_TOKENS: "32768"
       CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1"
       STACK_LOCAL_MODEL: "1"
       PHEI_URL: http://phei:7777
