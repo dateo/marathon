@@ -90,3 +90,20 @@
 
 /* The bottom edge on phones with a home indicator: keep controls above it. */
 @utility pb-safe { padding-bottom: max(0.75rem, env(safe-area-inset-bottom)); }
+
+/* Syntax highlighting (highlight.js classes, components/code.jsx), from the
+   dateo tokens so it follows light and dark mode; no inline styles (CSP). */
+.hljs-keyword, .hljs-selector-tag, .hljs-section, .hljs-name, .hljs-built_in { color: var(--brand); }
+.hljs-string, .hljs-selector-attr, .hljs-template-tag { color: var(--success); }
+.hljs-number, .hljs-literal, .hljs-symbol, .hljs-bullet { color: var(--chart-4); }
+.hljs-title, .hljs-title.function_, .hljs-title.class_ { color: var(--chart-5); }
+.hljs-attr, .hljs-attribute, .hljs-property, .hljs-selector-class, .hljs-selector-id { color: var(--chart-3); }
+.hljs-type, .hljs-params { color: var(--chart-6); }
+.hljs-variable, .hljs-template-variable, .hljs-subst { color: var(--chart-7); }
+.hljs-regexp, .hljs-link { color: var(--warning); }
+.hljs-meta, .hljs-meta .hljs-keyword, .hljs-doctag { color: var(--fg-muted); }
+.hljs-comment, .hljs-quote { color: var(--fg-subtle); font-style: italic; }
+.hljs-deletion { color: var(--danger); background: var(--danger-soft); }
+.hljs-addition { color: var(--success); background: var(--success-soft); }
+.hljs-emphasis { font-style: italic; }
+.hljs-strong { font-weight: 600; }

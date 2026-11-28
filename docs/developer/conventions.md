@@ -52,6 +52,10 @@ when announced. New fields in reports and payloads are optional on both sides.
   and components. The stack has no logo; its name is set in plain type, "claude stack".
 - Phone first: inputs use 16-pixel text on touch screens (no zoom), touch targets at least 40 to
   44 pixels, no sideways page scroll; wide content such as tables scrolls inside its box.
+- Code is shown with `components/code.jsx`: highlight.js with a registered set of languages,
+  colours from the dateo tokens in `index.css` (classes only, so the CSP holds), and a Copy
+  button that falls back to `execCommand` where the page is not a secure context (plain HTTP
+  on a VPN address).
 - Plain words in the interface: say what happens and what to do next, in full sentences.
 
 # How are the docs written?

@@ -42,25 +42,28 @@ var hostOps = map[string]struct {
 	// Sessions page: service is the agent, session the session ID.
 	"session_resume": {"Resume “%s” on %s", true},
 	"session_delete": {"Delete “%s” on %s", true},
+	// MCP page: the new stack MCP list travels in the job's data (mcpadmin.go).
+	"mcp_save": {"Save the MCP server list", false},
 }
 
 var sessionIDRe = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 
 type hostJob struct {
-	ID      string    `json:"id"`
-	Action  string    `json:"action"`
-	Service string    `json:"service,omitempty"`
-	Session string    `json:"session,omitempty"`
-	Title   string    `json:"title"`
-	State   string    `json:"state"` // queued | running | done | failed
-	Labels  []string  `json:"labels,omitempty"`
-	Step    int       `json:"step"`
-	Error   string    `json:"error,omitempty"`
-	Created time.Time `json:"created"`
-	Started time.Time `json:"started,omitempty"`
-	Ended   time.Time `json:"ended,omitempty"`
-	Lines   []string  `json:"-"`
-	Dropped int       `json:"dropped,omitempty"` // lines dropped at the start (maxJobLines)
+	ID      string          `json:"id"`
+	Action  string          `json:"action"`
+	Service string          `json:"service,omitempty"`
+	Session string          `json:"session,omitempty"`
+	Data    json.RawMessage `json:"-"` // operation input, e.g. the MCP list for mcp_save
+	Title   string          `json:"title"`
+	State   string          `json:"state"` // queued | running | done | failed
+	Labels  []string        `json:"labels,omitempty"`
+	Step    int             `json:"step"`
+	Error   string          `json:"error,omitempty"`
+	Created time.Time       `json:"created"`
+	Started time.Time       `json:"started,omitempty"`
+	Ended   time.Time       `json:"ended,omitempty"`
+	Lines   []string        `json:"-"`
+	Dropped int             `json:"dropped,omitempty"` // lines dropped at the start (maxJobLines)
 }
 
 func (j *hostJob) active() bool { return j.State == "queued" || j.State == "running" }
@@ -154,7 +157,7 @@ func (b *Broker) handleHostNext(w http.ResponseWriter, r *http.Request) {
 				j.State, j.Started = "running", time.Now()
 				b.host.signal()
 				b.host.mu.Unlock()
-				writeJSON(w, http.StatusOK, map[string]string{"id": j.ID, "action": j.Action, "service": j.Service, "session": j.Session})
+				writeJSON(w, http.StatusOK, map[string]any{"id": j.ID, "action": j.Action, "service": j.Service, "session": j.Session, "data": j.Data})
 				return
 			}
 		}
@@ -300,19 +303,32 @@ func (b *Broker) handleContainerAction(w http.ResponseWriter, r *http.Request) {
 	if !strings.HasPrefix(req.Action, "session_") {
 		req.Session = ""
 	}
-	for _, j := range b.host.jobs {
-		if j.active() {
-			fail(w, http.StatusConflict, fmt.Sprintf("“%s” is still running. Wait until it has finished.", j.Title))
-			return
+	if req.Action == "mcp_save" {
+		fail(w, http.StatusBadRequest, "use /api/mcp/save")
+		return
+	}
+	j, err := b.host.queue(&hostJob{Action: req.Action, Service: req.Service, Session: req.Session, Title: title})
+	if err != nil {
+		fail(w, http.StatusConflict, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusAccepted, j)
+}
+
+// queue adds a job for the host worker; one runs at a time. mu held.
+func (h *hostStore) queue(j *hostJob) (*hostJob, error) {
+	for _, x := range h.jobs {
+		if x.active() {
+			return nil, fmt.Errorf("“%s” is still running. Wait until it has finished.", x.Title)
 		}
 	}
-	j := &hostJob{ID: newID(), Action: req.Action, Service: req.Service, Session: req.Session, Title: title, State: "queued", Created: time.Now()}
-	b.host.jobs = append(b.host.jobs, j)
-	if len(b.host.jobs) > keepJobs {
-		b.host.jobs = b.host.jobs[len(b.host.jobs)-keepJobs:]
+	j.ID, j.State, j.Created = newID(), "queued", time.Now()
+	h.jobs = append(h.jobs, j)
+	if len(h.jobs) > keepJobs {
+		h.jobs = h.jobs[len(h.jobs)-keepJobs:]
 	}
-	b.host.signal()
-	writeJSON(w, http.StatusAccepted, j)
+	h.signal()
+	return j, nil
 }
 
 func reportHasService(raw json.RawMessage, name string) bool {

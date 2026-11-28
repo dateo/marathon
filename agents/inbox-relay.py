@@ -13,6 +13,7 @@ import shlex
 import socket
 import glob
 import subprocess
+import tempfile
 import sys
 import threading
 import time
@@ -108,6 +109,73 @@ def check_pane(pane, proc=""):
     return None
 
 
+# Claude Code asks some questions on its own screen before a session starts (trust
+# this folder, approve a project's .mcp.json servers). No hook fires for them, so the
+# relay reads the screen of sessions that have no transcript yet and reports a
+# selection list it finds there; the inbox answers by moving to the option.
+
+SEPARATOR = re.compile(r"^\s*[─━═-]{10,}\s*$")
+
+
+def parse_dialog(screen):
+    """A selection list on screen: {text, options, selected, kind} or None."""
+    lines = screen.rstrip("\n").split("\n")
+    sel = next((i for i in range(len(lines) - 1, -1, -1) if lines[i].lstrip().startswith("❯ ")), None)
+    if sel is None:
+        return None
+    col = len(lines[sel]) - len(lines[sel].lstrip())
+
+    def option(line):
+        if len(line) <= col + 2 or line[:col].strip():
+            return None
+        head, body = line[col:col + 2], line[col + 2:]
+        if head not in ("❯ ", "  ") or not body.strip() or body[0] == " ":
+            return None
+        return re.sub(r"^\d+\.\s+", "", body.strip())
+
+    first = sel
+    while first > 0 and option(lines[first - 1]) is not None:
+        first -= 1
+    last = sel
+    while last + 1 < len(lines) and option(lines[last + 1]) is not None:
+        last += 1
+    options = [option(lines[i]) for i in range(first, last + 1)]
+    if len(options) < 2:
+        return None
+    top = first - 1
+    while top >= 0 and not SEPARATOR.match(lines[top]):
+        top -= 1
+    text = "\n".join(l.rstrip() for l in lines[top + 1:first]).strip()
+    text = re.sub(r"\n{3,}", "\n\n", text)[:3000]
+    kind = "trust" if re.search(r"trust this folder|Quick safety check", text + " ".join(options), re.I) else "other"
+    return {"text": text, "options": options, "selected": sel - first, "kind": kind}
+
+
+def pane_dialog(pane):
+    r = tmux("capture-pane", "-p", "-J", "-t", pane)
+    return parse_dialog(r.stdout) if r.returncode == 0 else None
+
+
+def select_option(pane, proc, label):
+    """Move the selection to the option labelled label and confirm it."""
+    err = check_pane(pane, proc)
+    if err:
+        return err
+    for _ in range(16):
+        d = pane_dialog(pane)
+        if not d:
+            return "the question is no longer on screen"
+        if label not in d["options"]:
+            return "the question on screen changed"
+        target = d["options"].index(label)
+        if target == d["selected"]:
+            r = tmux("send-keys", "-t", pane, "Enter")
+            return None if r.returncode == 0 else (r.stderr.strip() or "tmux send-keys failed")
+        tmux("send-keys", "-t", pane, "Down" if target > d["selected"] else "Up")
+        time.sleep(0.15)
+    return "could not reach the option"
+
+
 def interrupt(pane, proc):
     """Esc, as in the terminal: Claude stops the current turn and waits."""
     err = check_pane(pane, proc)
@@ -145,7 +213,15 @@ def start_session(cwd, prompt, resume=""):
     cwd = cwd or os.getcwd()
     if not os.path.isdir(cwd):
         return None, "the folder %s does not exist in this agent" % cwd
-    cmd = "claude" + (" --resume " + resume if resume else "") + (" " + shlex.quote(prompt) if prompt else "") + "; exec bash -l"
+    cmd = "claude" + (" --resume " + resume if resume else "") + "; exec bash -l"
+    if prompt:
+        # The prompt goes through a file: a tmux command has a size limit, and
+        # "--" keeps a prompt that starts with "-" from being read as an option.
+        fd, pfile = tempfile.mkstemp(prefix="stack-prompt-", dir="/tmp")
+        with os.fdopen(fd, "w") as f:
+            f.write(prompt)
+        q = shlex.quote(pfile)
+        cmd = "p=$(cat %s); rm -f %s; claude%s -- \"$p\"; exec bash -l" % (q, q, " --resume " + resume if resume else "")
     fmt = "#{pane_id}"
     if tmux("has-session", "-t", "code").returncode == 0:
         r = tmux("new-window", "-d", "-P", "-F", fmt, "-t", "code:", "-c", cwd, "-n", "claude", cmd)
@@ -394,10 +470,12 @@ def collect_activity():
             "model": (scan or {}).get("model") or "", "context": (scan or {}).get("context") or 0,
             "new": not path, "shells": shells.get(pid, 0), "proc": "%d:%s" % (pid, start),
             "interrupted": (scan or {}).get("stopped") or [] if status != "busy" else [],
+            # A session without a transcript may be waiting at a startup question.
+            "dialog": pane_dialog(pane) if pane and not path else None,
         })
     # features: deliveries beyond replies that this relay understands (an older
     # relay would take an unknown kind for a reply).
-    return {"agent": AGENT, "identity": identity(), "sessions": sessions, "features": ["interrupt"]}
+    return {"agent": AGENT, "identity": identity(), "sessions": sessions, "features": ["interrupt", "mcp", "dialog"]}
 
 
 def report_activity():
@@ -724,9 +802,166 @@ def report_usage():
         time.sleep(60)
 
 
+# ---- MCP servers: apply the stack list, report the status -----------------------------------
+# The stack list (config/mcp-servers.json on the host, mounted at /etc/claude-stack) is
+# applied to this agent's user scope with Claude Code's own CLI, so its locking keeps
+# ~/.claude.json intact. Only servers the list put there are changed or removed; servers
+# added in the agent stay. `claude mcp list` health-checks every server for the status.
+
+MCP_FILE = os.environ.get("STACK_MCP_FILE", "/etc/claude-stack/mcp-servers.json")
+MCP_APPLIED = os.path.join(CLAUDE_DIR, "stack-mcp-applied.json")
+MCP_CHECK_EVERY = 600
+_mcp = {"mtime": False, "event": threading.Event()}
+
+
+def _claude(*args, timeout=60):
+    return subprocess.run(["claude", *args], capture_output=True, text=True, timeout=timeout,
+                          stdin=subprocess.DEVNULL, cwd=os.path.expanduser("~"))
+
+
+def _user_mcps():
+    try:
+        with open(os.path.join(os.path.expanduser("~"), ".claude.json")) as f:
+            return json.load(f).get("mcpServers") or {}
+    except (OSError, ValueError, AttributeError):
+        return {}
+
+
+def _mcp_applied():
+    try:
+        with open(MCP_APPLIED) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def _subst(v):
+    """{{agent}} is this agent's name; ${VAR} stays for Claude Code to expand."""
+    if isinstance(v, str):
+        return v.replace("{{agent}}", AGENT)
+    if isinstance(v, list):
+        return [_subst(x) for x in v]
+    if isinstance(v, dict):
+        return {k: _subst(x) for k, x in v.items()}
+    return v
+
+
+def mcp_sync():
+    """Apply the stack list. Returns None if there is none (older setup), else errors ('' = ok)."""
+    try:
+        with open(MCP_FILE) as f:
+            data = json.load(f)
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError) as e:
+        return "cannot read the stack MCP list: %s" % e
+    desired = {s["name"]: _subst(s.get("config") or {}) for s in data.get("servers") or []
+               if isinstance(s, dict) and s.get("name") and s.get("enabled", True)}
+    applied, current, errors = _mcp_applied(), _user_mcps(), []
+    for name, cfg in desired.items():
+        if current.get(name) != cfg:
+            if name in current:
+                _claude("mcp", "remove", "-s", "user", name)
+            r = _claude("mcp", "add-json", "-s", "user", name, json.dumps(cfg))
+            if r.returncode != 0:
+                errors.append("%s: %s" % (name, (r.stderr or r.stdout).strip()[:200]))
+                continue
+            print("mcp: applied %s" % name, flush=True)
+        applied[name] = cfg
+    for name in [n for n in applied if n not in desired]:
+        if current.get(name) == applied[name]:  # still as the list left it
+            r = _claude("mcp", "remove", "-s", "user", name)
+            if r.returncode != 0:
+                errors.append("%s: %s" % (name, (r.stderr or r.stdout).strip()[:200]))
+                continue
+            print("mcp: removed %s" % name, flush=True)
+        del applied[name]
+    tmp = MCP_APPLIED + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(applied, f)
+    os.replace(tmp, MCP_APPLIED)
+    return "; ".join(errors)
+
+
+def _mcp_status(text):
+    s = text.lower()
+    if "auth" in s:
+        return "needs_auth"
+    if "pending" in s:
+        return "pending"
+    if "disabled" in s:
+        return "disabled"
+    if "fail" in s or "error" in s or "not connected" in s:
+        return "failed"
+    if "connected" in s:
+        return "connected"
+    return "unknown"
+
+
+def parse_mcp_list(out, applied=(), user=()):
+    """Servers from `claude mcp list`: "name: target (HTTP) - ✔ Connected"."""
+    servers = []
+    for line in out.splitlines():
+        line = line.strip()
+        if ": " not in line or " - " not in line or line.startswith("Checking"):
+            continue
+        name, rest = line.split(": ", 1)
+        target, status = rest.rsplit(" - ", 1)
+        transport = ""
+        m = re.match(r"^(.*) \(([A-Za-z]+)\)$", target)
+        if m:
+            target, transport = m.group(1), m.group(2).lower()
+        elif name == "chrome-devtools-local" or not re.match(r"^[a-z]+://", target):
+            transport = "stdio"
+        detail = status.lstrip("✔✓✗✘!⏸⚠ ").strip()
+        source = ("stack" if name in applied else "plugin" if name.startswith("plugin:")
+                  else "claude.ai" if name.startswith("claude.ai ") else "agent" if name in user else "project")
+        servers.append({"name": name, "target": target, "transport": transport, "status": _mcp_status(detail),
+                        "detail": detail, "source": source})
+    return servers
+
+
+def mcp_report(sync_error=""):
+    r = _claude("mcp", "list", timeout=180)
+    body = {"agent": AGENT, "checkedAt": int(time.time()), "managed": os.path.exists(MCP_FILE),
+            "syncError": sync_error or "", "error": "" if r.returncode == 0 else (r.stderr or r.stdout).strip()[:300],
+            "servers": parse_mcp_list(r.stdout, _mcp_applied(), _user_mcps())}
+    call("POST", "/relay/mcp", body, timeout=20)
+
+
+def mcp_remove(name):
+    """Remove a server this agent added itself (not one of the stack list)."""
+    if not name or name in _mcp_applied():
+        return "%s comes from the stack MCP list; change it there" % (name or "the server")
+    r = _claude("mcp", "remove", "-s", "user", name)
+    if r.returncode != 0:
+        return (r.stderr or r.stdout).strip()[:300] or "claude mcp remove failed"
+    _mcp["event"].set()
+    return None
+
+
+def mcp_loop():
+    last, sync_error = 0, ""
+    while True:
+        try:
+            mtime = os.path.getmtime(MCP_FILE) if os.path.exists(MCP_FILE) else None
+            changed = mtime != _mcp["mtime"]
+            if changed:
+                _mcp["mtime"] = mtime
+                sync_error = mcp_sync() or ""
+            if changed or _mcp["event"].is_set() or time.time() - last > MCP_CHECK_EVERY:
+                _mcp["event"].clear()
+                mcp_report(sync_error)
+                last = time.time()
+        except Exception as e:  # noqa: BLE001 - keep the loop alive whatever one pass hit
+            print("mcp: %s" % e, file=sys.stderr, flush=True)
+        _mcp["event"].wait(4)
+
+
 def main():
     threading.Thread(target=report_activity, daemon=True).start()
     threading.Thread(target=report_usage, daemon=True).start()
+    threading.Thread(target=mcp_loop, daemon=True).start()
     print("stack-inbox-relay: agent %s, broker %s" % (AGENT, BASE), flush=True)
     while True:
         try:
@@ -737,6 +972,13 @@ def main():
             pane, data = d.get("pane", ""), None
             if d.get("kind") == "start":
                 pane, err = start_session(d.get("cwd", ""), d.get("text", ""), d.get("session", ""))
+            elif d.get("kind") == "mcp_check":
+                _mcp["event"].set()
+                err = None
+            elif d.get("kind") == "mcp_remove":
+                err = mcp_remove(d.get("text", ""))
+            elif d.get("kind") == "select":
+                err = select_option(pane, d.get("proc", ""), d.get("text", ""))
             elif d.get("kind") == "interrupt":
                 err = interrupt(pane, d.get("proc", ""))
             elif d.get("kind") == "transcript":

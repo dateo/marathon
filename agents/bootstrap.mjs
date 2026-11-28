@@ -3,6 +3,13 @@ import os from 'node:os';
 import path from 'node:path';
 
 const home = process.env.HOME || '/home/node';
+// With the stack MCP list mounted, the inbox relay applies it (and owns those
+// entries); writing ~/.claude.json here as well would race with it.
+const stackList = process.env.STACK_MCP_FILE || '/etc/claude-stack/mcp-servers.json';
+if (fs.existsSync(stackList)) {
+  console.log(`[bootstrap] MCP servers come from the stack list (${stackList}); the inbox relay applies it.`);
+  process.exit(0);
+}
 const filename = path.join(home, '.claude.json');
 let settings = {};
 if (fs.existsSync(filename)) {

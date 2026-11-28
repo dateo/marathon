@@ -62,7 +62,14 @@ account labels and skills. The tables below go from what you see to what to do.
 |---|---|---|
 | `stack` tools fail after a broker update | A client did not get its session revived (older broker) | Update the broker; in Claude, `/mcp` reconnects |
 | `ask_user` returns no question after a broker restart | Open questions are kept in memory only | Ask again |
-| `stack` missing in `claude mcp list` | The bootstrap did not run or failed | Check the container log; the bootstrap prints `[bootstrap] Registered the stack inbox, …` |
+| `stack` missing in `claude mcp list` | The bootstrap did not run or failed. Older agent images could hang forever in the plugin install before the bootstrap (the container log ends at "Registering shared-browser-tools Claude plugin...") | Rebuild the agent image; until then, end the hung `claude plugin marketplace add` process in the agent and the entrypoint continues. The bootstrap prints `[bootstrap] Registered the stack inbox, …` |
+| `playwright: … Needs authentication` | Playwright MCP answers 403 to any Host header but localhost (DNS rebinding protection) | `compose.yaml` passes `--allowed-hosts playwright-mcp:8931,…`; recreate the service with `docker compose up -d --no-deps playwright-mcp` |
+| The MCP page shows an agent as "does not see the stack list yet" | The agent was created before `config/` was mounted | Recreate the agent once (`make up`) |
+| The MCP page names an agent's relay as too old | The agent image predates the MCP list | Rebuild the agent image once |
+| A server shows "Not applied yet" for long | The relay could not run `claude mcp add-json`; the reason is shown as "could not apply everything" | Fix the entry; check `/tmp/stack-inbox-relay.log` in the agent |
+| `github` shows Failed | `GITHUB_PERSONAL_ACCESS_TOKEN` is empty; the `github-mcp` container waits (its log says so) | Set the token in `.env`, then `docker compose up -d github-mcp` |
+| A new session sits at "Accessing workspace" or another question | A startup question on Claude Code's screen | Answer it in the inbox (Startup question); the trust question is answered Yes after 30 seconds. Older relays do not report it: rebuild the agent image |
+| A fixed MCP server still fails in a running session | Sessions connect to their MCP servers when they start | `/mcp` in Claude reconnects; a newly registered server needs a new or resumed session |
 
 # Why does the Containers page show nothing?
 

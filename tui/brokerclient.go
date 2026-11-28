@@ -21,6 +21,7 @@ type InboxItem struct {
 	SessionID   string            `json:"sessionId"`
 	Cwd         string            `json:"cwd"`
 	Pane        string            `json:"pane"`
+	Proc        string            `json:"proc"` // "pid:starttime" of the Claude process
 	Created     time.Time         `json:"created"`
 	Tool        string            `json:"tool"`
 	Summary     string            `json:"summary"`
@@ -44,6 +45,10 @@ type InboxItem struct {
 		Options []string `json:"options"`
 	} `json:"openPoints"`
 	Background int `json:"background"` // background shells still running at the end of the turn
+	// dialog: a question on Claude Code's screen before the session starts
+	Choices       []string `json:"choices"`
+	DefaultChoice string   `json:"defaultChoice"`
+	DialogKind    string   `json:"dialogKind"`
 	// interrupted: background commands stopped when the session's previous process ended
 	Stopped []struct {
 		Task        string `json:"task"`

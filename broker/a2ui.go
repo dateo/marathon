@@ -200,6 +200,27 @@ func Surface(it *Item) []map[string]any {
 		btns = append(btns, button(&c, "dismiss", "Dismiss", "dismiss", false, map[string]any{}))
 		children = append(children, c.add(map[string]any{"id": "buttons", "component": "Row", "children": btns}))
 
+	case "dialog":
+		// A question on Claude Code's screen before the session starts (dialog.go).
+		title := fmt.Sprintf("**%s** asks before the session starts", it.Agent)
+		if it.DialogKind == "trust" {
+			title = fmt.Sprintf("**%s** asks before the session starts: trust this folder?", it.Agent)
+		}
+		children = append(children, c.add(text("title", title, false)), c.add(text("where", it.Cwd, true)),
+			c.add(text("screen", fence(it.Message), false)))
+		if it.DefaultChoice != "" {
+			children = append(children, c.add(text("default", fmt.Sprintf(
+				"If nobody answers within %d seconds, the inbox picks “%s”: the agent runs in its own container.",
+				int(trustDefaultAfter.Seconds()), it.DefaultChoice), true)))
+		}
+		var btns []string
+		for i, choice := range it.Choices {
+			primary := choice == it.DefaultChoice || (it.DefaultChoice == "" && i == 0)
+			btns = append(btns, button(&c, fmt.Sprintf("choice%d", i), choice, "choose", primary, map[string]any{"choice": choice}))
+		}
+		btns = append(btns, button(&c, "dismiss", "Answer in the terminal", "dismiss", false, map[string]any{}))
+		children = append(children, c.add(map[string]any{"id": "buttons", "component": "Row", "children": btns}))
+
 	case "ask":
 		// A question an agent asked through the MCP tool ask_user. Every answer is
 		// the event "answer" with the context {value}; the broker checks and

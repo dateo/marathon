@@ -94,6 +94,14 @@ into `.env`. Plan limits are read inside each agent; only percentages leave it.
 - All containers run with `no-new-privileges`; Claude runs as a non-root user.
 - The browser containers run Chromium with `--no-sandbox`; never publish their ports.
 - Shared skills are instructions to the model, not a sandbox: review them before use.
+- Claude Code's folder-trust question is answered Yes after 30 seconds if nobody answers it in
+  the inbox. The container is the isolation boundary; a repository's pre-approved permissions
+  then apply inside that container only.
+- Tokens of the shared MCP backends belong in the MCP containers, not in the agents. The GitHub
+  MCP server follows that: `GITHUB_PERSONAL_ACCESS_TOKEN` is passed only to `github-mcp`.
+- A `stdio` server in the stack MCP list runs its command in every agent. Editing the list
+  (stackctl, or the web UI through the host worker) is therefore as powerful as a shell in the
+  agents; secrets in the list are written as `${VAR}` and stay in `.env`.
 
 # Citations
 

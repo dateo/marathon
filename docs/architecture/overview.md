@@ -41,7 +41,7 @@ flowchart LR
       hookport[":8790 hooks, relay, MCP"]
       ui[":8791 web UI and API"]
     end
-    mcps["MCP services<br/>gitlab, sentry, sonarqube,<br/>playwright, chrome-devtools"]
+    mcps["MCP services<br/>gitlab, github, sentry, sonarqube,<br/>playwright, chrome-devtools"]
     mega["megalinter"]
   end
 
@@ -65,6 +65,7 @@ flowchart LR
 | `claude-1` … `claude-5` | `local/claude-tmux` (built from `agents/Dockerfile`) | Claude Code in tmux, one login per agent. The profile `instances-N` in `.env` selects how many run. |
 | `session-broker` | `local/session-broker` (built from `broker/Dockerfile`) | Inbox for permission prompts, questions and finished turns; the stack MCP server; the web UI and its API. |
 | `gitlab-mcp` | `@zereight/mcp-gitlab`, bridged from stdio to HTTP | GitLab tools for the agents. |
+| `github-mcp` | GitHub's `github-mcp-server` (pinned v2.1.0), bridged from stdio to HTTP | GitHub tools; the token stays in this container. |
 | `sentry-mcp` | `srcgrp/sentry-mcp-server`, bridged to HTTP | Tools for a self-hosted Sentry. |
 | `sonarqube-mcp` | `mcp/sonarqube` | SonarQube tools. |
 | `playwright-mcp` | Microsoft Playwright MCP, headless Chromium | Browser automation. |
@@ -84,9 +85,10 @@ scripts:
 | Path in the container | From | Does |
 |---|---|---|
 | `/usr/local/bin/agent-entrypoint` | `agents/agent-entrypoint.sh` | Links the shared skills, starts the relay (restarted if it exits), sets the account-aware shell prompt, installs the browser plugin and runs the bootstrap. tmux sessions are started later, by `scripts/agent.sh` or stackctl. |
-| `/opt/claude-stack/bootstrap.mjs` | `agents/bootstrap.mjs` | Registers the shared MCP servers, and the broker as `stack`, in the agent's own `~/.claude.json`. |
+| `/opt/claude-stack/bootstrap.mjs` | `agents/bootstrap.mjs` | Without the stack MCP list: registers the built-in MCP servers in the agent's own `~/.claude.json`. With it, the relay does that. |
+| `/etc/claude-stack/mcp-servers.json` | `config/mcp-servers.json` (folder mounted read-only) | The stack MCP list; the relay applies it, see [Manage MCP servers](../how-to/manage-mcp-servers.md). |
 | `/usr/local/bin/stack-inbox-hook` | `agents/inbox-hook.py` | Claude Code hook: hands events to the broker. |
-| `/usr/local/bin/stack-inbox-relay` | `agents/inbox-relay.py` | Long-running relay: types replies into tmux, reports activity and usage. |
+| `/usr/local/bin/stack-inbox-relay` | `agents/inbox-relay.py` | Long-running relay: types replies into tmux, reports activity, usage and MCP status, applies the stack MCP list. |
 | `/etc/claude-code/managed-settings.json` | `agents/managed-settings.json` | Wires the hook into every Claude session. |
 | `/etc/claude-code/CLAUDE.md` | `agents/managed-CLAUDE.md` | Stack-wide instructions, for example the `Still open:` list. |
 | `/usr/local/bin/sync-claude-skills` | `agents/sync-skills.sh` | Links shared skills into the agent's own skills folder. |

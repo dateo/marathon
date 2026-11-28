@@ -29,8 +29,10 @@ generated: {by: claude-code/opus-5-5, at: "2026-11-27T18:00:00Z"}
 | **Run** | A piece of long work an agent reports with `notify_start`, `notify_progress` and `notify_end`. |
 | **Session** | One Claude Code conversation, identified by a UUID, with a transcript in the agent's `~/.claude`. |
 | **session-broker** | The service that holds the inbox, the stack MCP server and the web UI. |
+| **Stack MCP list** | `config/mcp-servers.json`: the MCP servers every agent gets, applied by the relays; edited on the MCP page or in stackctl's tab 7. |
 | **stack MCP server** | The broker's MCP server, registered in every agent as `stack`: `ask_user`, `await_answer`, `cancel_question`, `notify_*`. |
 | **stackctl** | The Go terminal UI and host worker in `tui/`, built to `bin/stackctl`. |
+| **Startup question** | A question on Claude Code's own screen before a session starts (trust this folder, a project's `.mcp.json` servers), shown in the inbox as a `dialog` item. |
 | **Stop** | Esc into a working session's pane from the web UI: Claude ends the turn. |
 | **Surface** | One A2UI user interface, here one per inbox item. |
 | **Turn** | One round of Claude working on a prompt, ending with the `Stop` hook. |

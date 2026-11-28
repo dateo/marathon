@@ -26,6 +26,7 @@ matters.
 |---|---|---|---|
 | Claude login, settings, MCP registrations, plugins | Agent volume `claude_N_home` (the home directory) | yes | not affected |
 | Transcripts, history, file history | Agent volume `claude_N_state` (`~/.claude`) | yes | not affected |
+| Stack MCP list | Host file `config/mcp-servers.json`; applied into each agent's `~/.claude.json` | yes, re-applied at relay start | not affected |
 | Repositories and their working trees | Host directory `SHARED_REPOS_DIR` (bind mount) | yes | not affected |
 | tmux sessions and running Claude processes | Inside the agent container | **no** | not affected |
 | Background Bash commands of a session | Inside the agent container | **no**: reported as interrupted | not affected |

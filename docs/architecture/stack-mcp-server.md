@@ -15,8 +15,10 @@ sources:
 # The stack MCP server
 
 Besides the hooks, the session-broker is an MCP server (streamable HTTP) at
-`http://session-broker:8790/mcp`. `agents/bootstrap.mjs` registers it in every agent as `stack`,
-with the gateway key (`MCP_GATEWAY_KEY`) as Bearer token and the agent's name in `X-Agent`. Its
+`http://session-broker:8790/mcp`. Agents now reach the same tools through phei, which runs as its own compose service and is
+the `phei` entry of the stack MCP list (`config/mcp-servers.json`); phei's questions show in
+the inbox. The broker's own server stays available as a client of the gateway key
+(`MCP_GATEWAY_KEY`) with the agent's name in `X-Agent`. Its
 tools have the names, arguments and results of [phei](https://gitlab.autonubil.net/czeumer/phei),
 so prompts written for phei work here.
 

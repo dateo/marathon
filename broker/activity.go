@@ -42,6 +42,8 @@ type SessionActivity struct {
 	// Background commands stopped because the session's previous process ended,
 	// not yet taken up by Claude (interrupted.go).
 	Interrupted []StoppedTask `json:"interrupted,omitempty"`
+	// A selection list on the screen of a session without a transcript (dialog.go).
+	Dialog *StartDialog `json:"dialog,omitempty"`
 	// Filled by the broker from the inbox:
 	Waiting     string `json:"waiting,omitempty"` // kind of the open request (permission, question, idle)
 	WaitingItem string `json:"waitingItem,omitempty"`
@@ -71,6 +73,7 @@ func (b *Broker) handleRelayActivity(w http.ResponseWriter, r *http.Request) {
 	}
 	b.activity.put(&act)
 	b.store.SyncInterrupted(act.Agent, act.Sessions)
+	b.store.SyncDialogs(act.Agent, act.Sessions)
 	b.restoreIdle(&act)
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -79,10 +82,13 @@ func (b *Broker) handleRelayActivity(w http.ResponseWriter, r *http.Request) {
 // inbox requests they wait on. Reports older than a minute count as stale.
 func (b *Broker) handleActivity(w http.ResponseWriter, r *http.Request) {
 	items, _, _ := b.store.Snapshot()
-	waiting := map[string]Item{}
+	waiting, byProc := map[string]Item{}, map[string]Item{}
 	for _, it := range items {
 		if prev, ok := waiting[it.SessionID]; !ok || prev.Kind == "idle" {
 			waiting[it.SessionID] = it
+		}
+		if it.SessionID == "" && it.Proc != "" {
+			byProc[it.Proc] = it // a session without an ID yet (startup question)
 		}
 	}
 	b.activity.mu.Lock()
@@ -93,6 +99,8 @@ func (b *Broker) handleActivity(w http.ResponseWriter, r *http.Request) {
 		for i := range sessions {
 			if it, ok := waiting[sessions[i].SessionID]; ok && sessions[i].SessionID != "" {
 				sessions[i].Waiting, sessions[i].WaitingItem, sessions[i].WaitingOpen = it.Kind, it.ID, len(it.OpenItems)
+			} else if it, ok := byProc[sessions[i].Proc]; ok && sessions[i].Proc != "" {
+				sessions[i].Waiting, sessions[i].WaitingItem = it.Kind, it.ID
 			}
 		}
 		sort.SliceStable(sessions, func(i, j int) bool { return sessions[i].Since > sessions[j].Since })

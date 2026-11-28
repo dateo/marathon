@@ -16,7 +16,7 @@ import (
 // A2UI surfaceId of the surface that renders it.
 type Item struct {
 	ID   string `json:"id"`
-	Kind string `json:"kind"` // permission | question | idle | ask | interrupted
+	Kind string `json:"kind"` // permission | question | idle | ask | interrupted | dialog
 	// Source "phei": a question phei holds (phei.go); answers go to phei.
 	Source    string    `json:"source,omitempty"`
 	Agent     string    `json:"agent"`
@@ -52,6 +52,12 @@ type Item struct {
 	// interrupted: background commands stopped when the previous process ended;
 	// Message holds the last assistant text.
 	Stopped []StoppedTask `json:"stopped,omitempty"`
+
+	// dialog: a question on Claude Code's screen before the session starts;
+	// Message holds its text. DefaultChoice is picked at Deadline if set.
+	Choices       []string `json:"choices,omitempty"`
+	DefaultChoice string   `json:"defaultChoice,omitempty"`
+	DialogKind    string   `json:"dialogKind,omitempty"` // trust | other
 
 	// ask (MCP ask_user): Message holds the prompt.
 	AskKind string          `json:"askKind,omitempty"` // confirm | choice | text | form
@@ -246,7 +252,7 @@ func (s *Store) PruneIdle(agent string, alive map[string]bool) {
 	defer s.mu.Unlock()
 	changed := false
 	for id, e := range s.items {
-		if e.Agent == agent && (e.Kind == "idle" || e.Kind == "interrupted") && e.Proc != "" && !alive[e.Proc] {
+		if e.Agent == agent && (e.Kind == "idle" || e.Kind == "interrupted" || e.Kind == "dialog") && e.Proc != "" && !alive[e.Proc] {
 			delete(s.items, id)
 			changed = true
 		}

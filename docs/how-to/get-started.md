@@ -27,7 +27,7 @@ Run `make tui` and follow the Setup tab, or run `./scripts/setup.sh`, edit `.env
 - Network access from Docker builds to your registry (`DOCKER_REGISTRY`, default
   `docker.autonubil.net`, a pull-through cache for Docker Hub), GitHub, npm, ghcr.io,
   mcr.microsoft.com and gcr.io.
-- Tokens for the shared MCP backends: GitLab, Sentry, SonarQube.
+- Tokens for the shared MCP backends: GitLab, Sentry, SonarQube, and optionally GitHub.
 - The host paths that `compose.yaml` mounts must exist, because the mounts do not create them:
 
 | Host path | Mounted as |
@@ -69,6 +69,7 @@ flowchart LR
    | `GITLAB_API_URL`, `GITLAB_PERSONAL_ACCESS_TOKEN` | GitLab MCP backend. |
    | `SENTRY_BASE_URL`, `SENTRY_AUTH_TOKEN`, `SENTRY_ORG_SLUG` | Sentry MCP backend. |
    | `SONARQUBE_URL`, `SONARQUBE_TOKEN`, `SONARQUBE_TOOLSETS` | SonarQube MCP backend. |
+   | `GITHUB_PERSONAL_ACCESS_TOKEN`, `GITHUB_TOOLSETS`, `GITHUB_HOST` | GitHub MCP backend (container `github-mcp`); empty token keeps it off. |
    | `CGC_MCP_URL`, `GRAPHIFY_MCP_URL` | External SSE MCP servers. |
    | `CLAUDE_CODE_VERSION` | Claude Code version in the agent image (`latest` or a version). |
    | `BROKER_BIND`, `BROKER_PORT`, `BROKER_ALLOW` | Where the web UI listens and who may use it. |

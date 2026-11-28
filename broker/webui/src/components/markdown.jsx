@@ -1,3 +1,5 @@
+import { CodeBlock } from "@/components/code";
+
 // Markdown as Claude writes it, rendered as React elements (never as HTML):
 // paragraphs (single line breaks kept), headings, nested "-"/"1." lists,
 // GFM tables, block quotes, rules, ``` fences; inline `code`, **bold**,
@@ -177,7 +179,7 @@ const ALIGN = { left: "text-left", center: "text-center", right: "text-right" };
 function Block({ b }) {
   switch (b.t) {
     case "code":
-      return <pre className="m-0 overflow-auto whitespace-pre-wrap break-words rounded-md bg-sunken p-3 text-data">{b.text}</pre>;
+      return <CodeBlock code={b.text} lang={b.lang} />;
     case "hr":
       return <hr className="m-0 border-0 border-t border-line" />;
     case "h":

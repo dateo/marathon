@@ -4,6 +4,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { AgentChip, KindBadge, toast, useTick } from "@/components/common";
 import { Markdown, Surface, FootButtons } from "@/components/a2ui";
+import { CodeBlock } from "@/components/code";
 import { StopButton } from "@/components/stop";
 import { sendAction, DONE } from "@/pages/Panels";
 import { api, SignedOut } from "@/lib/api";
@@ -103,11 +104,7 @@ function Steps({ steps, live }) {
                 {s.result?.lines > 0 && <span className="shrink-0 text-faint tabular-nums">{s.result.lines.toLocaleString()} lines</span>}
               </button>
               {s.result?.error && <p className="m-0 ml-5.5 text-caption text-danger line-clamp-3">{s.result.text}</p>}
-              {detail === s.id && (
-                <pre className="m-0 ml-5.5 max-h-60 overflow-auto whitespace-pre-wrap break-words rounded-md bg-sunken p-2 text-data" translate="no">
-                  {s.name}{"\n"}{s.detail}{s.result && !s.result.error && s.result.text ? `\n\n${s.result.text}` : ""}
-                </pre>
-              )}
+              {detail === s.id && <StepDetail step={s} />}
             </li>
           ))}
         </ul>
@@ -216,6 +213,22 @@ function Composer({ live, act, onSend }) {
       </div>
       {error ? <p role="alert" className="m-0 flex items-start gap-1.5 text-caption text-danger"><CircleX className="mt-px size-3.5 shrink-0" aria-hidden />{error}</p>
         : <p className="m-0 text-caption text-faint">{hint}{touch ? "" : " Enter sends, Shift+Enter starts a new line."}</p>}
+    </div>
+  );
+}
+
+// A step's input and output as copyable code: a Bash command highlighted as
+// shell, other tools' arguments as JSON, the output as text.
+function StepDetail({ step: s }) {
+  let input = null;
+  try { input = JSON.parse(s.detail || ""); } catch { input = null; }
+  const command = s.name === "Bash" && typeof input?.command === "string" ? input.command : "";
+  return (
+    <div className="ml-5.5 flex min-w-0 flex-col gap-2">
+      {command
+        ? <CodeBlock code={command} lang="bash" compact />
+        : <CodeBlock code={input ? JSON.stringify(input, null, 2) : s.detail || ""} lang={input ? "json" : "text"} compact />}
+      {s.result?.text && !s.result.error && <CodeBlock code={s.result.text} lang="text" compact />}
     </div>
   );
 }

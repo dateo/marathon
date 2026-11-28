@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Hand, History, LoaderCircle, MessagesSquare, Play, Plus, Search, Server, Trash2, Unplug, ListChecks } from "lucide-react";
+import { Hand, History, LoaderCircle, MessagesSquare, Play, Plus, Search, Server, SquareTerminal, Trash2, Unplug, ListChecks } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -10,7 +10,7 @@ import { AgentChip, EmptyState, ErrorLine, toast, useTick } from "@/components/c
 import { SidePanel, Facts } from "@/components/panel";
 import { api, SignedOut } from "@/lib/api";
 import { runHostOp } from "@/lib/hostops";
-import { agentNumber, compact, rel, absFmt, plural, shortPath } from "@/lib/format";
+import { agentNumber, compact, rel, absFmt, plural, shortPath, termLink } from "@/lib/format";
 
 // Sessions: the TUI's Sessions tab for the browser. Every agent's sessions,
 // running and past, with their token use; resume, delete, start new ones. The
@@ -20,10 +20,13 @@ import { agentNumber, compact, rel, absFmt, plural, shortPath } from "@/lib/form
 
 const labelOf = (s) => (s.pending ? "New Claude session (no prompt yet)" : s.title || s.firstPrompt || "(no prompt)");
 const inTokens = (u) => (u?.input || 0) + (u?.cacheWrite || 0);
-const keyOf = (s) => `${s.agent}/${s.id || `pid${s.live?.pid}`}`;
+// A session that has no transcript yet (a new one, or one waiting at a startup
+// question) has no ID: its process stands in for it, in the URL too.
+const sid = (s) => s.id || `pid${s.live?.pid || 0}`;
+const keyOf = (s) => `${s.agent}/${sid(s)}`;
 
 function stateOf(s, act) {
-  if (act?.waiting === "permission" || act?.waiting === "question" || act?.waiting === "ask") return { tone: "warning", word: "Needs you", Icon: Hand };
+  if (act?.waiting === "permission" || act?.waiting === "question" || act?.waiting === "ask" || act?.waiting === "dialog") return { tone: "warning", word: "Needs you", Icon: Hand };
   if (s.live && act?.waiting === "interrupted") return { tone: "danger", word: "Interrupted", Icon: Unplug };
   // A finished turn whose last message lists open points waits for answers, it is not idle.
   if (s.live && act?.waiting === "idle" && act.waitingOpen > 0)
@@ -73,7 +76,10 @@ export function SessionsPage({ activity, query, open, onSignedOut }) {
   // Live state per session ID from the Agents page's activity reports.
   const acts = useMemo(() => {
     const m = new Map();
-    for (const a of activity?.agents || []) for (const s of a.sessions || []) if (s.sessionId) m.set(`${a.agent}/${s.sessionId}`, s);
+    for (const a of activity?.agents || []) for (const s of a.sessions || []) {
+      if (s.sessionId) m.set(`${a.agent}/${s.sessionId}`, s);
+      if (s.pid) m.set(`${a.agent}/pid${s.pid}`, s);
+    }
     return m;
   }, [activity]);
 
@@ -89,7 +95,7 @@ export function SessionsPage({ activity, query, open, onSignedOut }) {
   const running = all.filter((s) => s.live).length;
   const worker = data?.worker;
   const reported = data?.report && !String(data.reportAt).startsWith("0001");
-  const current = open && all.find((s) => s.agent === open.agent && s.id === open.id);
+  const current = open && all.find((s) => s.agent === open.agent && sid(s) === open.id);
 
   const op = async (action, s) => {
     setBusy(`${action}:${keyOf(s)}`); setFailure("");
@@ -166,10 +172,10 @@ export function SessionsPage({ activity, query, open, onSignedOut }) {
               <>
                 <ul className="m-0 flex list-none flex-col p-0 sm:hidden">
                   {list.map((s) => {
-                    const st = stateOf(s, acts.get(`${s.agent}/${s.id}`));
+                    const st = stateOf(s, acts.get(`${s.agent}/${sid(s)}`));
                     return (
                       <li key={keyOf(s)} className="border-b border-line">
-                        <a href={s.id ? `#/chat/${s.agent}/${s.id}` : undefined} className="flex flex-col gap-1 px-4 py-3 text-fg no-underline">
+                        <a href={s.id ? `#/chat/${s.agent}/${s.id}` : `#/sessions/s/${s.agent}/${sid(s)}`} className="flex flex-col gap-1 px-4 py-3 text-fg no-underline">
                           <span className="flex items-center justify-between gap-2"><AgentChip agent={s.agent} /><StateBadge st={st} /></span>
                           <span className="line-clamp-2 font-medium">{labelOf(s)}</span>
                           <span className="text-caption text-faint">{shortPath(s.cwd)} · {rel(new Date(s.lastActivity * 1000))} ago · {compact(s.usage?.output || 0)} out</span>
@@ -188,11 +194,11 @@ export function SessionsPage({ activity, query, open, onSignedOut }) {
                     </tr></thead>
                     <tbody>
                       {list.map((s) => {
-                        const act = acts.get(`${s.agent}/${s.id}`);
+                        const act = acts.get(`${s.agent}/${sid(s)}`);
                         const st = stateOf(s, act);
-                        const selected = open && s.agent === open.agent && s.id === open.id;
+                        const selected = open && s.agent === open.agent && sid(s) === open.id;
                         return (
-                          <TableRow key={keyOf(s)} selected={selected} onClick={() => { if (s.id) location.hash = `#/sessions/s/${s.agent}/${s.id}`; }}>
+                          <TableRow key={keyOf(s)} selected={selected} onClick={() => { location.hash = `#/sessions/s/${s.agent}/${sid(s)}`; }}>
                             <TableCell><AgentChip agent={s.agent} /></TableCell>
                             <TableCell>
                               <StateBadge st={st} />
@@ -238,7 +244,7 @@ export function SessionsPage({ activity, query, open, onSignedOut }) {
       )}
 
       {open && (current
-        ? <SessionPanel s={current} act={acts.get(`${current.agent}/${current.id}`)} why={why} busy={busy} op={op}
+        ? <SessionPanel s={current} act={acts.get(`${current.agent}/${sid(current)}`)} why={why} busy={busy} op={op}
             onDelete={() => setAsk(current)} onClose={() => { location.hash = href({}); }} />
         : data && <SidePanel title="This session is not in the list" onClose={() => { location.hash = href({}); }}>
             <p className="m-0 text-table text-muted">It was deleted, or its agent did not answer the last listing.</p>
@@ -280,6 +286,7 @@ function SessionPanel({ s, act, why, busy, op, onDelete, onClose }) {
     <SidePanel title={labelOf(s)} head={<><AgentChip agent={s.agent} /><StateBadge st={st} /></>} onClose={onClose}
       foot={<>
         {s.id && <Button asChild variant="primary"><a href={`#/chat/${s.agent}/${s.id}`}><MessagesSquare />Open conversation</a></Button>}
+        {s.live && act?.pane && <Button asChild variant={s.id ? "default" : "primary"}><a href={termLink(s.agent, act.pane, `/#/sessions/s/${s.agent}/${sid(s)}`)}><SquareTerminal />Open tmux</a></Button>}
         <RowOps s={s} act={act} why={why} busy={busy} op={op} onDelete={onDelete} big />
         <Button asChild><a href={`#/sessions/new?agent=${encodeURIComponent(s.agent)}`}><Plus />New session on {s.agent}</a></Button>
       </>}>
@@ -311,6 +318,7 @@ function SessionPanel({ s, act, why, busy, op, onDelete, onClose }) {
         ]} />
         {models.length > 1 && <p className="m-0 text-caption text-faint">Output by model: {models.map(([m, n]) => `${m.replace(/^claude-/, "")} ${compact(n)}`).join(" · ")}</p>}
       </section>
+      {s.pending && !act?.waitingItem && <p className="m-0 text-caption text-faint">This session has no prompt yet. If Claude Code shows a question at start (for example whether to trust the folder), it appears in the inbox; otherwise open its tmux to see the screen.</p>}
       {!s.live && <p className="m-0 text-caption text-faint">Resume continues this conversation with <code className="text-data">claude --resume</code> in a new window of {s.agent}'s tmux; it then appears on the Agents page and asks through the inbox.</p>}
     </SidePanel>
   );

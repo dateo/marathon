@@ -189,6 +189,13 @@ func (m *model) keyInbox(key string) (tea.Model, tea.Cmd) {
 		case "t":
 			return m, m.sendAction(*it, "release", nil)
 		}
+	case "dialog":
+		if n, err := strconv.Atoi(key); err == nil && n >= 1 && n <= len(it.Choices) {
+			return m, m.sendAction(*it, "choose", map[string]any{"choice": it.Choices[n-1]})
+		}
+		if key == "t" || key == "x" {
+			return m, m.sendAction(*it, "dismiss", nil)
+		}
 	case "idle", "interrupted":
 		switch key {
 		case "enter", "R", "c":
@@ -543,6 +550,8 @@ func kindIcon(it InboxItem) string {
 		return brandStyle.Render("● Question  ")
 	case "interrupted":
 		return errStyle.Render("■ Interrupted")
+	case "dialog":
+		return warnStyle.Render("● Startup ? ")
 	}
 	return okStyle.Render("○ Idle      ")
 }
@@ -743,6 +752,31 @@ func (m *model) viewInboxDetail(it InboxItem, width int) string {
 		default:
 			d.WriteString("\n" + help("enter", "answer"))
 		}
+	case "dialog":
+		title := it.Agent + " asks before the session starts"
+		if it.DialogKind == "trust" {
+			title += ": trust this folder?"
+		}
+		d.WriteString(warnStyle.Render("● ") + boldStyle.Render(title) + "\n")
+		lines := strings.Split(strings.TrimSpace(it.Message), "\n")
+		if len(lines) > 12 {
+			lines = append(lines[:12], dimStyle.Render(fmt.Sprintf("… %d more lines (g shows the screen)", len(lines)-12)))
+		}
+		for _, l := range lines {
+			d.WriteString(truncate("  "+l, inner) + "\n")
+		}
+		d.WriteString("\n")
+		for i, c := range it.Choices {
+			line := fmt.Sprintf("  %d  %s", i+1, c)
+			if c == it.DefaultChoice {
+				line += mutedStyle.Render("  (picked automatically if nobody answers within 30 s)")
+			}
+			d.WriteString(truncate(line, inner) + "\n")
+		}
+		if it.Status == "failed" {
+			d.WriteString(errStyle.Render(truncate("✗ Not delivered: "+it.Error, inner)) + "\n")
+		}
+		d.WriteString("\n" + help("1-9", "answer", "t", "answer in the terminal", "g", "go to session"))
 	case "interrupted":
 		d.WriteString(errStyle.Render("■ ") + boldStyle.Render(it.Agent+" was interrupted: the session ended while background work was running") + "\n")
 		d.WriteString(mutedStyle.Render("Claude does not continue by itself. Continue sends it what was stopped and asks it to pick the task up.") + "\n")
