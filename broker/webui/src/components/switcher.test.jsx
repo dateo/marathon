@@ -72,6 +72,15 @@ describe("Switcher", () => {
     expect(onPick).toHaveBeenCalledWith(sessions[1]);
     expect(screen.queryByRole("listbox", { name: "Recent sessions" })).toBeNull();
   });
+  it("with no current session Alt+` and release picks the most recent one", () => {
+    localStorage.setItem("stack.mru", JSON.stringify(["claude-2/b1", "claude-1/a1"]));
+    const onPick = vi.fn(), keyTarget = { current: null };
+    render(<Switcher sessions={sessions} current="" onPick={onPick} keyTarget={keyTarget} />);
+    act(() => { keyTarget.current(key("Backquote")); });
+    act(() => { keyTarget.current({ type: "keyup", code: "AltLeft", key: "Alt", altKey: false }); });
+    expect(onPick).toHaveBeenCalledWith(sessions[2]);
+  });
+
   it("Alt+ArrowDown picks the next session in rail order, wrapping", () => {
     const onPick = vi.fn(), keyTarget = { current: null };
     render(<Switcher sessions={sessions} current="claude-2/b1" onPick={onPick} keyTarget={keyTarget} />);

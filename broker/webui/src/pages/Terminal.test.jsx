@@ -48,6 +48,17 @@ describe("TerminalPage", () => {
     expect(last().keyFn({ type: "keydown", altKey: true, code: "KeyB", key: "b" })).toBe(true);
   });
 
+  it("a switch shows Connecting, never the old socket's Ended", () => {
+    const { rerender } = render(<TerminalPage agent="claude-1" pane="%4" back="/#/agents" standalone />);
+    const old = fake.sockets[0];
+    act(() => { old.onopen?.(); });
+    rerender(<TerminalPage agent="claude-2" pane="%2" back="/#/agents" standalone />);
+    act(() => { old.onclose?.({ code: 1006, reason: "" }); old.onmessage?.({ data: new ArrayBuffer(1) }); });
+    expect(screen.getByText("Connecting")).toBeTruthy();
+    expect(screen.queryByText("Ended")).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
   it("a new agent/pane closes the old socket before opening the new one", () => {
     const { rerender } = render(<TerminalPage agent="claude-1" pane="%4" back="/#/agents" standalone />);
     rerender(<TerminalPage agent="claude-2" pane="%2" back="/#/agents" standalone />);
@@ -72,6 +83,15 @@ describe("TerminalWithSwitcher", () => {
     act(() => { last().titleFn("stack-pane:%7"); });
     expect(screen.getByText("Spec freeze", { selector: "[data-session-title]" })).toBeTruthy();
     expect(container.querySelector('[data-session="claude-1/a2"]').getAttribute("aria-current")).toBe("true");
+  });
+
+  it("picking the hash's own pane after moving in tmux reconnects to it", async () => {
+    const { container } = render(<TerminalWithSwitcher />);
+    await screen.findByText("Fix the login", { selector: "[data-session-title]" });
+    act(() => { last().titleFn("stack-pane:%7"); });
+    const before = fake.sockets.length;
+    act(() => { fireEvent.click(container.querySelector('[data-session="claude-1/a1"]')); });
+    expect(fake.sockets.length).toBe(before + 1);
   });
 
   it("a pick switches in place: the hash names the session's agent and pane", async () => {

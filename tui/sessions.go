@@ -192,15 +192,16 @@ if ! tmux has-session -t code 2>/dev/null; then
   tmux new-session -d -s code -n claude 'claude; exec bash -l'
 fi
 ` + claudeKeyBinding + `
-tmux new-session -d -t code -s "$v" || exit 1
-tmux set -t "$v" set-titles on
-tmux set -t "$v" set-titles-string 'stack-pane:#{pane_id}'
+at=()
 if [ -n "$p" ]; then
-  w=$(tmux display-message -p -t "$p" '#{window_id}') || { echo "pane $p is gone"; sleep 3; exit 1; }
-  tmux select-window -t "$v:$w" && tmux select-pane -t "$p"
+  # display-message exits 0 for a pane that is gone, with no output.
+  w=$(tmux display-message -p -t "$p" '#{window_id}' 2>/dev/null)
+  [ -n "$w" ] || { echo "pane $p is gone"; sleep 3; exit 1; }
+  at=(\; select-window -t "$w" \; select-pane -t "$p")
 fi
-# destroy-unattached only once attached: set before, it would end the view at once.
-exec tmux attach -t "$v" \; set -t "$v" destroy-unattached on
+# Created and attached in one command, so no view is left behind when the
+# attach fails; destroy-unattached then ends it with its client.
+exec tmux new-session -t code -s "$v" \; set destroy-unattached on \; set set-titles on \; set set-titles-string 'stack-pane:#{pane_id}' "${at[@]}"
 `
 
 // claudeKeyBinding prepares the running tmux server (it also lives in

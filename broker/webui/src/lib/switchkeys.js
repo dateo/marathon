@@ -34,7 +34,8 @@ export function createSwitchKeys(actions, count) {
         if (!cycling) {
           cycling = true;
           index = e.shiftKey ? n - 1 : 1;
-          actions.cycleOpen(index);
+          const start = actions.cycleOpen(index); // may move the start, e.g. with no current session
+          if (Number.isInteger(start)) index = start;
         } else {
           index = (index + (e.shiftKey ? -1 : 1) + n) % n;
           actions.cycleMove(index);

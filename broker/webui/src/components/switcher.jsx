@@ -107,7 +107,10 @@ export function Switcher({ sessions, current, onPick, keyTarget }) {
       const mru = orderByMru(all, readMru());
       const list = [...mru.filter((s) => s.key === here), ...mru.filter((s) => s.key !== here)];
       live.current.list = list;
-      setCycle({ list, index });
+      // The list starts with the current session; without one, the most recent is first.
+      const start = !list.some((s) => s.key === here) && index === 1 ? 0 : index;
+      setCycle({ list, index: start });
+      return start;
     },
     cycleMove: (index) => setCycle((c) => (c ? { ...c, index } : c)),
     cycleCommit: (index) => { const s = live.current.list[index]; setCycle(null); if (s) live.current.onPick(s); },

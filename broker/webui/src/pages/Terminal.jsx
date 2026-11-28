@@ -35,7 +35,7 @@ const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v
 // keyHandler(e) -> true takes a key away from the shell (the session switcher);
 // onPane(%N) reports the pane tmux shows (its title stack-pane:%N); rail is
 // drawn over the terminal's left edge; sessionTitle names the current session.
-export function TerminalPage({ agent, pane, back, mode, standalone, keyHandler, onPane, rail, sessionTitle }) {
+export function TerminalPage({ agent, pane, back, mode, standalone, keyHandler, onPane, rail, sessionTitle, connectKey }) {
   const keyRef = useRef(keyHandler);
   keyRef.current = keyHandler;
   const paneRef = useRef(onPane);
@@ -51,6 +51,8 @@ export function TerminalPage({ agent, pane, back, mode, standalone, keyHandler, 
   ctrlRef.current = ctrl;
 
   useEffect(() => {
+    setState("connecting");
+    setReason("");
     const t = new Terminal({
       fontFamily: '"IBM Plex Mono", ui-monospace, monospace', fontSize: 13, cursorBlink: true, scrollback: 5000,
       allowProposedApi: false, macOptionIsMeta: true,
@@ -94,8 +96,8 @@ export function TerminalPage({ agent, pane, back, mode, standalone, keyHandler, 
     const ro = new ResizeObserver(() => { try { fit.fit(); } catch { /* not visible */ } });
     ro.observe(box.current);
     term.sendKey = send;
-    return () => { ro.disconnect(); onTitle.dispose(); onData.dispose(); onResize.dispose(); sock.close(1000, "detached"); t.dispose(); };
-  }, [agent, pane, mode]);
+    return () => { ro.disconnect(); onTitle.dispose(); onData.dispose(); onResize.dispose(); sock.onopen = sock.onmessage = sock.onclose = null; sock.close(1000, "detached"); t.dispose(); };
+  }, [agent, pane, mode, connectKey]);
 
   const key = (seq) => {
     if (seq === null) { setCtrl((c) => !c); term.current?.focus(); return; }
@@ -171,6 +173,7 @@ export function TerminalWithSwitcher() {
   const [p, setP] = useState(hashParams);
   const [activity, setActivity] = useState(null);
   const [shown, setShown] = useState(""); // the pane tmux reports, "" until it does
+  const [connectKey, setConnectKey] = useState(0); // bumped to reconnect to the same agent and pane
   const keyTarget = useRef(null);
 
   useEffect(() => {
@@ -199,9 +202,10 @@ export function TerminalWithSwitcher() {
   const go = useCallback((agent, paneId) => {
     const q = new URLSearchParams({ agent, back: p.back });
     if (paneId) q.set("pane", paneId);
+    if (agent === p.agent && (paneId || "") === p.pane) setConnectKey((k) => k + 1); // same hash: no hashchange
     location.replace(`#${q}`);
     setP(hashParams()); setShown("");
-  }, [p.back]);
+  }, [p.agent, p.pane, p.back]);
   const pick = useCallback((s) => {
     if (s.pane) go(s.agent, s.pane);
     else location.href = `/#/chat/${encodeURIComponent(s.agent)}/${encodeURIComponent(s.sessionId)}`;
@@ -213,7 +217,7 @@ export function TerminalWithSwitcher() {
     <>
       <TerminalPage agent={p.agent} pane={p.pane} back={p.back} mode={p.mode} standalone
         keyHandler={switching ? (e) => keyTarget.current?.(e) || false : undefined}
-        onPane={setShown} sessionTitle={current?.title || ""}
+        onPane={setShown} sessionTitle={current?.title || ""} connectKey={connectKey}
         rail={switching ? <SessionRail sessions={sessions} current={currentKey} onPick={pick} onAgent={(a) => go(a, "")} /> : null} />
       {switching && <Switcher sessions={sessions} current={currentKey} onPick={pick} keyTarget={keyTarget} />}
     </>

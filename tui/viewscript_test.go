@@ -83,3 +83,34 @@ func TestViewScript(t *testing.T) {
 	}
 	t.Fatal("view session outlived its client")
 }
+
+// TestViewScriptLeavesNothingBehind: when the view cannot attach (no
+// terminal) or its pane is gone, no view-* session is left in the agent.
+func TestViewScriptLeavesNothingBehind(t *testing.T) {
+	if _, err := exec.LookPath("tmux"); err != nil {
+		t.Skip("tmux not installed")
+	}
+	env := append(os.Environ(), "TMUX_TMPDIR="+t.TempDir(), "TMUX=", "TERM=xterm-256color")
+	run := func(args ...string) (string, error) {
+		cmd := exec.Command(args[0], args[1:]...)
+		cmd.Env = env
+		out, err := cmd.CombinedOutput()
+		return string(out), err
+	}
+	t.Cleanup(func() { _, _ = run("tmux", "kill-server") })
+	if out, err := run("tmux", "new-session", "-d", "-s", "code", "sleep 600"); err != nil {
+		t.Fatal(err, out)
+	}
+	// No terminal: attach fails.
+	if _, err := run("bash", "-c", viewScript, "view", "notty"); err == nil {
+		t.Fatal("attach without a terminal succeeded")
+	}
+	// A pane that is gone: refused before anything is created.
+	if out, err := run("bash", "-c", viewScript, "view", "gone", "%999"); err == nil || !strings.Contains(out, "pane %999 is gone") {
+		t.Fatalf("gone pane: %v %q", err, out)
+	}
+	out, _ := run("tmux", "list-sessions", "-F", "#{session_name}")
+	if strings.Contains(out, "view-") {
+		t.Fatalf("left behind: %q", out)
+	}
+}
