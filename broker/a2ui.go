@@ -38,7 +38,15 @@ func button(c *comps, id, label, event string, primary bool, ctx map[string]any)
 
 func path(p string) map[string]any { return map[string]any{"@path": p} }
 
-func fence(s string) string { return "```\n" + s + "\n```" }
+// fence is s as a Markdown code block, its fence longer than any backtick run
+// inside s.
+func fence(s string) string {
+	f := "```"
+	for strings.Contains(s, f) {
+		f += "`"
+	}
+	return f + "\n" + s + "\n" + f
+}
 
 // Surface renders an item as a createSurface message (components and data
 // model inline, as A2UI v1.0 allows).
@@ -90,7 +98,14 @@ func Surface(it *Item) []map[string]any {
 			}
 			children = append(children,
 				c.add(map[string]any{"id": fmt.Sprintf("q%d", i), "component": "ChoicePicker", "label": q.Question,
-					"variant": variant, "options": opts, "value": path(fmt.Sprintf("/answers/%d", i))}),
+					"variant": variant, "options": opts, "value": path(fmt.Sprintf("/answers/%d", i))}))
+			// Previews (mockups, ASCII art) verbatim below the choice, one per option.
+			for j, o := range q.Options {
+				if o.Preview != "" {
+					children = append(children, c.add(text(fmt.Sprintf("preview%d_%d", i, j), "**"+o.Label+"**\n\n"+fence(o.Preview), false)))
+				}
+			}
+			children = append(children,
 				c.add(map[string]any{"id": fmt.Sprintf("other%d", i), "component": "TextField",
 					"label": "Other answer (optional)", "value": path(fmt.Sprintf("/other/%d", i)), "placeholder": "Your own answer…"}))
 			answers[i], other[i] = []any{}, ""

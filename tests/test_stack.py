@@ -8,6 +8,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+import unittest.mock
 
 ROOT = Path(__file__).resolve().parents[1]
 module_spec = importlib.util.spec_from_file_location('claude_identity', ROOT / 'agents/claude-identity.py')
@@ -303,8 +304,9 @@ class PheiTests(unittest.TestCase):
 
 
 class PheiAgentTests(unittest.TestCase):
-    """Step 3b: agents talk to phei (MCP and hooks); the broker keeps only the
-    hooks that never block, for activity, finished turns and the relay."""
+    """Step 3b: agents talk to phei (MCP and hooks). The broker's hook also runs on
+    permission prompts and AskUserQuestion, but answers them only when phei does
+    not (placeholder build or no token), so one owner per prompt."""
 
     def bootstrap(self, existing=None, hostname='claude-1'):
         import shutil
@@ -339,25 +341,43 @@ class PheiAgentTests(unittest.TestCase):
     def commands(entries):
         return [' '.join([h['command']] + h.get('args', [])) for e in entries for h in e['hooks']]
 
-    def test_phei_answers_permission_prompts_and_questions(self):
+    def test_permission_prompts_and_questions_go_to_phei_and_the_inbox(self):
         hooks = self.hooks()
-        self.assertEqual(self.commands(hooks['PermissionRequest']), ['phei hook --wait 55m'])
-        self.assertEqual(hooks['PermissionRequest'][0]['hooks'][0]['timeout'], 3600)
-        # AskUserQuestion goes through phei's PermissionRequest, not a PreToolUse wait.
-        self.assertEqual(self.commands(hooks['PreToolUse']), ['phei hook'])
-        self.assertEqual(hooks['PreToolUse'][0]['matcher'], '*')
+        self.assertEqual(self.commands(hooks['PermissionRequest']), ['stack-inbox-hook', 'phei hook --wait 55m'])
+        for h in hooks['PermissionRequest'][0]['hooks']:
+            self.assertEqual(h['timeout'], 3600)
+        # The inbox waits on AskUserQuestion before the terminal shows it; phei
+        # takes it through PermissionRequest.
+        ask = [e for e in hooks['PreToolUse'] if e['matcher'] == 'AskUserQuestion']
+        self.assertEqual(self.commands(ask), ['stack-inbox-hook'])
+        self.assertEqual(ask[0]['hooks'][0]['timeout'], 3600)
+        self.assertEqual(self.commands([e for e in hooks['PreToolUse'] if e['matcher'] == '*']), ['phei hook'])
         for event in ('SessionStart', 'StopFailure', 'PreCompact'):
             self.assertEqual(self.commands(hooks[event]), ['phei hook'], event)
 
-    def test_broker_keeps_only_hooks_that_never_block(self):
+    def test_broker_hooks_activity_finished_turns_and_the_relay(self):
         hooks = self.hooks()
         for event in ('PostToolUse', 'Stop', 'UserPromptSubmit', 'SessionEnd'):
             cmds = self.commands(hooks[event])
             self.assertIn('stack-inbox-hook', cmds, event)
             self.assertTrue(any(c.startswith('phei hook') for c in cmds), event)
-        blocking = [e for e, entries in hooks.items() for c in self.commands(entries)
-                    if c.startswith('stack-inbox-hook') and e in ('PermissionRequest', 'PreToolUse')]
-        self.assertEqual(blocking, [])
+
+    def test_inbox_hook_steps_aside_only_for_a_real_phei_with_a_token(self):
+        spec = importlib.util.spec_from_file_location('inbox_hook', ROOT / 'agents/inbox-hook.py')
+        hook = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(hook)
+        with tempfile.TemporaryDirectory() as tmp:
+            phei = Path(tmp) / 'phei'
+            phei.write_bytes((ROOT / 'agents/phei-stub/phei').read_bytes())
+            phei.chmod(0o755)
+            env = {'PATH': tmp}
+            with unittest.mock.patch.dict(os.environ, env | {'PHEI_TOKEN': 'tok'}):
+                self.assertFalse(hook.phei_owns_prompts(), 'placeholder')
+            phei.write_bytes(b'\x7fELF' + b'\0' * 60)
+            with unittest.mock.patch.dict(os.environ, env | {'PHEI_TOKEN': 'tok'}):
+                self.assertTrue(hook.phei_owns_prompts(), 'phei with a token')
+            with unittest.mock.patch.dict(os.environ, env | {'PHEI_TOKEN': ''}):
+                self.assertFalse(hook.phei_owns_prompts(), 'phei without a token')
 
     def test_instructions_name_phei(self):
         text = (ROOT / 'agents/managed-CLAUDE.md').read_text()

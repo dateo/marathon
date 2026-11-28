@@ -609,11 +609,16 @@ func (b *Broker) handleAction(w http.ResponseWriter, r *http.Request) {
 		reply = permissionReply(map[string]any{"behavior": "deny", "message": reason})
 	case "question/answer":
 		sel, other := strList(a.Context["answers"]), strList(a.Context["other"])
-		answers := map[string]string{}
+		answers, notes := map[string]string{}, map[string]any{}
 		for i, q := range e.Questions {
 			var parts []string
 			if i < len(sel) && sel[i] != "" {
 				parts = append(parts, sel[i])
+				for _, o := range q.Options {
+					if o.Label == sel[i] && o.Preview != "" && !q.MultiSelect {
+						notes[q.Question] = map[string]any{"preview": o.Preview} // as the terminal reports it
+					}
+				}
 			}
 			if i < len(other) && strings.TrimSpace(other[i]) != "" {
 				parts = append(parts, strings.TrimSpace(other[i]))
@@ -629,6 +634,9 @@ func (b *Broker) handleAction(w http.ResponseWriter, r *http.Request) {
 			input[k] = v
 		}
 		input["answers"] = answers
+		if len(notes) > 0 {
+			input["annotations"] = notes
+		}
 		if e.Hook == "PermissionRequest" {
 			reply = permissionReply(map[string]any{"behavior": "allow", "updatedInput": input})
 		} else {

@@ -12,12 +12,31 @@ decision": Claude simply asks in the terminal as usual.
 """
 import json
 import os
+import shutil
 import socket
 import sys
 import threading
 import urllib.request
 
 BLOCKING = {"PermissionRequest", "PreToolUse"}
+
+
+def phei_owns_prompts():
+    """True when a real phei with a token answers permission prompts and
+    AskUserQuestion: its `phei hook` runs on the same events, and one owner per
+    prompt avoids two channels racing for it. Without phei (the placeholder is a
+    shell script, phei itself a binary) or without a token, the stack inbox
+    answers them, as before phei."""
+    if not os.environ.get("PHEI_TOKEN"):
+        return False
+    path = shutil.which("phei")
+    if not path:
+        return False
+    try:
+        with open(path, "rb") as f:
+            return f.read(4) == b"\x7fELF"
+    except OSError:
+        return False
 
 
 def stat(pid):
@@ -69,7 +88,9 @@ def main():
         event = json.loads(data).get("hook_event_name", "")
     except ValueError:
         return 0
-    url = os.environ.get("STACK_INBOX_URL", "http://session-broker:8790").rstrip("/") + "/hook"
+    if event in BLOCKING and phei_owns_prompts():
+        return 0
+    url =os.environ.get("STACK_INBOX_URL", "http://session-broker:8790").rstrip("/") + "/hook"
     proc = claude_proc()
     headers = {
         "Content-Type": "application/json",

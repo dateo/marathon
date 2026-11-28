@@ -2,6 +2,7 @@
 
 ## 2026-11-28
 
+* **Fix**: AskUserQuestion and permission prompts reach the inbox again when the stack runs without phei (placeholder build or no `PHEI_TOKEN`); with phei they stay phei's. Option previews (mockups, ASCII art) show in the inbox verbatim, and the chosen one goes back to Claude as an annotation.
 * **Update**: `security-insights.yml` (Security Insights 2.2) for Baseline tooling; [OpenSSF Baseline Level 1](developer/openssf-baseline.md) says what the Baseline scanner will report and adds the scanner run to the publication steps.
 * **Update**: [OpenSSF Baseline Level 1](developer/openssf-baseline.md) has the steps for the day of publication; `scripts/github-settings.sh` also sets the description, homepage and topics from `.github/about.json`; `tests/requirements.txt` lists the Python test dependency; a social preview image in `images/brand/`.
 * **Creation**: [OpenSSF Baseline Level 1](developer/openssf-baseline.md): how marathon meets each Level 1 control of the OSPS Baseline (2026.08.28) and the GitHub settings it depends on; `SECURITY.md`, `CONTRIBUTING.md`, a bug report form and a pull request template at the repository root.

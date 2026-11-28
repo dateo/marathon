@@ -82,6 +82,7 @@ type Question struct {
 type Option struct {
 	Label       string `json:"label"`
 	Description string `json:"description,omitempty"`
+	Preview     string `json:"preview,omitempty"` // a mockup for a monospace box (single-select only)
 }
 
 // entry carries the reply channel of a blocking hook request.

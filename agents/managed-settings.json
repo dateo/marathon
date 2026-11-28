@@ -7,10 +7,11 @@
       {"hooks": [{"type": "command", "command": "stack-inbox-hook", "timeout": 10}, {"type": "command", "command": "phei hook", "timeout": 10}]}
     ],
     "PreToolUse": [
+      {"matcher": "AskUserQuestion", "hooks": [{"type": "command", "command": "stack-inbox-hook", "timeout": 3600}]},
       {"matcher": "*", "hooks": [{"type": "command", "command": "phei hook", "timeout": 10}]}
     ],
     "PermissionRequest": [
-      {"matcher": "*", "hooks": [{"type": "command", "command": "phei hook --wait 55m", "timeout": 3600}]}
+      {"matcher": "*", "hooks": [{"type": "command", "command": "stack-inbox-hook", "timeout": 3600}, {"type": "command", "command": "phei hook --wait 55m", "timeout": 3600}]}
     ],
     "PostToolUse": [
       {"matcher": "Bash|Edit|MultiEdit|Write|NotebookEdit|WebFetch|WebSearch|mcp__.*", "hooks": [{"type": "command", "command": "stack-inbox-hook", "timeout": 10}]},

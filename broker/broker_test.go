@@ -150,7 +150,7 @@ func TestQuestion(t *testing.T) {
 	h := newHarness(t)
 	q := map[string]any{"hook_event_name": "PreToolUse", "session_id": "s1", "tool_name": "AskUserQuestion",
 		"tool_input": map[string]any{"questions": []any{
-			map[string]any{"question": "Color?", "options": []any{map[string]any{"label": "Red"}, map[string]any{"label": "Blue"}}},
+			map[string]any{"question": "Color?", "options": []any{map[string]any{"label": "Red"}, map[string]any{"label": "Blue", "preview": "█ blue"}}},
 			map[string]any{"question": "Sizes?", "multiSelect": true, "options": []any{map[string]any{"label": "S"}, map[string]any{"label": "M"}}},
 		}}}
 	done := make(chan map[string]any)
@@ -171,6 +171,10 @@ func TestQuestion(t *testing.T) {
 	}
 	if _, ok := got["updatedInput"].(map[string]any)["questions"]; !ok {
 		t.Fatal("updatedInput must keep the original questions")
+	}
+	notes, _ := got["updatedInput"].(map[string]any)["annotations"].(map[string]any)
+	if len(notes) != 1 || notes["Color?"].(map[string]any)["preview"] != "█ blue" {
+		t.Fatalf("annotations: the chosen option's preview only, got %v", notes)
 	}
 }
 

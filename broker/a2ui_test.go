@@ -67,7 +67,7 @@ func sampleItems() map[string]Item {
 			Detail: "make migrate", Suggestions: []json.RawMessage{json.RawMessage(`{"type":"addRules"}`)}},
 		"permission without rules": {ID: "p2", Kind: "permission", Agent: "claude-1", Tool: "Edit", Summary: "Edit main.go"},
 		"question": {ID: "q1", Kind: "question", Agent: "claude-2", Cwd: "/w", Questions: []Question{
-			{Question: "Which database?", Options: []Option{{Label: "Postgres", Description: "managed"}, {Label: "SQLite"}}},
+			{Question: "Which database?", Options: []Option{{Label: "Postgres", Description: "managed"}, {Label: "SQLite", Preview: "```\n db.sqlite\n```"}}},
 			{Question: "Which features?", MultiSelect: true, Options: []Option{{Label: "Auth"}, {Label: "Billing"}}},
 		}},
 		"idle with open points": {ID: "i1", Kind: "idle", Agent: "claude-1", Cwd: "/w", Pane: "%3",
