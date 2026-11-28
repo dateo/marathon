@@ -32,7 +32,9 @@ import (
 type Config struct {
 	HookAddr, UIAddr   string
 	HookToken, UIToken string
-	QuestionWait       time.Duration
+	// SpawnToken is phei's for /hook/spawn (PHEI_SPAWN_TOKEN); agents don't hold it.
+	SpawnToken   string
+	QuestionWait time.Duration
 }
 
 func env(k, def string) string {
@@ -46,10 +48,11 @@ func main() {
 	health := flag.Bool("health", false, "check the UI listener and exit (for the container healthcheck)")
 	flag.Parse()
 	cfg := Config{
-		HookAddr:  env("BROKER_HOOK_ADDR", ":8790"),
-		UIAddr:    env("BROKER_UI_ADDR", ":8791"),
-		HookToken: os.Getenv("BROKER_HOOK_TOKEN"),
-		UIToken:   os.Getenv("BROKER_UI_TOKEN"),
+		HookAddr:   env("BROKER_HOOK_ADDR", ":8790"),
+		UIAddr:     env("BROKER_UI_ADDR", ":8791"),
+		HookToken:  os.Getenv("BROKER_HOOK_TOKEN"),
+		SpawnToken: os.Getenv("PHEI_SPAWN_TOKEN"),
+		UIToken:    os.Getenv("BROKER_UI_TOKEN"),
 	}
 	wait, _ := strconv.Atoi(env("BROKER_QUESTION_WAIT", "300"))
 	cfg.QuestionWait = time.Duration(wait) * time.Second
@@ -143,6 +146,8 @@ func (b *Broker) hookMux() http.Handler {
 	mux.HandleFunc("POST /relay/activity", auth(b.handleRelayActivity))
 	mux.HandleFunc("POST /relay/usage", auth(b.handleRelayUsage))
 	mux.HandleFunc("POST /relay/mcp", auth(b.handleRelayMCP))
+	// phei starting a team leader's spawned session: its own token, not the hook token.
+	mux.HandleFunc("POST /hook/spawn", b.handleSpawn)
 	// The stack's MCP server for the agents (ask_user, notify_*), see mcp.go.
 	mcpH := b.mcpHandler()
 	mux.Handle("/mcp", auth(mcpH.ServeHTTP))

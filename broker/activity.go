@@ -28,6 +28,7 @@ type RestartedSession struct {
 	Cwd       string `json:"cwd"`
 	Window    string `json:"window"`
 	Team      string `json:"team"`
+	Task      string `json:"task,omitempty"`
 	Title     string `json:"title"`
 }
 
@@ -152,7 +153,7 @@ func (b *Broker) handleRestarted(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusNotFound, "this session is no longer listed as stopped by a restart")
 		return
 	}
-	d := &Delivery{Kind: "start", Agent: in.Agent, Session: rs.SessionID, Team: rs.Team}
+	d := &Delivery{Kind: "start", Agent: in.Agent, Session: rs.SessionID, Team: rs.Team, Task: rs.Task}
 	if strings.HasSuffix(r.URL.Path, "/dismiss") {
 		d = &Delivery{Kind: "dismiss_restarted", Agent: in.Agent, Session: rs.SessionID}
 	}

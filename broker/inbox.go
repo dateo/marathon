@@ -101,14 +101,24 @@ type Delivery struct {
 	Pane   string `json:"pane"`
 	Proc   string `json:"proc"` // the relay pastes only if this process still owns the pane
 	Text   string `json:"text"`
-	// start: the phei team (id) the session is started for ($PHEI_TEAM)
-	Team string `json:"team,omitempty"`
+	// start: the phei team (id) the session is started for ($PHEI_TEAM), and
+	// for a session a team leader spawned, its task ($PHEI_TASK) and the new
+	// git worktree it works in
+	Team     string    `json:"team,omitempty"`
+	Task     string    `json:"task,omitempty"`
+	Worktree *Worktree `json:"worktree,omitempty"`
 	// transcript: which session and from which byte on; start: the session to resume
 	Session string `json:"session,omitempty"`
 	Cursor  int64  `json:"cursor,omitempty"`
 	queued  time.Time
 	handed  time.Time
 	result  chan DeliveryResult // "start": the caller waits for the relay's answer
+}
+
+// Worktree is a new git worktree of Root on Branch, made by the relay.
+type Worktree struct {
+	Root   string `json:"root"`
+	Branch string `json:"branch"`
 }
 
 type DeliveryResult struct {
