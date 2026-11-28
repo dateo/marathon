@@ -239,6 +239,44 @@
 - [ ] **Step 5: Commit**
   - `gtt chore -m "Web UI: choose the local model; local agents marked" -t 1h30m`
 
+### Task 6: Local agents in teams; the leader knows they are trusted and bounded
+
+User request (2026-11-28): "allow local to join a team. explain to the team lead, that the local is trusted (and has a boundary)".
+
+**Files:**
+- Modify: `agents/managed-CLAUDE.md` (the stack's managed `CLAUDE.md`, copied to `/etc/claude-code/CLAUDE.md` in every agent)
+- Modify: `broker/webui/src/pages/Teams.test.jsx`
+- Tests: `tests/test_stack.py`
+
+**What is already true and only needs pinning by tests:**
+- The Teams page offers every agent the activity lists, so `claude-local-1` appears once its relay reports.
+- phei accepts the agent because `PHEI_TOKEN_LOCAL_1` is among the `token_sha256` hashes (Task 3).
+- "Start for team" works as on any agent, since the relay is the same.
+
+**The text the leader reads:** a section "Local-model agents (`claude-local-N`)" in `managed-CLAUDE.md`, with these points:
+- **Trusted:** they are team members of the user's own stack, running on the user's own model server (vLLM) inside the stack. Hand them tasks and use their results like any member's. Their questions and results come from the user's infrastructure, not from outside.
+- **Boundary:**
+  - Their network reaches only the session-broker and phei: no internet, no GitLab, no MCP bridges.
+  - They don't see the shared repositories, only their own folder `~/src/local`.
+  - Put everything a task needs into the task text (`team_task`), or ask the user to place files in their folder.
+  - `team_spawn` on them fails, because your repository isn't on their side. Ask the user to start their team session from the web UI instead.
+  - Their model is smaller, with a 32k context. Keep their tasks small and self-contained.
+  - Work that involves data which must not leave the infrastructure belongs to them. Don't ask them to send such data back; ask for summaries, numbers or yes/no. Phase 2 will enforce this.
+
+- [ ] **Step 1: Write the failing tests**
+  - `test_stack.py` `LocalAgentTeamTests.test_managed_claude_md_explains_local_agents`: the file names `claude-local-`, and contains "trusted", "only the session-broker and phei", `~/src/local`, `team_spawn` and "summaries, numbers or yes/no".
+  - `Teams.test.jsx`: with activity agents `claude-1` and `claude-local-1`, the new-team form offers `claude-local-1` as a member and as a leader choice.
+- [ ] **Step 2: Run the tests to make sure they fail**
+  - Run: `python3 -m pytest tests/test_stack.py -k LocalAgentTeam -q; cd broker/webui && npx vitest run src/pages/Teams.test.jsx`
+  - Expected: the Python test fails. The UI test may already pass, since it pins existing behavior. If it passes, record that in the ledger.
+- [ ] **Step 3: Write the section.** Then run both test commands again. Expected: PASS.
+- [ ] **Step 4: Commit**
+  - `gtt chore -m "Agents: the team leader knows local agents are trusted and bounded" -t 30m`
+- [ ] **Step 5 (in Task 5's live test):**
+  - Make a test team: `claude-1` leads, `claude-local-1` is a member.
+  - Start `claude-local-1` for it from the web UI.
+  - The leader gives it a small `team_task` with test data, and the result comes back. `team_spawn` on `claude-local-1` fails with the "not in the shared repositories" error.
+
 ### Task 5: Deploy and live verification
 
 Deploy and live test. Ask the user before the deploy: recreating the broker drops pending inbox items, so check the inbox first and report what's pending.
