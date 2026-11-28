@@ -92,6 +92,6 @@ jobs:
 
       - name: Compose, scripts and relay
         run: |
-          pip install --quiet pyyaml==6.0.2
+          pip install --quiet -r tests/requirements.txt
           python3 -m unittest discover -s tests -v
           bash -n agents/*.sh scripts/*.sh

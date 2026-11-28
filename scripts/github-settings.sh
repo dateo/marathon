@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Applies the GitHub settings that OpenSSF Baseline Level 1 asks of the
-# repository, and reports the organisation settings it depends on
+# repository and the profile in .github/about.json (description, homepage,
+# topics), and reports the organisation settings it depends on
 # (docs/developer/openssf-baseline.md). Run it again whenever you like: it
 # creates or updates, never deletes.
 #
@@ -25,6 +26,19 @@ gh_api() { # method path [json-file]
 }
 json() { python3 -c "import json,sys; d=json.load(sys.stdin); print($1)"; }
 
+echo "Description, homepage and topics from .github/about.json; issues on (OSPS-GV-02.01)"
+profile=$(mktemp)
+topics=$(mktemp)
+trap 'rm -f "$profile" "$topics"' EXIT
+python3 - "${root}/.github/about.json" "$profile" "$topics" <<'EOF'
+import json, sys
+about = json.load(open(sys.argv[1]))
+json.dump({"description": about["description"], "homepage": about["homepage"], "has_issues": True}, open(sys.argv[2], "w"))
+json.dump({"names": about["topics"]}, open(sys.argv[3], "w"))
+EOF
+gh_api PATCH "/repos/${repo}" "$profile" >/dev/null
+gh_api PUT "/repos/${repo}/topics" "$topics" >/dev/null && echo "  done"
+
 echo "Branch ruleset 'main' (no direct commits, no deletion, no force push, CI must pass)"
 id=$(gh_api GET "/repos/${repo}/rulesets" | json "next((str(r['id']) for r in d if r['name']=='main'), '')")
 if [[ -n "$id" ]]; then
@@ -40,7 +54,7 @@ gh_api PUT "/repos/${repo}/private-vulnerability-reporting" >/dev/null && echo "
 
 echo "Secret scanning with push protection"
 tmp=$(mktemp)
-trap 'rm -f "$tmp"' EXIT
+trap 'rm -f "$profile" "$topics" "$tmp"' EXIT
 cat >"$tmp" <<'EOF'
 {"security_and_analysis": {"secret_scanning": {"status": "enabled"}, "secret_scanning_push_protection": {"status": "enabled"}}}
 EOF
