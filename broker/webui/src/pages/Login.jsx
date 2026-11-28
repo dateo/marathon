@@ -17,8 +17,11 @@ function useNode() {
   return node;
 }
 
+// The marathon lockup with the dateo endorsement (dateo Logo rules: the sign-in
+// page carries "by dateo"), in its dark-ground colours: the pane is nav-bg in
+// both themes.
 function Wordmark() {
-  return <span className="whitespace-nowrap text-[20px] leading-7 font-semibold text-nav-active" translate="no">marathon</span>;
+  return <img src="/brand/marathon-wordmark-by-dateo-dark.svg" alt="marathon by dateo" width="163" height="48" className="h-10 w-auto lg:h-12" />;
 }
 
 export function LoginPage({ message, onSignedIn }) {

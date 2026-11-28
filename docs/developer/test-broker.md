@@ -5,8 +5,8 @@ description: "Run a second session-broker on local ports with test tokens, feed 
 tags: [developer, testing, session-broker, web-ui]
 aliases: [local broker, dev server]
 status: stable
-timestamp: "2026-11-27T18:00:00Z"
-generated: {by: claude-code/opus-5-5, at: "2026-11-27T18:00:00Z"}
+timestamp: "2026-11-28T12:00:00Z"
+generated: {by: claude-code/opus-5-5, at: "2026-11-28T12:00:00Z"}
 sources:
   - broker/main.go
   - broker/webui/vite.config.js
@@ -34,6 +34,13 @@ agents: you play the hooks and the relay with `curl`.
    ```
 
 3. Open `http://127.0.0.1:18791/#token=uitest-0123456789abcdef` to sign in.
+
+# How do I fill it with demo data?
+
+`scripts/demo/start.sh` builds and starts a test broker on these ports and runs `demo.py`, which
+plays four agents, their relays and the host worker with a fictional shop project, so every page
+has content. `scripts/demo/shots.mjs` then retakes the screenshots in `docs/images/`; see
+`scripts/demo/README.md`.
 
 # How do I create inbox items by hand?
 

@@ -75,6 +75,12 @@ func TestErrorPages(t *testing.T) {
 	if rec := get("10.8.0.50:4000", "/vendor/dateo/tokens.css", "text/css"); rec.Code != 200 {
 		t.Errorf("tokens.css for a refused client: %d", rec.Code)
 	}
+	if !strings.Contains(body, `src="/brand/marathon-wordmark-dark.svg"`) || !strings.Contains(body, `href="/brand/favicon.svg"`) {
+		t.Errorf("refused page without the logo or favicon: %s", body)
+	}
+	if rec := get("10.8.0.50:4000", "/brand/favicon.svg", "image/*"); rec.Code != 200 {
+		t.Errorf("favicon for a refused client: %d", rec.Code)
+	}
 	if rec := get("10.8.0.50:4000", "/assets/", "*/*"); rec.Code != 403 {
 		t.Errorf("assets for a refused client: %d", rec.Code)
 	}

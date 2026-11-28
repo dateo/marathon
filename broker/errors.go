@@ -38,14 +38,15 @@ var errorTmpl = template.Must(template.New("error").Funcs(template.FuncMap{
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex">
-<link rel="icon" href="data:,">
+<link rel="icon" href="/brand/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/brand/favicon-32.png" sizes="32x32" type="image/png">
 <title>{{.Title}} · marathon</title>
 <script src="/errors/theme.js"></script>
 <link rel="stylesheet" href="/vendor/dateo/tokens.css">
 <link rel="stylesheet" href="/errors/error.css">
 </head>
 <body>
-<header class="bar"><span class="brand" translate="no">marathon</span></header>
+<header class="bar"><img class="brand" src="/brand/marathon-wordmark-dark.svg" alt="marathon" width="119" height="22"></header>
 <main id="main">
 <section class="card" aria-labelledby="title">
 <div class="icon {{.Tone}}">{{icon .Icon}}</div>
@@ -104,7 +105,9 @@ func notFoundPage(path string) errorPage {
 }
 
 // publicAsset is what a refused client may still load: the error page's own
-// stylesheet, script and the design tokens and fonts. Nothing else.
+// stylesheet, script, the design tokens and fonts, and the logo and favicon.
+// Nothing else.
 func publicAsset(r *http.Request) bool {
-	return r.Method == http.MethodGet && (strings.HasPrefix(r.URL.Path, "/errors/") || strings.HasPrefix(r.URL.Path, "/vendor/dateo/"))
+	return r.Method == http.MethodGet && (strings.HasPrefix(r.URL.Path, "/errors/") ||
+		strings.HasPrefix(r.URL.Path, "/vendor/dateo/") || strings.HasPrefix(r.URL.Path, "/brand/"))
 }

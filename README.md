@@ -1,41 +1,74 @@
-# marathon
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/brand/marathon-wordmark-by-dateo-dark.svg">
+    <img src="docs/images/brand/marathon-wordmark-by-dateo-light.svg" alt="marathon by dateo" width="360">
+  </picture>
+</p>
 
-One to five Claude Code agents in Docker, each with its own login and tmux, working on the same
-repositories with shared MCP services (GitLab, GitHub, Sentry, SonarQube, Playwright, Chrome DevTools)
-and MegaLinter. A session inbox collects everything the agents wait for, so you can answer
-permission prompts, questions and open points from your terminal or your phone.
+<p align="center"><strong>Let your Claude Code agents run, and answer them from your phone.</strong></p>
 
-![Agents page: what every Claude session is doing](docs/images/agents.png)
+<p align="center">
+  <a href="https://github.com/dateo/marathon/actions/workflows/ci.yml"><img src="https://github.com/dateo/marathon/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0--only-1f5fd1" alt="License: AGPL-3.0-only"></a>
+</p>
 
-## What you get
+marathon runs one to five Claude Code agents in Docker, each with its own Claude login, tmux and
+history, all working on the same repositories. Shared MCP services (GitLab, GitHub, Sentry,
+SonarQube, Playwright, Chrome DevTools) and MegaLinter run in their own containers, so their tokens
+stay out of the agents. Everything the agents wait for lands in one inbox that you answer from a
+web UI built for the phone, or from stackctl in the terminal.
 
-- **Agents in containers.** `claude-1` … `claude-5`, each with its own Claude account, history
-  and plugins, all on the same repositories (`SHARED_REPOS_DIR`) and shared read-only skills.
-- **A session inbox.** Permission prompts, `AskUserQuestion` questions, finished turns with their
-  `Still open:` points, interrupted tasks and `ask_user` questions from all agents in one list.
-  Yes/no and either/or points become buttons. The terminal keeps working; the first answer wins.
-- **A web UI for the phone.** Agents, Sessions, Inbox, conversations with Markdown tables, tmux in
-  the browser, Usage with plan limits and an API-price estimate, Containers. Served by the
-  broker on loopback or a VPN interface, behind an access list and a token.
-- **One MCP list for all agents.** `config/mcp-servers.json` (starting from the shipped default) holds the MCP servers every agent
-  gets. The MCP page and stackctl show each server's status in every agent and add, edit, switch
-  off or delete servers for all agents at once.
-- **stackctl.** A terminal UI for containers, accounts, sessions, the inbox, MCP servers, `.env`
-  and the first setup; on the host it also runs the Docker operations the web UI asks for.
-- **Startup questions too.** When Claude Code asks before a session starts, for example whether
-  to trust a folder, the question shows in the inbox; the trust question is answered Yes after
+<table>
+  <tr>
+    <td width="70%"><img src="docs/images/agents.png" alt="Agents page: every agent as a card, every Claude session saying what it does"></td>
+    <td><img src="docs/images/phone-inbox.png" alt="Inbox on a phone with open points as buttons"></td>
+  </tr>
+</table>
+
+## What it does
+
+### Answer from your phone
+
+- **One inbox for every agent.** Permission prompts, `AskUserQuestion` questions, finished turns
+  with their `Still open:` points, interrupted background tasks and `ask_user` questions from phei.
+  Every item is an [A2UI](docs/architecture/session-inbox.md) v1.0 surface; yes/no and either/or
+  points become buttons.
+- **The terminal keeps working.** You can answer in tmux as before; the first answer wins.
+- **Startup questions too.** When Claude Code asks before a session starts, for example whether to
+  trust a folder, the question shows in the inbox; the trust question is answered Yes after
   30 seconds, because each agent is isolated in its own container.
-- **Robust to restarts.** Finished turns are restored from the transcripts, interrupted
-  background work can be continued with one tap, and agents keep their MCP session when the
-  broker is redeployed.
 
-| Answer open points | Read the conversation | Answer in the conversation |
+### Watch your agents
+
+- **Agents page.** Every agent as a card, every running session saying in plain words what it does.
+- **Conversations.** Markdown, tables and highlighted code with a Copy button; type a reply or
+  stop a turn. The agent's tmux opens in the browser when you need the real terminal.
+- **Sessions and usage.** Every session with its tokens and state; usage per day, agent and model,
+  plan limits, and a cost estimate at API list prices.
+
+### Manage MCP servers
+
+- **One list for all agents.** `config/mcp-servers.json` (starting from the shipped default) holds
+  the MCP servers every agent gets. The MCP page and stackctl show each server's status in every
+  agent and add, edit, switch off or delete servers for all agents at once.
+
+### Operate the containers
+
+- **Containers page.** Status, update checks, restarts, logs and updates; operations that end agent
+  sessions name them and ask first.
+- **stackctl.** The same features in the terminal, plus a setup wizard. On the host it runs the
+  Docker operations the web UI asks for; the broker itself has no Docker socket.
+- **Robust to restarts.** Finished turns are restored from the transcripts, interrupted background
+  work can be continued with one tap, and agents keep their MCP session when the broker is
+  redeployed.
+
+| Inbox | Usage | MCP servers |
 |---|---|---|
-| ![Inbox on a phone](docs/images/phone-inbox.png) | ![Conversation with a table](docs/images/phone-chat.png) | ![Open points in the conversation](docs/images/phone-chat-answer.png) |
+| ![Inbox with a selected request](docs/images/inbox.png) | ![Usage with plan limits and cost](docs/images/usage.png) | ![MCP servers with their status per agent](docs/images/mcp.png) |
+| **Sessions** | **Containers** | **Conversation on a phone** |
+| ![Sessions with tokens and state](docs/images/sessions.png) | ![Containers with update status](docs/images/containers.png) | ![Open points in a conversation](docs/images/phone-chat-answer.png) |
 
 ## Quick start
-
-You need Linux with Docker Engine and Compose v2, and the Go SDK on the host.
 
 ```bash
 make tui            # builds stackctl; its Setup tab writes .env, builds, starts, logs in
@@ -53,8 +86,21 @@ make check          # status, MCP registrations, account labels, skills
 ```
 
 Every agent logs in by itself; never put `ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN` into
-`.env`. The full walkthrough, including the host paths the containers mount, is in
-[Set up the stack](docs/how-to/get-started.md).
+`.env`. To use the web UI from your phone, choose a VPN interface for the broker and allow your
+phone's address in stackctl (Setup, "Web inbox access"), then press `W` and scan the QR code. The
+full walkthrough is in [Set up the stack](docs/how-to/get-started.md) and
+[Use the web UI from your phone](docs/how-to/use-the-web-ui-from-your-phone.md).
+
+## Requirements
+
+| You need | For |
+|---|---|
+| Linux with Docker Engine and Docker Compose v2 | the agents, the broker and the MCP services |
+| The Go SDK on the host (Go 1.26.2 or newer) | building stackctl; the agents mount it as `HOST_GOROOT` |
+| A Claude account per agent | each agent logs in with `/login` in its own container |
+| Network access from Docker builds | Docker Hub (or `DOCKER_REGISTRY`), GitHub, npm, ghcr.io, mcr.microsoft.com, gcr.io |
+| Tokens for the MCP backends you use | GitLab, Sentry, SonarQube, GitHub (an empty token keeps a backend off) |
+| Node.js 22 (development only) | building and testing the web UI (`make web`, `make test`) |
 
 ## Everyday commands
 
@@ -67,75 +113,48 @@ Every agent logs in by itself; never put `ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAU
 | `make build` | Rebuild the images (recreating agents ends their tmux sessions) |
 | `make down` | Stop everything, keep the logins (never use `docker compose down -v`) |
 | `make serve-install` | Install the host worker as a systemd user service |
-| `make web` | Build the web UI into `broker/web` |
-| `make test` | Broker, stackctl and web UI tests |
 
-## Web UI on your phone
+## How it fits together
 
-Pick a VPN interface for the broker and allow your phone's address in stackctl (Setup,
-"Web inbox access"), then press `W` and scan the QR code. Details:
-[Use the web UI from your phone](docs/how-to/use-the-web-ui-from-your-phone.md).
+- **session-broker** (Go, `broker/`) collects what the agents wait for and serves the web UI
+  (React, `broker/webui/`, built into `broker/web/`).
+- **Agent relay** (`agents/inbox-relay.py`) runs in every agent: it types replies into tmux and
+  reports activity, usage and MCP status.
+- **stackctl** (Go, `tui/`) is the terminal UI and the host worker for Docker operations.
+- **phei** (optional, [github.com/dateo/phei](https://github.com/dateo/phei)) lets agents report work
+  and ask you questions. Set `PHEI_SRC` in `.env` to build it; without it, marathon builds a
+  placeholder.
 
-| Inbox | Sessions |
-|---|---|
-| ![Inbox with open points as buttons](docs/images/inbox.png) | ![Sessions with tokens and state](docs/images/sessions.png) |
-| **Usage** | **Containers** |
-| ![Usage with plan limits and cost](docs/images/usage.png) | ![Containers with update status](docs/images/containers.png) |
-| **MCP servers** | |
-| ![MCP servers with their status per agent](docs/images/mcp.png) | |
-
-## Documentation
-
-The [docs](docs/index.md) folder is an [OKF](https://github.com/GoogleCloudPlatform/knowledge-catalog/blob/main/okf/SPEC.md)
-bundle with Mermaid diagrams.
-
-- **How-to guides**: [set up](docs/how-to/get-started.md),
-  [stackctl](docs/how-to/use-stackctl.md),
-  [web UI from your phone](docs/how-to/use-the-web-ui-from-your-phone.md),
-  [answer the inbox](docs/how-to/answer-the-inbox.md),
-  [MCP servers](docs/how-to/manage-mcp-servers.md),
-  [agents and accounts](docs/how-to/manage-agents-and-accounts.md),
-  [update](docs/how-to/update-and-rebuild.md),
-  [host worker](docs/how-to/run-the-host-worker.md),
-  [shared skills](docs/how-to/share-skills.md),
-  [MegaLinter](docs/how-to/run-megalinter.md),
-  [troubleshooting](docs/how-to/troubleshoot.md).
-- **Architecture**: [overview](docs/architecture/overview.md),
-  [session inbox](docs/architecture/session-inbox.md),
-  [agent relay](docs/architecture/agent-relay.md),
-  [host worker](docs/architecture/host-worker.md),
-  [stack MCP server](docs/architecture/stack-mcp-server.md),
-  [state and restarts](docs/architecture/state-and-restarts.md),
-  [security](docs/architecture/security.md).
-- **Developers**: [developer guide](docs/developer/developer-guide.md),
-  [repository layout](docs/developer/repository-layout.md),
-  [conventions](docs/developer/conventions.md),
-  [broker API](docs/developer/broker-api.md),
-  [test broker](docs/developer/test-broker.md),
-  [new inbox kinds](docs/developer/add-an-inbox-kind.md),
-  [UI design](docs/developer/ui-design.md).
+The [architecture overview](docs/architecture/overview.md) has the Mermaid diagrams: services,
+data flows, the [session inbox](docs/architecture/session-inbox.md), the
+[agent relay](docs/architecture/agent-relay.md), the [host worker](docs/architecture/host-worker.md)
+and [state and restarts](docs/architecture/state-and-restarts.md). All documentation is in
+[docs/](docs/index.md), an [OKF](https://github.com/GoogleCloudPlatform/knowledge-catalog/blob/main/okf/SPEC.md)
+bundle.
 
 ## Security in short
 
 Only the broker's web listener is published, on loopback by default. Anyone who can reach it and
-holds `BROKER_TOKEN` can approve commands and open a shell in your agents, so keep it on
-loopback or a VPN and list the allowed clients in `BROKER_ALLOW`. No container gets the Docker
-socket; `.env` is mode 0600 and ignored by Git. See [Security model](docs/architecture/security.md).
+holds `BROKER_TOKEN` can approve commands and open a shell in your agents, so keep it on loopback
+or a VPN and list the allowed clients in `BROKER_ALLOW`. The web UI runs under a strict Content
+Security Policy, no container gets the Docker socket, and `.env` is mode 0600 and ignored by Git.
+See [Security model](docs/architecture/security.md).
 
 ## Contributing
 
 ```bash
 make hooks   # commit hooks: no tooling attribution in commit messages or added lines
 make test    # session-broker, stackctl and web UI tests
+python3 -m unittest discover -s tests   # compose, scripts and relay
+make web     # rebuild the web UI into broker/web after UI changes
 ```
 
 CI runs the same tests and checks the commit messages of every pull request. The
 [developer guide](docs/developer/developer-guide.md) explains the parts, how a change reaches a
-running stack, and how to try it against a test broker.
-
-phei, which the agents use to report work and ask questions, lives in its own repository:
-[github.com/dateo/phei](https://github.com/dateo/phei). It is optional: set `PHEI_SRC` in `.env`
-to build it; without it, marathon builds and runs with a placeholder.
+running stack and how to try it against a [test broker](docs/developer/test-broker.md);
+[scripts/demo/](scripts/demo/README.md) fills a test broker with demo data and retakes the
+screenshots above. The interface follows the dateo Design System, see
+[UI design](docs/developer/ui-design.md).
 
 ## License
 
@@ -143,5 +162,5 @@ marathon is free software under the [GNU Affero General Public License v3.0](LIC
 (AGPL-3.0-only). If you run a modified version as a network service, its users are entitled to
 its source code.
 
-marathon is an independent project and is not affiliated with or endorsed by Anthropic.
-Claude and Claude Code are trademarks of Anthropic.
+marathon is a dateo project. It is independent of Anthropic and not affiliated with or endorsed by
+Anthropic. Claude and Claude Code are trademarks of Anthropic.

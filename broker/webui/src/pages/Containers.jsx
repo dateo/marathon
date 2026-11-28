@@ -148,7 +148,7 @@ export function ContainersPage({ activity, jobId, onSignedOut }) {
               {report.checkedAt
                 ? <span title={absFmt.format(new Date(report.checkedAt))}>{updates ? `${plural(updates, "image")} can be updated` : "All images current"} · checked {rel(report.checkedAt)} ago</span>
                 : <span>Not checked for updates yet</span>}
-              {drift > 0 && <Badge tone="warning">{plural(drift, "container")} need Apply configuration</Badge>}
+              {drift > 0 && <Badge tone="warning">{plural(drift, "container")} {drift === 1 ? "needs" : "need"} Apply configuration</Badge>}
             </span>
           </CardHeader>
           {report.error && <p className="m-0 px-4 pb-3 text-table text-danger">Docker Compose answered: {report.error}</p>}

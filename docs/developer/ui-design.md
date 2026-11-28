@@ -1,24 +1,66 @@
 ---
 type: Reference
 title: "UI design: stackctl and the web UI"
-description: "How stackctl and the web UI apply the dateo Design System: brand, tokens, components, wording and accessibility rules."
+description: "How stackctl and the web UI apply the dateo Design System: the marathon mark and its rules, tokens, components, wording and accessibility rules."
 tags: [design, dateo, stackctl, web-ui]
 status: stable
-timestamp: "2026-11-27T18:00:00Z"
-generated: {by: claude-code/opus-5-5, at: "2026-11-27T18:00:00Z"}
+timestamp: "2026-11-28T12:00:00Z"
+generated: {by: claude-code/opus-5-5, at: "2026-11-28T12:00:00Z"}
 ---
 
 # Design: stackctl (TUI) and the web inbox
 
 Both follow the **dateo Design System** (https://claude.ai/artifact/SwsQrCASVHHSvWHdvetrtD):
 its core applies in full (tokens, Content, Taste, Interface rules, UX laws, Review gate, the
-general components). The product rules for Testudo and molekai do not apply here.
+general components). marathon is listed there as a dateo product, with its mark in the asset group
+**marathon**. The product rules for Testudo and molekai do not apply here.
 
 ## Brand
 
-This stack has no mark of its own. Following the guide ("no logo means plain type"), its name is
-set in plain type: **marathon**. Do not use the Testudo or molekai marks, their terminal
-banners, or the dateo mark; "by dateo" is not used.
+marathon is a dateo product. Its mark is **Waypoint m**: a lowercase m in mid-stride, its last leg
+lifted off the ground and a point where it lands. The name says what the stack does (it lets your
+agents run); the point is where you come in, the one request that needs you. The point is the
+family trait it shares with the dateo mark and molekai, drawn its own way. The mark was made with
+the logo-design method the guide asks for (concepts, black first, tests at 16 px, one colour,
+reversed) and follows the guide's Logo and DateoMark rules.
+
+**Files** in `docs/images/brand/` (masters; the web UI serves copies from `broker/webui/public/brand/`):
+
+| Use | File |
+| --- | --- |
+| README, docs, slides on light grounds; outside dateo's own channels | `marathon-wordmark-by-dateo-light.svg` (PNG: `…-light.png`) |
+| The same on dark grounds, and the sign-in pane (`nav-bg`) | `marathon-wordmark-by-dateo-dark.svg` (PNG: `…-dark.png`) |
+| Product header on light grounds | `marathon-wordmark-light.svg` |
+| Web top bar and error pages (`nav-bg`), dark mode | `marathon-wordmark-dark.svg` |
+| Photos and colour you cannot control; one-colour print | `marathon-wordmark-white.svg`, `marathon-wordmark-black.svg` (and the `-by-dateo-` versions) |
+| Symbol alone, 48 px and larger | `marathon-symbol-light.svg`, `-dark`, `-white`, `-black` |
+| Symbol at 32 px and below (top bar on phones) | `marathon-symbol-small-light.svg`, `-dark`, `-white`, `-black` |
+| Favicon, app and home-screen icon | `marathon-app-icon.svg`, `marathon-app-icon-180.png`, `-512.png`, `marathon-favicon-32.png` |
+
+**Colour.** The m and its point in `brand` (`#1F5FD1`), "arathon" in `fg` (`#121823`), "by dateo"
+in `fg-muted` (`#465163`). Dark grounds and `nav-bg`: the m in the dark `brand` (`#5C95F2`), the
+text in the dark `fg` (`#E8ECF2`), "by dateo" in the dark `fg-muted` (`#B3BDCB`). One colour: all
+`fg` (black file) or all white, "by dateo" at 75 % white. The app icon is the small cut in white on a
+`brand` tile with a 22 % corner radius.
+
+**Type.** The wordmark is IBM Plex Sans SemiBold (600), "by dateo" IBM Plex Sans Medium (500), both
+outlined. The m replaces the first letter of the word and is drawn on Plex SemiBold's own stem,
+x-height and spacing; never retype the wordmark or set the m next to a typed "marathon".
+
+**Clear space** on every side: the point's diameter. **Minimum size**: symbol 16 px (the small cut
+from 32 px down), wordmark 96 px wide, the lockup with "by dateo" 120 px wide (25 mm in print).
+
+**Endorsement.** "by dateo" right-aligned under the wordmark, as the guide sets it: on the sign-in
+page, in the README and wherever marathon appears outside dateo's own channels. Not in the top bar.
+
+**Don't**: recolour the point apart from the m, move the point away from the last leg or join it to
+the leg, give the m a third full leg, stretch or rotate, add gradients, shadows or outlines, put the
+mark in a circle or shield, use the colour version on photos or busy grounds, or merge it with the
+dateo mark. Do not use the Testudo, molekai or dateo marks for marathon, and never Anthropic's or
+Claude's logos.
+
+**TUI.** Terminals show no images: stackctl keeps the name in plain type, **marathon**, in its title
+bar.
 
 ## Tokens
 

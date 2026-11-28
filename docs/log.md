@@ -2,6 +2,8 @@
 
 ## 2026-11-28
 
+* **Update**: marathon has a mark, Waypoint m, in `images/brand/` (light, dark, white, black, small cut, app icon); [UI design](developer/ui-design.md) gives its rules (colours, clear space, minimum sizes, endorsement, don'ts) and the [conventions](developer/conventions.md) point to them. The web UI shows it in the top bar, on the sign-in page and the error pages, and as its favicon.
+* **Update**: `README.md` rewritten as the project's front page; the screenshots in [images/](images/) were retaken with neutral demo data from `scripts/demo/`.
 * **Update**: phei is optional: without `PHEI_SRC`, or when its source cannot be reached, the stack builds a placeholder and `make build` warns instead of failing.
 * **Update**: marathon is open source (AGPL-3.0): a generic compose file with `compose.override.example.yaml` for site mounts, `REPOS_TARGET`, a shipped default MCP list, phei from github.com/dateo/phei, commit hooks and CI.
 * **Update**: Code blocks in the web UI are highlighted in their language (or a detected one) and have a Copy button; documented in the phone guide and the conventions.

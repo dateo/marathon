@@ -175,7 +175,10 @@ export default function App() {
       <a href="#main" className="absolute -top-24 left-2 z-50 rounded-md bg-surface px-3 py-2 text-fg focus:top-2">Skip to the content</a>
       {auth.state !== "out" && (
       <header className="sticky top-0 z-30 flex h-[52px] items-center gap-1 bg-nav px-3 text-nav-fg sm:gap-2 sm:px-4">
-        <span className="mr-3 whitespace-nowrap text-section text-nav-active max-sm:hidden" translate="no">marathon</span>
+        <a href="#/" className="mr-2 flex shrink-0 items-center rounded-md p-1 focus-visible:outline-2 focus-visible:outline-brand sm:mr-3" aria-label="marathon, Agents" title="marathon">
+          <img src="/brand/marathon-wordmark-dark.svg" alt="" width="119" height="22" className="h-[22px] w-auto max-sm:hidden" />
+          <img src="/brand/marathon-symbol-small-dark.svg" alt="" width="28" height="28" className="size-7 sm:hidden" />
+        </a>
         {auth.state === "in" && <nav className="flex min-w-0 shrink items-center overflow-x-auto [scrollbar-width:none]" aria-label="Pages">{nav("agents", "Agents")}{nav("sessions", "Sessions")}{nav("inbox", "Inbox", waiting)}{nav("usage", "Usage")}{nav("containers", "Containers")}{nav("mcp", "MCP")}</nav>}
         <span className="flex-1" />
         {auth.state === "in" && (

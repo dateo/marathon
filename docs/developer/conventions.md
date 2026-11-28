@@ -4,8 +4,8 @@ title: "Conventions"
 description: "The rules the stack's code and docs follow: dependencies and registries, security boundaries, A2UI usage, UI design and accessibility, compatibility with running agents, and the documentation format."
 tags: [developer, conventions, security, design, docs]
 status: stable
-timestamp: "2026-11-27T18:00:00Z"
-generated: {by: claude-code/opus-5-5, at: "2026-11-27T18:00:00Z"}
+timestamp: "2026-11-28T12:00:00Z"
+generated: {by: claude-code/opus-5-5, at: "2026-11-28T12:00:00Z"}
 ---
 
 # Conventions
@@ -49,7 +49,8 @@ when announced. New fields in reports and payloads are optional on both sides.
 # Which UI rules apply?
 
 - Both UIs follow the dateo Design System, see [UI design](ui-design.md): its tokens, wording
-  and components. The stack has no logo; its name is set in plain type, "marathon".
+  and components. The mark and its rules are in [UI design](ui-design.md#brand); use the files in
+  `docs/images/brand/`, never redraw or retype them.
 - Phone first: inputs use 16-pixel text on touch screens (no zoom), touch targets at least 40 to
   44 pixels, no sideways page scroll; wide content such as tables scrolls inside its box.
 - Code is shown with `components/code.jsx`: highlight.js with a registered set of languages,
