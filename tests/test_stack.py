@@ -217,3 +217,79 @@ class DevToolingTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main(verbosity=2)
+
+
+class PheiTests(unittest.TestCase):
+    """phei runs beside the broker, reachable only inside the stack; agents get
+    its binary and their own token, but nothing that changes how they work yet."""
+
+    def compose(self):
+        try:
+            import yaml
+        except ImportError:
+            self.skipTest('PyYAML not installed')
+        return yaml.safe_load((ROOT / 'compose.yaml').read_text())
+
+    def test_phei_service_is_internal_with_its_own_state(self):
+        compose = self.compose()
+        phei = compose['services']['phei']
+        self.assertEqual(phei['image'], 'local/phei:latest')
+        self.assertIn('PHEI_SRC', phei['build']['context'])
+        self.assertNotIn('ports', phei)
+        self.assertEqual(phei['networks'], ['mcp-net'])
+        self.assertIn('phei_state:/var/lib/phei', phei['volumes'])
+        config = [m for m in phei['volumes'] if isinstance(m, dict) and m.get('target') == '/etc/phei/phei.yaml']
+        self.assertEqual(len(config), 1)
+        self.assertTrue(config[0]['read_only'])
+        # A missing config must fail loudly, not turn into an empty directory.
+        self.assertFalse(config[0]['bind']['create_host_path'])
+        self.assertIn('phei_state', compose['volumes'])
+
+    def test_agents_know_phei_under_their_own_name_and_token(self):
+        compose = self.compose()
+        for i in range(1, 6):
+            env = compose['services'][f'claude-{i}']['environment']
+            self.assertEqual(env['PHEI_URL'], 'http://phei:7777')
+            self.assertEqual(env['PHEI_AGENT'], f'claude-{i}')
+            self.assertEqual(env['PHEI_TOKEN'], f'${{PHEI_TOKEN_{i}:-}}')
+
+    def test_agent_image_carries_the_phei_binary(self):
+        compose = self.compose()
+        contexts = compose['x-agent']['build']['additional_contexts']
+        self.assertEqual(contexts['phei'], 'service:phei')
+        dockerfile = (ROOT / 'agents/Dockerfile').read_text()
+        self.assertIn('COPY --from=phei /usr/local/bin/phei /usr/local/bin/phei', dockerfile)
+
+    def test_config_is_generated_and_kept_out_of_git(self):
+        self.assertIn('phei/phei.yaml', (ROOT / '.gitignore').read_text().splitlines())
+        try:
+            import yaml
+        except ImportError:
+            self.skipTest('PyYAML not installed')
+        import hashlib
+        with tempfile.TemporaryDirectory() as tmp:
+            env = Path(tmp) / '.env'
+            env.write_text('USER_NAME=dev\nPHEI_TOKEN_2=phei_kept\n')
+            out = Path(tmp) / 'phei' / 'phei.yaml'
+            run = lambda: subprocess.run(['python3', str(ROOT / 'scripts/phei-config.py'), str(env), str(out)],
+                                         capture_output=True, text=True, check=True)
+            run()
+            values = dict(l.split('=', 1) for l in env.read_text().splitlines() if '=' in l)
+            # Missing tokens and the secret are made; an existing token is kept.
+            self.assertEqual(values['PHEI_TOKEN_2'], 'phei_kept')
+            for key in ['PHEI_SECRET', 'PHEI_BROKER_TOKEN'] + [f'PHEI_TOKEN_{i}' for i in range(1, 6)]:
+                self.assertTrue(values[key], key)
+            config = yaml.safe_load(out.read_text())
+            self.assertEqual(config['listen'], '0.0.0.0:7777')
+            self.assertEqual(config['secret'], values['PHEI_SECRET'])
+            self.assertEqual(config['state_file'], '/var/lib/phei/phei.db')
+            (user,) = config['users']
+            self.assertEqual(user['id'], 'dev')
+            want = sorted(hashlib.sha256(values[k].encode()).hexdigest()
+                          for k in ['PHEI_BROKER_TOKEN'] + [f'PHEI_TOKEN_{i}' for i in range(1, 6)])
+            self.assertEqual(sorted(user['token_sha256']), want)
+            self.assertNotIn('phei_kept', out.read_text())
+            # Running again changes nothing.
+            before = (env.read_text(), out.read_text())
+            run()
+            self.assertEqual(before, (env.read_text(), out.read_text()))
