@@ -200,7 +200,10 @@ def inject(pane, text, proc=""):
     return None if r.returncode == 0 else (r.stderr.strip() or "tmux send-keys failed")
 
 
-def start_session(cwd, prompt, resume=""):
+TEAM_ID = re.compile(r"^t_[0-9a-f]{16}$")
+
+
+def start_session(cwd, prompt, resume="", team=""):
     """New Claude session in a new window of the "code" tmux session; returns (pane, error).
     With resume (a session ID) it continues that conversation, in its own folder."""
     if resume:
@@ -210,6 +213,8 @@ def start_session(cwd, prompt, resume=""):
         if not path:
             return None, "this agent has no session %s" % resume
         cwd = cwd or transcript_cwd(path)
+    if team and not TEAM_ID.match(team):
+        return None, "invalid team id"
     cwd = cwd or os.getcwd()
     if not os.path.isdir(cwd):
         return None, "the folder %s does not exist in this agent" % cwd
@@ -223,10 +228,12 @@ def start_session(cwd, prompt, resume=""):
         q = shlex.quote(pfile)
         cmd = "p=$(cat %s); rm -f %s; claude%s -- \"$p\"; exec bash -l" % (q, q, " --resume " + resume if resume else "")
     fmt = "#{pane_id}"
+    # A team session: phei's hooks join PHEI_TEAM from Claude's environment.
+    env = ["-e", "PHEI_TEAM=" + team] if team else []
     if tmux("has-session", "-t", "code").returncode == 0:
-        r = tmux("new-window", "-d", "-P", "-F", fmt, "-t", "code:", "-c", cwd, "-n", "claude", cmd)
+        r = tmux("new-window", "-d", "-P", "-F", fmt, "-t", "code:", "-c", cwd, "-n", "claude", *env, cmd)
     else:
-        r = tmux("new-session", "-d", "-P", "-F", fmt, "-s", "code", "-c", cwd, "-n", "claude", cmd)
+        r = tmux("new-session", "-d", "-P", "-F", fmt, "-s", "code", "-c", cwd, "-n", "claude", *env, cmd)
     if r.returncode != 0:
         return None, r.stderr.strip() or "tmux could not start the window"
     return r.stdout.strip(), None
@@ -475,7 +482,7 @@ def collect_activity():
         })
     # features: deliveries beyond replies that this relay understands (an older
     # relay would take an unknown kind for a reply).
-    return {"agent": AGENT, "identity": identity(), "sessions": sessions, "features": ["interrupt", "mcp", "dialog"]}
+    return {"agent": AGENT, "identity": identity(), "sessions": sessions, "features": ["interrupt", "mcp", "dialog", "team"]}
 
 
 def report_activity():
@@ -971,7 +978,7 @@ def main():
                 continue
             pane, data = d.get("pane", ""), None
             if d.get("kind") == "start":
-                pane, err = start_session(d.get("cwd", ""), d.get("text", ""), d.get("session", ""))
+                pane, err = start_session(d.get("cwd", ""), d.get("text", ""), d.get("session", ""), d.get("team", ""))
             elif d.get("kind") == "mcp_check":
                 _mcp["event"].set()
                 err = None

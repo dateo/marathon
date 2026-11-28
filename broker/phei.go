@@ -16,6 +16,8 @@ import (
 	"log"
 	"net/http"
 	"net/url"
+	"regexp"
+	"slices"
 	"strings"
 	"time"
 )
@@ -221,4 +223,66 @@ func pheiErr(err error) string {
 		return msg
 	}
 	return "phei: " + err.Error()
+}
+
+// handlePheiTeams forwards the Teams page's calls to phei's team API
+// (/api/phei/teams… → /api/teams…) with the broker's token, phei's admin
+// token in the stack: phei's status and body come back as they are.
+func (b *Broker) handlePheiTeams(w http.ResponseWriter, r *http.Request) {
+	if !b.phei.on() {
+		fail(w, http.StatusServiceUnavailable, "phei is not configured for the broker (PHEI_URL, PHEI_TOKEN)")
+		return
+	}
+	body, _ := io.ReadAll(io.LimitReader(r.Body, 64<<10))
+	path := "/api" + strings.TrimPrefix(r.URL.EscapedPath(), "/api/phei")
+	req, err := http.NewRequestWithContext(r.Context(), r.Method, b.phei.url+path, bytes.NewReader(body))
+	if err != nil {
+		fail(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	req.Header.Set("Authorization", "Bearer "+b.phei.token)
+	if len(body) > 0 {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	resp, err := b.phei.client.Do(req)
+	if err != nil {
+		fail(w, http.StatusBadGateway, pheiErr(err))
+		return
+	}
+	defer resp.Body.Close()
+	if ct := resp.Header.Get("Content-Type"); ct != "" {
+		w.Header().Set("Content-Type", ct)
+	}
+	w.WriteHeader(resp.StatusCode)
+	_, _ = io.Copy(w, io.LimitReader(resp.Body, 4<<20))
+}
+
+// pheiTeam is the part of a phei team New session needs.
+type pheiTeam struct {
+	ID     string   `json:"id"`
+	Name   string   `json:"name"`
+	Agents []string `json:"agents"`
+}
+
+var teamIDRe = regexp.MustCompile(`^t_[0-9a-f]{16}$`)
+
+// pheiTeamsOf are the standing teams that list agent (none when phei is off
+// or away: New session then just has no team field).
+func (b *Broker) pheiTeamsOf(ctx context.Context, agent string) []pheiTeam {
+	if !b.phei.on() {
+		return nil
+	}
+	var views []struct {
+		Team pheiTeam `json:"team"`
+	}
+	if err := b.phei.do(ctx, http.MethodGet, "/api/teams", nil, nil, &views); err != nil {
+		return nil
+	}
+	var out []pheiTeam
+	for _, v := range views {
+		if slices.Contains(v.Team.Agents, agent) {
+			out = append(out, v.Team)
+		}
+	}
+	return out
 }

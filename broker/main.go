@@ -482,6 +482,10 @@ func (b *Broker) uiMux() http.Handler {
 	mux.HandleFunc("GET /api/inbox", b.authUI(b.handleInbox))
 	mux.HandleFunc("POST /api/action", b.authUI(b.handleAction))
 	mux.HandleFunc("GET /api/phei/channels", b.authUI(b.handlePheiChannels))
+	for _, route := range []string{"GET /api/phei/teams", "POST /api/phei/teams", "PATCH /api/phei/teams/{team}", "DELETE /api/phei/teams/{team}",
+		"POST /api/phei/teams/{team}/members", "DELETE /api/phei/teams/{team}/members/{session}"} {
+		mux.HandleFunc(route, b.authUI(b.handlePheiTeams))
+	}
 	mux.HandleFunc("GET /api/session", b.authUI(b.handleSession))
 	mux.HandleFunc("GET /api/new-session", b.authUI(b.handleNewSessionSurface))
 	mux.HandleFunc("GET /api/activity", b.authUI(b.handleActivity))
@@ -766,7 +770,11 @@ func (b *Broker) handleNewSessionSurface(w http.ResponseWriter, r *http.Request)
 	if chosen != "" {
 		past = b.pastSessions([]string{chosen}, 10)
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"agents": agents, "agent": chosen, "a2ui": NewSessionSurface(agents, past, chosen)})
+	var teams []pheiTeam
+	if chosen != "" {
+		teams = b.pheiTeamsOf(r.Context(), chosen)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"agents": agents, "agent": chosen, "a2ui": NewSessionSurface(agents, past, chosen, teams)})
 }
 
 // pastSessions are the n most recent finished sessions of the given agents, as
@@ -839,11 +847,29 @@ func (b *Broker) handleStartSession(w http.ResponseWriter, r *http.Request, name
 		}
 		agent, resume, cwd = a, id, ""
 	}
+	// A team session: the team must list the agent, and the agent's relay must
+	// pass PHEI_TEAM on (relays from before teams do not).
+	team := ""
+	if list := strList(ctx["team"]); len(list) > 0 && list[0] != "" {
+		team = list[0]
+		ok := teamIDRe.MatchString(team)
+		if ok {
+			ok = slices.ContainsFunc(b.pheiTeamsOf(r.Context(), agent), func(t pheiTeam) bool { return t.ID == team })
+		}
+		if !ok {
+			fail(w, http.StatusBadRequest, "this team does not include "+agent+" (any more); reload the form")
+			return
+		}
+		if !b.relayHas(agent, "team") {
+			fail(w, http.StatusConflict, agent+" cannot start team sessions yet: recreate the agent once (its relay is older than teams)")
+			return
+		}
+	}
 	if resume != "" && !b.store.RelayConnected(agent) {
 		fail(w, http.StatusConflict, "no stack-inbox-relay is running in "+agent+", so its session cannot be continued from here")
 		return
 	}
-	d := &Delivery{ID: newID(), Kind: "start", Agent: agent, Cwd: strings.TrimSpace(cwd), Session: resume,
+	d := &Delivery{ID: newID(), Kind: "start", Agent: agent, Cwd: strings.TrimSpace(cwd), Session: resume, Team: team,
 		Text: strings.TrimSpace(prompt), result: make(chan DeliveryResult, 1)}
 	b.store.Enqueue(d)
 	log.Printf("%s: new session requested", agent)

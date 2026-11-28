@@ -22,7 +22,10 @@ function byAgent(sessions) {
 }
 
 // termHref(session) -> "" or a link to the session in the terminal (shown expanded).
-export function SessionRail({ sessions, current, onPick, onAgent, termHref }) {
+// teams (phei's team views), onAddToTeam(session, id), onLeaveTeam(session, id):
+// a team session shows its team and can leave it; another session can be
+// added to a standing team that lists its agent.
+export function SessionRail({ sessions, current, onPick, onAgent, termHref, teams = [], onAddToTeam, onLeaveTeam }) {
   const [pinned, setPinned] = useState(readPinned);
   const [open, setOpen] = useState(pinned);
   const hover = useRef(0);
@@ -75,12 +78,30 @@ export function SessionRail({ sessions, current, onPick, onAgent, termHref }) {
                 {expanded && s.waiting && <span className="text-caption text-warning">waiting</span>}
               </button>
             );
-            if (!term) return row;
+            if (!expanded) return row;
+            const inTeam = teams.find((v) => (v.team.members || []).some((m) => m.sessionId === `cc-${s.sessionId}`))?.team;
+            const offer = inTeam ? [] : teams.filter((v) => (v.team.agents || []).includes(s.agent)).map((v) => v.team);
             return (
-              <div key={s.key} className="flex items-center gap-1">
-                <div className="min-w-0 flex-1">{row}</div>
-                <a href={term} aria-label={`${s.title} in the terminal`} title="Open in the terminal"
-                  className="grid size-6 shrink-0 place-items-center rounded-sm text-nav-fg hover:bg-nav-hover"><SquareTerminal className="size-3.5" aria-hidden /></a>
+              <div key={s.key} data-row className="flex flex-col gap-0.5">
+                <div className="flex items-center gap-1">
+                  <div className="min-w-0 flex-1">{row}</div>
+                  {term && <a href={term} aria-label={`${s.title} in the terminal`} title="Open in the terminal"
+                    className="grid size-6 shrink-0 place-items-center rounded-sm text-nav-fg hover:bg-nav-hover"><SquareTerminal className="size-3.5" aria-hidden /></a>}
+                </div>
+                {inTeam && onLeaveTeam && (
+                  <div className="flex items-center gap-1.5 pl-6 text-caption text-nav-fg">
+                    <span className="truncate">team {inTeam.name}</span>
+                    <button type="button" onClick={() => onLeaveTeam(s, inTeam.id)} aria-label={`Leave team ${inTeam.name}`}
+                      className="rounded-sm px-1 underline-offset-2 hover:underline">leave</button>
+                  </div>
+                )}
+                {offer.length > 0 && onAddToTeam && (
+                  <select aria-label={`Add ${s.title} to a team`} value="" onChange={(e) => e.target.value && onAddToTeam(s, e.target.value)}
+                    className="ml-6 rounded-sm border border-white/15 bg-nav px-1 py-0.5 text-caption text-nav-fg">
+                    <option value="">Add to team…</option>
+                    {offer.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+                  </select>
+                )}
               </div>
             );
           })}

@@ -578,3 +578,79 @@ func TestResumeFromNewSession(t *testing.T) {
 		t.Fatalf("bad resume: %d", resp.StatusCode)
 	}
 }
+
+// TestNewSessionTeams: New session offers the teams of the chosen agent and
+// starts a team session through the relay; a team the agent is not in, or a
+// relay that cannot start team sessions, is refused.
+func TestNewSessionTeams(t *testing.T) {
+	h := newHarness(t)
+	const shop, docs = "t_0123456789abcdef", "t_fedcba9876543210"
+	fake := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, []map[string]any{
+			{"team": map[string]any{"id": shop, "name": "shop", "agents": []string{"claude-2", "claude-3"}}},
+			{"team": map[string]any{"id": docs, "name": "docs", "agents": []string{"claude-3"}}},
+			{"team": map[string]any{"id": "t_1111111111111111", "name": "adhoc"}}, // formed by agents: not offered
+		})
+	}))
+	t.Cleanup(fake.Close)
+	h.b.phei = newPheiSource(fake.URL, "phei-admin")
+	relay := func(features ...string) {
+		h.post(context.Background(), h.hook.URL, "/relay/activity", "hook", map[string]any{"agent": "claude-2", "sessions": []any{}, "features": features}, map[string]string{"X-Agent": "claude-2"})
+	}
+	relay("interrupt")
+	h.b.store.mu.Lock()
+	h.b.store.relaySeen["claude-2"] = time.Now() // its relay polls the broker
+	h.b.store.mu.Unlock()
+
+	req, _ := http.NewRequest(http.MethodGet, h.ui.URL+"/api/new-session?agent=claude-2", nil)
+	req.Header.Set("Authorization", "Bearer ui")
+	resp, _ := http.DefaultClient.Do(req)
+	var surf struct {
+		A2UI []struct {
+			CreateSurface struct {
+				Components []map[string]any `json:"components"`
+			} `json:"createSurface"`
+		} `json:"a2ui"`
+	}
+	_ = json.NewDecoder(resp.Body).Decode(&surf)
+	resp.Body.Close()
+	var values []string
+	for _, c := range surf.A2UI[0].CreateSurface.Components {
+		if c["id"] == "team" {
+			for _, o := range c["options"].([]any) {
+				values = append(values, o.(map[string]any)["value"].(string))
+			}
+		}
+	}
+	if strings.Join(values, ",") != ","+shop {
+		t.Fatalf("team options for claude-2: %v", values)
+	}
+
+	start := func(team string) (*http.Response, map[string]any) {
+		return h.post(context.Background(), h.ui.URL, "/api/action", "ui",
+			action(newSessionSurface, "start_session", map[string]any{"agent": []any{"claude-2"}, "team": []any{team}}), nil)
+	}
+	if resp, out := start(shop); resp.StatusCode != http.StatusConflict || !strings.Contains(fmt.Sprint(out["error"]), "recreate") {
+		t.Fatalf("old relay: %d %v", resp.StatusCode, out)
+	}
+	relay("interrupt", "team")
+	if resp, _ := start(docs); resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("a team claude-2 is not in: %d", resp.StatusCode)
+	}
+	done := make(chan map[string]any)
+	go func() { _, out := start(shop); done <- out }()
+	req, _ = http.NewRequest(http.MethodGet, h.hook.URL+"/relay/next?agent=claude-2", nil)
+	req.Header.Set("Authorization", "Bearer hook")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil || resp.StatusCode != 200 {
+		t.Fatalf("relay next: %v %v", err, resp)
+	}
+	var d Delivery
+	_ = json.NewDecoder(resp.Body).Decode(&d)
+	resp.Body.Close()
+	if d.Kind != "start" || d.Team != shop {
+		t.Fatalf("delivery %+v", d)
+	}
+	h.post(context.Background(), h.hook.URL, "/relay/done", "hook", map[string]any{"id": d.ID, "ok": true, "pane": "%9"}, nil)
+	<-done
+}

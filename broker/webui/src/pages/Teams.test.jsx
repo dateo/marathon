@@ -1,0 +1,87 @@
+import { describe, it, expect, afterEach, vi } from "vitest";
+import { render, screen, fireEvent, cleanup, waitFor, within } from "@testing-library/react";
+
+// Teams: standing teams (by agent) the user makes, edits and deletes through
+// phei; teams agents formed themselves are shown read-only.
+
+const calls = [];
+let teams;
+let fail = null;
+vi.mock("@/lib/api", () => ({
+  SignedOut: class extends Error {},
+  api: vi.fn(async (path, body, method) => {
+    calls.push({ path, body, method: method || (body === undefined ? "GET" : "POST") });
+    if (fail) throw new Error(fail);
+    if (path === "/api/phei/teams" && body === undefined && !method) return teams;
+    if (method === "PATCH" && body?.name === "taken") throw new Error("invalid answer: you already have a team called taken");
+    return {};
+  }),
+}));
+
+const { TeamsPage } = await import("@/pages/Teams");
+
+const activity = { agents: [{ agent: "claude-1" }, { agent: "claude-2" }, { agent: "claude-3" }] };
+
+// jsdom has no <dialog> modal API: open and close it plainly.
+HTMLDialogElement.prototype.showModal ||= function showModal() { this.open = true; };
+HTMLDialogElement.prototype.close ||= function close() { this.open = false; };
+
+afterEach(() => { cleanup(); calls.length = 0; fail = null; });
+
+const shop = { team: { id: "t_0123456789abcdef", name: "shop", agents: ["claude-2", "claude-3"], leaderAgent: "claude-3",
+  members: [{ sessionId: "cc-a", agent: "claude-3", role: "leader" }, { sessionId: "cc-b", agent: "claude-2", role: "member" }] } };
+const adhoc = { team: { id: "t_1111111111111111", name: "adhoc", members: [{ sessionId: "cc-c", agent: "claude-1", role: "leader" }] } };
+
+describe("TeamsPage", () => {
+  it("lists standing teams with agents, chosen leader and members; agent-formed teams read-only", async () => {
+    teams = [shop, adhoc];
+    render(<TeamsPage activity={activity} onSignedOut={() => {}} />);
+    const card = (await screen.findByText("shop")).closest("[data-team]");
+    expect(within(card).getByText(/Leader: claude-3/)).toBeTruthy();
+    expect(within(card).getAllByText("claude-2").length).toBeGreaterThan(0);
+    expect(within(card).getByRole("button", { name: "Edit" })).toBeTruthy();
+    const other = screen.getByText("adhoc").closest("[data-team]");
+    expect(within(other).queryByRole("button", { name: "Edit" })).toBeNull();
+    expect(within(other).getByText(/formed by its agents/)).toBeTruthy();
+  });
+
+  it("creates a team from the stack's agents", async () => {
+    teams = [];
+    render(<TeamsPage activity={activity} onSignedOut={() => {}} />);
+    fireEvent.click(await screen.findByRole("button", { name: "New team" }));
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "docs" } });
+    fireEvent.click(screen.getByRole("checkbox", { name: "claude-1" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "claude-3" }));
+    fireEvent.click(screen.getByRole("radio", { name: "claude-3" }));
+    fireEvent.click(screen.getByRole("button", { name: "Create team" }));
+    await waitFor(() => expect(calls.find((c) => c.method === "POST")).toBeTruthy());
+    expect(calls.find((c) => c.method === "POST")).toEqual({ path: "/api/phei/teams", method: "POST",
+      body: { name: "docs", agents: ["claude-1", "claude-3"], leaderAgent: "claude-3" } });
+  });
+
+  it("edits only what changed and shows phei's message", async () => {
+    teams = [shop];
+    render(<TeamsPage activity={activity} onSignedOut={() => {}} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Edit" }));
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "taken" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText(/already have a team called taken/)).toBeTruthy();
+    expect(calls.find((c) => c.method === "PATCH")).toEqual({ path: "/api/phei/teams/t_0123456789abcdef", method: "PATCH", body: { name: "taken" } });
+  });
+
+  it("deletes after confirming", async () => {
+    teams = [shop];
+    render(<TeamsPage activity={activity} onSignedOut={() => {}} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Delete" }));
+    expect(calls.find((c) => c.method === "DELETE")).toBeUndefined();
+    fireEvent.click(screen.getByRole("button", { name: "Delete team" }));
+    await waitFor(() => expect(calls.find((c) => c.method === "DELETE")?.path).toBe("/api/phei/teams/t_0123456789abcdef"));
+  });
+
+  it("explains when phei is unreachable", async () => {
+    fail = "phei: connection refused";
+    render(<TeamsPage activity={activity} onSignedOut={() => {}} />);
+    expect(await screen.findByText(/phei: connection refused/)).toBeTruthy();
+    expect(screen.queryByText(/No teams/)).toBeNull();
+  });
+});

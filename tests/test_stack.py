@@ -291,7 +291,7 @@ class PheiTests(unittest.TestCase):
             (user,) = config['users']
             self.assertEqual(user['id'], 'dev')
             want = sorted(hashlib.sha256(values[k].encode()).hexdigest()
-                          for k in ['PHEI_BROKER_TOKEN'] + [f'PHEI_TOKEN_{i}' for i in range(1, 6)])
+                          for k in [f'PHEI_TOKEN_{i}' for i in range(1, 6)])
             self.assertEqual(sorted(user['token_sha256']), want)
             self.assertNotIn('phei_kept', out.read_text())
             # Running again changes nothing.
@@ -342,7 +342,7 @@ class PheiChannelsTests(unittest.TestCase):
         (user,) = config['users']
         self.assertEqual(user['addresses'], {'matrix': '@dev:example.org'})
         self.assertEqual(user['routes'], [{'driver': 'inbox'}, {'driver': 'matrix', 'events': ['ask']}])
-        self.assertEqual(len(user['token_sha256']), 6)
+        self.assertEqual(len(user['token_sha256']), 5)
         self.assertEqual(texts[0], texts[1])
 
     def test_channels_without_routes_keep_the_inbox_route(self):
@@ -384,6 +384,24 @@ class PheiChannelsTests(unittest.TestCase):
     def test_a_byte_order_mark_is_ignored(self):
         config, _ = self.config('\ufeff' + self.CHANNELS)
         self.assertIn('matrix', config['drivers'])
+
+    def test_broker_token_is_phei_admin(self):
+        import hashlib
+        try:
+            import yaml
+        except ImportError:
+            self.skipTest('PyYAML not installed')
+        with tempfile.TemporaryDirectory() as tmp:
+            env = Path(tmp) / '.env'
+            env.write_text('USER_NAME=dev\n')
+            out = Path(tmp) / 'phei' / 'phei.yaml'
+            subprocess.run(['python3', str(ROOT / 'scripts/phei-config.py'), str(env), str(out)], capture_output=True, check=True)
+            values = dict(l.split('=', 1) for l in env.read_text().splitlines() if '=' in l)
+            (user,) = yaml.safe_load(out.read_text())['users']
+            sha = lambda k: hashlib.sha256(values[k].encode()).hexdigest()
+            # Only the broker (the web UI acting for the user) may change teams.
+            self.assertEqual(user['admin_sha256'], [sha('PHEI_BROKER_TOKEN')])
+            self.assertEqual(sorted(user['token_sha256']), sorted(sha(f'PHEI_TOKEN_{i}') for i in range(1, 6)))
 
     def test_phei_gets_only_its_own_env_file(self):
         try:
@@ -458,3 +476,42 @@ class PheiAgentTests(unittest.TestCase):
         text = (ROOT / 'agents/managed-CLAUDE.md').read_text()
         self.assertIn('The `phei` MCP server', text)
         self.assertNotIn('`stack` MCP server', text)
+
+
+class RelayTeamTests(unittest.TestCase):
+    """The relay starts a team session with PHEI_TEAM in Claude's environment."""
+
+    def relay(self):
+        spec = importlib.util.spec_from_file_location('inbox_relay', ROOT / 'agents/inbox-relay.py')
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        calls = []
+
+        class Done:
+            returncode, stdout, stderr = 0, '%9\n', ''
+
+        def tmux(*args):
+            calls.append(args)
+            return Done()
+        mod.tmux = tmux
+        return mod, calls
+
+    def test_start_session_sets_phei_team(self):
+        mod, calls = self.relay()
+        with tempfile.TemporaryDirectory() as cwd:
+            pane, err = mod.start_session(cwd, '', '', 't_0123456789abcdef')
+        self.assertIsNone(err)
+        start = [c for c in calls if c[0] in ('new-window', 'new-session')][0]
+        i = start.index('-e')
+        self.assertEqual(start[i + 1], 'PHEI_TEAM=t_0123456789abcdef')
+
+    def test_a_team_that_is_no_id_is_refused(self):
+        mod, calls = self.relay()
+        with tempfile.TemporaryDirectory() as cwd:
+            pane, err = mod.start_session(cwd, '', '', 'shop; rm -rf /')
+        self.assertTrue(err)
+        self.assertEqual([c for c in calls if c[0] in ('new-window', 'new-session')], [])
+
+    def test_relay_announces_team_sessions(self):
+        text = (ROOT / 'agents/inbox-relay.py').read_text()
+        self.assertTrue(re.search(r'"features": \[[^\]]*"team"', text), 'the relay does not announce "team"')

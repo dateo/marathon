@@ -354,7 +354,8 @@ func ago(d time.Duration) string {
 
 // NewSessionSurface is the New session form; with past sessions it also
 // offers to continue one of them (claude --resume) instead.
-func NewSessionSurface(agents []string, past []pastSession, chosen string) []map[string]any {
+// teams are the chosen agent's standing teams in phei: a session can be started for one.
+func NewSessionSurface(agents []string, past []pastSession, chosen string, teams []pheiTeam) []map[string]any {
 	var c comps
 	children := []string{
 		c.add(text("about", "Starts Claude in a new window of the agent's tmux, with the agent's account. Answer it here like any other session.", true)),
@@ -390,8 +391,18 @@ func NewSessionSurface(agents []string, past []pastSession, chosen string) []map
 				"label":   "Or continue an earlier session of " + chosen + " (claude --resume, in its folder; the first prompt goes to it)",
 				"variant": "mutuallyExclusive", "options": opts, "value": path("/resume")}))
 		}
+		if len(teams) > 0 {
+			opts := []map[string]any{{"label": "No team", "value": ""}}
+			for _, t := range teams {
+				opts = append(opts, map[string]any{"label": t.Name, "value": t.ID})
+			}
+			data["team"] = []any{""}
+			children = append(children, c.add(map[string]any{"id": "team", "component": "ChoicePicker",
+				"label":   "Team (the session works with the team's other agents through phei)",
+				"variant": "mutuallyExclusive", "options": opts, "value": path("/team")}))
+		}
 		btn := button(&c, "start", "Start session", "start", true,
-			map[string]any{"agent": path("/agent"), "folder": path("/folder"), "prompt": path("/prompt"), "resume": path("/resume")})
+			map[string]any{"agent": path("/agent"), "folder": path("/folder"), "prompt": path("/prompt"), "resume": path("/resume"), "team": path("/team")})
 		children = append(children, c.add(map[string]any{"id": "buttons", "component": "Row", "children": []string{btn}}))
 	}
 	col := c.add(map[string]any{"id": "content", "component": "Column", "children": children})

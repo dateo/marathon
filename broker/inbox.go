@@ -101,6 +101,8 @@ type Delivery struct {
 	Pane   string `json:"pane"`
 	Proc   string `json:"proc"` // the relay pastes only if this process still owns the pane
 	Text   string `json:"text"`
+	// start: the phei team (id) the session is started for ($PHEI_TEAM)
+	Team string `json:"team,omitempty"`
 	// transcript: which session and from which byte on; start: the session to resume
 	Session string `json:"session,omitempty"`
 	Cursor  int64  `json:"cursor,omitempty"`

@@ -72,7 +72,8 @@ def main(env_path, out_path):
 
     channels = channels_blocks(out_path.parent / 'channels.yaml')
     user = values.get('USER_NAME') or getpass.getuser()
-    hashes = ''.join(f'      - {hashlib.sha256(values[key].encode()).hexdigest()}\n' for key in TOKENS)
+    sha = lambda key: hashlib.sha256(values[key].encode()).hexdigest()
+    hashes = ''.join(f'      - {sha(key)}\n' for key in TOKENS if key != 'PHEI_BROKER_TOKEN')
     config = f'''# Written by scripts/phei-config.py from .env; rerun it after changing tokens.
 listen: 0.0.0.0:7777
 public_url: http://phei:7777
@@ -82,9 +83,13 @@ state_file: /var/lib/phei/phei.db
 
 users:
   - id: "{user}"
-    # The session-broker's token and one per agent (PHEI_TOKEN_1..5).
+    # One token per agent (PHEI_TOKEN_1..5): they may read teams.
     token_sha256:
-{hashes}'''
+{hashes}    # The session-broker's token: the web UI acting for the user, the only
+    # one that may make and change teams.
+    admin_sha256:
+      - {sha("PHEI_BROKER_TOKEN")}
+'''
     if 'addresses' in channels:
         config += '    addresses:\n' + indented(channels['addresses'], 4)
     config += '    routes:\n' + (indented(channels['routes'], 4) if 'routes' in channels else '      - driver: inbox\n')
