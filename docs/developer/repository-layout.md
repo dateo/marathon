@@ -14,7 +14,11 @@ generated: {by: claude-code/opus-5-5, at: "2026-11-27T18:00:00Z"}
 .
 ├── compose.yaml             services, profiles instances-1…5, volumes, network mcp-net
 ├── .env.example             every setting with its default; setup.sh turns it into .env
-├── config/mcp-servers.json  the stack MCP list (mounted at /etc/claude-stack in the agents)
+├── config/                  mcp-servers.default.json (shipped MCP list); your own mcp-servers.json
+│                            (ignored by Git); mounted at /etc/claude-stack in the agents
+├── compose.override.example.yaml  mounts only your machine has (copy to compose.override.yaml)
+├── scripts/hooks/           commit hooks: no tooling attribution in commits (make hooks)
+├── .github/workflows/ci.yml builds and tests on every push and pull request
 ├── Makefile                 setup, build, up, down, agent-N, tui, web, test, serve-install
 ├── scripts/                 setup.sh, up.sh, agent.sh, agents.sh, skills.sh, smoke.sh,
 │                            common.sh, stackctl-serve.service

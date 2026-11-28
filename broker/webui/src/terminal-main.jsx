@@ -21,7 +21,7 @@ function TerminalApp() {
     document.documentElement.dataset.theme = dark ? "dark" : "light";
     fetch("/api/session", { credentials: "same-origin" }).then((r) => setOk(r.ok)).catch(() => setOk(false));
   }, []);
-  useEffect(() => { document.title = `Terminal ${p.agent} · claude stack`; }, [p.agent]);
+  useEffect(() => { document.title = `Terminal ${p.agent} · marathon`; }, [p.agent]);
   if (ok === false) { location.replace("/#/agents"); return null; } // signs in there
   if (ok === null) return null;
   if (!/^claude-\d+$/.test(p.agent)) {

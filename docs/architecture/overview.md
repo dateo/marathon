@@ -15,7 +15,7 @@ sources:
 
 # Architecture overview
 
-The stack is one Docker Compose project (`claude-dev-stack`) that runs one to five Claude Code
+The stack is one Docker Compose project (`marathon`) that runs one to five Claude Code
 agents next to shared MCP services and a session broker. A host program, stackctl, manages it
 and does the Docker work the containers are not allowed to do.
 
@@ -45,14 +45,12 @@ flowchart LR
     mega["megalinter"]
   end
 
-  ext["External SSE MCPs<br/>cgc-mcp, graphify-mcp"]
 
   claude --> hook -->|"hook events"| hookport
   relay <-->|"deliveries, activity, usage"| hookport
   claude -->|"stack MCP tools"| hookport
   claude --> mcps
   claude -->|"megalint"| mega
-  claude --> ext
   stackctl -->|"host worker, Bearer BROKER_TOKEN"| ui
   repos --- agent
   repos --- mega

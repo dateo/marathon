@@ -17,7 +17,7 @@ general components). The product rules for Testudo and molekai do not apply here
 ## Brand
 
 This stack has no mark of its own. Following the guide ("no logo means plain type"), its name is
-set in plain type: **claude stack**. Do not use the Testudo or molekai marks, their terminal
+set in plain type: **marathon**. Do not use the Testudo or molekai marks, their terminal
 banners, or the dateo mark; "by dateo" is not used.
 
 ## Tokens

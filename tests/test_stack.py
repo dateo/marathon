@@ -125,14 +125,16 @@ class ComposeTests(unittest.TestCase):
         except ImportError:
             self.skipTest('PyYAML not installed')
         compose = yaml.safe_load((ROOT / 'compose.yaml').read_text())
+        # The shared mounts live on agent-base; every agent extends it.
+        base = compose['services']['agent-base']['volumes']
+        matching = [m for m in base if isinstance(m, dict)
+                    and m.get('target') == '/opt/claude-shared-skills']
+        self.assertEqual(len(matching), 1)
+        self.assertTrue(matching[0]['read_only'])
         for i in range(1, 6):
             service = compose['services'][f'claude-{i}']
+            self.assertEqual(service['extends']['service'], 'agent-base')
             self.assertEqual(service['environment']['AGENT_ID'], f'agent-{i}')
-            mounts = service['volumes']
-            matching = [m for m in mounts if isinstance(m, dict)
-                        and m.get('target') == '/opt/claude-shared-skills']
-            self.assertEqual(len(matching), 1)
-            self.assertTrue(matching[0]['read_only'])
             self.assertIn(f'instances-{i}', service['profiles'])
 
 

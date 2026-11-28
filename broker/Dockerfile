@@ -1,5 +1,5 @@
-# Docker Hub images come through DOCKER_REGISTRY (a pull-through cache, default
-# docker.io; docker.io for Docker Hub itself) to avoid its rate limit.
+# Docker Hub images come through DOCKER_REGISTRY: docker.io by default, or a
+# pull-through cache to avoid Docker Hub's rate limit.
 ARG DOCKER_REGISTRY=docker.io
 FROM ${DOCKER_REGISTRY}/golang:1.26-alpine AS build
 WORKDIR /src

@@ -122,7 +122,7 @@ func (a *askStore) prune() {
 // ---- MCP plumbing ------------------------------------------------------------
 
 func (b *Broker) mcpServer(sessionID func() string) *mcp.Server {
-	srv := mcp.NewServer(&mcp.Implementation{Name: "claude-stack", Title: "Claude stack inbox", Version: "1.0"}, &mcp.ServerOptions{
+	srv := mcp.NewServer(&mcp.Implementation{Name: "marathon", Title: "marathon inbox", Version: "1.0"}, &mcp.ServerOptions{
 		Instructions: mcpInstructions,
 		GetSessionID: sessionID,
 		InitializedHandler: func(_ context.Context, req *mcp.InitializedRequest) {

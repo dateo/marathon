@@ -82,5 +82,5 @@ reach the broker. See [Run the host worker](run-the-host-worker.md).
 |---|---|---|
 | `Set … in .env` | A required setting is empty | Fill it in, or run `./scripts/setup.sh` |
 | `bind source path does not exist` | A host path from `compose.yaml` is missing | Create it, see [Set up the stack](get-started.md) |
-| HTTP 429 while pulling | Docker Hub rate limit | Keep `DOCKER_REGISTRY` on a pull-through cache |
+| HTTP 429 while pulling | Docker Hub rate limit | Set `DOCKER_REGISTRY` to a pull-through cache |
 | TLS errors to internal services | The company CA is not trusted | Mount the CA certificate into the affected services; `NODE_EXTRA_CA_CERTS` covers Node processes only, not Java (SonarQube) or Chromium |

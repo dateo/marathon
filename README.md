@@ -1,4 +1,4 @@
-# claude stack
+# marathon
 
 One to five Claude Code agents in Docker, each with its own login and tmux, working on the same
 repositories with shared MCP services (GitLab, GitHub, Sentry, SonarQube, Playwright, Chrome DevTools)
@@ -17,7 +17,7 @@ permission prompts, questions and open points from your terminal or your phone.
 - **A web UI for the phone.** Agents, Sessions, Inbox, conversations with Markdown tables, tmux in
   the browser, Usage with plan limits and an API-price estimate, Containers. Served by the
   broker on loopback or a VPN interface, behind an access list and a token.
-- **One MCP list for all agents.** `config/mcp-servers.json` holds the MCP servers every agent
+- **One MCP list for all agents.** `config/mcp-servers.json` (starting from the shipped default) holds the MCP servers every agent
   gets. The MCP page and stackctl show each server's status in every agent and add, edit, switch
   off or delete servers for all agents at once.
 - **stackctl.** A terminal UI for containers, accounts, sessions, the inbox, MCP servers, `.env`
@@ -121,3 +121,26 @@ Only the broker's web listener is published, on loopback by default. Anyone who 
 holds `BROKER_TOKEN` can approve commands and open a shell in your agents, so keep it on
 loopback or a VPN and list the allowed clients in `BROKER_ALLOW`. No container gets the Docker
 socket; `.env` is mode 0600 and ignored by Git. See [Security model](docs/architecture/security.md).
+
+## Contributing
+
+```bash
+make hooks   # commit hooks: no tooling attribution in commit messages or added lines
+make test    # session-broker, stackctl and web UI tests
+```
+
+CI runs the same tests and checks the commit messages of every pull request. The
+[developer guide](docs/developer/developer-guide.md) explains the parts, how a change reaches a
+running stack, and how to try it against a test broker.
+
+phei, which the agents use to report work and ask questions, lives in its own repository:
+[github.com/dateo/phei](https://github.com/dateo/phei).
+
+## License
+
+marathon is free software under the [GNU Affero General Public License v3.0](LICENSE)
+(AGPL-3.0-only). If you run a modified version as a network service, its users are entitled to
+its source code.
+
+marathon is an independent project and is not affiliated with or endorsed by Anthropic.
+Claude and Claude Code are trademarks of Anthropic.

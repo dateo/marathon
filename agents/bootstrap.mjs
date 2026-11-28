@@ -39,8 +39,6 @@ const managed = {
     type: 'http', url: 'http://phei:7777/mcp',
     headers: { Authorization: 'Bearer ${PHEI_TOKEN}', 'X-Phei-Agent': '${PHEI_AGENT}' },
   },
-  'cgc-mcp': { type: 'sse', url: process.env.CGC_MCP_URL },
-  'graphify-mcp': { type: 'sse', url: process.env.GRAPHIFY_MCP_URL },
   // In-agent Chrome. --no-sandbox: no-new-privileges blocks the user-namespace sandbox.
   'chrome-devtools-local': {
     type: 'stdio', command: 'chrome-devtools-mcp',
@@ -80,4 +78,4 @@ const temp = `${filename}.tmp-${process.pid}`;
 fs.writeFileSync(temp, `${JSON.stringify(settings, null, 2)}\n`, { mode: 0o600 });
 fs.renameSync(temp, filename);
 fs.chmodSync(filename, 0o600);
-console.log(`[bootstrap] Registered phei, GitLab, Sentry, SonarQube, CGC, Graphify, local Chrome DevTools (${installedPlugin ? 'browser plugin' : 'browser MCP fallback'}).`);
+console.log(`[bootstrap] Registered phei, GitLab, Sentry, SonarQube, local Chrome DevTools (${installedPlugin ? 'browser plugin' : 'browser MCP fallback'}).`);

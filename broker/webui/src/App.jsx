@@ -127,7 +127,7 @@ export default function App() {
 
   useEffect(() => {
     const n = inbox.items.length;
-    document.title = `${n ? `(${n}) ` : ""}${{ inbox: "Inbox", usage: "Usage", containers: "Containers", mcp: "MCP servers", sessions: "Sessions", chat: "Conversation", terminal: "Terminal" }[route.page] || "Agents"} · claude stack`;
+    document.title = `${n ? `(${n}) ` : ""}${{ inbox: "Inbox", usage: "Usage", containers: "Containers", mcp: "MCP servers", sessions: "Sessions", chat: "Conversation", terminal: "Terminal" }[route.page] || "Agents"} · marathon`;
   }, [inbox.items.length, route.page]);
 
   // Keyboard: ↑ ↓ (or j k) walk the inbox, n starts a session.
@@ -175,7 +175,7 @@ export default function App() {
       <a href="#main" className="absolute -top-24 left-2 z-50 rounded-md bg-surface px-3 py-2 text-fg focus:top-2">Skip to the content</a>
       {auth.state !== "out" && (
       <header className="sticky top-0 z-30 flex h-[52px] items-center gap-1 bg-nav px-3 text-nav-fg sm:gap-2 sm:px-4">
-        <span className="mr-3 whitespace-nowrap text-section text-nav-active max-sm:hidden" translate="no">claude stack</span>
+        <span className="mr-3 whitespace-nowrap text-section text-nav-active max-sm:hidden" translate="no">marathon</span>
         {auth.state === "in" && <nav className="flex min-w-0 shrink items-center overflow-x-auto [scrollbar-width:none]" aria-label="Pages">{nav("agents", "Agents")}{nav("sessions", "Sessions")}{nav("inbox", "Inbox", waiting)}{nav("usage", "Usage")}{nav("containers", "Containers")}{nav("mcp", "MCP")}</nav>}
         <span className="flex-1" />
         {auth.state === "in" && (

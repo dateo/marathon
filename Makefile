@@ -1,5 +1,5 @@
 SHELL := /bin/bash
-.PHONY: setup build up down ps check agents skills agent-1 agent-2 agent-3 agent-4 agent-5 logs tui tui-build web test serve-install
+.PHONY: setup build up down ps check agents skills agent-1 agent-2 agent-3 agent-4 agent-5 logs tui tui-build web test serve-install hooks
 setup:
 	./scripts/setup.sh
 build:
@@ -38,3 +38,6 @@ test:
 	cd broker && go test ./...
 	cd tui && go test ./...
 	cd broker/webui && npm test
+# Commit hooks that keep tooling attribution out of commits (also checked in CI).
+hooks:
+	git config core.hooksPath scripts/hooks

@@ -30,11 +30,11 @@
       "description": "GitHub (service github-mcp; token in .env, not in the agents)",
       "enabled": true,
       "config": {
+        "type": "http",
+        "url": "http://github-mcp:8000/mcp",
         "headers": {
           "Authorization": "Bearer ${MCP_GATEWAY_KEY}"
-        },
-        "type": "http",
-        "url": "https://api.githubcopilot.com/mcp"
+        }
       }
     },
     {
@@ -94,24 +94,6 @@
         ],
         "command": "chrome-devtools-mcp",
         "type": "stdio"
-      }
-    },
-    {
-      "name": "cgc-mcp",
-      "description": "Code graph context (external, CGC_MCP_URL)",
-      "enabled": true,
-      "config": {
-        "type": "sse",
-        "url": "${CGC_MCP_URL}"
-      }
-    },
-    {
-      "name": "graphify-mcp",
-      "description": "Graphify (external, GRAPHIFY_MCP_URL)",
-      "enabled": true,
-      "config": {
-        "type": "sse",
-        "url": "${GRAPHIFY_MCP_URL}"
       }
     }
   ]

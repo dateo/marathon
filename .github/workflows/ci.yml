@@ -1,0 +1,59 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Commit messages carry no tooling attribution
+        if: github.event_name == 'pull_request'
+        run: |
+          for c in $(git rev-list "origin/${{ github.base_ref }}..HEAD"); do
+            git log -1 --format=%B "$c" > /tmp/msg
+            sh scripts/hooks/commit-msg /tmp/msg || { echo "in commit $c"; exit 1; }
+          done
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: broker/go.mod
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: session-broker
+        working-directory: broker
+        run: |
+          go build ./...
+          go vet ./...
+          go test -count=1 ./...
+
+      - name: stackctl
+        working-directory: tui
+        run: |
+          go build ./...
+          go vet ./...
+          go test -count=1 ./...
+
+      - name: Web UI
+        working-directory: broker/webui
+        run: |
+          npm ci --no-audit --no-fund --legacy-peer-deps
+          npm test
+
+      - name: Compose, scripts and relay
+        run: |
+          pip install --quiet pyyaml==6.0.2
+          python3 -m unittest discover -s tests -v
+          bash -n agents/*.sh scripts/*.sh

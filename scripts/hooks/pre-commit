@@ -1,0 +1,25 @@
+#!/bin/sh
+# Rejects staged changes that add tooling attribution.
+#
+# marathon runs Claude Code agents, so the product's name is part of the code
+# (services claude-1 … claude-5, Claude Code settings); unlike the commit-msg
+# hook this one looks for attribution only: trailers and generator notes.
+#
+# Activate once per clone:  git config core.hooksPath scripts/hooks  (make hooks)
+set -eu
+
+pattern='co-authored-by|generated with|noreply@anthropic\.com'
+root=$(git rev-parse --show-toplevel)
+cd "$root"
+
+# Only lines this commit adds are checked, so touching a file that already
+# contains a match does not block unrelated work. The hooks themselves have to
+# spell the pattern out and are exempt.
+hits=$(git diff --cached --no-color --unified=0 --diff-filter=ACMR -- . ':(exclude)scripts/hooks' ':(exclude)LICENSE' |
+	awk '/^\+\+\+ /{file=substr($0,7); next} /^\+/{print file": "substr($0,2)}' |
+	grep -iE "$pattern" || true)
+if [ -n "$hits" ]; then
+	echo "pre-commit: staged changes match /$pattern/i:" >&2
+	echo "$hits" >&2
+	exit 1
+fi

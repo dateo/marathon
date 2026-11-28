@@ -126,6 +126,14 @@ class SyncTest(unittest.TestCase):
         self.assertIsNone(self.relay.mcp_remove("mine"))
         self.assertNotIn("mine", self.user())
 
+    def test_default_list_without_own_list(self):
+        dump(self.cfg, {"mcpServers": {}})
+        default = os.path.join(self.home, "mcp-servers.default.json")
+        dump(default, {"servers": [{"name": "gitlab", "enabled": True, "config": {"type": "http", "url": "http://gitlab-mcp:8000/mcp"}}]})
+        self.relay.MCP_DEFAULT = default
+        self.assertEqual(self.relay.mcp_sync(), "")
+        self.assertIn("gitlab", self.user())
+
     def test_no_list_means_unmanaged(self):
         dump(self.cfg, {"mcpServers": {}})
         self.assertIsNone(self.relay.mcp_sync())

@@ -2,6 +2,7 @@
 
 ## 2026-11-28
 
+* **Update**: marathon is open source (AGPL-3.0): a generic compose file with `compose.override.example.yaml` for site mounts, `REPOS_TARGET`, a shipped default MCP list, phei from github.com/dateo/phei, commit hooks and CI.
 * **Update**: Code blocks in the web UI are highlighted in their language (or a detected one) and have a Copy button; documented in the phone guide and the conventions.
 * **Update**: Startup questions (trust this folder, …) in the inbox, with Yes after 30 seconds for the trust question; the GitHub MCP server in its own container; new sessions can be opened on the Sessions page.
 * **Creation**: [Manage MCP servers](how-to/manage-mcp-servers.md): the stack MCP list, its status per agent, and changing it from the web UI and stackctl.

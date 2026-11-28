@@ -24,24 +24,20 @@ Run `make tui` and follow the Setup tab, or run `./scripts/setup.sh`, edit `.env
 
 - Linux with Docker Engine and Docker Compose v2.
 - The Go SDK on the host: it builds stackctl, and the agents mount it (`HOST_GOROOT`).
-- Network access from Docker builds to your registry (`DOCKER_REGISTRY`, default
-  `docker.io`, a pull-through cache for Docker Hub), GitHub, npm, ghcr.io,
-  mcr.microsoft.com and gcr.io.
+- Network access from Docker builds to Docker Hub (or your pull-through cache in
+  `DOCKER_REGISTRY`), GitHub, npm, ghcr.io, mcr.microsoft.com and gcr.io.
 - Tokens for the shared MCP backends: GitLab, Sentry, SonarQube, and optionally GitHub.
 - The host paths that `compose.yaml` mounts must exist, because the mounts do not create them:
 
 | Host path | Mounted as |
 |---|---|
 | `SHARED_REPOS_DIR` (default `~/src/gitlab.company.org`) | the repositories, read and write, in every agent and in MegaLinter |
-| `~/src/github.com` | `~/src/github.com` in every agent |
 | `~/.ssh`, `~/.kube`, `~/.gitconfig` | read-only in every agent |
-| `~/.kube/cluster-kubeconfig` | `~/.kube/config` in every agent |
-| `~/env.sh` | `~/env.sh`, read-only |
-| `SHARED_REPOS_DIR/team/documentation/CLAUDE.md` | a root skill file in every agent |
 | `SHARED_SKILLS_DIR` (default `./skills`) | `/opt/claude-shared-skills`, read-only |
 
-The last rows reflect the current site setup; remove a mount from `compose.yaml` if you do not
-need it.
+Mounts only your machine has (an extra repository folder, a kubeconfig, a shell profile) go
+into `compose.override.yaml`: copy `compose.override.example.yaml`, adjust it, and Compose adds
+it on every start. That file is ignored by Git.
 
 # Steps
 
@@ -70,7 +66,7 @@ flowchart LR
    | `SENTRY_BASE_URL`, `SENTRY_AUTH_TOKEN`, `SENTRY_ORG_SLUG` | Sentry MCP backend. |
    | `SONARQUBE_URL`, `SONARQUBE_TOKEN`, `SONARQUBE_TOOLSETS` | SonarQube MCP backend. |
    | `GITHUB_PERSONAL_ACCESS_TOKEN`, `GITHUB_TOOLSETS`, `GITHUB_HOST` | GitHub MCP backend (container `github-mcp`); empty token keeps it off. |
-   | `CGC_MCP_URL`, `GRAPHIFY_MCP_URL` | External SSE MCP servers. |
+   | `REPOS_TARGET` | Where the repositories appear inside the agents (default `/home/USER_NAME/src/repos`). |
    | `CLAUDE_CODE_VERSION` | Claude Code version in the agent image (`latest` or a version). |
    | `BROKER_BIND`, `BROKER_PORT`, `BROKER_ALLOW` | Where the web UI listens and who may use it. |
 
@@ -90,7 +86,7 @@ flowchart LR
 - `make ps` lists `claude-1` … `claude-N`, the MCP services, `megalinter` and `session-broker`
   as running (the broker as healthy).
 - In an agent, `claude mcp list` shows `stack`, `gitlab`, `sentry`, `sonarqube`, the browser
-  servers, `cgc-mcp` and `graphify-mcp`.
+  servers and `phei`.
 - stackctl's **Accounts** tab shows each agent logged in with its e-mail and plan.
 
 # What if it does not work?
@@ -99,7 +95,7 @@ flowchart LR
 |---|---|---|
 | `Set SONARQUBE_TOKEN in .env` (or another `Set …`) | A required setting is empty. | Fill it in `.env`, run `make up` again. |
 | `bind source path does not exist` | A host path in the table above is missing. | Create it, or remove that mount from `compose.yaml`. |
-| HTTP 429 from Docker Hub while building | Rate limit. | Keep `DOCKER_REGISTRY` on a pull-through cache. |
+| HTTP 429 from Docker Hub while building | Rate limit. | Set `DOCKER_REGISTRY` to a pull-through cache. |
 | An agent asks for a login again after an update | Normal only after `docker compose down -v`, which deletes the home volumes. | Never use `-v`; `make down` keeps the volumes. |
 
 More symptoms: [Troubleshoot the stack](troubleshoot.md).

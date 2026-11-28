@@ -22,19 +22,19 @@ func TestMCPTabView(t *testing.T) {
 	_ = json.Unmarshal([]byte(`{"agents":[
 	 {"agent":"claude-1","checkedAt":1,"managed":true,"servers":[
 	  {"name":"gitlab","status":"connected","source":"stack"},
-	  {"name":"cgc-mcp","status":"failed","detail":"Failed to connect","source":"stack"},
+	  {"name":"sonarqube","status":"failed","detail":"Failed to connect","source":"stack"},
 	  {"name":"jira","target":"https://jira.example.org/mcp","transport":"http","status":"needs_auth","source":"agent"}]},
 	 {"agent":"claude-2","checkedAt":1,"managed":false,"servers":[{"name":"gitlab","status":"connected","source":"stack"}]}],
 	 "olderRelays":["claude-3"]}`), &st)
 	m.mcpStatus = &st
 	for i, s := range c.Servers {
-		if s.Name == "cgc-mcp" {
+		if s.Name == "sonarqube" {
 			m.mcpCur = i
 		}
 	}
 	out := ansiRe.ReplaceAllString(m.viewMCP(30), "")
 	t.Log("\n" + out)
-	for _, want := range []string{"Server", "claude-1", "claude-2", "phei", "gitlab", "cgc-mcp", "Added inside agents", "jira",
+	for _, want := range []string{"Server", "claude-1", "claude-2", "phei", "gitlab", "sonarqube", "Added inside agents", "jira",
 		"Failed to connect", "does not see the stack list", "claude-3: relay too old"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("view lacks %q", want)

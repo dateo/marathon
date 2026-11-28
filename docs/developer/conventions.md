@@ -49,7 +49,7 @@ when announced. New fields in reports and payloads are optional on both sides.
 # Which UI rules apply?
 
 - Both UIs follow the dateo Design System, see [UI design](ui-design.md): its tokens, wording
-  and components. The stack has no logo; its name is set in plain type, "claude stack".
+  and components. The stack has no logo; its name is set in plain type, "marathon".
 - Phone first: inputs use 16-pixel text on touch screens (no zoom), touch targets at least 40 to
   44 pixels, no sideways page scroll; wide content such as tables scrolls inside its box.
 - Code is shown with `components/code.jsx`: highlight.js with a registered set of languages,

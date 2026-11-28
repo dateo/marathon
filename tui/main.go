@@ -1,4 +1,4 @@
-// stackctl is a terminal UI for the Claude compose stack: container and
+// stackctl is a terminal UI for marathon: container and
 // update status, .env editing, a first-run setup guide, and an overview of
 // each agent's Claude account and usage.
 package main

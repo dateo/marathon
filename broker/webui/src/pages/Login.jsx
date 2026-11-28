@@ -18,7 +18,7 @@ function useNode() {
 }
 
 function Wordmark() {
-  return <span className="whitespace-nowrap text-[20px] leading-7 font-semibold text-nav-active" translate="no">claude stack</span>;
+  return <span className="whitespace-nowrap text-[20px] leading-7 font-semibold text-nav-active" translate="no">marathon</span>;
 }
 
 export function LoginPage({ message, onSignedIn }) {
@@ -107,7 +107,7 @@ export function LoginPage({ message, onSignedIn }) {
           <Button variant="primary" type="submit" disabled={busy} className="h-10 w-full text-[14px]">{busy ? "Signing in…" : "Sign in"}</Button>
 
           <div className="mt-2 flex justify-between gap-3 text-caption text-faint">
-            <span translate="no">claude stack inbox</span>
+            <span translate="no">marathon</span>
             {node?.client && <span className="lg:hidden">Your device: <span className="font-mono">{node.client}</span></span>}
           </div>
         </form>

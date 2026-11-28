@@ -126,7 +126,7 @@ func newWizard(root string, env *EnvFile, width int) *wizard {
 	form := huh.NewForm(
 		huh.NewGroup(
 			huh.NewNote().
-				Title("Welcome to the Claude compose stack").
+				Title("Welcome to marathon").
 				Description(
 					"This guide asks for each setting and writes .env. The Setup tab then\n"+
 						"builds the images, starts the stack and logs in every agent.\n\n"+
@@ -151,7 +151,7 @@ func newWizard(root string, env *EnvFile, width int) *wizard {
 		).Title("Agents"),
 		huh.NewGroup(
 			huh.NewInput().Title("Registry for Docker Hub images").
-				Description("A pull-through cache avoids Docker Hub's rate limit. docker.io pulls from Docker Hub itself.").
+				Description("docker.io is Docker Hub itself; a pull-through cache avoids its rate limit.").
 				Value(&v.Registry).Validate(func(s string) error {
 				if !registryRe.MatchString(strings.TrimSpace(s)) {
 					return errors.New("a registry host such as docker.io, without https://")
@@ -264,22 +264,17 @@ func hostChecks() string {
 // mountChecks lists every bind-mount source compose.yaml requires. They use
 // create_host_path: false, so a missing one makes `docker compose up` fail.
 func mountChecks(root string, v *wizardValues) string {
-	home, _ := os.UserHomeDir()
 	repos := expandPath(root, v.ReposDir)
 	kube := expandPath(root, v.Kube)
 	items := []struct{ label, path string }{
 		{"shared repos", repos},
-		{"root skill (team/documentation/CLAUDE.md)", filepath.Join(repos, "team/documentation/CLAUDE.md")},
 		{"shared skills", expandPath(root, v.SkillsDir)},
 		{"Go SDK", filepath.Join(expandPath(root, v.GoRoot), "bin/go")},
 		{"GOPATH", expandPath(root, v.GoPath)},
 		{"Go cache", expandPath(root, v.GoCache)},
 		{"ssh", expandPath(root, v.SSH)},
 		{"kube", kube},
-		{"kube config (cluster-kubeconfig)", filepath.Join(kube, "cluster-kubeconfig")},
 		{"git config", expandPath(root, v.GitConfig)},
-		{"~/env.sh", filepath.Join(home, "env.sh")},
-		{"~/src/github.com", filepath.Join(home, "src/github.com")},
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s agents, user %s, label mode %s\n\nBind-mount sources:\n", v.Instances, v.UserName, v.DisplayMode)

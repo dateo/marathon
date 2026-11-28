@@ -82,6 +82,13 @@ Run a second broker on other ports with test tokens and drive it with hand-made 
 [Run a test broker](test-broker.md). Use test tokens there, never the real `BROKER_TOKEN` or
 `MCP_GATEWAY_KEY`.
 
+# How do I set up the commit hooks?
+
+Run `make hooks` once per clone (`git config core.hooksPath scripts/hooks`). The commit-msg
+hook rejects messages that name the tools that helped write a change; the pre-commit hook
+rejects added lines with attribution trailers or generator notes. CI checks the messages of
+every pull request the same way, so a commit the hooks would stop also fails there.
+
 # What do I check before calling a change done?
 
 1. `make test` passes; new behavior has a test (Go for the broker and stackctl, Vitest for the

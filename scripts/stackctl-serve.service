@@ -3,7 +3,7 @@
 # `systemctl --user enable --now stackctl-serve`. To keep it running without a
 # login session: `loginctl enable-linger $USER`.
 [Unit]
-Description=stackctl host worker (Containers page of the claude stack web UI)
+Description=stackctl host worker (Containers page of the marathon web UI)
 After=network-online.target docker.service
 Wants=network-online.target
 

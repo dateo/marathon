@@ -25,7 +25,10 @@ import (
 // Claude Code from the agent's environment (keep secrets out of the file);
 // {{agent}} is replaced by the relay with the agent's name.
 
-const mcpConfigRel = "config/mcp-servers.json"
+const (
+	mcpConfigRel  = "config/mcp-servers.json"         // this install's list (ignored by Git)
+	mcpDefaultRel = "config/mcp-servers.default.json" // the list marathon ships with
+)
 
 type MCPServer struct {
 	Name        string         `json:"name"`
@@ -42,12 +45,20 @@ var mcpNameRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$`)
 
 func mcpConfigPath(root string) string { return filepath.Join(root, mcpConfigRel) }
 
-// loadMCPConfig reads the list and returns it with the hash of the file's bytes
-// (an empty list and "" when the file does not exist).
+// loadMCPConfig reads the list and returns it with the hash of the file's bytes.
+// Without a list of its own, an install uses the default list (hash ""); the
+// first save writes config/mcp-servers.json.
 func loadMCPConfig(root string) (MCPConfig, string, error) {
 	var c MCPConfig
 	raw, err := os.ReadFile(mcpConfigPath(root))
 	if errors.Is(err, os.ErrNotExist) {
+		def, derr := os.ReadFile(filepath.Join(root, mcpDefaultRel))
+		if derr != nil {
+			return c, "", nil
+		}
+		if err := json.Unmarshal(def, &c); err != nil {
+			return c, "", fmt.Errorf("%s is not valid JSON: %v", mcpDefaultRel, err)
+		}
 		return c, "", nil
 	}
 	if err != nil {

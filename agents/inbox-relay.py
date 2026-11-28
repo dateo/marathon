@@ -809,6 +809,8 @@ def report_usage():
 # added in the agent stay. `claude mcp list` health-checks every server for the status.
 
 MCP_FILE = os.environ.get("STACK_MCP_FILE", "/etc/claude-stack/mcp-servers.json")
+# Without a list of its own, an install uses the list marathon ships with.
+MCP_DEFAULT = os.path.join(os.path.dirname(MCP_FILE), "mcp-servers.default.json")
 MCP_APPLIED = os.path.join(CLAUDE_DIR, "stack-mcp-applied.json")
 MCP_CHECK_EVERY = 600
 _mcp = {"mtime": False, "event": threading.Event()}
@@ -849,7 +851,7 @@ def _subst(v):
 def mcp_sync():
     """Apply the stack list. Returns None if there is none (older setup), else errors ('' = ok)."""
     try:
-        with open(MCP_FILE) as f:
+        with open(MCP_FILE if os.path.exists(MCP_FILE) else MCP_DEFAULT) as f:
             data = json.load(f)
     except FileNotFoundError:
         return None
@@ -923,7 +925,7 @@ def parse_mcp_list(out, applied=(), user=()):
 
 def mcp_report(sync_error=""):
     r = _claude("mcp", "list", timeout=180)
-    body = {"agent": AGENT, "checkedAt": int(time.time()), "managed": os.path.exists(MCP_FILE),
+    body = {"agent": AGENT, "checkedAt": int(time.time()), "managed": os.path.exists(MCP_FILE) or os.path.exists(MCP_DEFAULT),
             "syncError": sync_error or "", "error": "" if r.returncode == 0 else (r.stderr or r.stdout).strip()[:300],
             "servers": parse_mcp_list(r.stdout, _mcp_applied(), _user_mcps())}
     call("POST", "/relay/mcp", body, timeout=20)
@@ -944,7 +946,8 @@ def mcp_loop():
     last, sync_error = 0, ""
     while True:
         try:
-            mtime = os.path.getmtime(MCP_FILE) if os.path.exists(MCP_FILE) else None
+            src = MCP_FILE if os.path.exists(MCP_FILE) else MCP_DEFAULT
+            mtime = (src, os.path.getmtime(src)) if os.path.exists(src) else None
             changed = mtime != _mcp["mtime"]
             if changed:
                 _mcp["mtime"] = mtime

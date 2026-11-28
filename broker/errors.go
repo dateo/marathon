@@ -39,13 +39,13 @@ var errorTmpl = template.Must(template.New("error").Funcs(template.FuncMap{
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex">
 <link rel="icon" href="data:,">
-<title>{{.Title}} · claude stack</title>
+<title>{{.Title}} · marathon</title>
 <script src="/errors/theme.js"></script>
 <link rel="stylesheet" href="/vendor/dateo/tokens.css">
 <link rel="stylesheet" href="/errors/error.css">
 </head>
 <body>
-<header class="bar"><span class="brand" translate="no">claude stack</span></header>
+<header class="bar"><span class="brand" translate="no">marathon</span></header>
 <main id="main">
 <section class="card" aria-labelledby="title">
 <div class="icon {{.Tone}}">{{icon .Icon}}</div>

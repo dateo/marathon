@@ -1,6 +1,6 @@
 
-# Docker Hub images come through DOCKER_REGISTRY (a pull-through cache, default
-# docker.io; docker.io for Docker Hub itself) to avoid its rate limit.
+# Docker Hub images come through DOCKER_REGISTRY: docker.io by default, or a
+# pull-through cache to avoid Docker Hub's rate limit.
 ARG DOCKER_REGISTRY=docker.io
 FROM ${DOCKER_REGISTRY}/node:22-bookworm-slim
 
@@ -163,7 +163,7 @@ RUN chmod +x \
     /usr/local/bin/stack-inbox-relay
 
 USER ${USER_NAME}
-WORKDIR "/home/$USER_NAME/src/repos/example"
+WORKDIR "/home/$USER_NAME/src/repos"
 
 ENTRYPOINT ["/usr/local/bin/agent-entrypoint"]
 CMD ["sleep", "infinity"]

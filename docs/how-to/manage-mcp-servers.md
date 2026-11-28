@@ -25,8 +25,9 @@ with each agent's status per server, and every change applies to all agents with
 
 # Where is the list kept?
 
-In `config/mcp-servers.json` in the project folder. It replaces the list that used to be built
-into the agent bootstrap. Each entry is a name, an optional description, an `enabled` flag and
+In `config/mcp-servers.json` in the project folder, your install's own list (ignored by Git).
+Until you first change it, the agents use `config/mcp-servers.default.json`, the list marathon
+ships with; the first save from the MCP page or stackctl writes your own file. Each entry is a name, an optional description, an `enabled` flag and
 the server's Claude Code configuration:
 
 ```json

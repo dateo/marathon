@@ -45,7 +45,7 @@ func (m *model) View() string {
 }
 
 func (m *model) viewHeader() string {
-	title := frameTitle.Render(" claude stack ")
+	title := frameTitle.Render(" marathon ")
 	info := ""
 	if m.snap.Project != "" {
 		agents := 0

@@ -13,3 +13,6 @@ broker/webui/node_modules/
 tui/stackctl
 phei/phei.yaml
 broker/stackbroker
+# Per-install files
+config/mcp-servers.json
+compose.override.yaml

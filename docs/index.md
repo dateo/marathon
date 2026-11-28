@@ -2,9 +2,9 @@
 okf_version: "0.2"
 ---
 
-# claude-compose-stack documentation
+# marathon documentation
 
-Documentation of the Claude Code Docker Compose stack: one to five Claude Code agents with
+Documentation of marathon, a Docker Compose stack for Claude Code: one to five Claude Code agents with
 shared repositories and MCP services, a session inbox for phone and terminal, and the
 stackctl host tool. Start with [Set up the stack](how-to/get-started.md) or the
 [architecture overview](architecture/overview.md).
