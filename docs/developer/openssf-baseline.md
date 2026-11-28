@@ -31,8 +31,8 @@ written down as code (`.github/rulesets/main.json`) and applied by `scripts/gith
 
 | Control | What it asks | How marathon meets it |
 |---|---|---|
-| OSPS-AC-01.01 | Multi-factor authentication for sensitive actions in the repository | The dateo organisation must require two-factor authentication for its members (organisation setting, checked by `scripts/github-settings.sh`). |
-| OSPS-AC-02.01 | New collaborators get the lowest privileges by default | The organisation's default repository permission must be "read" or "none" (checked by the script); maintainers grant more by hand. |
+| OSPS-AC-01.01 | Multi-factor authentication for sensitive actions in the repository | The dateo organisation requires two-factor authentication for its members (organisation setting, confirmed by an owner on 2026-11-28; `scripts/github-settings.sh` prints it). |
+| OSPS-AC-02.01 | New collaborators get the lowest privileges by default | The organisation's default repository permission is "read" or "none" (confirmed by an owner on 2026-11-28; the script prints it); maintainers grant more by hand. |
 | OSPS-AC-03.01 | No direct commits to the primary branch | Ruleset `main`: changes only through pull requests, CI check `test` must pass. |
 | OSPS-AC-03.02 | Deleting the primary branch needs explicit intent | Ruleset `main` blocks deletion and force pushes. |
 | OSPS-BR-01.01 | CI sanitises untrusted metadata | `ci.yml` passes the base branch name only through an environment variable, checks it against a safe pattern, and never interpolates PR titles, branch names or commit messages into scripts. |
