@@ -7,6 +7,7 @@ import { Table, TableHead, TableRow, TableCell } from "@/components/ui/table";
 import { ConfirmDialog } from "@/components/ui/dialog";
 import { AgentChip, EmptyState, ErrorLine, useTick } from "@/components/common";
 import { SidePanel, Facts } from "@/components/panel";
+import { ModelsSection } from "@/components/models";
 import { api, SignedOut } from "@/lib/api";
 import { rel, absFmt, plural } from "@/lib/format";
 
@@ -136,6 +137,8 @@ export function ContainersPage({ activity, jobId, onSignedOut }) {
           {report && <> The table shows the last report, from {rel(data.reportAt)} ago.</>}
         </EmptyState></Card>
       )}
+
+      <ModelsSection onSignedOut={onSignedOut} />
 
       {report && (
         <Card className="min-w-0">
