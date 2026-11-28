@@ -4,18 +4,25 @@ title: "What to adopt from phei"
 description: "What the session-broker took from phei, what to take next and what to leave out, ranked by value."
 tags: [phei, mcp, session-broker]
 status: stable
-timestamp: "2026-11-27T18:00:00Z"
-generated: {by: claude-code/opus-5-5, at: "2026-11-27T18:00:00Z"}
+timestamp: "2026-11-28T10:00:00Z"
+generated: {by: claude-code/opus-5-5, at: "2026-11-28T10:00:00Z"}
 ---
 
 # What to adopt from phei
 
 [phei](https://gitlab.autonubil.net/czeumer/phei) is an MCP server that lets agents notify
 their humans and ask them things on many channels (web inbox, terminal, Teams, Outlook,
-Rocket.Chat; Slack, mail, Signal and WhatsApp planned). This stack's session-broker does the
-same job for Claude Code through hooks, and now also through its own MCP server. This note
-says what phei does that the broker should do natively, what it already does, and what to
-leave out. Reviewed: phei at `fe3e754` (27 Nov 2026).
+Rocket.Chat, Slack, Matrix, mail, Signal, WhatsApp). Since `3d982cd` it also ships a Claude
+Code plugin with hooks. This stack's session-broker does the same job for Claude Code through
+hooks, and now also through its own MCP server. This note says what phei does that the broker
+should do natively, what it already does, and what to leave out. Reviewed: phei at `fe3e754`
+(27 Nov 2026), then at `3d982cd` (28 Nov 2026), with a test of both hook sets side by side,
+then at `64b8bd6` (agent teams) and `4ae8e40` (leader chosen by the user), 28 Nov 2026.
+
+**Direction (decided 2026-11-28):** phei becomes part of the compose stack, headless, and the
+stack's web UI stays the only UI. phei's inbox, channels and teams appear in it, and teams
+can be built and given a leader from the UI. See "Plan: phei behind the stack web UI". The
+"Adopt next" list below predates that decision; the plan supersedes points 1 to 4.
 
 ## Adopted
 
@@ -57,6 +64,9 @@ agent-made A2UI `surface` yet (see below).
    With it come phei's routing rules: per event and urgency, escalation `after:` a delay,
    **first answer wins** with the other channels' messages updated ("answered via …"), and
    `ParseTextAnswer` for channels without buttons. Larger; do it after 1 to 3.
+   *Since `3d982cd`, weigh this against forwarding to phei instead (see "Hooks side by
+   side"): phei now has seven channels and its own Claude Code hooks, so a broker-to-phei
+   bridge may give the channels with less code than hosting the drivers.*
 5. **One A2UI renderer for the TUI.** phei draws every question in its terminal inbox as an
    A2UI surface with an A2UI Bubble Tea renderer, so the terminal and the web cannot drift.
    stackctl renders inbox items from their fields instead (see the planning brief, weak spot
@@ -99,13 +109,242 @@ Not needed: question modes (mirror, phei, local). They exist because a client ca
 human itself as well as through phei; in the stack, AskUserQuestion already reaches the same
 inbox through the hooks, so a question never appears twice.
 
+## From phei `3d982cd` (reviewed 2026-11-28)
+
+41 commits since `fe3e754`; no release tags, the plugin says `0.1.0`.
+
+- **Claude Code plugin** (`claude-plugin/`, `internal/hooks/claudecode.go`, docs in
+  `docs/claude-code.md`). Hooks on SessionStart, UserPromptSubmit, PreToolUse,
+  PermissionRequest, Stop and SessionEnd, each running `phei hook`, which posts the event to
+  `POST /api/hooks/claude-code`. Every prompt becomes a run. Messages from the human are
+  passed on at the next tool call. After **Stop**, phei turns away every further tool call
+  until the turn ends. While the question mode is `phei` (away), permission prompts become
+  confirm questions and a finished turn waits for a reply that can continue it. In `mirror`
+  and `local` the hooks only report. AskUserQuestion and ExitPlanMode are left to the
+  terminal (`claudecode.go:183`).
+- **Channels**: Slack, Matrix (with stop, prompt and status from the DM), mail, Signal and
+  WhatsApp.
+- **Back-channel** (stop, prompt, status), **reconnects** after restarts, **usage reports**
+  from agents, **minisign-signed plugins**, a Dockerfile, and only configured plugins start.
+
+This weakens the main reason given below for not running phei next to the broker: phei now
+sees permission prompts and finished turns through hooks, not only through MCP calls the
+model chooses to make. What stays in the broker's favour: AskUserQuestion reaches the stack
+inbox but not phei; Esc into the pane stops a long Bash command, while phei's stop only acts
+at the next tool call; terminals, chat and containers.
+
+## Hooks side by side (tested 2026-11-28)
+
+Claude Code 2.1.311 on the host, phei `3d982cd` on loopback with a throwaway config, phei's
+plugin (wait cut from 55m to 40s), and a stub in place of `stack-inbox-hook` that blocks for
+a set time and then allows, denies or prints nothing. One Bash call per scenario; times from
+the start of the PermissionRequest hooks.
+
+| | phei mode | stack (stub) | phei | Ran at | Result |
+|---|---|---|---|---|---|
+| A | mirror | allow at 5 s | no decision, returns at once | 5 s | allowed |
+| B | phei | allow at 5 s | nobody answers (40 s wait) | 40 s | allowed |
+| C | phei | allow at 5 s | deny at 2 s | 5 s | denied |
+| D | phei | deny at 5 s | allow at 2 s | 5 s | allowed |
+| E | phei | allow at 1 s | deny at 3.5 s | 3.5 s | allowed |
+
+What follows:
+
+1. **Claude Code waits for every matching PermissionRequest hook**, then applies the
+   decision of the hook that **finished first**. A later answer is dropped, a deny included
+   (D, E). The person who denied in the slower channel is not told, and phei records the
+   answer as given.
+2. **In `phei` mode, an answer in the stack inbox is held until phei's wait ends** (B): up
+   to 55 minutes with the plugin's default. By the same rule (not tested with the real
+   broker), an answer in phei would be held by `stack-inbox-hook`, which blocks until the
+   broker releases it, and the broker releases on the session's next PostToolUse, which
+   cannot come while the call waits for permission: up to the hook's 3600 s timeout.
+3. **`mirror` mode is safe to run alongside** (A): phei returns at once, only notes "waiting
+   at the terminal" in the run, and the stack decides. The note then goes stale, because
+   phei never hears the other hook's decision.
+4. In `phei` mode, phei's Stop hook holds each finished turn open for a reply (40 s here,
+   55 min by default); the stack's Stop hook is not affected.
+
+So both PermissionRequest hooks must never wait for the human at the same time. Workable
+splits:
+
+- **phei in `mirror` only**: phei gets runs, progress, messages and stop on its channels;
+  the stack answers permission prompts. Works today, no code.
+- **Hand over by presence**: the broker's PermissionRequest hook stands back (prints
+  nothing at once) while phei is in `phei` mode, and phei's stands back otherwise. Needs the
+  broker to read phei's question mode (`GET /api/me` or a setting of its own).
+- **One owner**: the broker forwards its inbox items to phei as questions and resolves them
+  from phei's answers; agents get only the stack's hooks. One queue, phei's channels, no
+  race. Larger, and phei stores the same question a second time.
+
+Not tested: the real broker (it releases a pending prompt on the session's next
+PostToolUse, Stop or UserPromptSubmit, which matters once the other hook has answered), and
+phei's hooks inside an agent container.
+
+## From phei `64b8bd6`: agent teams (reviewed 2026-11-28)
+
+One commit, `580282d`, documented in phei's `docs/agent-teams.md`.
+
+- **Teams per user**, formed by agents: `team_membership` `start` (the agent leads) or
+  `join`, `$PHEI_TEAM` / `phei team spawn`, `phei team worker`, or by phei asking the human
+  when a second agent starts in the same repository (and telling it to use its own worktree
+  if they share a checkout). The first agent leads. When the leader's session ends or stays
+  silent for 15 minutes, the longest-standing non-worker member takes over.
+- **Peers** see each other's role, active run, state (working, idle, limited, offline) and
+  pressure: usage limits (`StopFailure`), auto compactions (`PreCompact`), host load and
+  memory, tokens and cost. The plugin gained hooks on those two events.
+- **Messages** between members (`note`, `prompt`, `status`, `stop`; prompt and stop from the
+  leader), marked as coming from peers and never as the human's instructions.
+- **Tasks**: delegated to a member or to any free worker, with the result sent back. A task
+  whose agent hits its limit or ends goes back to the team.
+- **Questions go to the leader first**; it answers or forwards them, and after 5 minutes they
+  reach the human anyway. Permission prompts, sensitive questions, the leader's own
+  questions and questions sent `to: "human"` always go to the human.
+- **Workers** (`examples/worker/`): headless Claude Code (`-p`, `bypassPermissions`) that
+  takes tasks one after another; their turns never wait for the human.
+
+Permission handling is unchanged for interactive sessions: only headless turns skip the
+wait. The race in "Hooks side by side" still applies to claude-1 to claude-5.
+
+What the human can do with teams today: list them (`GET /api/teams`, `phei team`), answer
+held questions first, and agree when phei proposes a join for the same repository. Team
+**membership is per Claude session** (`cc-<session id>`); a member leaves when its session
+ends. `Manager` already has `Create`, `Join`, `Leave` and `Lead`, but only agents can call
+them, and `Lead` lets only the leader hand over, or a member take over a silent leader.
+
+**Since `843a67f` the user can choose the leader**: `POST /api/teams/{team}/leader` with
+`{"session_id", "pin"}`, or `phei team lead <team> <session id>`. The old and the new leader
+are told. A pinned leader (the default) can't be moved by agents, handing over or taking
+over, and keeps the lead while quiet; the pin goes when the user changes it or the leader's
+session ends, and phei then elects as usual. Still missing for the UI: creating teams and
+adding or removing members as the user, and a choice that outlives the session.
+
+## Plan: phei behind the stack web UI
+
+Decided 2026-11-28: phei runs in the compose stack without a UI of its own being used; the
+stack's web UI shows phei's inbox, runs, channels and teams, and is where teams are built
+and leaders chosen.
+
+### Who owns what
+
+phei owns the agent-facing state: questions, runs, messages, teams, tasks, usage, and the
+channels, persisted in its bbolt file. It replaces the broker's in-memory questions and runs
+(and with that, "Adopt next" points 1 to 4). The broker keeps what needs the host and tmux:
+terminals, chat, Esc into the pane, containers, the host worker, sign-in to the UI. The UI
+talks only to the broker; the broker talks to phei. One owner per item, so the race in
+"Hooks side by side" does not arise.
+
+| Concern | Today | Planned |
+|---|---|---|
+| `ask_user`, `await_answer`, `notify_*` | `broker/mcp.go` (`stack`) | phei's MCP tools (same names, so prompts carry over); `stack` drops them |
+| Permission prompts | broker hook, inbox item | phei hook, phei question, shown in the stack UI |
+| AskUserQuestion | broker hook (PreToolUse) | phei hook, after the upstream change below; until then the broker's hook |
+| Finished turns, runs, progress | broker hooks, restored from transcripts | phei hooks and runs |
+| Stop | Esc into the pane | Esc into the pane **and** phei `stop`, so the next tool call is also turned away |
+| Teams, tasks, pressure | none | phei, edited from the stack UI |
+| Channels (Teams, Matrix, mail, …) | none | phei drivers |
+| Terminals, chat, containers, host worker | broker | broker (unchanged) |
+
+### Compose
+
+- A `phei` service built from phei's Dockerfile (distroless, `phei serve`, port 7777),
+  on the internal network only, with no published port. State on a named volume at
+  `/var/lib/phei`; config at `/etc/phei/phei.yaml` from the repo, secrets from `.env`.
+- One phei user (the stack has one person) with one token per agent container, named after
+  the agent, so revocation and "who answered" work per agent. The broker gets its own token
+  for the UI.
+- The broker proxies phei's signed answer links (`/q/{id}`, `/api/link/{id}`) on its UI
+  listener, and phei's `public_url` points there, so a link from Teams or Matrix opens
+  without exposing phei itself.
+- Agent images get the `phei` binary and the plugin (or its hooks in
+  `managed-settings.json`); `bootstrap.mjs` registers phei's MCP server. The broker's own
+  PermissionRequest, Stop and UserPromptSubmit hooks go; PostToolUse stays as long as the
+  relay needs it.
+
+### Stack UI
+
+- **Inbox** from phei: `GET /api/inbox`, live updates from `GET /api/events` (SSE),
+  answers through `POST /api/questions/{id}/answer`, messages and stop through
+  `POST /api/messages`. The broker forwards these with its token and adds the tmux side
+  (pane, terminal link, Esc). Shows "answered by … via …" from phei.
+- **Agents page**: runs from phei, plus pressure (limited, compactions, load) and the
+  team, next to the terminal and container controls the broker already has.
+- **Channels**: which drivers run (`GET /api/drivers`), the question mode (away or at the
+  desk, `PUT /api/settings`), and later routes.
+- **Teams page** (below).
+
+### Teams in the UI
+
+Teams are defined **by agent** (claude-1 to claude-5, workers by name), not by Claude
+session, so a team survives `/clear`, restarts and redeploys. On the page:
+
+- create a team (name, optional repository), add and remove agents, delete it;
+- **choose the leader**: the person picks one and phei pins it (`POST
+  /api/teams/{team}/leader`, available since `843a67f`). Agents can't move a pinned lead.
+  When the chosen agent's session ends, phei elects as usual and the page shows "acting
+  leader" next to the chosen agent; with standing teams (upstream 4) the chosen agent takes
+  the lead back with its next session;
+- per member: role, state, active run, pressure, open tasks; send a note, prompt, status
+  request or stop;
+- the team's tasks (open, taken, done, failed) and the questions held for the leader, which
+  the person can still answer first;
+- phei's proposals to join for the same repository show up here to accept or decline.
+
+### Upstream changes in phei
+
+Needed before the stack can switch, roughly in this order:
+
+1. **Agent name from the environment.** The hook opens every session as agent
+   `claude-code` (`claudecode.go:121`); take it from `$PHEI_AGENT` (the stack sets
+   `STACK_AGENT_NAME`), so the UI can tell claude-1 from claude-2 and map sessions to panes.
+2. **Permission prompts as questions in `mirror` mode** too, answerable at the terminal or
+   through phei, first answer wins, the question withdrawn when the terminal answered
+   (the next PostToolUse shows it, as in `stack-inbox-hook`). Today `mirror` only notes the
+   wait, so the stack UI would lose permission prompts while the person is at the desk.
+3. **AskUserQuestion through the hook** as a choice question with the same mirror rule
+   (today it is left to the terminal, `claudecode.go:183`).
+4. **Standing teams by agent name**: a team lists agent names; when a session of a listed
+   agent opens, phei puts it in that team. Membership by session stays for teams agents
+   form themselves.
+5. **Team API for the human**: `POST /api/teams` (name, repo, agents, leader),
+   `PATCH /api/teams/{id}` (name, repo), `PUT /api/teams/{id}/members/{agent}`,
+   `DELETE /api/teams/{id}/members/{agent}`, `DELETE /api/teams/{id}`, and the team in
+   `GET /api/events`. *Leader: done in `843a67f`* (`POST /api/teams/{team}/leader`, pinned,
+   by session id); with standing teams it should also take an agent name and keep the pin
+   across that agent's sessions.
+6. **Tell agents about changes the human made**: a `from_human` message to members when
+   they join or leave. *Getting or losing the lead: done in `843a67f`.*
+
+### Order of work
+
+1. phei service in compose, broker proxies the inbox and links; agents keep the stack's
+   hooks; phei only receives MCP calls. Nothing races, nothing is lost.
+2. Upstream 1 to 3, then switch the hooks: phei's in, the broker's PermissionRequest, Stop
+   and UserPromptSubmit out; retire `broker/mcp.go`'s question and run tools.
+3. Upstream 4 to 6, then the Teams page.
+4. Channels page and routes; workers as optional compose services (phei's worker image,
+   one per team, with only the repository they may change mounted).
+
+### Open questions
+
+- AskUserQuestion: wait for upstream 3, or keep the broker's hook for it meanwhile (one
+  owner per event, so no race, but two sources in the inbox)?
+- Where do team definitions live while upstream 4 and 5 are missing: in the broker, applied
+  by setting `$PHEI_TEAM` per agent at session start (leader by start order only), or not
+  at all until phei has them?
+- Workers in compose: which repositories may they change, and with which permissions,
+  given they run with `bypassPermissions`?
+- stackctl: does it read phei's inbox through the broker (no change for it) or phei
+  directly (`phei tui` already exists, but would be a second inbox)?
+
 ## Leave out
 
 - **A second inbox.** phei's own web inbox and `phei tui` would duplicate the stack's web UI
   and stackctl; the stack keeps one inbox.
-- **Running phei next to the broker** as the hub. Two queues for one person, two places to
-  answer, and hooks (permission prompts, AskUserQuestion, finished turns) are not MCP calls.
-  Hosting phei's driver protocol natively (point 4) gives its channels without that split.
+- **Running phei next to the broker with both deciding permission prompts.** Shown above:
+  Claude Code waits for both hooks and takes the first answer, so the slower channel's
+  answer is lost and the faster one is held up. phei next to the broker in `mirror` mode, or
+  with presence-based hand-over, is fine (see "Hooks side by side").
 - **stdio mode and multi-user routing.** Agents run in containers and reach the broker over
   HTTP; the stack has one person. Revisit only if the stack is shared.
 - **OIDC for now.** Worth it once the web UI is reachable beyond loopback or a VPN; until
