@@ -19,6 +19,8 @@ const KIND = {
   ask: { word: "Question", tone: "info", Icon: MessageCircleQuestion },
   // The session ended while background commands ran; it does not continue by itself.
   interrupted: { word: "Interrupted", tone: "danger", Icon: Unplug },
+  // Claude Code asks on its own screen before a session starts (trust this folder, …).
+  dialog: { word: "Startup question", tone: "warning", Icon: MessageCircleQuestion },
 };
 // An idle item whose session still runs background shells is not done yet.
 const BACKGROUND = { word: "Background", tone: "info", Icon: Hourglass };

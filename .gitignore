@@ -12,3 +12,4 @@ bin/
 broker/webui/node_modules/
 tui/stackctl
 phei/phei.yaml
+broker/stackbroker

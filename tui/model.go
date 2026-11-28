@@ -24,11 +24,12 @@ const (
 	tabInbox
 	tabEnv
 	tabSetup
+	tabMCP
 )
 
-var tabNames = []string{"Containers", "Accounts", "Sessions", "Inbox", "Environment", "Setup"}
+var tabNames = []string{"Containers", "Accounts", "Sessions", "Inbox", "Environment", "Setup", "MCP"}
 
-const tabCount = 6
+const tabCount = 7
 
 type confirmState struct {
 	prompt string
@@ -91,6 +92,17 @@ type model struct {
 	webPanel     bool
 	bindChoices  []bindChoice
 	bindCur      int
+
+	mcpCfg       MCPConfig // MCP tab: the stack list (mcptab.go)
+	mcpHash      string
+	mcpErr       string
+	mcpStatus    *mcpStatusResp
+	mcpStatusErr string
+	mcpCur       int
+	mcpForm      *huh.Form
+	mcpEdit      *mcpFormValues
+	mcpLoaded    bool
+	mcpAt        time.Time
 
 	term       *termPane // embedded tmux, nil when closed
 	hideLegend bool
@@ -333,6 +345,10 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.tab == tabSessions && m.sessLoaded && time.Since(m.sessAt) > 15*time.Second {
 			cmds = append(cmds, m.loadSessions())
 		}
+		if m.tab == tabMCP && m.mcpForm == nil && time.Since(m.mcpAt) > 15*time.Second {
+			m.mcpAt = time.Now()
+			cmds = append(cmds, m.loadMCP()) // picks up web edits and new status reports
+		}
 		return m, tea.Batch(cmds...)
 
 	case snapMsg:
@@ -442,12 +458,23 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, m.loadSnap()
 
+	case mcpStatusMsg:
+		if msg.err != nil {
+			m.mcpStatusErr = msg.err.Error()
+		} else {
+			m.mcpStatus, m.mcpStatusErr = msg.resp, ""
+		}
+		return m, nil
+
 	case tea.KeyMsg:
 		return m.handleKey(msg)
 	}
 
 	if m.wiz != nil && m.tab == tabSetup {
 		return m.updateWizard(msg)
+	}
+	if m.mcpForm != nil && m.tab == tabMCP {
+		return m.updateMCPForm(msg)
 	}
 	if m.editing {
 		var cmd tea.Cmd
@@ -549,6 +576,9 @@ func (m *model) handleKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m.updateWizard(k)
 	}
 
+	if m.mcpForm != nil && m.tab == tabMCP {
+		return m.updateMCPForm(k)
+	}
 	if m.editing {
 		return m.handleEditKey(k)
 	}
@@ -580,7 +610,7 @@ func (m *model) handleKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		return m, tea.Quit
-	case "1", "2", "3", "4", "5", "6":
+	case "1", "2", "3", "4", "5", "6", "7":
 		m.tab = tabID(key[0] - '1')
 		return m, m.onTabEnter()
 	case "tab", "right":
@@ -615,6 +645,8 @@ func (m *model) handleKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m.keyEnv(key)
 	case tabSetup:
 		return m.keySetup(key)
+	case tabMCP:
+		return m.keyMCP(key)
 	}
 	return m, nil
 }
@@ -625,6 +657,10 @@ func (m *model) onTabEnter() tea.Cmd {
 	}
 	if m.tab == tabSessions && !m.sessLoaded {
 		return m.loadSessions()
+	}
+	if m.tab == tabMCP {
+		m.mcpLoaded = true
+		return m.loadMCP()
 	}
 	if m.tab == tabSetup && m.wiz == nil && !m.setupJobRunning() {
 		m.setupStep = m.setupFirstOpen()

@@ -32,15 +32,18 @@ fi
 # The agents also ship their own Chrome (chrome-devtools-local, see bootstrap.mjs).
 if [[ ! -e "$HOME/.claude/.docker-browser-plugin-installed" ]]; then
   echo '[bootstrap] Registering shared-browser-tools Claude plugin...'
-  # stdin from /dev/null: with tty: true, `timeout` runs claude in a background
-  # process group; touching the terminal there stops it (SIGTTIN/SIGTTOU) and
-  # the entrypoint would hang forever before bootstrap.mjs runs.
-  if timeout 75 claude plugin marketplace add /opt/claude-marketplace </dev/null && \
-     timeout 75 claude plugin install shared-browser-tools@docker-local --scope user </dev/null; then
+  # No terminal at all: with tty: true, `timeout` runs claude in a background
+  # process group, and reading or writing the terminal there stops it
+  # (SIGTTIN/SIGTTOU). A stopped claude also ignored timeout's SIGTERM, so the
+  # entrypoint hung before bootstrap.mjs and the stack MCP was never registered.
+  # Output goes to a log; --kill-after makes the timeout final.
+  plugin_log=/tmp/stack-plugin-install.log
+  if timeout -k 10 75 claude plugin marketplace add /opt/claude-marketplace </dev/null >>"$plugin_log" 2>&1 && \
+     timeout -k 10 75 claude plugin install shared-browser-tools@docker-local --scope user </dev/null >>"$plugin_log" 2>&1; then
     touch "$HOME/.claude/.docker-browser-plugin-installed"
     echo '[bootstrap] Shared Playwright + Chrome DevTools plugin installed.'
   else
-    echo '[bootstrap] Plugin installation did not succeed; user-level MCP fallback enabled.' >&2
+    echo "[bootstrap] Plugin installation did not succeed (see $plugin_log); user-level MCP fallback enabled." >&2
   fi
 fi
 

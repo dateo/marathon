@@ -17,7 +17,7 @@ sources:
 # How do I work with stackctl?
 
 Run `make tui`. It builds `bin/stackctl` with the host Go SDK and starts it in the project
-folder. Switch tabs with the number keys `1` to `6`; the header shows how many inbox requests
+folder. Switch tabs with the number keys `1` to `7`; the header shows how many inbox requests
 are waiting on every tab.
 
 # What does each tab do?
@@ -30,6 +30,7 @@ are waiting on every tab.
 | **4 Inbox** | Everything the sessions wait for, see below. `g` jumps to the session's tmux pane, `b` chooses the network interface the web UI is published on, `w` shows its address, a sign-in link and a QR code. |
 | **5 Environment** | Edits `.env` in place (comments and order kept, mode 0600), validates values and host paths, masks secrets (`v` reveals), `g` generates a new gateway key. Changing the broker settings restarts the broker. |
 | **6 Setup** | The first setup as a wizard: **Configuration** (writes `.env`, including web inbox access), **Images**, **Containers**, **Accounts**, then a summary. `n` and `b` move between steps. Opens by itself when `.env` is missing. |
+| **7 MCP** | The stack MCP list with each agent's status per server and the servers agents added themselves. `a` adds, `enter` edits, `space` switches on or off, `d` deletes, `x` removes an agent's own server, `c` checks now. See [Manage MCP servers](manage-mcp-servers.md). |
 
 `W` anywhere shows the QR code for opening the web UI on your phone.
 

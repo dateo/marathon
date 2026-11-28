@@ -35,6 +35,8 @@ func (m *model) View() string {
 		body = m.viewEnv(m.bodyHeight())
 	case m.tab == tabSetup:
 		body = m.viewSetup()
+	case m.tab == tabMCP:
+		body = m.viewMCP(m.bodyHeight())
 	}
 	body = lipgloss.NewStyle().Height(m.bodyHeight()).MaxHeight(m.bodyHeight()).Render(body)
 	b.WriteString(body + "\n")
@@ -134,9 +136,11 @@ func (m *model) viewFooter() string {
 		h = m.envHelp()
 	case m.tab == tabSetup:
 		h = m.setupHelp()
+	case m.tab == tabMCP:
+		h = m.mcpHelp()
 	}
 	if m.tab != tabSetup && !(m.tab == tabInbox && (m.webPanel || m.bindPicker)) {
-		h += helpStyle.Render("  ·  ") + help("1-6/tab", "switch", "o", "last output", "q", "quit")
+		h += helpStyle.Render("  ·  ") + help("1-7/tab", "switch", "o", "last output", "q", "quit")
 	}
 	return line + truncate(h, m.w)
 }

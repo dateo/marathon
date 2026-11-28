@@ -8,7 +8,7 @@ import { api, SignedOut } from "@/lib/api";
 import { absFmt, rel, until, untilLong, shortPath } from "@/lib/format";
 
 export const DONE = { allow: "Allowed", allow_always: "Allowed, and Claude remembers the rule", deny: "Denied",
-  answer: "Answer sent", release: "Question handed to the terminal", reply: "Reply sent", continue: "Sent: continue the task", dismiss: "Dismissed" };
+  answer: "Answer sent", release: "Question handed to the terminal", reply: "Reply sent", continue: "Sent: continue the task", choose: "Answered", dismiss: "Dismissed" };
 
 // Sends a button's A2UI action for a surface (the inbox panel and the chat).
 export async function sendAction(surfaceId, b) {
@@ -66,6 +66,7 @@ export function ItemPanel({ item, onClose, onDone, onReplied, onSignedOut }) {
             ["Waiting", `${rel(created)} (since ${absFmt.format(created)})`],
             item.kind === "ask"
               ? ["Open until", item.deadline ? `${absFmt.format(new Date(item.deadline))} (${untilLong(item.deadline)})` : ""]
+              : item.kind === "dialog" && item.deadline ? ["Answered", `“${item.defaultChoice}” in ${until(item.deadline)} if nobody answers here`]
               : item.deadline ? ["Terminal asks", `in ${until(item.deadline)} if nobody answers here`] : ["", ""],
             item.kind === "ask" ? ["Asked through", item.source === "phei"
               ? "phei (also answerable in its channels and at the terminal)"

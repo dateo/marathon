@@ -25,7 +25,7 @@ function shapeFor(key) {
 const SLEEP_AFTER = 10 * 60; // seconds idle before a bot dozes off
 
 function mood(s) {
-  if (s.waiting === "permission" || s.waiting === "question" || s.waiting === "ask" || s.waiting === "interrupted" || (s.waiting === "idle" && s.waitingOpen > 0)) return "waiting";
+  if (s.waiting === "permission" || s.waiting === "question" || s.waiting === "ask" || s.waiting === "interrupted" || s.waiting === "dialog" || (s.waiting === "idle" && s.waitingOpen > 0)) return "waiting";
   if (s.status === "busy") return "working";
   if (s.shells > 0) return "background";
   if (s.new) return "new";
@@ -39,6 +39,7 @@ function Bubble({ s, m }) {
     case "waiting":
       line = s.waiting === "idle" ? `Finished, ${s.waitingOpen === 1 ? "1 open point" : `${s.waitingOpen} open points`} for you`
         : s.waiting === "interrupted" ? "Interrupted: a background command was stopped"
+        : s.waiting === "dialog" ? "Asks before it starts"
         : s.waiting === "question" || s.waiting === "ask" ? "Has a question for you" : "Waits for your decision";
       sub = s.waiting === "interrupted" ? "The session restarted mid-task and does not continue by itself." : tool;
       break;

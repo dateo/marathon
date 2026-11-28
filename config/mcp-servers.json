@@ -1,0 +1,118 @@
+{
+  "servers": [
+    {
+      "name": "phei",
+      "description": "phei: ask_user, await_answer, notify_* (its questions show in the stack inbox)",
+      "enabled": true,
+      "config": {
+        "type": "http",
+        "url": "http://phei:7777/mcp",
+        "headers": {
+          "Authorization": "Bearer ${PHEI_TOKEN}",
+          "X-Phei-Agent": "${PHEI_AGENT}"
+        }
+      }
+    },
+    {
+      "name": "gitlab",
+      "description": "GitLab (service gitlab-mcp)",
+      "enabled": true,
+      "config": {
+        "headers": {
+          "Authorization": "Bearer ${MCP_GATEWAY_KEY}"
+        },
+        "type": "http",
+        "url": "http://gitlab-mcp:8000/mcp"
+      }
+    },
+    {
+      "name": "github",
+      "description": "GitHub (service github-mcp; token in .env, not in the agents)",
+      "enabled": true,
+      "config": {
+        "headers": {
+          "Authorization": "Bearer ${MCP_GATEWAY_KEY}"
+        },
+        "type": "http",
+        "url": "https://api.githubcopilot.com/mcp"
+      }
+    },
+    {
+      "name": "sentry",
+      "description": "Self-hosted Sentry (service sentry-mcp)",
+      "enabled": true,
+      "config": {
+        "headers": {
+          "Authorization": "Bearer ${MCP_GATEWAY_KEY}"
+        },
+        "type": "http",
+        "url": "http://sentry-mcp:8000/mcp"
+      }
+    },
+    {
+      "name": "sonarqube",
+      "description": "SonarQube (service sonarqube-mcp)",
+      "enabled": true,
+      "config": {
+        "headers": {
+          "Authorization": "Bearer ${SONARQUBE_TOKEN}"
+        },
+        "type": "http",
+        "url": "http://sonarqube-mcp:8080/mcp"
+      }
+    },
+    {
+      "name": "playwright",
+      "description": "Browser automation, headless Chromium (service playwright-mcp)",
+      "enabled": true,
+      "config": {
+        "type": "http",
+        "url": "http://playwright-mcp:8931/mcp"
+      }
+    },
+    {
+      "name": "chrome-devtools",
+      "description": "Chrome DevTools, shared headless Chromium (service chrome-devtools-mcp)",
+      "enabled": true,
+      "config": {
+        "headers": {
+          "Authorization": "Bearer ${MCP_GATEWAY_KEY}"
+        },
+        "type": "http",
+        "url": "http://chrome-devtools-mcp:8000/mcp"
+      }
+    },
+    {
+      "name": "chrome-devtools-local",
+      "description": "Chrome DevTools with the Chrome inside each agent",
+      "enabled": true,
+      "config": {
+        "args": [
+          "--headless",
+          "--isolated",
+          "--chromeArg=--no-sandbox"
+        ],
+        "command": "chrome-devtools-mcp",
+        "type": "stdio"
+      }
+    },
+    {
+      "name": "cgc-mcp",
+      "description": "Code graph context (external, CGC_MCP_URL)",
+      "enabled": true,
+      "config": {
+        "type": "sse",
+        "url": "${CGC_MCP_URL}"
+      }
+    },
+    {
+      "name": "graphify-mcp",
+      "description": "Graphify (external, GRAPHIFY_MCP_URL)",
+      "enabled": true,
+      "config": {
+        "type": "sse",
+        "url": "${GRAPHIFY_MCP_URL}"
+      }
+    }
+  ]
+}

@@ -1,0 +1,145 @@
+---
+type: Howto
+title: "How do I manage the MCP servers of the agents?"
+description: "See every MCP server of the stack with its status in each agent, and add, edit, switch off or delete servers for all agents at once from stackctl or the web UI."
+tags: [howto, mcp, stackctl, web-ui, agents]
+aliases: [mcp server, mcp list, mcp status, plugins]
+status: stable
+timestamp: "2026-11-28T12:00:00Z"
+generated: {by: claude-code/opus-5-5, at: "2026-11-28T12:00:00Z"}
+sources:
+  - config/mcp-servers.json
+  - agents/inbox-relay.py
+  - broker/mcpadmin.go
+  - tui/mcpconfig.go
+  - tui/mcptab.go
+  - broker/webui/src/pages/MCP.jsx
+---
+
+# How do I manage the MCP servers of the agents?
+
+Open the **MCP** page in the web UI or stackctl's tab **7 MCP**. Both show the stack's MCP list
+with each agent's status per server, and every change applies to all agents within seconds.
+
+![MCP page: the stack list with the status in each agent](../images/mcp.png)
+
+# Where is the list kept?
+
+In `config/mcp-servers.json` in the project folder. It replaces the list that used to be built
+into the agent bootstrap. Each entry is a name, an optional description, an `enabled` flag and
+the server's Claude Code configuration:
+
+```json
+{
+  "name": "gitlab",
+  "description": "GitLab (service gitlab-mcp)",
+  "enabled": true,
+  "config": { "type": "http", "url": "http://gitlab-mcp:8000/mcp", "headers": { "Authorization": "Bearer ${MCP_GATEWAY_KEY}" } }
+}
+```
+
+- `type` is `http`, `sse` or `stdio` (a command started inside each agent, with `command`,
+  `args` and `env`).
+- `${VAR}` is filled by Claude Code from the agent's environment, so secrets stay in `.env` and
+  never appear in the file.
+- `{{agent}}` is replaced with the agent's name (an alternative to an environment variable such
+  as `${PHEI_AGENT}`, which the `phei` entry uses).
+
+# How does a change reach the agents?
+
+```mermaid
+sequenceDiagram
+  participant U as Web UI or stackctl
+  participant B as session-broker
+  participant W as host worker (stackctl)
+  participant F as config/mcp-servers.json
+  participant R as relay in each agent
+  participant C as Claude Code config (~/.claude.json)
+  U->>B: POST /api/mcp/save (web UI)
+  B->>W: operation mcp_save
+  W->>F: validate, write atomically
+  Note over U,F: stackctl writes the file directly
+  R->>F: sees the change (checks every 4 s)
+  R->>C: claude mcp add-json / remove (user scope)
+  R->>R: claude mcp list (health check)
+  R->>B: POST /relay/mcp (status of every server)
+  U->>B: GET /api/mcp
+```
+
+The folder is mounted read-only into every agent at `/etc/claude-stack`. Each agent's relay
+applies the list with Claude Code's own `claude mcp` commands and remembers which servers it
+put there (`~/.claude/stack-mcp-applied.json`). It only changes or removes those; servers an
+agent added itself stay untouched. A switched-off or deleted server is removed from every agent.
+
+Running Claude sessions keep the servers they connected to when they started. A new or resumed
+session gets the current list; in a running session, `/mcp` reconnects.
+
+# How is the GitHub MCP server set up?
+
+`github` is in the list by default and points at the `github-mcp` container, which runs GitHub's
+official `github-mcp-server` (pinned to v2.1.0 by digest in `github-mcp/Dockerfile`) behind the
+stack's stdio-to-HTTP bridge with the gateway key. Set `GITHUB_PERSONAL_ACCESS_TOKEN` in `.env`
+(a fine-grained token), optionally `GITHUB_TOOLSETS` (default `default`) and `GITHUB_HOST` for
+GitHub Enterprise Server, then `docker compose up -d github-mcp`. The token is passed to that
+container only; without it the container waits and the server shows **Failed** in the agents.
+
+# What does the status mean?
+
+| Status | Meaning |
+|---|---|
+| Connected | The server answered Claude Code's health check. |
+| Needs authentication | The server refused the request (401 or 403): check the token or the server's allowed hosts. |
+| Failed | No connection: the service is down, the URL is wrong, or the command does not start. |
+| Pending approval | A project server from a repository's `.mcp.json` that was not approved yet. |
+| Not applied yet | In the list but not yet in this agent: the relay applies it within seconds. |
+| Off | Switched off in the list. |
+
+Each relay checks its servers every 10 minutes and right after a change. **Check now** (web UI)
+or `c` (stackctl) asks every agent at once.
+
+# How do I change servers in the web UI?
+
+- **Add server** opens a form: name, description, type, the URL and headers (one `Name: value`
+  per line) or the command, arguments (one per line) and environment (`NAME=value`), and whether
+  it is enabled.
+- The checkbox in **On** switches a server off or on for every agent.
+- **Edit** and the bin icon change or delete a server.
+- **Added inside agents** lists servers that are not in the stack list: added in an agent with
+  `claude mcp add`, from plugins, or claude.ai connectors. **Remove** deletes one an agent added
+  itself.
+
+Saving in the web UI needs a host worker (stackctl open, or `stackctl serve`), because the broker
+cannot write files on the host.
+
+![MCP page on a phone](../images/phone-mcp.png)
+
+# How do I change servers in stackctl?
+
+Tab **7 MCP** shows the same list with one status column per agent (`●` connected, `!` needs
+authentication, `✗` failed, `–` not applied yet) and the agents' own servers below.
+
+| Key | Does |
+|---|---|
+| `a` | Add a server (form) |
+| `enter` | Edit the selected server |
+| `space` | Switch it on or off |
+| `d` | Delete it from the list (asks first) |
+| `x` | Remove an agent's own server from that agent (asks first) |
+| `c` | Check every agent's servers now |
+| `r` | Reload |
+
+stackctl writes `config/mcp-servers.json` directly. If the file was changed elsewhere since it
+was loaded (for example in the web UI), the save is refused and the tab reloads.
+
+# What do the agents need?
+
+The relay and the mount come with the agent image and `compose.yaml`: rebuild and recreate the
+agents once (`make build && make up`). Until then the web UI and stackctl show the list, and
+name the agents whose relay cannot report MCP status yet.
+
+# Limitations
+
+- A `stdio` server runs its command inside every agent. Anyone who can edit the list can run
+  commands there; the web UI already gives that access through its terminal, so keep
+  `BROKER_ALLOW` tight.
+- Per-agent exceptions (a stack server switched off for one agent only) are not supported.

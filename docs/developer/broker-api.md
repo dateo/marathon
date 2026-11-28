@@ -32,6 +32,7 @@ All need `Authorization: Bearer <BROKER_HOOK_TOKEN>` (in compose: `MCP_GATEWAY_K
 | `POST /relay/done` | relay | Result of a delivery: `{id, ok, error, pane, data}`. |
 | `POST /relay/activity` | relay | Activity report, every 4 s. |
 | `POST /relay/usage` | relay | Usage report, every minute. |
+| `POST /relay/mcp` | relay | MCP status report: every server with status, detail and source. |
 | `/mcp` | Claude Code | The stack MCP server (streamable HTTP), with `X-Agent`. |
 | `GET /healthz` | Docker | Health check. |
 
@@ -53,10 +54,14 @@ same-origin `Origin`.
 | `GET /api/chat?agent=&session=&cursor=` | A session's conversation from a byte position, read through the relay. |
 | `POST /api/chat/send` | `{agent, session, text}`: typed into the running session, or resumes an ended one. |
 | `POST /api/chat/interrupt` | `{agent, session}`: Esc into the session's pane (Stop). |
+| `GET /api/mcp` | The stack MCP list (from the host worker), every agent's MCP report, and agents whose relay cannot report yet. |
+| `POST /api/mcp/save` | `{servers, hash}`: a new stack MCP list, written by the host worker (job `mcp_save`); refused if the list changed since `hash`. |
+| `POST /api/mcp/check` | Asks every agent's relay (or `{agent}`) to check its MCP servers now. |
+| `POST /api/mcp/remove` | `{agent, name}`: removes a server the agent added itself. |
 | `GET /api/usage?tz=` | Token usage per day, hour, agent, model and session, plan limits and the API-price estimate. |
 | `GET /api/sessions` | Every agent's sessions, as reported by the host worker. |
 | `GET /api/containers` | Container status from the host worker. |
-| `POST /api/containers/action` | Queue an operation: `check`, `update`, `restart`, `logs`, `update_all`, `apply`, `session_resume`, `session_delete`. |
+| `POST /api/containers/action` | Queue an operation: `check`, `update`, `restart`, `logs`, `update_all`, `apply`, `session_resume`, `session_delete` (`mcp_save` goes through `/api/mcp/save`). |
 | `GET /api/containers/job` | Output and result of the current or last operation. |
 | `GET /api/term?agent=&pane=&cols=&rows=` | WebSocket: the agent's tmux through the host worker. |
 

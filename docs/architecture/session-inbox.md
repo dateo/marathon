@@ -31,6 +31,7 @@ stackctl and the web UI show the same items and send answers back.
 | `idle` | Hook `Stop` (end of a turn), or restored from the transcript | Answer the open points, write a next prompt, or dismiss | The relay types the reply into the session's tmux pane |
 | `ask` | MCP tool `ask_user` | Confirm, choose, write text or fill a form | Typed value through `await_answer` / `ask_user` |
 | `interrupted` | Relay activity report: background commands stopped by a restart | Continue the task, or dismiss | The relay types a "continue" instruction into the pane |
+| `dialog` | Relay activity report: a selection list on the screen of a session without a transcript (trust this folder, a project's `.mcp.json` servers) | Pick an option, or answer in the terminal | The relay moves the selection to the option and presses Enter |
 
 Each item has a status: `pending`, `sending` while a reply is on its way, `failed` with the
 reason if the relay could not deliver it.
@@ -112,6 +113,21 @@ before the previous session ended" but starts no turn, so the session would look
 task is unfinished. The relay finds these notifications in the transcript and reports them; the
 broker turns them into an `interrupted` item. **Continue the task** types an instruction that
 names the stopped commands and their output files and asks Claude to pick the task up.
+
+# What is a startup question?
+
+Before a session starts, Claude Code asks some questions on its own screen: whether to trust the
+folder (and the tool permissions its `.claude/settings.json` pre-approves), whether to use the
+servers of a project's `.mcp.json`. No hook fires for them, so a new session could wait unseen.
+The relay reads the screen (`tmux capture-pane`) of every session that has no transcript yet;
+when it finds a selection list (a `❯` marker and at least two options), it reports the question,
+the options and which one is selected. The broker shows it as a `dialog` item with one button
+per option. Answering moves the marker step by step, checks that it is on the chosen option, and
+presses Enter.
+
+The trust question is answered **Yes, I trust this folder** after 30 seconds if nobody answers:
+the agent runs in its own container, which is the stack's isolation boundary, and a session
+waiting unseen helps nobody. Other questions wait for an answer.
 
 # How does an item change state?
 

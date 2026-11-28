@@ -14,6 +14,7 @@ generated: {by: claude-code/opus-5-5, at: "2026-11-27T18:00:00Z"}
 .
 ├── compose.yaml             services, profiles instances-1…5, volumes, network mcp-net
 ├── .env.example             every setting with its default; setup.sh turns it into .env
+├── config/mcp-servers.json  the stack MCP list (mounted at /etc/claude-stack in the agents)
 ├── Makefile                 setup, build, up, down, agent-N, tui, web, test, serve-install
 ├── scripts/                 setup.sh, up.sh, agent.sh, agents.sh, skills.sh, smoke.sh,
 │                            common.sh, stackctl-serve.service
@@ -33,12 +34,14 @@ generated: {by: claude-code/opus-5-5, at: "2026-11-27T18:00:00Z"}
 │   ├── a2ui.go              A2UI v1.0 surfaces per item kind
 │   ├── openpoints.go        yes/no, choice, text, note classification
 │   ├── interrupted.go       interrupted sessions
+│   ├── dialog.go            startup questions (trust this folder, …) and the 30-second default
 │   ├── restore.go           finished turns restored from transcripts
 │   ├── activity.go          relay activity reports
 │   ├── chat.go              conversation, send, Stop
 │   ├── term.go              browser terminal bridge
 │   ├── containers.go        host worker queue: status, operations, sessions
 │   ├── mcp.go, mcprevive.go stack MCP server and session revival
+│   ├── mcpadmin.go          MCP page API: relay status reports, save, check, remove
 │   ├── usage.go             token usage and API price table (PricesAsOf)
 │   ├── access.go, web.go, errors.go  access list, sign-in, CSP, error pages
 │   ├── testdata/a2ui/v1_0   vendored A2UI schemas for the tests
@@ -46,9 +49,10 @@ generated: {by: claude-code/opus-5-5, at: "2026-11-27T18:00:00Z"}
 │   └── webui/               web UI source: React 19, Vite, Tailwind 4, xterm.js
 │       └── src/  pages/ (Agents, Sessions, Inbox, Chat, Terminal, Usage, Containers, Login)
 │                 components/ (a2ui, markdown, stop, charts, ui/)
-├── tui/                     stackctl (Go): TUI tabs, host worker, embedded terminal,
+├── tui/                     stackctl (Go): TUI tabs (MCP: mcptab.go, mcpconfig.go), host worker, embedded terminal,
 │                            sessions.py and usage.py (run inside agents)
 ├── mcp-bridge/              stdio-to-HTTP bridge image for gitlab-mcp and sentry-mcp
+├── github-mcp/              image of the github-mcp service (github-mcp-server behind supergateway)
 ├── chrome-devtools/         image of the shared chrome-devtools-mcp service
 ├── megalinter/              MegaLinter image and its HTTP wrapper (server.py)
 ├── certs/                   optional company CA certificates (ignored by Git)

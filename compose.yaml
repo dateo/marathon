@@ -32,6 +32,15 @@ x-agent-volumes:
     bind:
       create_host_path: false
 
+  # The stack MCP list (config/mcp-servers.json), applied by each agent's relay.
+  # The folder, not the file: a save replaces the file, and a file mount would
+  # keep showing the old one.
+  stack-config: &stack-config
+    type: bind
+    source: ./config
+    target: /etc/claude-stack
+    read_only: true
+
   shared-skills: &shared-skills
     type: bind
     source: ${SHARED_SKILLS_DIR:-./skills}
@@ -82,6 +91,7 @@ x-shared-mounts: &shared-mounts
   - *git-config
   - *root-skill
   - *shared-skills
+  - *stack-config
   - *repos
   - *github-repos
 
@@ -110,6 +120,7 @@ x-agent: &agent
   depends_on:
     - session-broker
     - gitlab-mcp
+    - github-mcp
     - sentry-mcp
     - sonarqube-mcp
     - playwright-mcp
@@ -232,6 +243,39 @@ services:
     networks: [mcp-net]
     security_opt: [no-new-privileges:true]
 
+  # GitHub's official MCP server (github/github-mcp-server, pinned in its
+  # Dockerfile). The token stays in this container; agents reach it through the
+  # gateway key. Without GITHUB_PERSONAL_ACCESS_TOKEN it waits instead of
+  # restarting in a loop.
+  github-mcp:
+    build:
+      context: .
+      dockerfile: github-mcp/Dockerfile
+      args:
+        DOCKER_REGISTRY: ${DOCKER_REGISTRY:-docker.io}
+    image: local/github-mcp:latest
+    restart: unless-stopped
+    init: true
+    environment:
+      GITHUB_PERSONAL_ACCESS_TOKEN: ${GITHUB_PERSONAL_ACCESS_TOKEN:-}
+      GITHUB_TOOLSETS: ${GITHUB_TOOLSETS:-default}
+      GITHUB_HOST: ${GITHUB_HOST:-}
+      MCP_GATEWAY_KEY: ${MCP_GATEWAY_KEY:?Set MCP_GATEWAY_KEY}
+    command:
+      - bash
+      - -ec
+      - |
+        if [ -z "$$GITHUB_PERSONAL_ACCESS_TOKEN" ]; then
+          echo 'GITHUB_PERSONAL_ACCESS_TOKEN is not set in .env; the GitHub MCP server stays off.' >&2
+          exec sleep infinity
+        fi
+        [ -n "$$GITHUB_HOST" ] || unset GITHUB_HOST
+        exec supergateway --stdio 'github-mcp-server stdio' \
+          --outputTransport streamableHttp --stateful \
+          --port 8000 --apiKey "$$MCP_GATEWAY_KEY"
+    networks: [mcp-net]
+    security_opt: [no-new-privileges:true]
+
   sentry-mcp:
     image: local/claude-mcp-bridge:latest
     build:
@@ -285,6 +329,10 @@ services:
       - "8931"
       - --host
       - 0.0.0.0
+      # Newer versions answer 403 unless the Host header is localhost (DNS
+      # rebinding protection); the agents connect as playwright-mcp:8931.
+      - --allowed-hosts
+      - playwright-mcp:8931,localhost:8931,127.0.0.1:8931
     shm_size: ${BROWSER_SHM_SIZE:-1gb}
     networks: [mcp-net]
     security_opt: [no-new-privileges:true]

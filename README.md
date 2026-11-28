@@ -1,7 +1,7 @@
 # claude stack
 
 One to five Claude Code agents in Docker, each with its own login and tmux, working on the same
-repositories with shared MCP services (GitLab, Sentry, SonarQube, Playwright, Chrome DevTools)
+repositories with shared MCP services (GitLab, GitHub, Sentry, SonarQube, Playwright, Chrome DevTools)
 and MegaLinter. A session inbox collects everything the agents wait for, so you can answer
 permission prompts, questions and open points from your terminal or your phone.
 
@@ -17,8 +17,14 @@ permission prompts, questions and open points from your terminal or your phone.
 - **A web UI for the phone.** Agents, Sessions, Inbox, conversations with Markdown tables, tmux in
   the browser, Usage with plan limits and an API-price estimate, Containers. Served by the
   broker on loopback or a VPN interface, behind an access list and a token.
-- **stackctl.** A terminal UI for containers, accounts, sessions, the inbox, `.env` and the first
-  setup; on the host it also runs the Docker operations the web UI asks for.
+- **One MCP list for all agents.** `config/mcp-servers.json` holds the MCP servers every agent
+  gets. The MCP page and stackctl show each server's status in every agent and add, edit, switch
+  off or delete servers for all agents at once.
+- **stackctl.** A terminal UI for containers, accounts, sessions, the inbox, MCP servers, `.env`
+  and the first setup; on the host it also runs the Docker operations the web UI asks for.
+- **Startup questions too.** When Claude Code asks before a session starts, for example whether
+  to trust a folder, the question shows in the inbox; the trust question is answered Yes after
+  30 seconds, because each agent is isolated in its own container.
 - **Robust to restarts.** Finished turns are restored from the transcripts, interrupted
   background work can be continued with one tap, and agents keep their MCP session when the
   broker is redeployed.
@@ -75,6 +81,8 @@ Pick a VPN interface for the broker and allow your phone's address in stackctl (
 | ![Inbox with open points as buttons](docs/images/inbox.png) | ![Sessions with tokens and state](docs/images/sessions.png) |
 | **Usage** | **Containers** |
 | ![Usage with plan limits and cost](docs/images/usage.png) | ![Containers with update status](docs/images/containers.png) |
+| **MCP servers** | |
+| ![MCP servers with their status per agent](docs/images/mcp.png) | |
 
 ## Documentation
 
@@ -85,6 +93,7 @@ bundle with Mermaid diagrams.
   [stackctl](docs/how-to/use-stackctl.md),
   [web UI from your phone](docs/how-to/use-the-web-ui-from-your-phone.md),
   [answer the inbox](docs/how-to/answer-the-inbox.md),
+  [MCP servers](docs/how-to/manage-mcp-servers.md),
   [agents and accounts](docs/how-to/manage-agents-and-accounts.md),
   [update](docs/how-to/update-and-rebuild.md),
   [host worker](docs/how-to/run-the-host-worker.md),

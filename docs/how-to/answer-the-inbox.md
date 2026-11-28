@@ -75,6 +75,17 @@ itself. **Continue the task** types an instruction that names the stopped comman
 output files and asks Claude to check partial results, re-run what is needed and continue; add
 your own instruction in the field if you like. **Dismiss** hides it.
 
+# How do I answer a question Claude Code asks before a session starts?
+
+A new session can stop at a question on Claude Code's own screen, most often **trust this
+folder**, which also lists the tool permissions the folder's `.claude/settings.json`
+pre-approves. It appears in the inbox as a **Startup question** with the screen's text and one
+button per option. **Answer in the terminal** leaves it to tmux.
+
+If nobody answers the trust question within 30 seconds, the inbox answers **Yes, I trust this
+folder**: the agent runs in its own container. On the Sessions page a session like this shows
+**Needs you**; its panel has **Answer** and **Open tmux**.
+
 # How do I answer an ask_user question?
 
 Agents ask through the stack MCP server when the question should not stop them. Answer with

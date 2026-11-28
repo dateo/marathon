@@ -168,6 +168,15 @@ func (m *model) handleFilterKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 // stateCell is the session's state with what the inbox knows: a request that
 // waits for you, open points of a finished turn, an interrupted task.
 func (m *model) stateCell(s Session) string {
+	if s.Live != nil && s.ID == "" {
+		// No ID yet: a startup question is matched by the Claude process.
+		prefix := fmt.Sprintf("%d:", s.Live.Pid)
+		for _, it := range m.inbox {
+			if it.Kind == "dialog" && it.Agent == s.Agent && strings.HasPrefix(it.Proc, prefix) {
+				return warnStyle.Render("● Needs you")
+			}
+		}
+	}
 	if s.Live != nil && s.ID != "" {
 		var idle *InboxItem
 		for i := range m.inbox {
@@ -176,7 +185,7 @@ func (m *model) stateCell(s Session) string {
 				continue
 			}
 			switch it.Kind {
-			case "permission", "question", "ask":
+			case "permission", "question", "ask", "dialog":
 				return warnStyle.Render("● Needs you")
 			case "interrupted":
 				return errStyle.Render("■ Interrupted")

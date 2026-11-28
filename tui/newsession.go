@@ -19,7 +19,12 @@ import (
 const newSessionScript = `dir=${1:-$PWD} prompt=$2
 [ -d "$dir" ] || { echo "The folder $dir does not exist in this agent." >&2; exit 2; }
 cmd="claude; exec bash -l"
-[ -n "$prompt" ] && cmd="claude $(printf %q "$prompt"); exec bash -l"
+if [ -n "$prompt" ]; then
+  # Through a file: a tmux command has a size limit, and "--" keeps a prompt
+  # that starts with "-" from being read as an option.
+  f=$(mktemp /tmp/stack-prompt-XXXXXX) && printf %s "$prompt" > "$f"
+  cmd="p=\$(cat $f); rm -f $f; claude -- \"\$p\"; exec bash -l"
+fi
 fmt='#{session_name}:#{window_index}.#{pane_index} #{pane_id}'
 if tmux has-session -t code 2>/dev/null; then
   tmux new-window -d -P -F "$fmt" -t code: -c "$dir" -n claude "$cmd"
@@ -86,6 +91,7 @@ func (m *model) openNewSession(agent, folder string) tea.Cmd {
 	dir := newInput("Default: the agent's working folder…", w)
 	dir.SetValue(folder)
 	prompt := newInput("Review the open merge requests…", w)
+	prompt.CharLimit = 0 // no limit: a first prompt can be a whole brief (it travels through a file)
 	m.newSession = &newSessionForm{agent: agent, inputs: []textinput.Model{dir, prompt},
 		suggestions: m.folderSuggestions(agent), sug: -1}
 	return m.newSession.inputs[0].Focus()

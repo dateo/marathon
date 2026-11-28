@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"os"
@@ -50,6 +51,14 @@ type hostReport struct {
 	CheckedAt *time.Time    `json:"checkedAt,omitempty"`
 	Claude    hostClaude    `json:"claude"`
 	Services  []hostService `json:"services"`
+	MCP       hostMCP       `json:"mcp"` // the stack MCP list (config/mcp-servers.json)
+}
+
+type hostMCP struct {
+	Path    string      `json:"path"`
+	Hash    string      `json:"hash"`
+	Error   string      `json:"error,omitempty"`
+	Servers []MCPServer `json:"servers"`
 }
 
 type hostClaude struct {
@@ -59,10 +68,11 @@ type hostClaude struct {
 }
 
 type hostAction struct {
-	ID      string `json:"id"`
-	Action  string `json:"action"`
-	Service string `json:"service"`
-	Session string `json:"session,omitempty"` // session operations: the session ID on Service
+	ID      string          `json:"id"`
+	Action  string          `json:"action"`
+	Service string          `json:"service"`
+	Session string          `json:"session,omitempty"` // session operations: the session ID on Service
+	Data    json.RawMessage `json:"data,omitempty"`    // mcp_save: {servers, hash}
 }
 
 // webSession is a Sessions-tab row with its agent, as the web page gets it.
@@ -248,6 +258,14 @@ func (w *hostWorker) buildReport() hostReport {
 		})
 	}
 	sort.SliceStable(r.Services, func(i, j int) bool { return r.Services[i].Agent && !r.Services[j].Agent })
+	c, hash, err := loadMCPConfig(w.root)
+	r.MCP = hostMCP{Path: mcpConfigRel, Hash: hash, Servers: c.Servers}
+	if r.MCP.Servers == nil {
+		r.MCP.Servers = []MCPServer{}
+	}
+	if err != nil {
+		r.MCP.Error = err.Error()
+	}
 	return r
 }
 
@@ -403,6 +421,25 @@ func (w *hostWorker) run(ctx context.Context, c *brokerClient, a hostAction) {
 		w.mu.Unlock()
 		sort.Strings(lines)
 		post(jobUpdate{State: "done", Lines: lines})
+		return
+	}
+
+	if a.Action == "mcp_save" {
+		var req struct {
+			Servers []MCPServer `json:"servers"`
+			Hash    string      `json:"hash"`
+		}
+		post(jobUpdate{State: "running"})
+		if err := json.Unmarshal(a.Data, &req); err != nil || req.Servers == nil {
+			post(jobUpdate{State: "failed", Error: "the operation carried no MCP list"})
+			return
+		}
+		if _, err := saveMCPConfig(w.root, MCPConfig{Servers: req.Servers}, req.Hash); err != nil {
+			post(jobUpdate{State: "failed", Error: err.Error()})
+			return
+		}
+		post(jobUpdate{State: "done", Lines: []string{fmt.Sprintf("Saved %d MCP servers to %s; the agents apply the list within seconds.", len(req.Servers), mcpConfigRel)}})
+		w.poke()
 		return
 	}
 

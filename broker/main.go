@@ -80,6 +80,7 @@ func main() {
 	go b.store.Janitor()
 	b.phei = newPheiSource(os.Getenv("PHEI_URL"), os.Getenv("PHEI_TOKEN"))
 	go b.runPhei()
+	go b.dialogDefaults()
 	go func() { log.Fatal(listen(cfg.HookAddr, b.hookMux())) }()
 	log.Fatal(listen(cfg.UIAddr, b.uiMux()))
 }
@@ -101,6 +102,7 @@ type Broker struct {
 	term     termStore
 	restore  restoreState // finished turns put back after restarts (restore.go)
 	phei     *pheiSource  // phei's questions in the inbox (phei.go)
+	mcp      mcpStore     // MCP status reports of the agents (mcpadmin.go)
 }
 
 func bearer(r *http.Request, token string) bool {
@@ -139,6 +141,7 @@ func (b *Broker) hookMux() http.Handler {
 	mux.HandleFunc("POST /relay/done", auth(b.handleRelayDone))
 	mux.HandleFunc("POST /relay/activity", auth(b.handleRelayActivity))
 	mux.HandleFunc("POST /relay/usage", auth(b.handleRelayUsage))
+	mux.HandleFunc("POST /relay/mcp", auth(b.handleRelayMCP))
 	// The stack's MCP server for the agents (ask_user, notify_*), see mcp.go.
 	mcpH := b.mcpHandler()
 	mux.Handle("/mcp", auth(mcpH.ServeHTTP))
@@ -483,6 +486,10 @@ func (b *Broker) uiMux() http.Handler {
 	mux.HandleFunc("GET /api/chat", b.authUI(b.handleChat))
 	mux.HandleFunc("POST /api/chat/send", b.authUI(b.handleChatSend))
 	mux.HandleFunc("POST /api/chat/interrupt", b.authUI(b.handleChatInterrupt))
+	mux.HandleFunc("GET /api/mcp", b.authUI(b.handleMCP))
+	mux.HandleFunc("POST /api/mcp/save", b.authUI(b.handleMCPSave))
+	mux.HandleFunc("POST /api/mcp/check", b.authUI(b.handleMCPCheck))
+	mux.HandleFunc("POST /api/mcp/remove", b.authUI(b.handleMCPRemove))
 	mux.HandleFunc("GET /api/usage", b.authUI(b.handleUsage))
 	mux.HandleFunc("GET /api/containers", b.authUI(b.handleContainers))
 	mux.HandleFunc("GET /api/containers/job", b.authUI(b.handleContainerJob))
@@ -673,6 +680,23 @@ func (b *Broker) handleAction(w http.ResponseWriter, r *http.Request) {
 		b.store.Update(e.ID, func(it *Item) { it.Status, it.Error = "sending", "" })
 		b.store.Enqueue(&Delivery{ID: newID(), Kind: "reply", ItemID: e.ID, Agent: e.Agent, Pane: e.Pane, Proc: e.Proc, Text: text})
 		writeJSON(w, http.StatusAccepted, map[string]any{"ok": true, "status": "sending"})
+		return
+	case "dialog/choose":
+		choice, _ := a.Context["choice"].(string)
+		via := "web"
+		if bearer(r, b.cfg.UIToken) {
+			via = "stackctl"
+		}
+		if err := b.chooseDialog(e.Item, choice, via); err != nil {
+			fail(w, http.StatusConflict, capitalizeFirst(err.Error())+".")
+			return
+		}
+		writeJSON(w, http.StatusAccepted, map[string]any{"ok": true, "status": "sending"})
+		return
+	case "dialog/dismiss":
+		b.store.Dismiss(dialogKey(e.Agent, e.Proc, e.Message, e.Choices))
+		b.store.Remove(e.ID)
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 		return
 	case "idle/dismiss", "interrupted/dismiss":
 		if e.Kind == "interrupted" {

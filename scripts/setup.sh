@@ -62,6 +62,9 @@ else:
       'BROKER_PORT': '8791',
       'BROKER_ALLOW': '',
       'BROKER_QUESTION_WAIT': '300',
+      'GITHUB_PERSONAL_ACCESS_TOKEN': '',
+      'GITHUB_TOOLSETS': 'default',
+      'GITHUB_HOST': '',
       **{f'AGENT_{i}_LABEL': f'claude-{i}' for i in range(1, 6)},
       **host_paths,
     }

@@ -54,9 +54,10 @@ not use the stack inbox" instead, the phone's address is not in `BROKER_ALLOW`.
 | **Agents** | Every Claude session as a bot that works, waits for you, idles or sleeps, with the current tool, runs from `notify_*` and the account per agent | Answer or continue a waiting session, **Stop** a working one, open the conversation or tmux, start a new session |
 | **Sessions** | All sessions, running and ended, with tokens, context, search and filters | Resume, delete, open the conversation; a waiting session links to its request |
 | **Inbox** | The same requests as stackctl's Inbox tab | Answer, see [Answer the inbox](answer-the-inbox.md) |
-| **Conversation** | Your messages, Claude's answers (Markdown with tables), its steps in words, and waiting requests | Write into the session; resumes an ended session with your message |
+| **Conversation** | Your messages, Claude's answers (Markdown with tables, code highlighted in its language with a Copy button), its steps in words (a step's command and output as copyable code), and waiting requests | Write into the session; resumes an ended session with your message |
 | **Terminal** | The agent's tmux in the browser, with a key bar for Esc, Tab, Ctrl, arrows and the tmux prefix | Detach ends only the view |
 | **Usage** | Tokens per day, hour, agent, model and session, plan limits per account, and an API-price estimate | |
+| **MCP** | The stack's MCP servers with their status in each agent, and servers agents added themselves | Add, edit, switch off, delete for all agents; check now; remove an agent's own server |
 | **Containers** | State, image freshness, config sync and Claude Code version per service | Check, update, restart, logs, update all, apply configuration |
 
 The pages are built for touch: inputs use 16-pixel text so the phone does not zoom, buttons are

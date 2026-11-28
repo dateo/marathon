@@ -1,5 +1,13 @@
 # Documentation update log
 
+## 2026-11-28
+
+* **Update**: Code blocks in the web UI are highlighted in their language (or a detected one) and have a Copy button; documented in the phone guide and the conventions.
+* **Update**: Startup questions (trust this folder, …) in the inbox, with Yes after 30 seconds for the trust question; the GitHub MCP server in its own container; new sessions can be opened on the Sessions page.
+* **Creation**: [Manage MCP servers](how-to/manage-mcp-servers.md): the stack MCP list, its status per agent, and changing it from the web UI and stackctl.
+* **Update**: Architecture, API, stackctl, phone, security, state and troubleshooting pages describe the MCP list.
+* **Update**: [Troubleshooting](how-to/troubleshoot.md) covers Playwright MCP answering 403 ("Needs authentication") and the agent bootstrap hanging in the plugin install.
+
 ## 2026-11-27
 
 * **Creation**: Set up `docs/` as an OKF bundle with [how-to guides](how-to/), [architecture](architecture/) and a [developer guide](developer/), Mermaid diagrams and a [glossary](glossary.md).
