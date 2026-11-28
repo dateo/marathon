@@ -252,11 +252,31 @@ def inject(pane, text, proc=""):
 
 
 TEAM_ID = re.compile(r"^t_[0-9a-f]{16}$")
+TASK_ID = re.compile(r"^k_[0-9a-f]{16}$")
+SPAWN_BRANCH = re.compile(r"^spawn/[A-Za-z0-9._-]{1,64}/k_[0-9a-f]{16}$")
 
 
-def start_session(cwd, prompt, resume="", team=""):
+def make_worktree(root, task, branch):
+    """A new git worktree of root for a spawned task, beside it on its own branch:
+    <root>.worktrees/<task> on spawn/<team>/<task>. Returns (path, error)."""
+    if not TASK_ID.match(task or "") or not SPAWN_BRANCH.match(branch or ""):
+        return None, "invalid task or branch"
+    if not os.path.isabs(root or "") or ".." in root.split("/"):
+        return None, "invalid repository folder %s" % root
+    root = os.path.normpath(root)
+    if not os.path.isdir(root):
+        return None, "the repository %s does not exist in this agent" % root
+    path = root + ".worktrees/" + task
+    r = subprocess.run(["git", "-C", root, "worktree", "add", path, "-b", branch], capture_output=True, text=True)
+    if r.returncode != 0:
+        return None, "git worktree add failed: " + (r.stderr.strip() or r.stdout.strip())
+    return path, None
+
+
+def start_session(cwd, prompt, resume="", team="", task="", worktree=None):
     """New Claude session in a new window of the "code" tmux session; returns (pane, error).
-    With resume (a session ID) it continues that conversation, in its own folder."""
+    With resume (a session ID) it continues that conversation, in its own folder. A
+    spawned session (task, for team) works in a new worktree ({root, branch})."""
     if resume:
         if not UUID.match(resume):
             return None, "invalid session id"
@@ -266,6 +286,12 @@ def start_session(cwd, prompt, resume="", team=""):
         cwd = cwd or transcript_cwd(path)
     if team and not TEAM_ID.match(team):
         return None, "invalid team id"
+    if task and (not TASK_ID.match(task) or not team):
+        return None, "invalid task id, or a task without a team"
+    if worktree and not resume:
+        cwd, err = make_worktree(worktree.get("root", ""), task, worktree.get("branch", ""))
+        if err:
+            return None, err
     cwd = cwd or os.getcwd()
     if not os.path.isdir(cwd):
         return None, "the folder %s does not exist in this agent" % cwd
@@ -279,8 +305,11 @@ def start_session(cwd, prompt, resume="", team=""):
         q = shlex.quote(pfile)
         cmd = "p=$(cat %s); rm -f %s; claude%s -- \"$p\"; exec bash -l" % (q, q, " --resume " + resume if resume else "")
     fmt = "#{pane_id}"
-    # A team session: phei's hooks join PHEI_TEAM from Claude's environment.
+    # A team session: phei's hooks join PHEI_TEAM from Claude's environment,
+    # and a spawned one takes PHEI_TASK.
     env = ["-e", "PHEI_TEAM=" + team] if team else []
+    if task:
+        env += ["-e", "PHEI_TASK=" + task]
     if tmux("has-session", "-t", "code").returncode == 0:
         r = tmux("new-window", "-d", "-P", "-F", fmt, "-t", "code:", "-c", cwd, "-n", "claude", *env, cmd)
     else:
@@ -525,7 +554,7 @@ def collect_activity():
     # features: deliveries beyond replies that this relay understands (an older
     # relay would take an unknown kind for a reply).
     return {"agent": AGENT, "identity": identity(), "sessions": sessions, "restarted": restart_report(sessions),
-            "features": ["interrupt", "mcp", "dialog", "team", "restarted"]}
+            "features": ["interrupt", "mcp", "dialog", "team", "restarted", "spawn"]}
 
 
 # ---- sessions stopped by a restart ---------------------------------------------------------
@@ -575,14 +604,16 @@ def restart_dismiss(state, sid):
     return {"live": dict(state.get("live") or {}), "stopped": stopped}
 
 
-def process_team(pid):
-    """PHEI_TEAM of a Claude process (a team session), or ""."""
+def process_var(pid, key, pattern):
+    """A variable of a Claude process's environment (PHEI_TEAM of a team session,
+    PHEI_TASK of a spawned one) when it matches pattern, or ""."""
+    prefix = key.encode() + b"="
     try:
         with open("/proc/%d/environ" % pid, "rb") as f:
             for kv in f.read().split(b"\0"):
-                if kv.startswith(b"PHEI_TEAM="):
-                    team = kv[10:].decode(errors="replace")
-                    return team if TEAM_ID.match(team) else ""
+                if kv.startswith(prefix):
+                    v = kv[len(prefix):].decode(errors="replace")
+                    return v if pattern.match(v) else ""
     except OSError:
         pass
     return ""
@@ -590,8 +621,10 @@ def process_team(pid):
 
 def restart_report(sessions):
     """Records this pass's live sessions; returns the stopped ones for the broker."""
+    var = lambda s, key, pattern: process_var(s["pid"], key, pattern) if s.get("pid") else ""
     live = {s["sessionId"]: {"cwd": s.get("cwd") or "", "window": s.get("window") or "",
-                             "team": process_team(s["pid"]) if s.get("pid") else "", "title": s.get("title") or ""}
+                             "team": var(s, "PHEI_TEAM", TEAM_ID), "task": var(s, "PHEI_TASK", TASK_ID),
+                             "title": s.get("title") or ""}
             for s in sessions if s.get("sessionId")}
     with _restart["lock"]:
         state = restart_pass(_restart["state"], live)
@@ -1097,7 +1130,8 @@ def main():
                 continue
             pane, data = d.get("pane", ""), None
             if d.get("kind") == "start":
-                pane, err = start_session(d.get("cwd", ""), d.get("text", ""), d.get("session", ""), d.get("team", ""))
+                pane, err = start_session(d.get("cwd", ""), d.get("text", ""), d.get("session", ""), d.get("team", ""),
+                                          d.get("task", ""), d.get("worktree") or None)
             elif d.get("kind") == "dismiss_restarted":
                 with _restart["lock"]:
                     _restart["state"] = restart_dismiss(_restart["state"], d.get("session", ""))

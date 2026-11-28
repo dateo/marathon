@@ -517,6 +517,95 @@ class RelayTeamTests(unittest.TestCase):
         self.assertTrue(re.search(r'"features": \[[^\]]*"team"', text), 'the relay does not announce "team"')
 
 
+class RelaySpawnTests(unittest.TestCase):
+    """A session the team leader spawned: its own git worktree, PHEI_TEAM and
+    PHEI_TASK in Claude's environment."""
+
+    TASK = 'k_0123456789abcdef'
+    TEAM = 't_0123456789abcdef'
+
+    relay = RelayTeamTests.relay
+
+    def repo(self, tmp):
+        root = Path(tmp) / 'shop'
+        root.mkdir()
+        git = lambda *a: subprocess.run(['git', '-C', str(root), *a], check=True, capture_output=True)
+        git('init', '-q', '-b', 'main')
+        git('-c', 'user.name=t', '-c', 'user.email=t@x', 'commit', '-q', '--allow-empty', '-m', 'init')
+        return root
+
+    def test_spawned_session_gets_team_task_and_worktree(self):
+        mod, calls = self.relay()
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self.repo(tmp)
+            pane, err = mod.start_session('', 'Fix it', '', self.TEAM, self.TASK,
+                                          {'root': str(root), 'branch': 'spawn/shop/' + self.TASK})
+            self.assertIsNone(err)
+            path = str(root) + '.worktrees/' + self.TASK
+            self.assertTrue(os.path.isdir(path))
+            branch = subprocess.run(['git', '-C', path, 'branch', '--show-current'], capture_output=True, text=True).stdout.strip()
+            self.assertEqual(branch, 'spawn/shop/' + self.TASK)
+        start = [c for c in calls if c[0] in ('new-window', 'new-session')][0]
+        self.assertIn('PHEI_TEAM=' + self.TEAM, start)
+        self.assertIn('PHEI_TASK=' + self.TASK, start)
+        self.assertEqual(start[start.index('-c') + 1], path)
+
+    def test_a_task_that_is_no_id_is_refused(self):
+        mod, calls = self.relay()
+        with tempfile.TemporaryDirectory() as cwd:
+            pane, err = mod.start_session(cwd, '', '', self.TEAM, 'k_1; rm -rf /')
+        self.assertTrue(err)
+        self.assertEqual([c for c in calls if c[0] in ('new-window', 'new-session')], [])
+
+    def test_a_task_needs_a_team(self):
+        mod, calls = self.relay()
+        with tempfile.TemporaryDirectory() as cwd:
+            pane, err = mod.start_session(cwd, '', '', '', self.TASK)
+        self.assertTrue(err)
+
+    def test_a_root_this_agent_lacks_fails_without_a_window(self):
+        mod, calls = self.relay()
+        pane, err = mod.start_session('', 'x', '', self.TEAM, self.TASK, {'root': '/nowhere/shop', 'branch': 'spawn/shop/' + self.TASK})
+        self.assertIn('/nowhere/shop', err)
+        self.assertEqual([c for c in calls if c[0] in ('new-window', 'new-session')], [])
+
+    def test_bad_roots_and_branches_are_refused(self):
+        mod, _ = self.relay()
+        for root, branch in [('rel/shop', 'spawn/shop/' + self.TASK), ('/src/../etc', 'spawn/shop/' + self.TASK),
+                             ('/src/shop', 'main'), ('/src/shop', 'spawn/a b/' + self.TASK)]:
+            path, err = mod.make_worktree(root, self.TASK, branch)
+            self.assertTrue(err, (root, branch))
+
+    def test_the_same_task_twice_fails_cleanly(self):
+        mod, calls = self.relay()
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self.repo(tmp)
+            wt = {'root': str(root), 'branch': 'spawn/shop/' + self.TASK}
+            self.assertIsNone(mod.start_session('', 'x', '', self.TEAM, self.TASK, wt)[1])
+            pane, err = mod.start_session('', 'x', '', self.TEAM, self.TASK, wt)
+        self.assertTrue(err)
+        self.assertEqual(len([c for c in calls if c[0] in ('new-window', 'new-session')]), 1)
+
+    def test_restart_entries_keep_the_task(self):
+        mod, _ = self.relay()
+        env = b'PATH=/bin\0PHEI_TEAM=' + self.TEAM.encode() + b'\0PHEI_TASK=' + self.TASK.encode() + b'\0'
+        with tempfile.TemporaryDirectory() as tmp:
+            f = Path(tmp) / 'environ'
+            f.write_bytes(env)
+            real = open
+            mod.open = lambda p, *a, **k: real(f if str(p).endswith('/environ') else p, *a, **k)
+            self.assertEqual(mod.process_var(42, 'PHEI_TASK', mod.TASK_ID), self.TASK)
+            self.assertEqual(mod.process_var(42, 'PHEI_TEAM', mod.TEAM_ID), self.TEAM)
+            mod._restart['state'] = {'live': {}, 'stopped': {}}
+            mod.RESTART_FILE = str(Path(tmp) / 'live.json')
+            mod.restart_report([{'sessionId': 's1', 'pid': 42, 'cwd': '/w', 'window': 'claude', 'title': 'T'}])
+            self.assertEqual(mod._restart['state']['live']['s1']['task'], self.TASK)
+
+    def test_relay_announces_spawn(self):
+        text = (ROOT / 'agents/inbox-relay.py').read_text()
+        self.assertTrue(re.search(r'"features": \[[^\]]*"spawn"', text), 'the relay does not announce "spawn"')
+
+
 class RelayRestartTests(unittest.TestCase):
     """Sessions running when the container stopped come back as "stopped by
     restart" (the relay's stack-live.json on the agent's volume)."""
