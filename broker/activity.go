@@ -157,6 +157,9 @@ func (b *Broker) handleRestarted(w http.ResponseWriter, r *http.Request) {
 	if strings.HasSuffix(r.URL.Path, "/dismiss") {
 		d = &Delivery{Kind: "dismiss_restarted", Agent: in.Agent, Session: rs.SessionID}
 	}
+	if d.Kind == "start" {
+		b.store.AutoContinue(rs.SessionID) // an interrupted task goes on without a click
+	}
 	if res, ok := b.relayCall(w, r, d, 40*time.Second); ok {
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "pane": res.Pane})
 	}

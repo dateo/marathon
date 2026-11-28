@@ -70,7 +70,40 @@ func (s *Store) SyncInterrupted(agent string, sessions []SessionActivity) {
 			it.Summary += fmt.Sprintf(" (+%d more)", n-1)
 		}
 		s.Add(&entry{Item: it})
+		if s.takeAutoContinue(a.SessionID) && it.Pane != "" {
+			s.Dismiss(stoppedKey(it.SessionID, it.Stopped))
+			s.Update(it.ID, func(x *Item) { x.Status, x.Error = "sending", "" })
+			s.Enqueue(&Delivery{ID: newID(), Kind: "reply", ItemID: it.ID, Agent: agent, Pane: it.Pane, Proc: it.Proc,
+				Text: ContinueText(it.Stopped, "")})
+		}
 	}
+}
+
+// autoContinueFor is how long after a Resume an interrupted task of the
+// session is continued by itself: the relay reports it within seconds of
+// the session's start.
+const autoContinueFor = 10 * time.Minute
+
+// AutoContinue has the next interrupted report of a session resumed after a
+// restart continue its task without the person's click: they asked for the
+// session to go on by resuming it.
+func (s *Store) AutoContinue(sessionID string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.autoContinue[sessionID] = time.Now().Add(autoContinueFor)
+}
+
+func (s *Store) takeAutoContinue(sessionID string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	until, ok := s.autoContinue[sessionID]
+	delete(s.autoContinue, sessionID)
+	for id, t := range s.autoContinue { // drop the ones that never reported
+		if time.Now().After(t) {
+			delete(s.autoContinue, id)
+		}
+	}
+	return ok && time.Now().Before(until)
 }
 
 // SettleInterrupted ends a session's interrupted item because the session moved

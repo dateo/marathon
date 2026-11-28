@@ -147,13 +147,16 @@ type Store struct {
 	inflight  map[string]*Delivery
 	wake      map[string]chan struct{}
 	relaySeen map[string]time.Time // last poll of each agent's stack-inbox-relay
-	dismissed map[string]time.Time // interrupted sets the person dealt with (stoppedKey)
+	// autoContinue: sessions resumed after a restart (Resume), until when an
+	// interrupted task of theirs is continued without asking (interrupted.go)
+	autoContinue map[string]time.Time
+	dismissed    map[string]time.Time // interrupted sets the person dealt with (stoppedKey)
 }
 
 func NewStore() *Store {
 	return &Store{items: map[string]*entry{}, changed: make(chan struct{}),
 		queue: map[string][]*Delivery{}, inflight: map[string]*Delivery{}, wake: map[string]chan struct{}{},
-		relaySeen: map[string]time.Time{}}
+		relaySeen: map[string]time.Time{}, autoContinue: map[string]time.Time{}}
 }
 
 func newID() string {
