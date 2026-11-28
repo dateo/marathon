@@ -2,6 +2,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ChevronLeft, Keyboard, LoaderCircle, Unplug } from "lucide-react";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
+import { WebLinksAddon } from "@xterm/addon-web-links";
+import { ClipboardAddon } from "@xterm/addon-clipboard";
+import { copyText } from "@/lib/clipboard";
 import "@xterm/xterm/css/xterm.css";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -31,6 +34,8 @@ const LEGEND = [
 
 const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
 
+const openLink = (uri) => { if (/^https?:\/\//i.test(uri)) window.open(uri, "_blank", "noopener"); };
+
 // mode "login": the host worker runs claude auth login in the agent instead of tmux.
 // keyHandler(e) -> true takes a key away from the shell (the session switcher);
 // onPane(%N) reports the pane tmux shows (its title stack-pane:%N); rail is
@@ -48,6 +53,7 @@ export function TerminalPage({ agent, pane, back, mode, standalone, keyHandler, 
   const [ctrl, setCtrl] = useState(false);
   const [legend, setLegend] = useState(false);
   const ctrlRef = useRef(false);
+  const [copied, setCopied] = useState(false);
   ctrlRef.current = ctrl;
 
   useEffect(() => {
@@ -56,10 +62,19 @@ export function TerminalPage({ agent, pane, back, mode, standalone, keyHandler, 
     const t = new Terminal({
       fontFamily: '"IBM Plex Mono", ui-monospace, monospace', fontSize: 13, cursorBlink: true, scrollback: 5000,
       allowProposedApi: false, macOptionIsMeta: true,
+      // OSC 8 hyperlinks (e.g. from Claude Code) open in a new tab.
+      linkHandler: { activate: (e, uri) => openLink(uri) },
       theme: { background: css("--nav-bg") || "#0f1724", foreground: "#e6eaf0", cursor: css("--brand") || "#5c95f2", selectionBackground: "#2a3a5c" },
     });
     const fit = new FitAddon();
     t.loadAddon(fit);
+    t.loadAddon(new WebLinksAddon((e, uri) => openLink(uri))); // plain URLs
+    // tmux copies (mouse drag, copy mode) arrive as OSC 52: to the clipboard.
+    // Reading the clipboard through OSC 52 stays off.
+    t.loadAddon(new ClipboardAddon(undefined, {
+      readText: async () => "",
+      writeText: async (_sel, text) => { if (await copyText(text)) { setCopied(true); setTimeout(() => setCopied(false), 1500); } },
+    }));
     t.open(box.current);
     fit.fit();
     term.current = t;
@@ -116,6 +131,7 @@ export function TerminalPage({ agent, pane, back, mode, standalone, keyHandler, 
         {state === "connecting" && <Badge tone="info"><LoaderCircle className="animate-spin" aria-hidden />Connecting</Badge>}
         {state === "open" && <Badge tone="success">Connected</Badge>}
         {state === "closed" && <Badge tone="neutral">Ended</Badge>}
+        {copied && <Badge tone="info">Copied</Badge>}
         <span className="flex-1" />
         <Button variant="ghost" size="sm" className="text-nav-fg hover:bg-nav-hover hover:text-nav-active" aria-pressed={legend} onClick={() => setLegend((l) => !l)}>
           <Keyboard />Shortcuts

@@ -7,8 +7,8 @@ import { render, screen, cleanup, act, fireEvent } from "@testing-library/react"
 const fake = vi.hoisted(() => ({ terms: [], sockets: [], log: [] }));
 vi.mock("@xterm/xterm", () => ({
   Terminal: class {
-    constructor() { this.cols = 80; this.rows = 24; fake.terms.push(this); }
-    loadAddon() {} open() {} focus() {} write() {} dispose() {}
+    constructor(opts) { this.opts = opts; this.cols = 80; this.rows = 24; fake.terms.push(this); }
+    loadAddon(a) { (this.addons ||= []).push(a); } open() {} focus() {} write() {} dispose() {}
     onData() { return { dispose() {} }; }
     onResize() { return { dispose() {} }; }
     attachCustomKeyEventHandler(fn) { this.keyFn = fn; }
@@ -16,6 +16,8 @@ vi.mock("@xterm/xterm", () => ({
   },
 }));
 vi.mock("@xterm/addon-fit", () => ({ FitAddon: class { fit() {} } }));
+vi.mock("@xterm/addon-web-links", () => ({ WebLinksAddon: class { constructor(open) { this.kind = "links"; this.open = open; } } }));
+vi.mock("@xterm/addon-clipboard", () => ({ ClipboardAddon: class { constructor(base64, provider) { this.kind = "clipboard"; this.provider = provider; } } }));
 vi.mock("@xterm/xterm/css/xterm.css", () => ({}));
 let activity;
 vi.mock("@/lib/api", () => ({ SignedOut: class extends Error {}, api: vi.fn(async () => activity) }));
@@ -42,6 +44,19 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("TerminalPage", () => {
+  it("links open in a new tab, and tmux's copies (OSC 52) reach the clipboard", () => {
+    const opened = vi.spyOn(window, "open").mockImplementation(() => null);
+    render(<TerminalPage agent="claude-1" pane="%4" back="/#/agents" standalone />);
+    const kinds = last().addons.map((a) => a.kind);
+    expect(kinds).toContain("links");
+    expect(kinds).toContain("clipboard");
+    last().addons.find((a) => a.kind === "links").open({}, "https://example.org/x");
+    last().opts.linkHandler.activate({}, "https://example.org/osc8");
+    expect(opened.mock.calls.map((c) => c[0])).toEqual(["https://example.org/x", "https://example.org/osc8"]);
+    expect(opened.mock.calls[0][1]).toBe("_blank");
+    expect(typeof last().addons.find((a) => a.kind === "clipboard").provider.writeText).toBe("function");
+  });
+
   it("matched switch keys are not forwarded", () => {
     render(<TerminalPage agent="claude-1" pane="%4" back="/#/agents" keyHandler={(e) => e.altKey && e.code === "Backquote"} standalone />);
     expect(last().keyFn({ type: "keydown", altKey: true, code: "Backquote", key: "`" })).toBe(false);
