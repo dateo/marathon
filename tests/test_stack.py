@@ -298,3 +298,66 @@ class PheiTests(unittest.TestCase):
             before = (env.read_text(), out.read_text())
             run()
             self.assertEqual(before, (env.read_text(), out.read_text()))
+
+
+class PheiAgentTests(unittest.TestCase):
+    """Step 3b: agents talk to phei (MCP and hooks); the broker keeps only the
+    hooks that never block, for activity, finished turns and the relay."""
+
+    def bootstrap(self, existing=None, hostname='claude-1'):
+        import shutil
+        if not shutil.which('node'):
+            self.skipTest('node not installed')
+        with tempfile.TemporaryDirectory() as tmp:
+            if existing is not None:
+                (Path(tmp) / '.claude.json').write_text(json.dumps(existing))
+            env = dict(os.environ, HOME=tmp, STACK_AGENT_NAME=hostname, CGC_MCP_URL='x', GRAPHIFY_MCP_URL='y')
+            subprocess.run(['node', str(ROOT / 'agents/bootstrap.mjs')], env=env, check=True, capture_output=True)
+            return json.loads((Path(tmp) / '.claude.json').read_text())['mcpServers']
+
+    def test_bootstrap_registers_phei_not_stack(self):
+        mcps = self.bootstrap()
+        self.assertNotIn('stack', mcps)
+        self.assertEqual(mcps['phei'], {'type': 'http', 'url': 'http://phei:7777/mcp', 'headers': {
+            'Authorization': 'Bearer ${PHEI_TOKEN}', 'X-Phei-Agent': '${PHEI_AGENT}'}})
+
+    def test_bootstrap_replaces_the_old_stack_entry_but_keeps_edited_ones(self):
+        old = {'type': 'http', 'url': 'http://session-broker:8790/mcp',
+               'headers': {'Authorization': 'Bearer ${MCP_GATEWAY_KEY}', 'X-Agent': 'claude-1'}}
+        mcps = self.bootstrap({'mcpServers': {'stack': old}})
+        self.assertNotIn('stack', mcps)
+        self.assertIn('phei', mcps)
+        edited = dict(old, url='http://elsewhere:1/mcp')
+        self.assertEqual(self.bootstrap({'mcpServers': {'stack': edited}})['stack'], edited)
+
+    def hooks(self):
+        return json.loads((ROOT / 'agents/managed-settings.json').read_text())['hooks']
+
+    @staticmethod
+    def commands(entries):
+        return [' '.join([h['command']] + h.get('args', [])) for e in entries for h in e['hooks']]
+
+    def test_phei_answers_permission_prompts_and_questions(self):
+        hooks = self.hooks()
+        self.assertEqual(self.commands(hooks['PermissionRequest']), ['phei hook --wait 55m'])
+        self.assertEqual(hooks['PermissionRequest'][0]['hooks'][0]['timeout'], 3600)
+        # AskUserQuestion goes through phei's PermissionRequest, not a PreToolUse wait.
+        self.assertEqual(self.commands(hooks['PreToolUse']), ['phei hook'])
+        self.assertEqual(hooks['PreToolUse'][0]['matcher'], '*')
+        for event in ('SessionStart', 'StopFailure', 'PreCompact'):
+            self.assertEqual(self.commands(hooks[event]), ['phei hook'], event)
+
+    def test_broker_keeps_only_hooks_that_never_block(self):
+        hooks = self.hooks()
+        for event in ('PostToolUse', 'Stop', 'UserPromptSubmit', 'SessionEnd'):
+            cmds = self.commands(hooks[event])
+            self.assertIn('stack-inbox-hook', cmds, event)
+            self.assertTrue(any(c.startswith('phei hook') for c in cmds), event)
+        blocking = [e for e, entries in hooks.items() for c in self.commands(entries)
+                    if c.startswith('stack-inbox-hook') and e in ('PermissionRequest', 'PreToolUse')]
+        self.assertEqual(blocking, [])
+
+    def test_instructions_name_phei(self):
+        text = (ROOT / 'agents/managed-CLAUDE.md').read_text()
+        self.assertIn('The `phei` MCP server', text)
+        self.assertNotIn('`stack` MCP server', text)
