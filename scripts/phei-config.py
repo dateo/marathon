@@ -4,7 +4,9 @@
 Missing secrets are added to .env first: PHEI_SECRET (signs answer links),
 PHEI_TOKEN_1..5 (one per agent) and PHEI_BROKER_TOKEN (the session-broker's).
 Existing values are kept. The config holds only the tokens' SHA-256, as phei
-expects. Safe to rerun: nothing changes when nothing is missing.
+expects. The user's channels come from phei/channels.yaml next to the config
+(drivers:, addresses:, routes:); their secrets go in phei/phei.env. Safe to
+rerun: nothing changes when nothing is missing.
 
 usage: phei-config.py [.env] [phei/phei.yaml]
 """
@@ -17,6 +19,31 @@ import sys
 from pathlib import Path
 
 TOKENS = ['PHEI_BROKER_TOKEN'] + [f'PHEI_TOKEN_{i}' for i in range(1, 6)]
+CHANNEL_KEYS = ('drivers', 'addresses', 'routes')
+
+
+def channels_blocks(path):
+    """The top-level blocks of phei/channels.yaml (the user's channels, in phei's
+    own format): key -> its lines below the key. Copied as text, no YAML parser."""
+    blocks, key = {}, None
+    if not path.exists():
+        return blocks
+    for line in path.read_text().splitlines():
+        top = re.match(r'^([A-Za-z_]+):\s*(#.*)?$', line)
+        if top:
+            key = top.group(1)
+            if key not in CHANNEL_KEYS:
+                print(f'{path}: ignoring "{key}:" (only {", ".join(CHANNEL_KEYS)})', file=sys.stderr)
+                key = None
+            else:
+                blocks[key] = []
+        elif key and line.strip():
+            blocks[key].append(line)
+    return blocks
+
+
+def indented(lines, by):
+    return ''.join(' ' * by + line + '\n' for line in lines)
 
 
 def main(env_path, out_path):
@@ -33,6 +60,7 @@ def main(env_path, out_path):
         values.update(added)
         print('Added to .env: ' + ', '.join(added))
 
+    channels = channels_blocks(out_path.parent / 'channels.yaml')
     user = values.get('USER_NAME') or getpass.getuser()
     hashes = ''.join(f'      - {hashlib.sha256(values[key].encode()).hexdigest()}\n' for key in TOKENS)
     config = f'''# Written by scripts/phei-config.py from .env; rerun it after changing tokens.
@@ -46,9 +74,12 @@ users:
   - id: "{user}"
     # The session-broker's token and one per agent (PHEI_TOKEN_1..5).
     token_sha256:
-{hashes}    routes:
-      - driver: inbox
-'''
+{hashes}'''
+    if 'addresses' in channels:
+        config += '    addresses:\n' + indented(channels['addresses'], 4)
+    config += '    routes:\n' + (indented(channels['routes'], 4) if 'routes' in channels else '      - driver: inbox\n')
+    if 'drivers' in channels:
+        config += '\n# From phei/channels.yaml.\ndrivers:\n' + indented(channels['drivers'], 0)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     if not out_path.exists() or out_path.read_text() != config:
         out_path.write_text(config)

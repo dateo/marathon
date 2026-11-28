@@ -300,6 +300,73 @@ class PheiTests(unittest.TestCase):
             self.assertEqual(before, (env.read_text(), out.read_text()))
 
 
+class PheiChannelsTests(unittest.TestCase):
+    """phei/channels.yaml (the user's channels) is merged into phei/phei.yaml by
+    phei-config.py, so setup never drops it; phei/phei.env holds their secrets."""
+
+    CHANNELS = (
+        'drivers:\n'
+        '  matrix:\n'
+        '    homeserver: https://matrix.example.org\n'
+        '    access_token_env: PHEI_MATRIX_TOKEN\n'
+        'addresses:\n'
+        '  matrix: "@dev:example.org"\n'
+        'routes:\n'
+        '  - driver: inbox\n'
+        '  - driver: matrix\n'
+        '    events: [ask]\n'
+    )
+
+    def config(self, channels=None, runs=1):
+        try:
+            import yaml
+        except ImportError:
+            self.skipTest('PyYAML not installed')
+        with tempfile.TemporaryDirectory() as tmp:
+            env = Path(tmp) / '.env'
+            env.write_text('USER_NAME=dev\n')
+            out = Path(tmp) / 'phei' / 'phei.yaml'
+            out.parent.mkdir()
+            if channels is not None:
+                (out.parent / 'channels.yaml').write_text(channels)
+            texts = []
+            for _ in range(runs):
+                subprocess.run(['python3', str(ROOT / 'scripts/phei-config.py'), str(env), str(out)],
+                               capture_output=True, text=True, check=True)
+                texts.append(out.read_text())
+            return yaml.safe_load(texts[-1]), texts
+
+    def test_channels_are_merged_into_the_config(self):
+        config, texts = self.config(self.CHANNELS, runs=2)
+        self.assertEqual(config['drivers']['matrix']['homeserver'], 'https://matrix.example.org')
+        (user,) = config['users']
+        self.assertEqual(user['addresses'], {'matrix': '@dev:example.org'})
+        self.assertEqual(user['routes'], [{'driver': 'inbox'}, {'driver': 'matrix', 'events': ['ask']}])
+        self.assertEqual(len(user['token_sha256']), 6)
+        self.assertEqual(texts[0], texts[1])
+
+    def test_channels_without_routes_keep_the_inbox_route(self):
+        config, _ = self.config('drivers:\n  mail:\n    from: "phei <phei@example.org>"\n')
+        self.assertIn('mail', config['drivers'])
+        self.assertEqual(config['users'][0]['routes'], [{'driver': 'inbox'}])
+
+    def test_no_channels_file_gives_todays_config(self):
+        config, _ = self.config()
+        self.assertNotIn('drivers', config)
+        self.assertEqual(config['users'][0]['routes'], [{'driver': 'inbox'}])
+
+    def test_phei_gets_only_its_own_env_file(self):
+        try:
+            import yaml
+        except ImportError:
+            self.skipTest('PyYAML not installed')
+        compose = yaml.safe_load((ROOT / 'compose.yaml').read_text())
+        self.assertEqual(compose['services']['phei']['env_file'], [{'path': './phei/phei.env', 'required': False}])
+        ignored = (ROOT / '.gitignore').read_text().splitlines()
+        self.assertIn('phei/channels.yaml', ignored)
+        self.assertIn('phei/phei.env', ignored)
+
+
 class PheiAgentTests(unittest.TestCase):
     """Step 3b: agents talk to phei (MCP and hooks); the broker keeps only the
     hooks that never block, for activity, finished turns and the relay."""
