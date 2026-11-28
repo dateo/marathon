@@ -59,18 +59,31 @@ if (JSON.stringify(mcps.stack) === JSON.stringify(oldStack)) delete mcps.stack;
 // The phei entry from before the headers helper, unchanged by the user: update it.
 const { headersHelper: _, ...earlierPhei } = managed.phei;
 if (JSON.stringify(mcps.phei) === JSON.stringify(earlierPhei)) mcps.phei = managed.phei;
-for (const [name, value] of Object.entries(managed)) {
-  // Do not clobber user modifications after first bootstrap.
-  if (!Object.hasOwn(mcps, name)) mcps[name] = value;
-}
 const fallbackBrowsers = {
   playwright: { type: 'http', url: 'http://playwright-mcp:8931/mcp' },
   'chrome-devtools': {
     type: 'http', url: 'http://chrome-devtools-mcp:8000/mcp', headers: withBridgeAuth,
   },
 };
+// A local-model agent (claude-local-N) reaches only the broker and phei: it gets
+// phei and none of the other managed servers, and no login or onboarding.
+const local = process.env.STACK_LOCAL_MODEL === '1';
+if (local) {
+  for (const name of [...Object.keys(managed), ...Object.keys(fallbackBrowsers)]) {
+    if (name !== 'phei') delete mcps[name];
+  }
+  if (!Object.hasOwn(mcps, 'phei')) mcps.phei = managed.phei;
+  settings.hasCompletedOnboarding = true;
+} else {
+  for (const [name, value] of Object.entries(managed)) {
+    // Do not clobber user modifications after first bootstrap.
+    if (!Object.hasOwn(mcps, name)) mcps[name] = value;
+  }
+}
 const installedPlugin = fs.existsSync(path.join(home, '.claude', '.docker-browser-plugin-installed'));
-if (!installedPlugin) {
+if (local) {
+  // no browser MCPs
+} else if (!installedPlugin) {
   for (const [name, value] of Object.entries(fallbackBrowsers)) {
     if (!Object.hasOwn(mcps, name)) mcps[name] = value;
   }
@@ -85,4 +98,4 @@ const temp = `${filename}.tmp-${process.pid}`;
 fs.writeFileSync(temp, `${JSON.stringify(settings, null, 2)}\n`, { mode: 0o600 });
 fs.renameSync(temp, filename);
 fs.chmodSync(filename, 0o600);
-console.log(`[bootstrap] Registered phei, GitLab, Sentry, SonarQube, CGC, Graphify, local Chrome DevTools (${installedPlugin ? 'browser plugin' : 'browser MCP fallback'}).`);
+console.log(local ? '[bootstrap] Local-model agent: registered phei only.' : `[bootstrap] Registered phei, GitLab, Sentry, SonarQube, CGC, Graphify, local Chrome DevTools (${installedPlugin ? 'browser plugin' : 'browser MCP fallback'}).`);

@@ -136,6 +136,104 @@ class ComposeTests(unittest.TestCase):
             self.assertIn(f'instances-{i}', service['profiles'])
 
 
+class LocalAgentComposeTests(unittest.TestCase):
+    """claude-local-1 runs Claude Code on our vLLM through the broker, on a network
+    with no route out; it reaches only the broker and phei (phase 1)."""
+
+    def compose(self):
+        try:
+            import yaml
+        except ImportError:
+            self.skipTest('PyYAML not installed')
+        return yaml.safe_load((ROOT / 'compose.yaml').read_text())
+
+    def local(self):
+        return self.compose()['services']['claude-local-1']
+
+    def test_local_net_is_internal(self):
+        self.assertIs(self.compose()['networks']['local-net']['internal'], True)
+
+    def test_local_agent_only_on_local_net(self):
+        services = self.compose()['services']
+        self.assertEqual(services['claude-local-1']['networks'], ['local-net'])
+        for name in ('session-broker', 'phei'):
+            self.assertEqual(sorted(services[name]['networks']), ['local-net', 'mcp-net'], name)
+        on_local = sorted(n for n, s in services.items() if 'local-net' in (s.get('networks') or []))
+        self.assertEqual(on_local, ['claude-local-1', 'phei', 'session-broker'])
+
+    def test_local_agent_environment(self):
+        env = self.local()['environment']
+        want = {
+            'ANTHROPIC_BASE_URL': 'http://session-broker:8790/llm',
+            'ANTHROPIC_AUTH_TOKEN': '${LLM_TOKEN_LOCAL_1:-}',
+            'CLAUDE_CODE_MAX_OUTPUT_TOKENS': '4096',
+            'CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC': '1',
+            'STACK_LOCAL_MODEL': '1',
+            'PHEI_URL': 'http://phei:7777',
+            'PHEI_AGENT': 'claude-local-1',
+            'PHEI_TOKEN': '${PHEI_TOKEN_LOCAL_1:-}',
+        }
+        for key in ('ANTHROPIC_MODEL', 'ANTHROPIC_DEFAULT_HAIKU_MODEL', 'ANTHROPIC_DEFAULT_SONNET_MODEL',
+                    'ANTHROPIC_DEFAULT_OPUS_MODEL', 'CLAUDE_CODE_SUBAGENT_MODEL'):
+            want[key] = 'local'
+        for key, value in want.items():
+            self.assertEqual(str(env.get(key)), value, key)
+        for key in ('VLLM_API_KEY', 'GITLAB_PERSONAL_ACCESS_TOKEN', 'GITLAB_TOKEN', 'SONARQUBE_TOKEN',
+                    'SENTRY_AUTH_TOKEN', 'GITHUB_PERSONAL_ACCESS_TOKEN'):
+            self.assertNotIn(key, env)
+        self.assertIn('MCP_GATEWAY_KEY', env)  # the broker's hooks and relay
+
+    def test_only_the_broker_holds_the_vllm_key(self):
+        holders = [n for n, s in self.compose()['services'].items()
+                   if 'VLLM_API_KEY' in (s.get('environment') or {})]
+        self.assertEqual(holders, ['session-broker'])
+
+    def test_local_agent_mounts(self):
+        mounts = self.local()['volumes']
+        targets = [m['target'] if isinstance(m, dict) else m.split(':')[1] for m in mounts]
+        skills = [m for m in mounts if isinstance(m, dict) and m.get('target') == '/opt/claude-shared-skills']
+        self.assertEqual(len(skills), 1)
+        self.assertTrue(skills[0]['read_only'])
+        self.assertTrue(any(t.endswith('/src/local') for t in targets), targets)
+        for bad in ('.ssh', '.kube', 'env.sh', 'src/gitlab.autonubil.net', 'src/github.com', '/etc/claude-stack'):
+            self.assertFalse([t for t in targets if t.endswith(bad)], bad)
+
+    def test_local_agent_depends_only_on_broker_and_phei(self):
+        self.assertEqual(sorted(self.local()['depends_on']), ['phei', 'session-broker'])
+
+    def test_local_agent_runs_with_every_instances_profile(self):
+        self.assertEqual(sorted(self.local()['profiles']), [f'instances-{i}' for i in range(1, 6)])
+
+    def test_broker_state_volume(self):
+        self.assertIn('broker_state:/var/lib/broker', self.compose()['services']['session-broker']['volumes'])
+
+    def test_entrypoint_skips_browser_plugin_for_local_agents(self):
+        text = (ROOT / 'agents/agent-entrypoint.sh').read_text()
+        guard = text.index('STACK_LOCAL_MODEL')
+        self.assertLess(guard, text.index('claude plugin marketplace add'))
+
+    def test_local_agents_config_adds_token_once(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            env = Path(tmp) / '.env'
+            repos = Path(tmp) / 'local-repos'
+            env.write_text(f'USER_NAME=dev\nLOCAL_REPOS_DIR={repos}\n')
+            for _ in range(2):
+                subprocess.run(['python3', str(ROOT / 'scripts/local-agents-config.py'), str(env)], check=True, capture_output=True)
+            text = env.read_text()
+            self.assertEqual(len(re.findall(r'(?m)^LLM_TOKEN_LOCAL_1=llm_\S{20,}$', text)), 1)
+            self.assertEqual(env.stat().st_mode & 0o777, 0o600)
+            self.assertTrue(repos.is_dir())
+
+    def test_phei_config_has_a_token_for_the_local_agent(self):
+        import hashlib
+        with tempfile.TemporaryDirectory() as tmp:
+            env, out = Path(tmp) / '.env', Path(tmp) / 'phei/phei.yaml'
+            env.write_text('USER_NAME=dev\n')
+            subprocess.run(['python3', str(ROOT / 'scripts/phei-config.py'), str(env), str(out)], check=True, capture_output=True)
+            token = re.search(r'(?m)^PHEI_TOKEN_LOCAL_1=(\S+)$', env.read_text()).group(1)
+            self.assertIn(hashlib.sha256(token.encode()).hexdigest(), out.read_text().split('admin_sha256')[0])
+
+
 class ToolchainPathTests(unittest.TestCase):
     """Login shells source /etc/profile, which hard-resets PATH and throws away
     the image's ENV PATH. tmux panes run $SHELL -l, so the Go toolchain must be
@@ -236,7 +334,7 @@ class PheiTests(unittest.TestCase):
         self.assertEqual(phei['image'], 'local/phei:latest')
         self.assertIn('PHEI_SRC', phei['build']['context'])
         self.assertNotIn('ports', phei)
-        self.assertEqual(phei['networks'], ['mcp-net'])
+        self.assertEqual(phei['networks'], ['mcp-net', 'local-net'])  # local-net: the local agents
         self.assertIn('phei_state:/var/lib/phei', phei['volumes'])
         config = [m for m in phei['volumes'] if isinstance(m, dict) and m.get('target') == '/etc/phei/phei.yaml']
         self.assertEqual(len(config), 1)
@@ -291,7 +389,7 @@ class PheiTests(unittest.TestCase):
             (user,) = config['users']
             self.assertEqual(user['id'], 'dev')
             want = sorted(hashlib.sha256(values[k].encode()).hexdigest()
-                          for k in [f'PHEI_TOKEN_{i}' for i in range(1, 6)])
+                          for k in [f'PHEI_TOKEN_{i}' for i in range(1, 6)] + ['PHEI_TOKEN_LOCAL_1'])
             self.assertEqual(sorted(user['token_sha256']), want)
             self.assertNotIn('phei_kept', out.read_text())
             # Running again changes nothing.
@@ -342,7 +440,7 @@ class PheiChannelsTests(unittest.TestCase):
         (user,) = config['users']
         self.assertEqual(user['addresses'], {'matrix': '@dev:example.org'})
         self.assertEqual(user['routes'], [{'driver': 'inbox'}, {'driver': 'matrix', 'events': ['ask']}])
-        self.assertEqual(len(user['token_sha256']), 5)
+        self.assertEqual(len(user['token_sha256']), 6)  # claude-1..5 and claude-local-1
         self.assertEqual(texts[0], texts[1])
 
     def test_channels_without_routes_keep_the_inbox_route(self):
@@ -401,7 +499,7 @@ class PheiChannelsTests(unittest.TestCase):
             sha = lambda k: hashlib.sha256(values[k].encode()).hexdigest()
             # Only the broker (the web UI acting for the user) may change teams.
             self.assertEqual(user['admin_sha256'], [sha('PHEI_BROKER_TOKEN')])
-            self.assertEqual(sorted(user['token_sha256']), sorted(sha(f'PHEI_TOKEN_{i}') for i in range(1, 6)))
+            self.assertEqual(sorted(user['token_sha256']), sorted(sha(k) for k in [f'PHEI_TOKEN_{i}' for i in range(1, 6)] + ['PHEI_TOKEN_LOCAL_1']))
 
     def test_phei_spawns_through_the_broker_with_its_own_token(self):
         try:
@@ -467,6 +565,20 @@ class PheiAgentTests(unittest.TestCase):
     def test_stack_mcp_list_links_phei_mcp_to_the_hook_session(self):
         servers = {s['name']: s for s in json.loads((ROOT / 'config/mcp-servers.json').read_text())['servers']}
         self.assertEqual(servers['phei']['config']['headersHelper'], 'phei mcp-headers')
+
+    def test_bootstrap_local_registers_only_phei(self):
+        import shutil
+        if not shutil.which('node'):
+            self.skipTest('node not installed')
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / '.claude.json').write_text(json.dumps({'mcpServers': {
+                'playwright': {'type': 'http', 'url': 'http://playwright-mcp:8931/mcp'}, 'mine': {'type': 'stdio', 'command': 'x'}}}))
+            env = dict(os.environ, HOME=tmp, STACK_AGENT_NAME='claude-local-1', STACK_LOCAL_MODEL='1')
+            subprocess.run(['node', str(ROOT / 'agents/bootstrap.mjs')], env=env, check=True, capture_output=True)
+            settings = json.loads((Path(tmp) / '.claude.json').read_text())
+        # Managed entries other than phei go (they cannot be reached anyway); the user's own stay.
+        self.assertEqual(sorted(settings['mcpServers']), ['mine', 'phei'])
+        self.assertIs(settings['hasCompletedOnboarding'], True)
 
     def test_bootstrap_replaces_the_old_stack_entry_but_keeps_edited_ones(self):
         old = {'type': 'http', 'url': 'http://session-broker:8790/mcp',

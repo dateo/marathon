@@ -19,7 +19,7 @@ import secrets
 import sys
 from pathlib import Path
 
-TOKENS = ['PHEI_BROKER_TOKEN'] + [f'PHEI_TOKEN_{i}' for i in range(1, 6)]
+TOKENS = ['PHEI_BROKER_TOKEN'] + [f'PHEI_TOKEN_{i}' for i in range(1, 6)] + ['PHEI_TOKEN_LOCAL_1']
 # phei's token for the broker's /hook/spawn (team leaders starting sessions);
 # only phei and the broker get it, never an agent.
 SPAWN_TOKEN = 'PHEI_SPAWN_TOKEN'
@@ -92,7 +92,7 @@ spawner:
 
 users:
   - id: "{user}"
-    # One token per agent (PHEI_TOKEN_1..5): they may read teams.
+    # One token per agent (PHEI_TOKEN_1..5, PHEI_TOKEN_LOCAL_1): they may read teams.
     token_sha256:
 {hashes}    # The session-broker's token: the web UI acting for the user, the only
     # one that may make and change teams.
