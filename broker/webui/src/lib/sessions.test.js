@@ -26,6 +26,17 @@ describe("flattenSessions", () => {
     expect(by["claude-1/a1"].waiting).toBe("idle");
     expect(by["claude-1/a2"].pane).toBe("");
   });
+  it("a finished turn with background shells still running works, it does not wait", () => {
+    const [s] = flattenSessions({ agents: [{ agent: "claude-1", sessions: [
+      { sessionId: "c1", status: "idle", shells: 1, waiting: "idle" }] }] });
+    expect(s.waiting).toBe("");
+    expect(s.status).toBe("busy");
+  });
+  it("a real question waits even while background shells run", () => {
+    const [s] = flattenSessions({ agents: [{ agent: "claude-1", sessions: [
+      { sessionId: "c1", status: "idle", shells: 1, waiting: "permission" }] }] });
+    expect(s.waiting).toBe("permission");
+  });
   it("copes with no activity", () => {
     expect(flattenSessions(null)).toEqual([]);
   });

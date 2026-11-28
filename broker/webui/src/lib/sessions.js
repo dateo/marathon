@@ -6,16 +6,22 @@ const MRU_MAX = 30;
 
 // flattenSessions turns /api/activity into [{agent, sessionId, pane, title,
 // status, waiting, since, key}], agents by name, sessions by start time.
+// A turn that ended while background shells still run is not finished: the
+// session works on, its "finished" inbox item is no reason to wait.
 export function flattenSessions(activity) {
   const agents = [...(activity?.agents || [])].sort((a, b) => a.agent.localeCompare(b.agent));
   return agents.flatMap((a) => (a.sessions || [])
     .filter((s) => s.sessionId)
     .sort((x, y) => (x.since || 0) - (y.since || 0))
-    .map((s) => ({
-      agent: a.agent, sessionId: s.sessionId, pane: s.pane || "",
-      title: s.title || s.prompt || "untitled", status: s.status || "", waiting: s.waiting || "",
-      since: s.since || 0, key: `${a.agent}/${s.sessionId}`,
-    })));
+    .map((s) => {
+      const background = s.shells > 0;
+      return {
+        agent: a.agent, sessionId: s.sessionId, pane: s.pane || "",
+        title: s.title || s.prompt || "untitled", status: background ? "busy" : s.status || "",
+        waiting: background && s.waiting === "idle" ? "" : s.waiting || "",
+        since: s.since || 0, key: `${a.agent}/${s.sessionId}`,
+      };
+    }));
 }
 
 export function readMru() {
