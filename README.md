@@ -134,7 +134,8 @@ CI runs the same tests and checks the commit messages of every pull request. The
 running stack, and how to try it against a test broker.
 
 phei, which the agents use to report work and ask questions, lives in its own repository:
-[github.com/dateo/phei](https://github.com/dateo/phei).
+[github.com/dateo/phei](https://github.com/dateo/phei). It is optional: set `PHEI_SRC` in `.env`
+to build it; without it, marathon builds and runs with a placeholder.
 
 ## License
 

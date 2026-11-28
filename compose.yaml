@@ -388,8 +388,13 @@ services:
   # docs/developer/phei-adoption.md). Only reachable inside the stack; the
   # session-broker will show its inbox. scripts/phei-config.py writes the config.
   phei:
+    # PHEI_SRC: https://github.com/dateo/phei.git or a local checkout. Empty (or
+    # unreachable, see scripts/common.sh): a placeholder, so the stack builds
+    # and runs without phei.
     build:
-      context: ${PHEI_SRC:-https://github.com/dateo/phei.git}
+      context: ${PHEI_SRC:-./agents/phei-stub}
+      args:
+        DOCKER_REGISTRY: ${DOCKER_REGISTRY:-docker.io}
     image: local/phei:latest
     restart: unless-stopped
     volumes:

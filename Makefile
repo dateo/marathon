@@ -3,7 +3,7 @@ SHELL := /bin/bash
 setup:
 	./scripts/setup.sh
 build:
-	source scripts/common.sh && export_claude_version && docker compose build
+	source scripts/common.sh && export_claude_version && check_phei_src && docker compose build
 up:
 	./scripts/up.sh
 ps:

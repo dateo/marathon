@@ -42,3 +42,22 @@ export_claude_version() {
     fi
   fi
 }
+
+# phei is optional. When PHEI_SRC names a source that cannot be reached (a
+# private or missing repository, a folder that does not exist), warn and build
+# the placeholder instead of failing the whole build.
+check_phei_src() {
+  local src
+  src="${PHEI_SRC-$(grep -E '^PHEI_SRC=' .env 2>/dev/null | tail -n 1 | cut -d= -f2- | tr -d "\"' " || true)}"
+  src="${src//\$\{HOME\}/$HOME}"
+  [[ -z "$src" || "$src" == ./agents/phei-stub ]] && return 0
+  if [[ "$src" =~ ^(https?|ssh|git)://|^git@ ]]; then
+    if GIT_TERMINAL_PROMPT=0 timeout 20 git ls-remote "${src%%#*}" HEAD >/dev/null 2>&1; then
+      return 0
+    fi
+  elif [[ -d "$src" ]]; then
+    return 0
+  fi
+  echo "warning: phei source $src cannot be reached; building without phei (a placeholder takes its place)." >&2
+  export PHEI_SRC=./agents/phei-stub
+}

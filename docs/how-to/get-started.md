@@ -66,6 +66,7 @@ flowchart LR
    | `SENTRY_BASE_URL`, `SENTRY_AUTH_TOKEN`, `SENTRY_ORG_SLUG` | Sentry MCP backend. |
    | `SONARQUBE_URL`, `SONARQUBE_TOKEN`, `SONARQUBE_TOOLSETS` | SonarQube MCP backend. |
    | `GITHUB_PERSONAL_ACCESS_TOKEN`, `GITHUB_TOOLSETS`, `GITHUB_HOST` | GitHub MCP backend (container `github-mcp`); empty token keeps it off. |
+   | `PHEI_SRC` | Optional: phei's repository (`https://github.com/dateo/phei.git`) or a local checkout. Empty or unreachable: the stack builds and runs without phei, with a warning. |
    | `REPOS_TARGET` | Where the repositories appear inside the agents (default `/home/USER_NAME/src/repos`). |
    | `CLAUDE_CODE_VERSION` | Claude Code version in the agent image (`latest` or a version). |
    | `BROKER_BIND`, `BROKER_PORT`, `BROKER_ALLOW` | Where the web UI listens and who may use it. |

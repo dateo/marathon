@@ -38,4 +38,7 @@ if (( ${#extra[@]} )); then
   docker compose --profile instances-5 rm --stop --force "${extra[@]}"
 fi
 export_claude_version
+check_phei_src
+# phei's config (also written by setup.sh); the compose file needs it to exist.
+[[ -f phei/phei.yaml ]] || python3 scripts/phei-config.py
 exec docker compose up -d --build --remove-orphans

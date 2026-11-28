@@ -1,0 +1,9 @@
+#!/bin/sh
+# Placeholder for phei, built when PHEI_SRC is not set or cannot be reached.
+# The agents' hooks call `phei hook`: answering nothing means "no decision",
+# so Claude Code asks in the terminal and the stack inbox as usual.
+case "${1:-}" in
+	hook) cat >/dev/null 2>&1 || true; exit 0 ;;
+esac
+echo "phei is not part of this build. Set PHEI_SRC in .env (https://github.com/dateo/phei.git or a local checkout) and rebuild." >&2
+exit 1
