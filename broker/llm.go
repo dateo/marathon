@@ -35,10 +35,12 @@ type llmGateway struct {
 	proxy     *httputil.ReverseProxy
 	client    *http.Client
 
-	mu      sync.Mutex
-	models  []llmModel
-	fetched time.Time
-	chosen  string // the model chosen in the web UI ("" = none yet), kept in statePath
+	mu       sync.Mutex
+	models   []llmModel
+	fetched  time.Time
+	failed   error // the last listing's error, kept for llmFailTTL
+	failedAt time.Time
+	chosen   string // the model chosen in the web UI ("" = none yet), kept in statePath
 }
 
 type llmModel struct {
@@ -48,7 +50,12 @@ type llmModel struct {
 
 var llmTokenRe = regexp.MustCompile(`^LLM_TOKEN_LOCAL_(\d+)=(.+)$`)
 
-const llmModelsTTL = time.Minute
+const (
+	llmModelsTTL = time.Minute
+	// A vLLM that is down is asked again only after this: every request and
+	// activity poll would wait for it otherwise.
+	llmFailTTL = 15 * time.Second
+)
 
 // newLLMGateway reads the agents' tokens from environ (LLM_TOKEN_LOCAL_<n> is
 // claude-local-<n>'s). Without a vLLM URL or key it answers 503.
@@ -127,7 +134,23 @@ func (g *llmGateway) Models(ctx context.Context) ([]llmModel, error) {
 		defer g.mu.Unlock()
 		return g.models, nil
 	}
+	if g.failed != nil && time.Since(g.failedAt) < llmFailTTL {
+		defer g.mu.Unlock()
+		return nil, g.failed
+	}
 	g.mu.Unlock()
+	models, err := g.listModels(ctx)
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if err != nil {
+		g.failed, g.failedAt = err, time.Now()
+		return nil, err
+	}
+	g.models, g.fetched, g.failed = models, time.Now(), nil
+	return models, nil
+}
+
+func (g *llmGateway) listModels(ctx context.Context) ([]llmModel, error) {
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, g.url.String()+"/v1/models", nil)
 	req.Header.Set("Authorization", "Bearer "+g.key)
 	resp, err := g.client.Do(req)
@@ -151,9 +174,6 @@ func (g *llmGateway) Models(ctx context.Context) ([]llmModel, error) {
 	for _, d := range out.Data {
 		models = append(models, llmModel{ID: d.ID, MaxLen: d.MaxLen})
 	}
-	g.mu.Lock()
-	g.models, g.fetched = models, time.Now()
-	g.mu.Unlock()
 	return models, nil
 }
 

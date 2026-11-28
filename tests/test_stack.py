@@ -212,6 +212,14 @@ class LocalAgentComposeTests(unittest.TestCase):
         guard = text.index('STACK_LOCAL_MODEL')
         self.assertLess(guard, text.index('claude plugin marketplace add'))
 
+    def test_setup_and_up_prepare_the_local_agent(self):
+        # Without LOCAL_REPOS_DIR the bind mount fails and `compose up` fails for every profile.
+        for script in ('scripts/setup.sh', 'scripts/up.sh'):
+            text = (ROOT / script).read_text()
+            self.assertIn('scripts/local-agents-config.py', text, script)
+        up = (ROOT / 'scripts/up.sh').read_text()
+        self.assertLess(up.index('local-agents-config.py'), up.index('docker compose up'))
+
     def test_local_agents_config_adds_token_once(self):
         with tempfile.TemporaryDirectory() as tmp:
             env = Path(tmp) / '.env'

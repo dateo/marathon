@@ -37,5 +37,7 @@ for ((i=count+1; i<=5; i++)); do extra+=("claude-$i"); done
 if (( ${#extra[@]} )); then
   docker compose --profile instances-5 rm --stop --force "${extra[@]}"
 fi
+# The local agent's gateway token and workspace (its bind mount needs the folder).
+python3 scripts/local-agents-config.py
 export_claude_version
 exec docker compose up -d --build --remove-orphans

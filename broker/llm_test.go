@@ -346,3 +346,46 @@ func TestActivityMarksLocalAgents(t *testing.T) {
 		t.Fatalf("claude-local-1: %v", got["claude-local-1"])
 	}
 }
+
+// A dead or hanging vLLM must not hold up the web UI: activity skips the model
+// lookup when no local agent reports, and a failed listing is remembered briefly.
+func TestActivitySkipsModelLookupWithoutLocalAgents(t *testing.T) {
+	hang := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-r.Context().Done():
+		case <-time.After(5 * time.Second):
+		}
+	}))
+	t.Cleanup(hang.Close)
+	h := newHarness(t)
+	h.b.llm = newLLMGateway(hang.URL, "vllm-key", filepath.Join(t.TempDir(), "llm.json"), []string{"LLM_TOKEN_LOCAL_1=tok-1"})
+	h.post(context.Background(), h.hook.URL, "/relay/activity", "hook", map[string]any{"agent": "claude-1", "sessions": []any{}}, nil)
+	start := time.Now()
+	uiCall(t, h, http.MethodGet, "/api/activity", nil)
+	if d := time.Since(start); d > time.Second {
+		t.Fatalf("activity without local agents waited %v on vLLM", d)
+	}
+}
+
+func TestLLMFailedListingIsCachedBriefly(t *testing.T) {
+	var mu sync.Mutex
+	hits := 0
+	down := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		hits++
+		mu.Unlock()
+		w.WriteHeader(http.StatusBadGateway)
+	}))
+	t.Cleanup(down.Close)
+	g := newLLMGateway(down.URL, "vllm-key", "", nil)
+	for range 3 {
+		if _, err := g.Models(context.Background()); err == nil {
+			t.Fatal("a failing vLLM listed models")
+		}
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if hits != 1 {
+		t.Fatalf("vLLM asked %d times within the failure cache, want 1", hits)
+	}
+}

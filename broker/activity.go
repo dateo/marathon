@@ -107,8 +107,13 @@ func (b *Broker) handleActivity(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	// The local agents' model, looked up once and briefly: a dead vLLM must not hold up activity.
-	localModel := ""
-	if b.llm.configured() {
+	localModel, anyLocal := "", false
+	b.activity.mu.Lock()
+	for name := range b.activity.agents {
+		anyLocal = anyLocal || b.llm.IsLocal(name)
+	}
+	b.activity.mu.Unlock()
+	if anyLocal && b.llm.configured() {
 		ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
 		localModel, _, _ = b.llm.Current(ctx)
 		cancel()
