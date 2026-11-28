@@ -9,6 +9,7 @@ import { LoginPage } from "@/pages/Login";
 import { UsagePage } from "@/pages/Usage";
 import { ContainersPage } from "@/pages/Containers";
 import { MCPPage } from "@/pages/MCP";
+import { ChannelsPage } from "@/pages/Channels";
 import { SessionsPage } from "@/pages/Sessions";
 import { ChatPage } from "@/pages/Chat";
 import { termLink } from "@/lib/format";
@@ -26,7 +27,7 @@ import { api, signIn, sleep, SignedOut } from "@/lib/api";
 function parseRoute(hash) {
   const [path, query = ""] = hash.replace(/^#/, "").split("?");
   const parts = path.split("/").filter(Boolean);
-  const page = ["inbox", "usage", "containers", "mcp", "sessions", "chat", "terminal"].includes(parts[0]) ? parts[0] : "agents";
+  const page = ["inbox", "usage", "containers", "mcp", "channels", "sessions", "chat", "terminal"].includes(parts[0]) ? parts[0] : "agents";
   const q = new URLSearchParams(query);
   let panel = null;
   if (parts[1] === "r" && parts[2]) panel = { type: "item", id: parts[2] };
@@ -130,7 +131,7 @@ export default function App() {
 
   useEffect(() => {
     const n = inbox.items.length;
-    document.title = `${n ? `(${n}) ` : ""}${{ inbox: "Inbox", usage: "Usage", containers: "Containers", mcp: "MCP servers", sessions: "Sessions", chat: "Conversation", terminal: "Terminal" }[route.page] || "Agents"} · claude stack`;
+    document.title = `${n ? `(${n}) ` : ""}${{ inbox: "Inbox", usage: "Usage", containers: "Containers", mcp: "MCP servers", channels: "Channels", sessions: "Sessions", chat: "Conversation", terminal: "Terminal" }[route.page] || "Agents"} · claude stack`;
   }, [inbox.items.length, route.page]);
 
   // Keyboard: ↑ ↓ (or j k) walk the inbox, n starts a session.
@@ -179,7 +180,7 @@ export default function App() {
       {auth.state !== "out" && (
       <header className="sticky top-0 z-30 flex h-[52px] items-center gap-1 bg-nav px-3 text-nav-fg sm:gap-2 sm:px-4">
         <span className="mr-3 whitespace-nowrap text-section text-nav-active max-sm:hidden" translate="no">claude stack</span>
-        {auth.state === "in" && <nav className="flex min-w-0 shrink items-center overflow-x-auto [scrollbar-width:none]" aria-label="Pages">{nav("agents", "Agents")}{nav("sessions", "Sessions")}{nav("inbox", "Inbox", waiting)}{nav("usage", "Usage")}{nav("containers", "Containers")}{nav("mcp", "MCP")}</nav>}
+        {auth.state === "in" && <nav className="flex min-w-0 shrink items-center overflow-x-auto [scrollbar-width:none]" aria-label="Pages">{nav("agents", "Agents")}{nav("sessions", "Sessions")}{nav("inbox", "Inbox", waiting)}{nav("usage", "Usage")}{nav("containers", "Containers")}{nav("mcp", "MCP")}{nav("channels", "Channels")}</nav>}
         <span className="flex-1" />
         {auth.state === "in" && (
           <>
@@ -211,6 +212,7 @@ export default function App() {
           {route.page === "chat" && <ChatPage agent={route.chat.agent} session={route.chat.id} activity={activity} inbox={inbox.items} onSignedOut={signedOut} />}
           {route.page === "sessions" && <SessionsPage activity={activity} query={route.query} open={route.panel?.type === "session" ? route.panel : null} onSignedOut={signedOut} />}
           {route.page === "mcp" && <MCPPage onSignedOut={signedOut} />}
+          {route.page === "channels" && <ChannelsPage onSignedOut={signedOut} />}
           {route.page === "containers" && <ContainersPage activity={activity} jobId={route.panel?.type === "job" ? route.panel.id : ""} onSignedOut={signedOut} />}
           {route.panel?.type === "item" && inbox.loaded && (
             <ItemPanel item={inbox.items.find((it) => it.id === route.panel.id)} onClose={closePanel} onDone={afterAnswer}

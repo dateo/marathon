@@ -189,3 +189,36 @@ func (b *Broker) answerPhei(e *entry, value any, via string) error {
 	log.Printf("%s: phei question answered via %s", e.Agent, via)
 	return nil
 }
+
+// handlePheiChannels is the Channels page: the channels phei runs (with what
+// each can do) and the user's question mode.
+func (b *Broker) handlePheiChannels(w http.ResponseWriter, r *http.Request) {
+	if !b.phei.on() {
+		fail(w, http.StatusServiceUnavailable, "phei is not configured for the broker (PHEI_URL, PHEI_TOKEN)")
+		return
+	}
+	var channels []map[string]any
+	var me struct {
+		QuestionMode string `json:"question_mode"`
+	}
+	if err := b.phei.do(r.Context(), http.MethodGet, "/api/drivers", nil, nil, &channels); err != nil {
+		fail(w, http.StatusBadGateway, pheiErr(err))
+		return
+	}
+	if err := b.phei.do(r.Context(), http.MethodGet, "/api/me", nil, nil, &me); err != nil {
+		fail(w, http.StatusBadGateway, pheiErr(err))
+		return
+	}
+	if channels == nil {
+		channels = []map[string]any{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"channels": channels, "questionMode": me.QuestionMode})
+}
+
+// pheiErr names phei in an error that does not already.
+func pheiErr(err error) string {
+	if msg := err.Error(); strings.HasPrefix(msg, "phei:") {
+		return msg
+	}
+	return "phei: " + err.Error()
+}

@@ -481,6 +481,7 @@ func (b *Broker) uiMux() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/inbox", b.authUI(b.handleInbox))
 	mux.HandleFunc("POST /api/action", b.authUI(b.handleAction))
+	mux.HandleFunc("GET /api/phei/channels", b.authUI(b.handlePheiChannels))
 	mux.HandleFunc("GET /api/session", b.authUI(b.handleSession))
 	mux.HandleFunc("GET /api/new-session", b.authUI(b.handleNewSessionSurface))
 	mux.HandleFunc("GET /api/activity", b.authUI(b.handleActivity))

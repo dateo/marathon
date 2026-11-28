@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -46,6 +47,15 @@ func newFakePhei(t *testing.T) *fakePhei {
 		f.answers = append(f.answers, body)
 		f.mu.Unlock()
 		writeJSON(w, http.StatusOK, map[string]any{"id": r.PathValue("id"), "status": "answered"})
+	}))
+	mux.HandleFunc("GET /api/drivers", auth(func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, []map[string]any{
+			{"name": "inbox", "capabilities": map[string]any{"buttons": true}},
+			{"name": "matrix", "capabilities": map[string]any{"threads": true}},
+		})
+	}))
+	mux.HandleFunc("GET /api/me", auth(func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, map[string]any{"id": "dev", "question_mode": "mirror"})
 	}))
 	f.srv = httptest.NewServer(mux)
 	t.Cleanup(f.srv.Close)
@@ -143,5 +153,41 @@ func TestPheiOff(t *testing.T) {
 	}
 	if !strings.Contains(newPheiSource("", "x").String(), "off") {
 		t.Fatal("an empty URL should turn phei off")
+	}
+}
+
+// TestPheiChannels: the Channels page reads the channels phei runs and the
+// question mode through the broker; phei off and phei away say so.
+func TestPheiChannels(t *testing.T) {
+	h := newHarness(t)
+	get := func() (int, map[string]any) {
+		req, _ := http.NewRequest(http.MethodGet, h.ui.URL+"/api/phei/channels", nil)
+		req.Header.Set("Authorization", "Bearer ui")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		var out map[string]any
+		_ = json.NewDecoder(resp.Body).Decode(&out)
+		return resp.StatusCode, out
+	}
+	if code, out := get(); code != http.StatusServiceUnavailable || !strings.Contains(fmt.Sprint(out["error"]), "PHEI_URL") {
+		t.Fatalf("phei off: %d %v", code, out)
+	}
+	f := newFakePhei(t)
+	h.b.phei = newPheiSource(f.srv.URL, "phei-tok")
+	code, out := get()
+	chans, _ := out["channels"].([]any)
+	var names []string
+	for _, c := range chans {
+		names = append(names, c.(map[string]any)["name"].(string))
+	}
+	if code != http.StatusOK || strings.Join(names, ",") != "inbox,matrix" || out["questionMode"] != "mirror" {
+		t.Fatalf("channels: %d %v", code, out)
+	}
+	f.srv.Close()
+	if code, out := get(); code != http.StatusBadGateway || !strings.HasPrefix(fmt.Sprint(out["error"]), "phei:") {
+		t.Fatalf("phei away: %d %v", code, out)
 	}
 }
