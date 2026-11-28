@@ -10,5 +10,7 @@ __pycache__/
 megalinter-reports/
 workspaces/
 node_modules/
+**/node_modules/
+broker/web/
 *.zip
 bin/

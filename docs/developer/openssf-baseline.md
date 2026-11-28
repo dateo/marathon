@@ -1,0 +1,86 @@
+---
+type: Reference
+title: "OpenSSF Baseline Level 1"
+description: "How marathon meets each control of the OpenSSF Open Source Project Security Baseline at Level 1, with the evidence and the GitHub settings it depends on."
+tags: [security, openssf, baseline, governance, ci]
+aliases: [osps baseline, security baseline]
+status: stable
+timestamp: "2026-11-28T15:00:00Z"
+generated: {by: claude-code/opus-5-5, at: "2026-11-28T15:00:00Z"}
+sources:
+  - .github/workflows/ci.yml
+  - .github/rulesets/main.json
+  - scripts/hooks/pre-commit
+  - scripts/github-settings.sh
+  - SECURITY.md
+  - CONTRIBUTING.md
+---
+
+# OpenSSF Baseline Level 1
+
+marathon follows Level 1 of the [OpenSSF Open Source Project Security Baseline](https://baseline.openssf.org/)
+(OSPS Baseline), version [2026.08.28](https://baseline.openssf.org/versions/2026-08-28.html). Level 1
+is the minimum for any open source project: who may change what, how CI treats untrusted input,
+no secrets or build output in Git, documentation, licence and a security contact.
+
+Most controls are met by files in the repository. Some depend on GitHub settings: those are
+written down as code (`.github/rulesets/main.json`) and applied by `scripts/github-settings.sh`
+(see "Which settings does GitHub need?" below).
+
+# How is each control met?
+
+| Control | What it asks | How marathon meets it |
+|---|---|---|
+| OSPS-AC-01.01 | Multi-factor authentication for sensitive actions in the repository | The dateo organisation must require two-factor authentication for its members (organisation setting, checked by `scripts/github-settings.sh`). |
+| OSPS-AC-02.01 | New collaborators get the lowest privileges by default | The organisation's default repository permission must be "read" or "none" (checked by the script); maintainers grant more by hand. |
+| OSPS-AC-03.01 | No direct commits to the primary branch | Ruleset `main`: changes only through pull requests, CI check `test` must pass. |
+| OSPS-AC-03.02 | Deleting the primary branch needs explicit intent | Ruleset `main` blocks deletion and force pushes. |
+| OSPS-BR-01.01 | CI sanitises untrusted metadata | `ci.yml` passes the base branch name only through an environment variable, checks it against a safe pattern, and never interpolates PR titles, branch names or commit messages into scripts. |
+| OSPS-BR-01.03 | Untrusted code never reaches privileged credentials | Pull requests run on `pull_request` (never `pull_request_target`) with a read-only token, `persist-credentials: false` and no secrets. |
+| OSPS-BR-03.01 | Project URLs only over encrypted channels | The repository, issues, docs and every link in them use HTTPS (or SSH for Git). Plain `http://` appears only for loopback and the stack's internal network. |
+| OSPS-BR-03.02 | Distribution channels authenticated | marathon is distributed as source from GitHub over HTTPS or SSH; images are built locally from that source. No other download channel exists. |
+| OSPS-BR-07.01 | No unencrypted secrets in Git | `.env` and per-install files are ignored; the pre-commit hook (`make hooks`) refuses environment files and lines that look like keys or tokens; CI scans the whole history with gitleaks (pinned, checksum verified); GitHub secret scanning with push protection. |
+| OSPS-DO-01.01 | User guides for the basic functionality | [How-to guides](../how-to/): setup, stackctl, the web UI on the phone, the inbox, MCP servers, agents and accounts, updates, the host worker, troubleshooting; destructive steps carry warnings (for example `docker compose down -v`). |
+| OSPS-DO-02.01 | A guide for reporting defects | [CONTRIBUTING.md](../../CONTRIBUTING.md) "Reporting a bug" and the bug report form in `.github/ISSUE_TEMPLATE/`. |
+| OSPS-GV-02.01 | Public discussion of changes and usage problems | [GitHub issues](https://github.com/dateo/marathon/issues), named in CONTRIBUTING.md. |
+| OSPS-GV-03.01 | The contribution process is documented | [CONTRIBUTING.md](../../CONTRIBUTING.md) "Making a change". |
+| OSPS-LE-02.01 | Source licence meets the OSI or FSF definition | AGPL-3.0-only, approved by both. |
+| OSPS-LE-02.02 | Released assets under such a licence | Releases are tags of this repository: the same source under the same licence. |
+| OSPS-LE-03.01 | Licence in the repository's LICENSE file | [LICENSE](../../LICENSE) at the repository root. |
+| OSPS-LE-03.02 | Licence included with released assets | Every tag and source archive contains LICENSE at its root. |
+| OSPS-QA-01.01 | Repository publicly readable at a static URL | https://github.com/dateo/marathon. |
+| OSPS-QA-01.02 | Public record of all changes, who made them and when | The Git history; the ruleset forbids force pushes, so `main` is never rewritten. |
+| OSPS-QA-02.01 | List of direct dependencies | `broker/go.mod`, `tui/go.mod`, `broker/webui/package.json` (with `package-lock.json`); the images pin their tools in the Dockerfiles; the relay and scripts use the Python standard library only. |
+| OSPS-QA-04.01 | List of the project's codebases | README "Codebases": this repository and [phei](https://github.com/dateo/phei), optional. |
+| OSPS-QA-05.01 | No generated executable artifacts in Git | The web UI build (`broker/web/`) is ignored and built by `make web` and by the broker image; CI fails if it is committed. |
+| OSPS-QA-05.02 | No unreviewable binary artifacts in Git | No compiled binaries or libraries; CI rejects executables. The only binary files are images (`docs/images/`, the logo) and the IBM Plex fonts (SIL OFL 1.1), which the control does not cover. |
+| OSPS-VM-02.01 | Security contacts in the documentation | [SECURITY.md](../../SECURITY.md): private reports through GitHub's "Report a vulnerability". |
+
+# Which settings does GitHub need?
+
+Run `GITHUB_TOKEN=… scripts/github-settings.sh` with a token that may administer the repository,
+right after the repository is made public (rulesets on private repositories, private vulnerability
+reporting and secret scanning need a paid plan otherwise). It:
+
+1. creates or updates the ruleset `main` from `.github/rulesets/main.json` (pull requests only,
+   CI check `test` required, no deletion, no force push);
+2. turns on private vulnerability reporting, which SECURITY.md points to;
+3. turns on secret scanning with push protection;
+4. prints the organisation's two-factor requirement and default repository permission, which an
+   organisation owner sets under the organisation's settings (Authentication security; Member
+   privileges).
+
+The ruleset requires no approving review, so a single maintainer can merge after CI passes; raise
+`required_approving_review_count` when the project has more maintainers.
+
+# What keeps it true?
+
+- CI runs on every pull request: the secret scan, the check for build output and executables, and
+  the commit message check fail the build.
+- New dependencies are pinned and listed in the files above ([conventions](conventions.md)).
+- When the Baseline publishes a new version, compare this table with its Level 1 list and update
+  the version link at the top.
+
+# Citations
+
+- OpenSSF Open Source Project Security Baseline, version 2026.08.28: https://baseline.openssf.org/versions/2026-08-28.html

@@ -1,0 +1,46 @@
+name: Bug report
+description: Something in marathon does not work as described.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. Security problems go privately to Security › Report a vulnerability, not here (see SECURITY.md).
+        Remove tokens, host names and anything private from what you paste.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How to reproduce it
+      placeholder: "1. …\n2. …"
+  - type: input
+    id: commit
+    attributes:
+      label: marathon commit
+      description: Output of `git rev-parse --short HEAD`.
+    validations:
+      required: true
+  - type: input
+    id: claude
+    attributes:
+      label: Claude Code version
+      description: Output of `docker compose exec claude-1 claude --version`.
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where
+      options: [Web UI, stackctl, An agent (tmux, hooks, relay), MCP servers, Setup or build, Other]
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: For example `make logs` or `docker compose logs session-broker`.
+      render: text

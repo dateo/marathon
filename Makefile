@@ -1,5 +1,5 @@
 SHELL := /bin/bash
-.PHONY: setup build up down ps check agents skills agent-1 agent-2 agent-3 agent-4 agent-5 logs tui tui-build web test serve-install hooks
+.PHONY: setup build up down ps check agents skills agent-1 agent-2 agent-3 agent-4 agent-5 logs tui tui-build web test serve-install hooks web-if-missing
 setup:
 	./scripts/setup.sh
 build:
@@ -33,8 +33,11 @@ serve-install: tui-build
 	@echo "Installed. Start it with: systemctl --user enable --now stackctl-serve"
 web:
 	cd broker/webui && npm ci --no-audit --no-fund && npm run build
+# The broker embeds broker/web/ (build output, not in Git): build it once if missing.
+web-if-missing:
+	@[ -f broker/web/index.html ] || $(MAKE) web
 # Tests: broker (incl. A2UI v1.0 schema checks), stackctl, web renderer.
-test:
+test: web-if-missing
 	cd broker && go test ./...
 	cd tui && go test ./...
 	cd broker/webui && npm test

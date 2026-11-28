@@ -5,8 +5,8 @@ description: "How to build, test and change the stack's own code (session-broker
 tags: [developer, build, test, workflow]
 aliases: [entwickler, contributing, development]
 status: stable
-timestamp: "2026-11-27T18:00:00Z"
-generated: {by: claude-code/opus-5-5, at: "2026-11-27T18:00:00Z"}
+timestamp: "2026-11-28T15:00:00Z"
+generated: {by: claude-code/opus-5-5, at: "2026-11-28T15:00:00Z"}
 sources:
   - Makefile
   - broker/Dockerfile
@@ -36,13 +36,15 @@ automated tests.
 
 | Part | Build | Output |
 |---|---|---|
-| Web UI | `make web` (`npm ci` and `npm run build` in `broker/webui`) | `broker/web/` (committed build output the broker embeds) |
+| Web UI | `make web` (`npm ci` and `npm run build` in `broker/webui`) | `broker/web/` (build output the broker embeds; not in Git) |
 | Broker | `cd broker && go build ./...`; image: `docker compose build session-broker` | `local/session-broker` |
 | stackctl | `make tui-build` | `bin/stackctl` |
 | Agent image | `make build` or `docker compose build claude-1` | `local/claude-tmux` |
 
-The broker image copies `broker/web/` at build time, so a web UI change needs `make web` (or
-`npm run build`) **and** a broker image rebuild.
+The broker image builds the web UI itself in a Node stage, so a web UI change needs only a broker
+image rebuild. `make web` builds it locally for `go build`, `go test` and the test broker; `make test`
+runs it when `broker/web/` is missing. `broker/web/` is build output and stays out of Git (CI fails
+if it is committed).
 
 # How do I run the tests?
 

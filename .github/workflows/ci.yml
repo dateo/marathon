@@ -5,6 +5,8 @@ on:
     branches: [main]
   pull_request:
 
+# Read-only token. Pull requests run with the pull_request event (never
+# pull_request_target), so code from a fork never sees secrets or a write token.
 permissions:
   contents: read
 
@@ -15,14 +17,48 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          persist-credentials: false
 
+      # Untrusted input (the base branch name) reaches the shell only as an
+      # environment variable and is checked before use (OpenSSF OSPS-BR-01.01).
       - name: Commit messages carry no tooling attribution
         if: github.event_name == 'pull_request'
+        env:
+          BASE_REF: ${{ github.base_ref }}
         run: |
-          for c in $(git rev-list "origin/${{ github.base_ref }}..HEAD"); do
-            git log -1 --format=%B "$c" > /tmp/msg
-            sh scripts/hooks/commit-msg /tmp/msg || { echo "in commit $c"; exit 1; }
+          case "$BASE_REF" in
+            ''|-*|*[!A-Za-z0-9._/-]*) echo "unexpected base branch name"; exit 1 ;;
+          esac
+          for c in $(git rev-list "origin/${BASE_REF}..HEAD"); do
+            git log -1 --format=%B "$c" > "$RUNNER_TEMP/msg"
+            sh scripts/hooks/commit-msg "$RUNNER_TEMP/msg" || { echo "in commit $c"; exit 1; }
           done
+
+      # No secrets in Git (OSPS-BR-07.01): gitleaks over the whole history,
+      # a pinned release verified against its published checksum.
+      - name: Secret scan
+        env:
+          GITLEAKS_VERSION: 8.21.2
+          GITLEAKS_SHA256: 5bc41815076e6ed6ef8fbecc9d9b75bcae31f39029ceb55da08086315316e3ba
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSLO "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          echo "${GITLEAKS_SHA256}  gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" | sha256sum -c -
+          tar xzf "gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" gitleaks
+          cd "$GITHUB_WORKSPACE"
+          "$RUNNER_TEMP/gitleaks" git --no-banner --redact --exit-code 1 .
+
+      # No generated executables or compiled binaries in Git (OSPS-QA-05.01/.02).
+      - name: No build output in Git
+        run: |
+          if git ls-files -- broker/web | grep -q .; then echo "broker/web/ is build output; do not commit it"; exit 1; fi
+          bad=0
+          while IFS= read -r f; do
+            case "$(head -c 4 "$f" | od -An -tx1 | tr -d ' \n')" in
+              7f454c46|4d5a*|cffaedfe|cefaedfe|cafebabe) echo "binary executable in Git: $f"; bad=1 ;;
+            esac
+          done < <(git ls-files)
+          exit $bad
 
       - uses: actions/setup-go@v5
         with:
@@ -31,6 +67,14 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+
+      # The broker embeds broker/web/, so the web UI is built first.
+      - name: Web UI
+        working-directory: broker/webui
+        run: |
+          npm ci --no-audit --no-fund --legacy-peer-deps
+          npm test
+          npm run build
 
       - name: session-broker
         working-directory: broker
@@ -45,12 +89,6 @@ jobs:
           go build ./...
           go vet ./...
           go test -count=1 ./...
-
-      - name: Web UI
-        working-directory: broker/webui
-        run: |
-          npm ci --no-audit --no-fund --legacy-peer-deps
-          npm test
 
       - name: Compose, scripts and relay
         run: |
