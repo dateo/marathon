@@ -1,0 +1,191 @@
+package main
+
+// phei (github.com/dateo/phei) runs beside the broker in the
+// compose stack. Its open questions (an agent's ask_user, permission prompts
+// and Claude's own questions through phei's hooks) show in the inbox as ask
+// items of the agent that asked, and an answer there goes to phei. phei keeps
+// them: what it settles elsewhere (its channels, the terminal) leaves the
+// inbox with the next sync. See docs/developer/phei-adoption.md.
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"log"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+)
+
+const pheiPrefix = "phei-" // inbox ids of phei's questions: phei-<phei's id>
+
+type pheiSource struct {
+	url, token string
+	client     *http.Client
+}
+
+// newPheiSource reaches phei at url with the broker's token; an empty url or
+// token turns phei off.
+func newPheiSource(url, token string) *pheiSource {
+	return &pheiSource{url: strings.TrimSuffix(url, "/"), token: token, client: &http.Client{Timeout: 10 * time.Second}}
+}
+
+func (p *pheiSource) on() bool { return p != nil && p.url != "" && p.token != "" }
+
+func (p *pheiSource) String() string {
+	if !p.on() {
+		return "phei off"
+	}
+	return "phei at " + p.url
+}
+
+func (p *pheiSource) do(ctx context.Context, method, path string, body any, hdr map[string]string, out any) error {
+	var rd io.Reader
+	if body != nil {
+		raw, _ := json.Marshal(body)
+		rd = bytes.NewReader(raw)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, p.url+path, rd)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Authorization", "Bearer "+p.token)
+	req.Header.Set("Content-Type", "application/json")
+	for k, v := range hdr {
+		req.Header.Set(k, v)
+	}
+	resp, err := p.client.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+	if resp.StatusCode >= 300 {
+		var e struct {
+			Error string `json:"error"`
+		}
+		_ = json.Unmarshal(raw, &e)
+		if e.Error == "" {
+			e.Error = strings.TrimSpace(string(raw))
+		}
+		return fmt.Errorf("phei: %s", e.Error)
+	}
+	if out != nil {
+		return json.Unmarshal(raw, out)
+	}
+	return nil
+}
+
+// pheiQuestion is the part of phei's question the inbox shows.
+type pheiQuestion struct {
+	ID      string          `json:"id"`
+	Session string          `json:"sessionId"` // cc-<Claude's session id> from phei's hooks
+	Agent   string          `json:"agent"`
+	Prompt  string          `json:"prompt"`
+	Kind    string          `json:"kind"`
+	Options []AskOption     `json:"options"`
+	Schema  json.RawMessage `json:"schema"`
+	Default json.RawMessage `json:"default"`
+	Urgency string          `json:"urgency"`
+	Created time.Time       `json:"created"`
+	Expires time.Time       `json:"expires"`
+	Status  string          `json:"status"`
+}
+
+func (q pheiQuestion) item() Item {
+	exp := q.Expires
+	it := Item{ID: pheiPrefix + q.ID, Kind: "ask", Source: "phei", Agent: q.Agent, Created: q.Created,
+		Summary: firstLine(q.Prompt), Message: q.Prompt, AskKind: q.Kind, Options: q.Options,
+		Urgency: q.Urgency, Default: q.Default, Status: "pending"}
+	if sid, ok := strings.CutPrefix(q.Session, "cc-"); ok {
+		it.SessionID = sid // links the question to its conversation
+	}
+	if !exp.IsZero() {
+		it.Deadline = &exp
+	}
+	if len(q.Schema) > 0 {
+		var schema any
+		if json.Unmarshal(q.Schema, &schema) == nil {
+			it.Fields, _ = schemaFields(schema)
+		}
+	}
+	return it
+}
+
+// syncPhei makes the inbox's phei items match phei's open questions.
+func (b *Broker) syncPhei(ctx context.Context) error {
+	if !b.phei.on() {
+		return nil
+	}
+	var inbox struct {
+		Questions []pheiQuestion `json:"questions"`
+	}
+	if err := b.phei.do(ctx, http.MethodGet, "/api/inbox", nil, nil, &inbox); err != nil {
+		return err
+	}
+	open := map[string]pheiQuestion{}
+	for _, q := range inbox.Questions {
+		if q.Status == "pending" {
+			open[pheiPrefix+q.ID] = q
+		}
+	}
+	items, _, _ := b.store.Snapshot()
+	for _, it := range items {
+		if it.Source != "phei" {
+			continue
+		}
+		if _, ok := open[it.ID]; ok {
+			delete(open, it.ID) // already shown
+		} else {
+			b.store.Remove(it.ID)
+		}
+	}
+	for _, q := range open {
+		b.store.Add(&entry{Item: q.item()})
+	}
+	return nil
+}
+
+// runPhei syncs every second; phei being away only logs, once per change.
+func (b *Broker) runPhei() {
+	if !b.phei.on() {
+		return
+	}
+	log.Printf("inbox: questions from %s", b.phei)
+	last := ""
+	for {
+		err := b.syncPhei(context.Background())
+		if msg := fmt.Sprint(err); err != nil && msg != last {
+			log.Printf("inbox: %v", err)
+			last = msg
+		} else if err == nil && last != "" {
+			log.Printf("inbox: phei reachable again")
+			last = ""
+		}
+		time.Sleep(time.Second)
+	}
+}
+
+// answerPhei sends an inbox answer to phei's question, typed as the
+// question's kind and fields want it.
+func (b *Broker) answerPhei(e *entry, value any, via string) error {
+	q := &question{Kind: e.AskKind, Options: e.Options, Fields: e.Fields}
+	raw, err := q.coerce(value)
+	if err == nil {
+		err = q.validate(raw)
+	}
+	if err != nil {
+		return err
+	}
+	id := url.PathEscape(strings.TrimPrefix(e.ID, pheiPrefix))
+	if err := b.phei.do(context.Background(), http.MethodPost, "/api/questions/"+id+"/answer",
+		map[string]json.RawMessage{"value": raw}, map[string]string{"X-Phei-Client": via}, nil); err != nil {
+		return err
+	}
+	b.store.Remove(e.ID)
+	log.Printf("%s: phei question answered via %s", e.Agent, via)
+	return nil
+}

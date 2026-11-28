@@ -253,6 +253,11 @@ class PheiTests(unittest.TestCase):
             self.assertEqual(env['PHEI_AGENT'], f'claude-{i}')
             self.assertEqual(env['PHEI_TOKEN'], f'${{PHEI_TOKEN_{i}:-}}')
 
+    def test_broker_reads_phei_with_its_own_token(self):
+        env = self.compose()['services']['session-broker']['environment']
+        self.assertEqual(env['PHEI_URL'], 'http://phei:7777')
+        self.assertEqual(env['PHEI_TOKEN'], '${PHEI_BROKER_TOKEN:-}')
+
     def test_agent_image_carries_the_phei_binary(self):
         compose = self.compose()
         contexts = compose['x-agent']['build']['additional_contexts']

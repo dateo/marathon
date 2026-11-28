@@ -78,6 +78,8 @@ func main() {
 		log.Printf("web inbox: this machine and %s only", os.Getenv("BROKER_ALLOW"))
 	}
 	go b.store.Janitor()
+	b.phei = newPheiSource(os.Getenv("PHEI_URL"), os.Getenv("PHEI_TOKEN"))
+	go b.runPhei()
 	go func() { log.Fatal(listen(cfg.HookAddr, b.hookMux())) }()
 	log.Fatal(listen(cfg.UIAddr, b.uiMux()))
 }
@@ -98,6 +100,7 @@ type Broker struct {
 	access   accessList
 	term     termStore
 	restore  restoreState // finished turns put back after restarts (restore.go)
+	phei     *pheiSource  // phei's questions in the inbox (phei.go)
 }
 
 func bearer(r *http.Request, token string) bool {
@@ -632,7 +635,11 @@ func (b *Broker) handleAction(w http.ResponseWriter, r *http.Request) {
 		if bearer(r, b.cfg.UIToken) {
 			via = "stackctl"
 		}
-		if err := b.answerQuestion(e.ID, a.Context["value"], via); err != nil {
+		answer := b.answerQuestion
+		if e.Source == "phei" {
+			answer = func(_ string, value any, via string) error { return b.answerPhei(e, value, via) }
+		}
+		if err := answer(e.ID, a.Context["value"], via); err != nil {
 			fail(w, http.StatusBadRequest, capitalizeFirst(err.Error())+".")
 			return
 		}

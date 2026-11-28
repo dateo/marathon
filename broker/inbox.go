@@ -15,8 +15,10 @@ import (
 // Item is one thing a Claude session is waiting for. Its ID doubles as the
 // A2UI surfaceId of the surface that renders it.
 type Item struct {
-	ID        string    `json:"id"`
-	Kind      string    `json:"kind"` // permission | question | idle | ask | interrupted
+	ID   string `json:"id"`
+	Kind string `json:"kind"` // permission | question | idle | ask | interrupted
+	// Source "phei": a question phei holds (phei.go); answers go to phei.
+	Source    string    `json:"source,omitempty"`
 	Agent     string    `json:"agent"`
 	SessionID string    `json:"sessionId"`
 	Cwd       string    `json:"cwd"`

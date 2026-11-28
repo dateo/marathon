@@ -67,7 +67,9 @@ export function ItemPanel({ item, onClose, onDone, onReplied, onSignedOut }) {
             item.kind === "ask"
               ? ["Open until", item.deadline ? `${absFmt.format(new Date(item.deadline))} (${untilLong(item.deadline)})` : ""]
               : item.deadline ? ["Terminal asks", `in ${until(item.deadline)} if nobody answers here`] : ["", ""],
-            item.kind === "ask" ? ["Asked through", "the stack MCP server (ask_user)"] : ["", ""]]} />
+            item.kind === "ask" ? ["Asked through", item.source === "phei"
+              ? "phei (also answerable in its channels and at the terminal)"
+              : "the stack MCP server (ask_user)"] : ["", ""]]} />
           <hr className="m-0 border-0 border-t border-line" />
           {body}
         </SidePanel>
@@ -94,7 +96,7 @@ export function NewSessionPanel({ agent, onClose, onSignedOut }) {
   const onAct = async (b) => {
     setBusy(b.id); setError("");
     try {
-      const res = await send("new-session", b);
+      const res = await sendAction("new-session", b);
       toast(`Started a session on ${res?.agent || "the agent"}. It appears on the Agents page.`);
       onClose();
     } catch (e) {
