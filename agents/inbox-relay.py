@@ -49,6 +49,58 @@ def stat(pid):
     return int(rest[1]), rest[19]  # ppid, starttime
 
 
+def interactive_claude(argv):
+    """True for an interactive Claude Code session's command line: not -p
+    runs, subcommands (mcp, auth, ...) or Claude Code's background processes
+    (bg-pty-host, bg-spare: pre-started helpers that register like sessions)."""
+    if not argv or os.path.basename(argv[0]) not in ("claude", "claude.exe"):
+        return False
+    rest = argv[1:]
+    if any(a in ("-p", "--print", "--version", "-v") or a.startswith("--bg-") for a in rest):
+        return False
+    return not (rest and (rest[0].startswith("bg-") or rest[0] in ("plugin", "mcp", "auth", "config", "update", "doctor", "daemon")))
+
+
+def under_claude_helper(pid, info):
+    """True if pid runs below a Claude Code helper (its daemon, a bg-* process):
+    a background session in the daemon's own terminal, not one in tmux, even
+    though its ancestry reaches a tmux pane. info(pid) -> (ppid, argv)."""
+    seen = set()
+    ppid, _ = info(pid)
+    while ppid > 1 and ppid not in seen:
+        seen.add(ppid)
+        nxt, argv = info(ppid)
+        if argv and os.path.basename(argv[0]) in ("claude", "claude.exe") and not interactive_claude(argv):
+            return True
+        ppid = nxt
+    return False
+
+
+def proc_argv(pid):
+    """(ppid, argv) of a process, (0, []) when it is gone."""
+    try:
+        with open("/proc/%d/cmdline" % pid, "rb") as f:
+            argv = [a.decode(errors="replace") for a in f.read().split(b"\0") if a]
+        return proc_info(pid)[0], argv
+    except (OSError, ValueError, IndexError):
+        return 0, []
+
+
+def parse_panes(out):
+    """tmux list-panes -a output (pane_pid pane_id session:window) as pid ->
+    (pane, window). A pane shows once per session of its group; the web
+    terminal's view-* sessions are views of code, so code's name wins."""
+    panes = {}
+    for line in out.splitlines():
+        parts = line.split()
+        if len(parts) != 3 or not parts[0].isdigit() or parts[2].startswith("view-"):
+            continue
+        pid = int(parts[0])
+        if pid not in panes or parts[2].startswith("code:"):
+            panes[pid] = (parts[1], parts[2])
+    return panes
+
+
 def alive_claudes():
     """'pid:starttime' of every running interactive Claude process."""
     out = []
@@ -56,10 +108,9 @@ def alive_claudes():
         if not d.isdigit():
             continue
         try:
-            exe = os.path.basename(os.readlink("/proc/%s/exe" % d))
             with open("/proc/%s/cmdline" % d, "rb") as f:
-                argv0 = os.path.basename(f.read().split(b"\0")[0].decode(errors="replace"))
-            if exe in ("claude", "claude.exe") or argv0 == "claude":
+                argv = [a.decode(errors="replace") for a in f.read().split(b"\0") if a]
+            if interactive_claude(argv):
                 out.append("%s:%s" % (d, stat(int(d))[1]))
         except (OSError, ValueError, IndexError):
             continue
@@ -400,13 +451,8 @@ def collect_activity():
             registry[int(d["pid"])] = d
         except (OSError, ValueError, KeyError, TypeError):
             continue
-    panes = {}
     r = tmux("list-panes", "-a", "-F", "#{pane_pid} #{pane_id} #{session_name}:#{window_index}")
-    if r.returncode == 0:
-        for line in r.stdout.splitlines():
-            parts = line.split()
-            if len(parts) == 3 and parts[0].isdigit():
-                panes[int(parts[0])] = (parts[1], parts[2])
+    panes = parse_panes(r.stdout) if r.returncode == 0 else {}
     # Background Bash commands (run_in_background) are Claude's child shells started
     # from its shell snapshot; an idle session with some left continues on its own.
     shells = {}
@@ -429,13 +475,9 @@ def collect_activity():
             continue
         pid = int(d)
         try:
-            exe = os.path.basename(os.readlink("/proc/%d/exe" % pid))
             with open("/proc/%d/cmdline" % pid, "rb") as f:
                 argv = [a.decode(errors="replace") for a in f.read().split(b"\0") if a]
-            if not argv or not (exe in ("claude", "claude.exe") or os.path.basename(argv[0]) == "claude"):
-                continue
-            if any(a in ("-p", "--print", "--version", "-v") for a in argv[1:]) or \
-                    (len(argv) > 1 and argv[1] in ("plugin", "mcp", "auth", "config", "update", "doctor")):
+            if not interactive_claude(argv) or under_claude_helper(pid, proc_argv):
                 continue
             cwd = os.readlink("/proc/%d/cwd" % pid)
             _, start = proc_info(pid)

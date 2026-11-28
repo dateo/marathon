@@ -562,3 +562,40 @@ class RelayRestartTests(unittest.TestCase):
     def test_dismiss_removes(self):
         r = self.relay()
         self.assertEqual(r.restart_dismiss({'live': {}, 'stopped': {'a': {}, 'b': {}}}, 'a'), {'live': {}, 'stopped': {'b': {}}})
+
+
+class RelayProcessTests(unittest.TestCase):
+    """The relay counts interactive Claude sessions only, in their real window."""
+
+    def relay(self):
+        spec = importlib.util.spec_from_file_location('inbox_relay_proc', ROOT / 'agents/inbox-relay.py')
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod
+
+    def test_background_and_print_processes_are_no_sessions(self):
+        r = self.relay()
+        self.assertTrue(r.interactive_claude(['claude']))
+        self.assertTrue(r.interactive_claude(['/usr/local/bin/claude', '--resume', 'ed05b45e']))
+        for argv in (['claude', 'bg-pty-host', '--bg-pty-host', '/tmp/x.sock', '200', '50'],
+                     ['claude', 'bg-spare', '--bg-spare', '/tmp/x.claim.sock'],
+                     ['claude', '-p', 'hi'], ['claude', 'mcp', 'list'], ['claude', 'auth', 'login'], ['node'], []):
+            self.assertFalse(r.interactive_claude(argv), argv)
+
+    def test_a_pane_keeps_its_code_window_not_a_view(self):
+        r = self.relay()
+        out = '130 %0 code:0\n130 %0 view-7a4332530efb7591:0\n140 %3 view-32adfa5c1c6edd70:1\n140 %3 code:1\n'
+        self.assertEqual(r.parse_panes(out), {130: ('%0', 'code:0'), 140: ('%3', 'code:1')})
+
+    def test_the_daemon_and_what_it_starts_are_no_sessions(self):
+        r = self.relay()
+        self.assertFalse(r.interactive_claude(['/x/claude.exe', 'daemon', 'run', '--origin', 'transient']))
+        tree = {601: (583, ['claude.exe', '--session-id', 's', '--fork-session', '--resume', '/p']),
+                583: (566, ['claude', 'bg-pty-host', '--bg-pty-host', '/tmp/x.sock']),
+                566: (132, ['claude.exe', 'daemon', 'run']),
+                132: (130, ['claude']), 130: (1, ['bash']),
+                700: (130, ['claude', '--resume', 's2', '--fork-session'])}  # a fork the user started in tmux
+        info = lambda pid: tree.get(pid, (0, []))
+        self.assertTrue(r.under_claude_helper(601, info))
+        self.assertFalse(r.under_claude_helper(132, info))
+        self.assertFalse(r.under_claude_helper(700, info))
