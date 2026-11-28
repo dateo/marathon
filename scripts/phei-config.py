@@ -24,21 +24,31 @@ CHANNEL_KEYS = ('drivers', 'addresses', 'routes')
 
 def channels_blocks(path):
     """The top-level blocks of phei/channels.yaml (the user's channels, in phei's
-    own format): key -> its lines below the key. Copied as text, no YAML parser."""
+    own format): key -> its lines below the key. Copied as text, no YAML parser,
+    so each section must start with a bare "drivers:", "addresses:" or "routes:"
+    line, once. Anything else at the left margin stops the script before it
+    writes, rather than dropping or misplacing the user's channels."""
     blocks, key = {}, None
     if not path.exists():
         return blocks
-    for line in path.read_text().splitlines():
-        top = re.match(r'^([A-Za-z_]+):\s*(#.*)?$', line)
-        if top:
-            key = top.group(1)
-            if key not in CHANNEL_KEYS:
-                print(f'{path}: ignoring "{key}:" (only {", ".join(CHANNEL_KEYS)})', file=sys.stderr)
-                key = None
-            else:
-                blocks[key] = []
-        elif key and line.strip():
+    for n, line in enumerate(path.read_text(encoding='utf-8-sig').splitlines(), 1):
+        if not line.strip() or line.lstrip().startswith('#'):
+            if key and line.strip():
+                blocks[key].append(line)
+            continue
+        if line[0] in ' \t':
+            if key is None:
+                sys.exit(f'{path}:{n}: indented line before any section')
             blocks[key].append(line)
+            continue
+        top = re.match(r'^([a-z]+):\s*(#.*)?$', line)
+        if not top or top.group(1) not in CHANNEL_KEYS:
+            sys.exit(f'{path}:{n}: "{line.strip()}" cannot be merged: each section is a line of its own, '
+                     f'one of {", ".join(k + ":" for k in CHANNEL_KEYS)}, with its entries indented below')
+        key = top.group(1)
+        if key in blocks:
+            sys.exit(f'{path}:{n}: "{key}:" appears twice; put all entries in one {key}: section')
+        blocks[key] = []
     return blocks
 
 

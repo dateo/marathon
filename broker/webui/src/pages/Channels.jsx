@@ -57,7 +57,7 @@ export function ChannelsPage({ onSignedOut }) {
 
   const channels = data?.channels || [];
   const running = new Set(channels.map((c) => c.name));
-  const missing = DRIVERS.filter((d) => !running.has(d.name));
+  const missing = DRIVERS.filter((d) => !(d.channels || [d.name]).some((c) => running.has(c)));
 
   return (
     <main id="main" className="mx-auto flex w-full max-w-[1200px] flex-col gap-4 p-3 sm:p-6">

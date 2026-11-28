@@ -10,7 +10,7 @@ vi.mock("@/lib/api", () => ({
 }));
 
 const { ChannelsPage } = await import("@/pages/Channels");
-const { isExternal } = await import("@/lib/channels");
+const { isExternal, APPLY, DRIVERS } = await import("@/lib/channels");
 
 afterEach(cleanup);
 
@@ -56,5 +56,29 @@ describe("isExternal", () => {
     for (const n of ["microsoft", "slack", "signal", "whatsapp"]) expect(isExternal(n)).toBe(true);
     for (const n of ["inbox", "log", "mail", "matrix", "rocketchat"]) expect(isExternal(n)).toBe(false);
     expect(isExternal("futurechat")).toBeNull();
+  });
+});
+
+describe("Teams and Outlook", () => {
+  it("run as the channels teams and outlook: external, and no longer offered", async () => {
+    reply = () => ({ channels: [{ name: "inbox", capabilities: {} }, { name: "teams", capabilities: {} }], questionMode: "mirror" });
+    render(<ChannelsPage onSignedOut={() => {}} />);
+    const row = (await screen.findByText("teams", { selector: "[data-channel]" })).closest("[data-row]");
+    expect(within(row).getByText("external cloud")).toBeTruthy();
+    expect(screen.getAllByTestId("howto").map((c) => c.dataset.driver)).not.toContain("microsoft");
+  });
+
+  it("routes to teams or outlook, never to microsoft", () => {
+    const ms = DRIVERS.find((d) => d.name === "microsoft");
+    expect(ms.snippet).toMatch(/- driver: teams/);
+    expect(ms.snippet).not.toMatch(/- driver: microsoft/);
+    expect(isExternal("teams")).toBe(true);
+    expect(isExternal("outlook")).toBe(true);
+  });
+});
+
+describe("APPLY", () => {
+  it("recreates phei, which reads its config only at start", () => {
+    expect(APPLY).toContain("docker compose up -d --force-recreate phei");
   });
 });

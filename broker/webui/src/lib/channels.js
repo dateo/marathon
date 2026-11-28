@@ -4,7 +4,9 @@
 
 const DOCS = "https://gitlab.autonubil.net/czeumer/phei/-/blob/main/docs";
 
-export const APPLY = "./scripts/phei-config.py && docker compose up -d phei";
+// phei reads its config only at start, and compose does not notice a changed
+// config file: recreate it.
+export const APPLY = "./scripts/phei-config.py && docker compose up -d --force-recreate phei";
 
 export const DRIVERS = [
   {
@@ -60,7 +62,8 @@ routes:
       { env: "PHEI_MAIL_PASSWORD", what: "the mailbox password" }],
   },
   {
-    name: "microsoft", label: "Teams and Outlook", external: true,
+    // One plugin, two channels: routes and running channels say teams / outlook.
+    name: "microsoft", label: "Teams and Outlook", external: true, channels: ["teams", "outlook"],
     snippet: `drivers:
   microsoft:
     tenant_id: <directory (tenant) id>
@@ -74,7 +77,7 @@ addresses:
   outlook: you@example.com
 routes:
   - driver: inbox
-  - driver: microsoft
+  - driver: teams                          # or outlook
     events: [ask]
     after: 15m`,
     secrets: [{ env: "PHEI_MS_SECRET", what: "the app registration's client secret" }],
@@ -134,6 +137,6 @@ const BUILTIN = { inbox: false, log: false };
 // for a channel this page does not know (a newer plugin).
 export function isExternal(name) {
   if (name in BUILTIN) return BUILTIN[name];
-  const d = DRIVERS.find((x) => x.name === name);
+  const d = DRIVERS.find((x) => x.name === name || x.channels?.includes(name));
   return d ? d.external : null;
 }
