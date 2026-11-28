@@ -424,7 +424,7 @@ services:
   # session-broker will show its inbox. scripts/phei-config.py writes the config.
   phei:
     build:
-      context: ${PHEI_SRC:-${HOME}/src/gitlab.autonubil.net/czeumer/phei}
+      context: ${PHEI_SRC:-${HOME}/src/github.com/dateo/phei}
     image: local/phei:latest
     restart: unless-stopped
     # Channel secrets (the *_env names in phei/channels.yaml), phei's alone.

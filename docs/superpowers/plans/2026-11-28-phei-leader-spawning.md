@@ -4,7 +4,7 @@
 
 **Goal:** A team leader starts interactive sessions on the team's agents (`team_spawn`), asked first or freely per team with a limit; phei asks the stack's spawner to start them.
 
-**Architecture:** In phei (`~/src/gitlab.autonubil.net/czeumer/phei`, branch `feat/leader-spawning` from `6f0d4fd`): `Team.Spawn` settings; `internal/teams/spawn.go` (policy, limit, approval, spawner call, task lifecycle); `internal/config` `spawner`; MCP tool in `internal/mcpserver/teams.go`; hook changes in `internal/hooks/claudecode.go`.
+**Architecture:** In phei (`~/src/github.com/dateo/phei`, branch `feat/leader-spawning` from `6f0d4fd`): `Team.Spawn` settings; `internal/teams/spawn.go` (policy, limit, approval, spawner call, task lifecycle); `internal/config` `spawner`; MCP tool in `internal/mcpserver/teams.go`; hook changes in `internal/hooks/claudecode.go`.
 
 **Spec:** `/home/czeumer/claude-compose-stack-v3/docs/superpowers/specs/2026-11-28-leader-spawning-design.md` ("Decisions after the builder check" override).
 
