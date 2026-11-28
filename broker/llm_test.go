@@ -427,3 +427,40 @@ func (l *lockedBuffer) Write(p []byte) (int, error) {
 	return l.b.Write(p)
 }
 func (l *lockedBuffer) String() string { l.mu.Lock(); defer l.mu.Unlock(); return l.b.String() }
+
+// Claude Code puts some instructions as a "system" role into messages; vLLM
+// takes only user and assistant there. The gateway moves them to "system".
+func TestLLMMovesSystemMessages(t *testing.T) {
+	h, f := llmHarness(t, "qwen")
+	for _, tc := range []struct {
+		name   string
+		system any
+		want   any
+	}{
+		{"no system", nil, "Name the session."},
+		{"system string", "be brief", "be brief\n\nName the session."},
+		{"system blocks", []any{map[string]any{"type": "text", "text": "be brief"}},
+			[]any{map[string]any{"type": "text", "text": "be brief"}, map[string]any{"type": "text", "text": "Name the session."}}},
+	} {
+		body := map[string]any{"model": "local", "max_tokens": 10, "messages": []any{
+			map[string]any{"role": "user", "content": "hi"},
+			map[string]any{"role": "system", "content": []any{map[string]any{"type": "text", "text": "Name the session."}}},
+		}}
+		if tc.system != nil {
+			body["system"] = tc.system
+		}
+		resp := llmCall(t, context.Background(), h, "/llm/v1/messages", "tok-1", body)
+		resp.Body.Close()
+		got := f.requests()
+		sent := got[len(got)-1].Body
+		msgs := sent["messages"].([]any)
+		if len(msgs) != 1 || msgs[0].(map[string]any)["role"] != "user" {
+			t.Fatalf("%s: messages %v", tc.name, msgs)
+		}
+		a, _ := json.Marshal(sent["system"])
+		b, _ := json.Marshal(tc.want)
+		if string(a) != string(b) {
+			t.Fatalf("%s: system %s, want %s", tc.name, a, b)
+		}
+	}
+}

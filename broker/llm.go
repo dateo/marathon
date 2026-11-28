@@ -311,6 +311,7 @@ func (g *llmGateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	body["model"], _ = json.Marshal(model)
+	moveSystemMessages(body)
 	raw, _ = json.Marshal(body)
 	r.Body = io.NopCloser(bytes.NewReader(raw))
 	r.ContentLength = int64(len(raw))
@@ -318,6 +319,55 @@ func (g *llmGateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
 	g.proxy.ServeHTTP(rec, r)
 	log.Printf("llm: %s %s model=%s status=%d", agent, r.URL.Path, model, rec.status)
+}
+
+// moveSystemMessages: Claude Code puts some instructions into messages with the
+// role "system" (Anthropic's API takes them); vLLM accepts only user and
+// assistant there. Their text moves to the top-level system prompt, in order.
+func moveSystemMessages(body map[string]json.RawMessage) {
+	var msgs []map[string]json.RawMessage
+	if json.Unmarshal(body["messages"], &msgs) != nil {
+		return
+	}
+	var keep []map[string]json.RawMessage
+	var texts []string
+	for _, m := range msgs {
+		var role string
+		_ = json.Unmarshal(m["role"], &role)
+		if role != "system" {
+			keep = append(keep, m)
+			continue
+		}
+		var str string
+		if json.Unmarshal(m["content"], &str) == nil {
+			texts = append(texts, str)
+			continue
+		}
+		var blocks []struct{ Type, Text string }
+		_ = json.Unmarshal(m["content"], &blocks)
+		for _, b := range blocks {
+			if b.Type == "text" {
+				texts = append(texts, b.Text)
+			}
+		}
+	}
+	if len(keep) == len(msgs) {
+		return
+	}
+	body["messages"], _ = json.Marshal(keep)
+	var str string
+	var blocks []map[string]any
+	switch {
+	case len(body["system"]) == 0 || string(body["system"]) == "null":
+		body["system"], _ = json.Marshal(strings.Join(texts, "\n\n"))
+	case json.Unmarshal(body["system"], &str) == nil:
+		body["system"], _ = json.Marshal(strings.Join(append([]string{str}, texts...), "\n\n"))
+	case json.Unmarshal(body["system"], &blocks) == nil:
+		for _, t := range texts {
+			blocks = append(blocks, map[string]any{"type": "text", "text": t})
+		}
+		body["system"], _ = json.Marshal(blocks)
+	}
 }
 
 // statusRecorder keeps the status for the log and passes flushes on (SSE).
