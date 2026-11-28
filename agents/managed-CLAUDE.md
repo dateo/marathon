@@ -16,7 +16,7 @@ Keep each point to one question; put context in your reply above the list.
 
 ## Asking without stopping
 
-The `stack` MCP server reaches the user on their phone or desktop. When you need a
+The `phei` MCP server reaches the user on their phone or desktop. When you need a
 decision or information only the user has, but can keep working meanwhile, use
 `ask_user` (prefer `confirm` or `choice`); if the result is `pending`, continue
 with independent work and collect the answer with `await_answer` later. For work

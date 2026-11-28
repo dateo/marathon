@@ -26,11 +26,11 @@ const managed = {
     type: 'http', url: 'http://sonarqube-mcp:8080/mcp',
     headers: { Authorization: 'Bearer ${SONARQUBE_TOKEN}' },
   },
-  // The stack's own MCP server (session-broker): ask the human without blocking,
-  // report long work. X-Agent names this agent, as on the inbox hooks.
-  stack: {
-    type: 'http', url: 'http://session-broker:8790/mcp',
-    headers: { ...withBridgeAuth, 'X-Agent': process.env.STACK_AGENT_NAME || os.hostname() },
+  // phei: ask the human without blocking, report long work. Its questions show
+  // in the stack inbox (broker/phei.go). X-Phei-Agent names this agent, as its hooks do.
+  phei: {
+    type: 'http', url: 'http://phei:7777/mcp',
+    headers: { Authorization: 'Bearer ${PHEI_TOKEN}', 'X-Phei-Agent': '${PHEI_AGENT}' },
   },
   'cgc-mcp': { type: 'sse', url: process.env.CGC_MCP_URL },
   'graphify-mcp': { type: 'sse', url: process.env.GRAPHIFY_MCP_URL },
@@ -40,6 +40,13 @@ const managed = {
     args: ['--headless', '--isolated', '--chromeArg=--no-sandbox'],
   },
 };
+// phei replaced the session-broker's own MCP server (same tools): drop the old
+// entry unless the user changed it.
+const oldStack = {
+  type: 'http', url: 'http://session-broker:8790/mcp',
+  headers: { ...withBridgeAuth, 'X-Agent': process.env.STACK_AGENT_NAME || os.hostname() },
+};
+if (JSON.stringify(mcps.stack) === JSON.stringify(oldStack)) delete mcps.stack;
 for (const [name, value] of Object.entries(managed)) {
   // Do not clobber user modifications after first bootstrap.
   if (!Object.hasOwn(mcps, name)) mcps[name] = value;
@@ -66,4 +73,4 @@ const temp = `${filename}.tmp-${process.pid}`;
 fs.writeFileSync(temp, `${JSON.stringify(settings, null, 2)}\n`, { mode: 0o600 });
 fs.renameSync(temp, filename);
 fs.chmodSync(filename, 0o600);
-console.log(`[bootstrap] Registered the stack inbox, GitLab, Sentry, SonarQube, CGC, Graphify, local Chrome DevTools (${installedPlugin ? 'browser plugin' : 'browser MCP fallback'}).`);
+console.log(`[bootstrap] Registered phei, GitLab, Sentry, SonarQube, CGC, Graphify, local Chrome DevTools (${installedPlugin ? 'browser plugin' : 'browser MCP fallback'}).`);
