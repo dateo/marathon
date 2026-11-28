@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -232,5 +233,116 @@ func TestLLMClientGoneCancelsUpstream(t *testing.T) {
 	case <-cancelled:
 	case <-time.After(2 * time.Second):
 		t.Fatal("vLLM kept generating after the agent went away")
+	}
+}
+
+func TestLLMSelectPersists(t *testing.T) {
+	f := newFakeVLLM(t, "a", "b")
+	state := filepath.Join(t.TempDir(), "llm.json")
+	g := newLLMGateway(f.URL, "vllm-key", state, nil)
+	if err := g.Select(context.Background(), "b"); err != nil {
+		t.Fatal(err)
+	}
+	again := newLLMGateway(f.URL, "vllm-key", state, nil)
+	if m, stale, err := again.Current(context.Background()); m != "b" || stale || err != nil {
+		t.Fatalf("after restart: %q stale=%v err=%v", m, stale, err)
+	}
+}
+
+func TestLLMSelectRefusesUnknown(t *testing.T) {
+	f := newFakeVLLM(t, "a", "b")
+	state := filepath.Join(t.TempDir(), "llm.json")
+	g := newLLMGateway(f.URL, "vllm-key", state, nil)
+	if err := g.Select(context.Background(), "zzz"); err == nil {
+		t.Fatal("an unlisted model was accepted")
+	}
+	if _, err := os.Stat(state); !os.IsNotExist(err) {
+		t.Fatalf("state file written for a refused model: %v", err)
+	}
+}
+
+// Review Focus 5: the chosen model was rotated away on the vLLM server.
+func TestLLMSelectedModelRotatedAway(t *testing.T) {
+	h, f := llmHarness(t, "a", "b")
+	if err := h.b.llm.Select(context.Background(), "b"); err != nil {
+		t.Fatal(err)
+	}
+	f.mu.Lock()
+	f.models = []string{"a"}
+	f.mu.Unlock()
+	h.b.llm.mu.Lock()
+	h.b.llm.fetched = time.Time{} // the next request lists again
+	h.b.llm.mu.Unlock()
+	if m, stale, _ := h.b.llm.Current(context.Background()); m != "a" || !stale {
+		t.Fatalf("rotated away: %q stale=%v", m, stale)
+	}
+	resp := llmCall(t, context.Background(), h, "/llm/v1/messages", "tok-1", msgBody)
+	resp.Body.Close()
+	if got := f.requests(); resp.StatusCode != http.StatusOK || got[len(got)-1].Body["model"] != "a" {
+		t.Fatalf("request after rotation: %d %+v", resp.StatusCode, got)
+	}
+}
+
+func uiCall(t *testing.T, h *harness, method, path string, body any) (int, map[string]any) {
+	var rd io.Reader
+	if body != nil {
+		raw, _ := json.Marshal(body)
+		rd = bytes.NewReader(raw)
+	}
+	req, _ := http.NewRequest(method, h.ui.URL+path, rd)
+	req.Header.Set("Authorization", "Bearer ui")
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var out map[string]any
+	_ = json.NewDecoder(resp.Body).Decode(&out)
+	return resp.StatusCode, out
+}
+
+func TestLLMModelsAPI(t *testing.T) {
+	h, _ := llmHarness(t, "a", "b")
+	code, out := uiCall(t, h, http.MethodGet, "/api/llm/models", nil)
+	models, _ := out["models"].([]any)
+	if code != http.StatusOK || out["configured"] != true || out["model"] != "a" || len(models) != 2 ||
+		models[1].(map[string]any)["maxModelLen"] != float64(32768) {
+		t.Fatalf("models: %d %v", code, out)
+	}
+	if code, _ := uiCall(t, h, http.MethodPut, "/api/llm/model", map[string]any{"model": "b"}); code != http.StatusNoContent {
+		t.Fatalf("choose b: %d", code)
+	}
+	if _, out := uiCall(t, h, http.MethodGet, "/api/llm/models", nil); out["model"] != "b" || out["stale"] != false {
+		t.Fatalf("after choosing b: %v", out)
+	}
+	if code, _ := uiCall(t, h, http.MethodPut, "/api/llm/model", map[string]any{"model": "x"}); code != http.StatusBadRequest {
+		t.Fatalf("unlisted model: %d", code)
+	}
+	h.b.llm = nil
+	if code, out := uiCall(t, h, http.MethodGet, "/api/llm/models", nil); code != http.StatusOK || out["configured"] != false {
+		t.Fatalf("not configured: %d %v", code, out)
+	}
+	if code, _ := uiCall(t, h, http.MethodPut, "/api/llm/model", map[string]any{"model": "a"}); code != http.StatusServiceUnavailable {
+		t.Fatalf("choose without gateway: %d", code)
+	}
+}
+
+func TestActivityMarksLocalAgents(t *testing.T) {
+	h, _ := llmHarness(t, "a")
+	for _, a := range []string{"claude-1", "claude-local-1"} {
+		h.post(context.Background(), h.hook.URL, "/relay/activity", "hook", map[string]any{"agent": a, "sessions": []any{}}, nil)
+	}
+	_, out := uiCall(t, h, http.MethodGet, "/api/activity", nil)
+	got := map[string]map[string]any{}
+	for _, a := range out["agents"].([]any) {
+		m := a.(map[string]any)
+		got[m["agent"].(string)] = m
+	}
+	if got["claude-1"]["local"] != false || got["claude-1"]["model"] != nil {
+		t.Fatalf("claude-1: %v", got["claude-1"])
+	}
+	if got["claude-local-1"]["local"] != true || got["claude-local-1"]["model"] != "a" {
+		t.Fatalf("claude-local-1: %v", got["claude-local-1"])
 	}
 }

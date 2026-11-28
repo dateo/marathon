@@ -5,13 +5,17 @@ import (
 	"context"
 	"crypto/subtle"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
+	"os"
+	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -34,6 +38,7 @@ type llmGateway struct {
 	mu      sync.Mutex
 	models  []llmModel
 	fetched time.Time
+	chosen  string // the model chosen in the web UI ("" = none yet), kept in statePath
 }
 
 type llmModel struct {
@@ -52,6 +57,12 @@ func newLLMGateway(vllmURL, key, statePath string, environ []string) *llmGateway
 	for _, kv := range environ {
 		if m := llmTokenRe.FindStringSubmatch(kv); m != nil {
 			g.tokens[m[2]] = "claude-local-" + m[1]
+		}
+	}
+	if raw, err := os.ReadFile(statePath); err == nil && statePath != "" {
+		var st struct{ Model string }
+		if json.Unmarshal(raw, &st) == nil {
+			g.chosen = st.Model
 		}
 	}
 	if u, err := url.Parse(strings.TrimRight(vllmURL, "/")); err == nil && vllmURL != "" {
@@ -156,7 +167,88 @@ func (g *llmGateway) Current(ctx context.Context) (model string, stale bool, err
 	if len(models) == 0 {
 		return "", false, fmt.Errorf("vLLM serves no model")
 	}
-	return models[0].ID, false, nil
+	g.mu.Lock()
+	chosen := g.chosen
+	g.mu.Unlock()
+	for _, m := range models {
+		if m.ID == chosen {
+			return chosen, false, nil
+		}
+	}
+	return models[0].ID, chosen != "", nil
+}
+
+// Select chooses the model for the local agents; it must be one vLLM serves.
+// The choice survives broker restarts (statePath, written atomically).
+func (g *llmGateway) Select(ctx context.Context, id string) error {
+	models, err := g.Models(ctx)
+	if err != nil {
+		return err
+	}
+	if !slices.ContainsFunc(models, func(m llmModel) bool { return m.ID == id }) {
+		return fmt.Errorf("%w: vLLM does not serve %q", errNotListed, id)
+	}
+	raw, _ := json.Marshal(map[string]string{"model": id})
+	tmp := g.statePath + ".tmp"
+	if err := os.MkdirAll(filepath.Dir(g.statePath), 0o700); err != nil {
+		return err
+	}
+	if err := os.WriteFile(tmp, raw, 0o600); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp, g.statePath); err != nil {
+		return err
+	}
+	g.mu.Lock()
+	g.chosen = id
+	g.mu.Unlock()
+	log.Printf("llm: local agents use %s now", id)
+	return nil
+}
+
+var errNotListed = errors.New("not a listed model")
+
+// handleLLMModels: GET /api/llm/models, what vLLM serves and what is chosen.
+// A vLLM that cannot be reached is reported in "error", not as a failure.
+func (b *Broker) handleLLMModels(w http.ResponseWriter, r *http.Request) {
+	if !b.llm.configured() {
+		writeJSON(w, http.StatusOK, map[string]any{"configured": false, "models": []llmModel{}})
+		return
+	}
+	out := map[string]any{"configured": true, "models": []llmModel{}, "model": "", "stale": false}
+	models, err := b.llm.Models(r.Context())
+	if err == nil {
+		out["models"] = models
+		var model string
+		var stale bool
+		model, stale, err = b.llm.Current(r.Context())
+		out["model"], out["stale"] = model, stale
+	}
+	if err != nil {
+		out["error"] = err.Error()
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// handleLLMSelect: PUT /api/llm/model {model}.
+func (b *Broker) handleLLMSelect(w http.ResponseWriter, r *http.Request) {
+	if !b.llm.configured() {
+		fail(w, http.StatusServiceUnavailable, "no local model configured (VLLM_URL, VLLM_API_KEY)")
+		return
+	}
+	var in struct{ Model string }
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&in); err != nil || in.Model == "" {
+		fail(w, http.StatusBadRequest, "model is required")
+		return
+	}
+	switch err := b.llm.Select(r.Context(), in.Model); {
+	case errors.Is(err, errNotListed):
+		fail(w, http.StatusBadRequest, err.Error())
+	case err != nil:
+		fail(w, http.StatusBadGateway, err.Error())
+	default:
+		w.WriteHeader(http.StatusNoContent)
+	}
 }
 
 const llmMaxBody = 32 << 20

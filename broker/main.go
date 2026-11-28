@@ -511,6 +511,8 @@ func (b *Broker) uiMux() http.Handler {
 	mux.HandleFunc("POST /api/mcp/check", b.authUI(b.handleMCPCheck))
 	mux.HandleFunc("POST /api/mcp/remove", b.authUI(b.handleMCPRemove))
 	mux.HandleFunc("GET /api/usage", b.authUI(b.handleUsage))
+	mux.HandleFunc("GET /api/llm/models", b.authUI(b.handleLLMModels))
+	mux.HandleFunc("PUT /api/llm/model", b.authUI(b.handleLLMSelect))
 	mux.HandleFunc("GET /api/containers", b.authUI(b.handleContainers))
 	mux.HandleFunc("GET /api/containers/job", b.authUI(b.handleContainerJob))
 	mux.HandleFunc("POST /api/containers/action", b.authUI(b.handleContainerAction))

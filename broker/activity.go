@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"sort"
@@ -105,6 +106,13 @@ func (b *Broker) handleActivity(w http.ResponseWriter, r *http.Request) {
 			byProc[it.Proc] = it // a session without an ID yet (startup question)
 		}
 	}
+	// The local agents' model, looked up once and briefly: a dead vLLM must not hold up activity.
+	localModel := ""
+	if b.llm.configured() {
+		ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+		localModel, _, _ = b.llm.Current(ctx)
+		cancel()
+	}
 	b.activity.mu.Lock()
 	out := make([]map[string]any, 0, len(b.activity.agents))
 	for _, act := range b.activity.agents {
@@ -118,8 +126,12 @@ func (b *Broker) handleActivity(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		sort.SliceStable(sessions, func(i, j int) bool { return sessions[i].Since > sessions[j].Since })
-		out = append(out, map[string]any{"agent": act.Agent, "identity": act.Identity, "sessions": sessions, "features": act.Features, "restarted": act.Restarted,
-			"updated": act.Updated, "connected": time.Since(act.Updated) < time.Minute, "runs": b.RunsOf(act.Agent)})
+		row := map[string]any{"agent": act.Agent, "identity": act.Identity, "sessions": sessions, "features": act.Features, "restarted": act.Restarted,
+			"updated": act.Updated, "connected": time.Since(act.Updated) < time.Minute, "runs": b.RunsOf(act.Agent), "local": b.llm.IsLocal(act.Agent)}
+		if row["local"] == true {
+			row["model"] = localModel
+		}
+		out = append(out, row)
 	}
 	b.activity.mu.Unlock()
 	sort.Slice(out, func(i, j int) bool { return out[i]["agent"].(string) < out[j]["agent"].(string) })
