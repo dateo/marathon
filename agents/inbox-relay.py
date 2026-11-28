@@ -395,6 +395,38 @@ def stopped_tasks(text):
     return out
 
 
+# A first prompt that only sets the session up in a team ("become team leader",
+# "join team QA") makes a useless title ("Becoming team leader"), and Claude
+# Code never renames a session: the next prompt names it instead.
+TEAM_SETUP_RE = re.compile(
+    r"^(please\s+)?(become|be|stay|remain|act as)\s+(the\s+)?(team\s+)?lead(er)?\b"
+    r"|^(please\s+)?(lead|take the lead of|take the lead in)\s+(the\s+)?team\b"
+    r"|^(please\s+)?(join|leave)\s+(the\s+)?team\b", re.I)
+
+
+def team_setup_prompt(text):
+    return len(text) <= 80 and bool(TEAM_SETUP_RE.match(text.strip()))
+
+
+def session_title(t):
+    """t: {custom, ai, setup, next}. A title set by hand wins; after a team-setup
+    first prompt, the next prompt; else Claude Code's own title."""
+    if t.get("custom"):
+        return t["custom"]
+    if t.get("setup") and t.get("next"):
+        return t["next"]
+    return t.get("ai", "")
+
+
+def note_prompt(t, text):
+    """Records a person's prompt for session_title."""
+    text = " ".join(text.split())
+    if "first" not in t:
+        t["first"], t["setup"] = text, team_setup_prompt(text)
+    elif t.get("setup") and not t.get("next"):
+        t["next"] = text[:160]
+
+
 def scan_transcript(path):
     try:
         size = os.path.getsize(path)
@@ -403,7 +435,7 @@ def scan_transcript(path):
     s = _scan.get(path)
     if s is None or size < s["off"]:
         s = {"off": 0, "title": "", "prompt": "", "tool": None, "text": "", "last": "", "model": "", "context": 0,
-             "bg": {}, "stopped": []}
+             "bg": {}, "stopped": [], "titles": {}}
         _scan[path] = s
     if size == s["off"]:
         return s
@@ -417,7 +449,12 @@ def scan_transcript(path):
         if '"custom-title"' in line or '"ai-title"' in line:
             try:
                 d = json.loads(line)
-                s["title"] = d.get("customTitle") or s["title"] if d.get("type") == "custom-title" else (d.get("aiTitle") or s["title"])
+                t = s["titles"]
+                if d.get("type") == "custom-title" and d.get("customTitle"):
+                    t["custom"] = d["customTitle"]
+                elif d.get("aiTitle"):
+                    t["ai"] = d["aiTitle"]
+                s["title"] = session_title(t)
             except ValueError:
                 pass
             continue
@@ -451,6 +488,8 @@ def scan_transcript(path):
                 s["stopped"] = []  # a new prompt: whatever was interrupted is the person's call now
                 s["last"] = "user"
                 s["prompt"] = s["prompt"] or " ".join(text.split())[:160]
+                note_prompt(s["titles"], text)
+                s["title"] = session_title(s["titles"])
             continue
         if '"type":"assistant"' in line:
             try:
@@ -826,7 +865,7 @@ LIMITS_EVERY = 300
 _usage = {}      # transcript path -> {"off", "msgs": {key: row}}
 _titles = {}     # session id -> title
 _cwds = {}       # session id -> working folder
-_custom = set()  # sessions the user named (/rename): their title wins
+_title_parts = {}  # session id -> {custom, ai, first, setup, next} for session_title
 _limits = {"at": 0, "data": {}}
 
 
@@ -864,11 +903,27 @@ def scan_usage(path, cutoff):
             except ValueError:
                 continue
             sid = d.get("sessionId")
-            if sid and d.get("type") == "custom-title" and d.get("customTitle"):
-                _titles[sid] = d["customTitle"]
-                _custom.add(sid)
-            elif sid and d.get("aiTitle") and sid not in _custom:
-                _titles[sid] = d["aiTitle"]
+            if sid:
+                t = _title_parts.setdefault(sid, {})
+                if d.get("type") == "custom-title" and d.get("customTitle"):
+                    t["custom"] = d["customTitle"]
+                elif d.get("aiTitle"):
+                    t["ai"] = d["aiTitle"]
+                _titles[sid] = session_title(t)
+            continue
+        if '"type":"user"' in line and '"tool_use_id"' not in line:
+            try:
+                d = json.loads(line)
+            except ValueError:
+                continue
+            c = (d.get("message") or {}).get("content")
+            text = c if isinstance(c, str) else next((x.get("text", "") for x in c or [] if isinstance(x, dict) and x.get("type") == "text"), "")
+            sid = d.get("sessionId")
+            if sid and text and not text.startswith("<") and not d.get("isMeta") and not d.get("isSidechain"):
+                t = _title_parts.setdefault(sid, {})
+                note_prompt(t, text)
+                if session_title(t):
+                    _titles[sid] = session_title(t)
             continue
         if '"usage"' not in line:
             continue

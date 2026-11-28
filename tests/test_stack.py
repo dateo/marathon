@@ -679,6 +679,65 @@ class PheiAgentTests(unittest.TestCase):
         self.assertNotIn('`stack` MCP server', text)
 
 
+class RelayTitleTests(unittest.TestCase):
+    """A first prompt that only sets up the team ("become team leader") names
+    nothing: the session's title comes from the next prompt instead."""
+
+    def relay(self):
+        spec = importlib.util.spec_from_file_location('inbox_relay', ROOT / 'agents/inbox-relay.py')
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod
+
+    def transcript(self, tmp, prompts, ai_title='Becoming team leader', custom=''):
+        sid = 'ee45932d-9d3f-4791-a314-d9750cede49e'
+        lines = []
+        for p in prompts:
+            lines.append({'type': 'user', 'sessionId': sid, 'message': {'role': 'user', 'content': p}})
+            lines.append({'type': 'ai-title', 'aiTitle': ai_title, 'sessionId': sid})
+        if custom:
+            lines.append({'type': 'custom-title', 'customTitle': custom, 'sessionId': sid})
+        path = Path(tmp) / f'{sid}.jsonl'
+        path.write_text(''.join(json.dumps(l, separators=(',', ':')) + '\n' for l in lines))  # compact, as Claude Code writes
+        return path, sid
+
+    def test_team_setup_prompt_gives_way_to_the_next(self):
+        mod = self.relay()
+        with tempfile.TemporaryDirectory() as tmp:
+            path, sid = self.transcript(tmp, ['become team leader',
+                                              'check if https://github.com/cloudflare/security-audit-skill would be a good extension?',
+                                              'so would it make sense then to add it to our code reviews?'])
+            self.assertEqual(mod.scan_transcript(str(path))['title'],
+                             'check if https://github.com/cloudflare/security-audit-skill would be a good extension?')
+            mod.scan_usage(str(path), 0)
+            self.assertEqual(mod._titles[sid], 'check if https://github.com/cloudflare/security-audit-skill would be a good extension?')
+
+    def test_until_the_next_prompt_the_ai_title_stays(self):
+        mod = self.relay()
+        with tempfile.TemporaryDirectory() as tmp:
+            path, _ = self.transcript(tmp, ['Become the team leader'])
+            self.assertEqual(mod.scan_transcript(str(path))['title'], 'Becoming team leader')
+
+    def test_setup_prompts_are_recognised(self):
+        mod = self.relay()
+        for p in ('become team leader', 'Please become the team leader.', 'stay team lead', 'join team QA',
+                  'join the team "QA Loop"', 'leave team QA', 'lead the team', 'take the lead of team QA'):
+            self.assertTrue(mod.team_setup_prompt(p), p)
+        for p in ('become familiar with the codebase and fix the login', 'join the two tables in the report',
+                  'Fix the team page: leader badge missing', 'review the leader election code in phei'):
+            self.assertFalse(mod.team_setup_prompt(p), p)
+
+    def test_ordinary_first_prompt_and_custom_title_win(self):
+        mod = self.relay()
+        with tempfile.TemporaryDirectory() as tmp:
+            path, _ = self.transcript(tmp, ['fix the login', 'and the logout'], ai_title='Fixing login')
+            self.assertEqual(mod.scan_transcript(str(path))['title'], 'Fixing login')
+        mod = self.relay()
+        with tempfile.TemporaryDirectory() as tmp:
+            path, _ = self.transcript(tmp, ['become team leader', 'check the MRs'], custom='My leader')
+            self.assertEqual(mod.scan_transcript(str(path))['title'], 'My leader')
+
+
 class RelayTeamTests(unittest.TestCase):
     """The relay starts a team session with PHEI_TEAM in Claude's environment."""
 
