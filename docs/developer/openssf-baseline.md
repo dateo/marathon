@@ -13,6 +13,7 @@ sources:
   - scripts/hooks/pre-commit
   - scripts/github-settings.sh
   - .gitleaks.toml
+  - security-insights.yml
   - .github/about.json
   - tests/requirements.txt
   - SECURITY.md
@@ -25,6 +26,10 @@ marathon follows Level 1 of the [OpenSSF Open Source Project Security Baseline](
 (OSPS Baseline), version [2026.08.28](https://baseline.openssf.org/versions/2026-08-28.html). Level 1
 is the minimum for any open source project: who may change what, how CI treats untrusted input,
 no secrets or build output in Git, documentation, licence and a security contact.
+
+[`security-insights.yml`](../../security-insights.yml) (Security Insights 2.2) states the same
+facts in machine-readable form for Baseline tooling such as the OSPS Baseline scanner: the
+repositories, the security policy and contact, the user guides, the licence and the tools.
 
 Most controls are met by files in the repository. Some depend on GitHub settings: those are
 written down as code (`.github/rulesets/main.json`) and applied by `scripts/github-settings.sh`
@@ -54,7 +59,7 @@ written down as code (`.github/rulesets/main.json`) and applied by `scripts/gith
 | OSPS-QA-01.01 | Repository publicly readable at a static URL | https://github.com/dateo/marathon. |
 | OSPS-QA-01.02 | Public record of all changes, who made them and when | The Git history; the ruleset forbids force pushes, so `main` is never rewritten. |
 | OSPS-QA-02.01 | List of direct dependencies | `broker/go.mod`, `tui/go.mod`, `broker/webui/package.json` (with `package-lock.json`); the images pin their tools in the Dockerfiles; `tests/requirements.txt` for the Python tests; the relay and scripts use the Python standard library only. |
-| OSPS-QA-04.01 | List of the project's codebases | README "Codebases": this repository and [phei](https://github.com/dateo/phei), optional. |
+| OSPS-QA-04.01 | List of the project's codebases | README "Codebases" and `security-insights.yml`: this repository and [phei](https://github.com/dateo/phei), optional. |
 | OSPS-QA-05.01 | No generated executable artifacts in Git | The web UI build (`broker/web/`) is ignored and built by `make web` and by the broker image; CI fails if it is committed. |
 | OSPS-QA-05.02 | No unreviewable binary artifacts in Git | No compiled binaries or libraries; CI rejects executables. The only binary files are images (`docs/images/`, the logo) and the IBM Plex fonts (SIL OFL 1.1), which the control does not cover. |
 | OSPS-VM-02.01 | Security contacts in the documentation | [SECURITY.md](../../SECURITY.md): private reports through GitHub's "Report a vulnerability". |
@@ -77,6 +82,20 @@ reporting and secret scanning need a paid plan otherwise). It:
 The ruleset requires no approving review, so a single maintainer can merge after CI passes; raise
 `required_approving_review_count` when the project has more maintainers.
 
+# What will the Baseline scanner report?
+
+The OSPS Baseline scanner (`pvtr` with its GitHub repository plugin, catalog `osps-baseline`,
+applicability `maturity-1`) reads the repository, its settings and `security-insights.yml`. Run
+it after publication with a token of an organisation owner and record the result here.
+
+One result is expected to differ from this page: the scanner counts a ruleset as protecting the
+default branch (OSPS-AC-03.01) only when it restricts updates or requires at least one approving
+review. The ruleset `main` requires a pull request without an approval, because a single
+maintainer cannot approve their own pull request. Every direct push is still refused, which is
+what the control asks; making the scanner pass would need a bypass that weakens the protection.
+Once there is a second maintainer, set `required_approving_review_count` to 1 and the result
+passes.
+
 # What do we do on the day we publish?
 
 1. Check that the last CI run on `main` passed.
@@ -86,10 +105,11 @@ The ruleset requires no approving review, so a single maintainer can merge after
    required and a default permission of read or none.
 4. Settings › General › Social preview: upload `docs/images/brand/marathon-social-preview.png`
    (1280 × 640; GitHub has no API for it).
-5. Open the repository page signed out: the README shows the logo, the CI badge is green,
+5. Run the Baseline scanner and record its result above.
+6. Open the repository page signed out: the README shows the logo, the CI badge is green,
    **Security › Report a vulnerability** is offered and **Issues › New issue** offers the bug
    report form.
-6. Try a direct push to `main`: GitHub refuses it.
+7. Try a direct push to `main`: GitHub refuses it.
 
 # What keeps it true?
 
