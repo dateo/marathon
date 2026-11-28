@@ -23,7 +23,7 @@ describe("flattenSessions", () => {
     expect(by["claude-1/a1"].title).toBe("Spec freeze");
     expect(by["claude-2/b2"].title).toBe("Fix the login");
     expect(by["claude-1/a2"].title).toBe("untitled");
-    expect(by["claude-1/a1"].waiting).toBe("idle");
+    expect(by["claude-1/a1"].waiting).toBe(""); // finished, nothing open: idle, not waiting
     expect(by["claude-1/a2"].pane).toBe("");
   });
   it("a finished turn with background shells still running works, it does not wait", () => {
@@ -36,6 +36,11 @@ describe("flattenSessions", () => {
     const [s] = flattenSessions({ agents: [{ agent: "claude-1", sessions: [
       { sessionId: "c1", status: "idle", shells: 1, waiting: "permission" }] }] });
     expect(s.waiting).toBe("permission");
+  });
+  it("a finished turn with open points waits", () => {
+    const [s] = flattenSessions({ agents: [{ agent: "claude-1", sessions: [
+      { sessionId: "c1", status: "idle", waiting: "idle", waitingOpen: 2 }] }] });
+    expect(s.waiting).toBe("idle");
   });
   it("copes with no activity", () => {
     expect(flattenSessions(null)).toEqual([]);

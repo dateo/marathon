@@ -177,7 +177,7 @@ function Waiting({ item }) {
   );
 }
 
-function Composer({ live, act, onSend }) {
+export function Composer({ live, act, onSend }) {
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -204,15 +204,19 @@ function Composer({ live, act, onSend }) {
         <textarea id="chat-box" ref={box} rows={2} value={text} disabled={outside}
           placeholder={live ? "Write to Claude…" : "Continue the conversation…"}
           onChange={(e) => setText(e.target.value)}
-          onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && !touch) { e.preventDefault(); send(); } }}
+          onKeyDown={(e) => {
+            // Ctrl/Cmd+Enter always sends; plain Enter too, except on phones (a new line there).
+            if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return;
+            if (e.ctrlKey || e.metaKey || !touch) { e.preventDefault(); send(); }
+          }}
           className="min-h-12 flex-1 resize-none border-0 bg-transparent px-1.5 py-1 text-body text-fg outline-none placeholder:text-faint" />
-        <Button variant="primary" size="icon" aria-label={live ? "Send" : "Resume and send"} title={live ? "Send (Enter)" : "Resume and send (Enter)"}
+        <Button variant="primary" size="icon" aria-label={live ? "Send" : "Resume and send"} title={live ? "Send (Enter or Ctrl+Enter)" : "Resume and send (Enter or Ctrl+Enter)"}
           disabled={busy || outside || !text.trim()} onClick={send}>
           {busy ? <LoaderCircle className="animate-spin" /> : <ArrowUp />}
         </Button>
       </div>
       {error ? <p role="alert" className="m-0 flex items-start gap-1.5 text-caption text-danger"><CircleX className="mt-px size-3.5 shrink-0" aria-hidden />{error}</p>
-        : <p className="m-0 text-caption text-faint">{hint}{touch ? "" : " Enter sends, Shift+Enter starts a new line."}</p>}
+        : <p className="m-0 text-caption text-faint">{hint}{touch ? " Ctrl+Enter sends." : " Enter or Ctrl+Enter sends, Shift+Enter starts a new line."}</p>}
     </div>
   );
 }
