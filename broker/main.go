@@ -22,6 +22,7 @@ import (
 	"net/http"
 	"os"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -754,7 +755,42 @@ const newSessionSurface = "new-session"
 
 func (b *Broker) handleNewSessionSurface(w http.ResponseWriter, r *http.Request) {
 	agents := b.store.Agents()
-	writeJSON(w, http.StatusOK, map[string]any{"agents": agents, "a2ui": NewSessionSurface(agents)})
+	writeJSON(w, http.StatusOK, map[string]any{"agents": agents, "a2ui": NewSessionSurface(agents, b.pastSessions(agents, 10))})
+}
+
+// pastSessions are the n most recent finished sessions of the given agents, as
+// the host worker last reported them (the Sessions page's list).
+func (b *Broker) pastSessions(agents []string, n int) []pastSession {
+	b.host.mu.Lock()
+	raw := b.host.sessions
+	b.host.mu.Unlock()
+	var rep struct {
+		Sessions []struct {
+			Agent, ID, Title, FirstPrompt, Cwd string
+			LastActivity                       int64
+			Live                               json.RawMessage
+		}
+	}
+	if len(raw) == 0 || json.Unmarshal(raw, &rep) != nil {
+		return nil
+	}
+	var out []pastSession
+	for _, s := range rep.Sessions {
+		running := len(s.Live) > 0 && string(s.Live) != "null"
+		if running || !sessionIDRe.MatchString(s.ID) || !slices.Contains(agents, s.Agent) {
+			continue
+		}
+		title := s.Title
+		if title == "" {
+			title = s.FirstPrompt
+		}
+		out = append(out, pastSession{Agent: s.Agent, ID: s.ID, Title: title, Cwd: s.Cwd, Last: time.Unix(s.LastActivity, 0)})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Last.After(out[j].Last) })
+	if len(out) > n {
+		out = out[:n]
+	}
+	return out
 }
 
 func (b *Broker) handleStartSession(w http.ResponseWriter, r *http.Request, name string, ctx map[string]any) {
@@ -782,7 +818,21 @@ func (b *Broker) handleStartSession(w http.ResponseWriter, r *http.Request, name
 	}
 	cwd, _ := ctx["folder"].(string)
 	prompt, _ := ctx["prompt"].(string)
-	d := &Delivery{ID: newID(), Kind: "start", Agent: agent, Cwd: strings.TrimSpace(cwd),
+	// Continuing an earlier session: its agent and its own folder.
+	resume := ""
+	if list := strList(ctx["resume"]); len(list) > 0 && list[0] != "" {
+		a, id, _ := strings.Cut(list[0], "/")
+		if !agentRe.MatchString(a) || !sessionIDRe.MatchString(id) {
+			fail(w, http.StatusBadRequest, "choose an earlier session from the list")
+			return
+		}
+		agent, resume, cwd = a, id, ""
+	}
+	if resume != "" && !b.store.RelayConnected(agent) {
+		fail(w, http.StatusConflict, "no stack-inbox-relay is running in "+agent+", so its session cannot be continued from here")
+		return
+	}
+	d := &Delivery{ID: newID(), Kind: "start", Agent: agent, Cwd: strings.TrimSpace(cwd), Session: resume,
 		Text: strings.TrimSpace(prompt), result: make(chan DeliveryResult, 1)}
 	b.store.Enqueue(d)
 	log.Printf("%s: new session requested", agent)

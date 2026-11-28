@@ -469,3 +469,82 @@ func TestStopWithBackgroundShells(t *testing.T) {
 		t.Fatalf("background %d", it.Background)
 	}
 }
+
+// TestResumeFromNewSession: New session also offers the connected agents'
+// earlier sessions (from the host worker's report), newest first; picking one
+// resumes it on its own agent, in its own folder.
+func TestResumeFromNewSession(t *testing.T) {
+	h := newHarness(t)
+	h.b.store.mu.Lock()
+	h.b.store.relaySeen["claude-2"] = time.Now()
+	h.b.store.relaySeen["claude-3"] = time.Now()
+	h.b.store.mu.Unlock()
+	const old, older = "ed05b45e-cc31-43cc-969b-72055bac7d71", "0a1b2c3d-cc31-43cc-969b-72055bac7d71"
+	now := time.Now().Unix()
+	report, _ := json.Marshal(map[string]any{"sessions": []map[string]any{
+		{"agent": "claude-3", "id": older, "title": "", "firstPrompt": "Fix the login", "cwd": "/w/shop", "lastActivity": now - 86400},
+		{"agent": "claude-3", "id": old, "title": "Design spec freeze", "cwd": "/w/plugin", "lastActivity": now - 7200},
+		{"agent": "claude-2", "id": "11111111-cc31-43cc-969b-72055bac7d71", "title": "running", "live": map[string]any{"pid": 7}},
+		{"agent": "claude-2", "id": "", "title": "no id yet"},
+		{"agent": "claude-1", "id": "22222222-cc31-43cc-969b-72055bac7d71", "title": "agent without relay"},
+	}})
+	h.b.host.mu.Lock()
+	h.b.host.sessions = report
+	h.b.host.mu.Unlock()
+
+	req, _ := http.NewRequest(http.MethodGet, h.ui.URL+"/api/new-session", nil)
+	req.Header.Set("Authorization", "Bearer ui")
+	resp, _ := http.DefaultClient.Do(req)
+	var surf struct {
+		A2UI []struct {
+			CreateSurface struct {
+				Components []map[string]any `json:"components"`
+			} `json:"createSurface"`
+		} `json:"a2ui"`
+	}
+	_ = json.NewDecoder(resp.Body).Decode(&surf)
+	resp.Body.Close()
+	var picker map[string]any
+	for _, c := range surf.A2UI[0].CreateSurface.Components {
+		if c["id"] == "resume" {
+			picker = c
+		}
+	}
+	opts, _ := picker["options"].([]any)
+	var values, labels []string
+	for _, o := range opts {
+		m := o.(map[string]any)
+		values, labels = append(values, m["value"].(string)), append(labels, m["label"].(string))
+	}
+	if strings.Join(values, ",") != ",claude-3/"+old+",claude-3/"+older ||
+		!strings.Contains(labels[1], "Design spec freeze") || !strings.Contains(labels[1], "plugin") ||
+		!strings.Contains(labels[2], "Fix the login") {
+		t.Fatalf("resume options %v %v", values, labels)
+	}
+
+	start := action(newSessionSurface, "start_session", map[string]any{
+		"agent": []any{"claude-2"}, "folder": "/ignored", "prompt": "Go on", "resume": []any{"claude-3/" + old}})
+	done := make(chan map[string]any)
+	go func() { _, out := h.post(context.Background(), h.ui.URL, "/api/action", "ui", start, nil); done <- out }()
+	req, _ = http.NewRequest(http.MethodGet, h.hook.URL+"/relay/next?agent=claude-3", nil)
+	req.Header.Set("Authorization", "Bearer hook")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil || resp.StatusCode != 200 {
+		t.Fatalf("relay next: %v %v", err, resp)
+	}
+	var d Delivery
+	_ = json.NewDecoder(resp.Body).Decode(&d)
+	resp.Body.Close()
+	if d.Kind != "start" || d.Agent != "claude-3" || d.Session != old || d.Cwd != "" || d.Text != "Go on" {
+		t.Fatalf("delivery %+v", d)
+	}
+	h.post(context.Background(), h.hook.URL, "/relay/done", "hook", map[string]any{"id": d.ID, "ok": true, "pane": "%7"}, nil)
+	if out := <-done; out["agent"] != "claude-3" || out["ok"] != true {
+		t.Fatalf("start result %v", out)
+	}
+
+	bad := action(newSessionSurface, "start_session", map[string]any{"agent": []any{"claude-2"}, "resume": []any{"claude-3/not-a-session"}})
+	if resp, _ := h.post(context.Background(), h.ui.URL, "/api/action", "ui", bad, nil); resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("bad resume: %d", resp.StatusCode)
+	}
+}

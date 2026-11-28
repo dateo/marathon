@@ -2,7 +2,9 @@ package main
 
 import (
 	"fmt"
+	"path/filepath"
 	"strings"
+	"time"
 )
 
 // A2UI v1.0 surfaces built from the A2UI Basic Catalog. Every inbox item is one
@@ -324,7 +326,35 @@ func truncate(s string, n int) string {
 
 // NewSessionSurface is the form for starting another Claude session on an
 // agent (same account, new tmux window).
-func NewSessionSurface(agents []string) []map[string]any {
+// pastSession is an earlier session New session can continue.
+type pastSession struct {
+	Agent, ID, Title, Cwd string
+	Last                  time.Time
+}
+
+// label names a past session in the picker: agent, title, folder, when.
+func (p pastSession) label(now time.Time) string {
+	title := clip(firstLine(p.Title), 60)
+	if title == "" {
+		title = "untitled"
+	}
+	return fmt.Sprintf("%s · %s · %s · %s", p.Agent, title, filepath.Base(p.Cwd), ago(now.Sub(p.Last)))
+}
+
+// ago is a short "how long ago" for the picker.
+func ago(d time.Duration) string {
+	switch {
+	case d < time.Hour:
+		return fmt.Sprintf("%d min ago", int(d.Minutes()))
+	case d < 48*time.Hour:
+		return fmt.Sprintf("%d h ago", int(d.Hours()))
+	}
+	return fmt.Sprintf("%d days ago", int(d.Hours()/24))
+}
+
+// NewSessionSurface is the New session form; with past sessions it also
+// offers to continue one of them (claude --resume) instead.
+func NewSessionSurface(agents []string, past []pastSession) []map[string]any {
 	var c comps
 	children := []string{
 		c.add(text("about", "Starts Claude in a new window of the agent's tmux, with the agent's account. Answer it here like any other session.", true)),
@@ -346,8 +376,19 @@ func NewSessionSurface(agents []string) []map[string]any {
 				"label": "Folder (optional, default: the agent's working folder)", "value": path("/folder")}),
 			c.add(map[string]any{"id": "prompt", "component": "TextField", "label": "First prompt (optional)",
 				"variant": "longText", "value": path("/prompt")}))
+		if len(past) > 0 {
+			opts := []map[string]any{{"label": "No, a new session", "value": ""}}
+			now := time.Now()
+			for _, p := range past {
+				opts = append(opts, map[string]any{"label": p.label(now), "value": p.Agent + "/" + p.ID})
+			}
+			data["resume"] = []any{""}
+			children = append(children, c.add(map[string]any{"id": "resume", "component": "ChoicePicker",
+				"label":   "Or continue an earlier session (claude --resume, on its agent and in its folder; the first prompt goes to it)",
+				"variant": "mutuallyExclusive", "options": opts, "value": path("/resume")}))
+		}
 		btn := button(&c, "start", "Start session", "start", true,
-			map[string]any{"agent": path("/agent"), "folder": path("/folder"), "prompt": path("/prompt")})
+			map[string]any{"agent": path("/agent"), "folder": path("/folder"), "prompt": path("/prompt"), "resume": path("/resume")})
 		children = append(children, c.add(map[string]any{"id": "buttons", "component": "Row", "children": []string{btn}}))
 	}
 	col := c.add(map[string]any{"id": "content", "component": "Column", "children": children})
