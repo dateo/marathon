@@ -10,6 +10,8 @@ megalinter-reports/
 bin/
 .playwright-mcp/
 broker/webui/node_modules/
+# Web UI build output (make web; the broker image builds it itself)
+broker/web/
 tui/stackctl
 phei/phei.yaml
 broker/stackbroker

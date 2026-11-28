@@ -10,6 +10,7 @@
 <p align="center">
   <a href="https://github.com/dateo/marathon/actions/workflows/ci.yml"><img src="https://github.com/dateo/marathon/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0--only-1f5fd1" alt="License: AGPL-3.0-only"></a>
+  <a href="docs/developer/openssf-baseline.md"><img src="https://img.shields.io/badge/OpenSSF%20Baseline-Level%201-1f5fd1" alt="OpenSSF Baseline Level 1"></a>
 </p>
 
 marathon runs one to five Claude Code agents in Docker, each with its own Claude login, tmux and
@@ -117,7 +118,7 @@ full walkthrough is in [Set up the stack](docs/how-to/get-started.md) and
 ## How it fits together
 
 - **session-broker** (Go, `broker/`) collects what the agents wait for and serves the web UI
-  (React, `broker/webui/`, built into `broker/web/`).
+  (React, `broker/webui/`, built into `broker/web/` by `make web` and by the broker image).
 - **Agent relay** (`agents/inbox-relay.py`) runs in every agent: it types replies into tmux and
   reports activity, usage and MCP status.
 - **stackctl** (Go, `tui/`) is the terminal UI and the host worker for Docker operations.
@@ -132,24 +133,45 @@ and [state and restarts](docs/architecture/state-and-restarts.md). All documenta
 [docs/](docs/index.md), an [OKF](https://github.com/GoogleCloudPlatform/knowledge-catalog/blob/main/okf/SPEC.md)
 bundle.
 
+## Codebases
+
+marathon is this repository. [phei](https://github.com/dateo/phei) lives in its own repository and
+is optional: set `PHEI_SRC` in `.env` to build it into the stack. Everything else the stack runs
+(Claude Code, the MCP servers, MegaLinter) comes from its upstream project, at the versions set in
+`compose.yaml` and the Dockerfiles.
+
 ## Security in short
 
 Only the broker's web listener is published, on loopback by default. Anyone who can reach it and
 holds `BROKER_TOKEN` can approve commands and open a shell in your agents, so keep it on loopback
 or a VPN and list the allowed clients in `BROKER_ALLOW`. The web UI runs under a strict Content
 Security Policy, no container gets the Docker socket, and `.env` is mode 0600 and ignored by Git.
-See [Security model](docs/architecture/security.md).
+See [Security model](docs/architecture/security.md). Report vulnerabilities privately, as
+[SECURITY.md](SECURITY.md) explains.
+
+### OpenSSF Baseline Level 1
+
+marathon meets Level 1 of the [OpenSSF Open Source Project Security Baseline](https://baseline.openssf.org/)
+(OSPS Baseline, version 2026.08.28): `main` changes only through pull requests, CI treats pull
+request input as untrusted and scans every commit for secrets, build output and binaries stay out
+of Git, dependencies are pinned and listed, and the project documents its contribution process,
+defect reporting and security contact. [OpenSSF Baseline Level 1](docs/developer/openssf-baseline.md)
+shows how each of the 24 controls is met.
 
 ## Contributing
 
+Questions, bugs and proposals go into [GitHub issues](https://github.com/dateo/marathon/issues);
+[CONTRIBUTING.md](CONTRIBUTING.md) explains how to report a bug and how a change gets in.
+
 ```bash
 make hooks   # commit hooks: no tooling attribution in commit messages or added lines
-make test    # session-broker, stackctl and web UI tests
+make test    # session-broker, stackctl and web UI tests (builds the web UI if missing)
 python3 -m unittest discover -s tests   # compose, scripts and relay
-make web     # rebuild the web UI into broker/web after UI changes
+make web     # rebuild the web UI into broker/web (build output, not in Git)
 ```
 
-CI runs the same tests and checks the commit messages of every pull request. The
+CI runs the same tests, checks the commit messages of every pull request, scans for secrets and
+rejects build output and binaries in Git. The
 [developer guide](docs/developer/developer-guide.md) explains the parts, how a change reaches a
 running stack and how to try it against a [test broker](docs/developer/test-broker.md);
 [scripts/demo/](scripts/demo/README.md) fills a test broker with demo data and retakes the
