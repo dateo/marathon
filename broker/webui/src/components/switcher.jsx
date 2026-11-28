@@ -3,6 +3,7 @@ import { Pin, PinOff, SquareTerminal } from "lucide-react";
 import { agentNumber } from "@/lib/format";
 import { orderByMru, readMru } from "@/lib/sessions";
 import { createSwitchKeys } from "@/lib/switchkeys";
+import { spawnedTask } from "@/lib/teams";
 
 // The session switcher: a rail on the left (collapsed to dots, expanded to
 // titles) and, through the keys in lib/switchkeys.js, a recently-used list
@@ -80,7 +81,9 @@ export function SessionRail({ sessions, current, onPick, onAgent, termHref, team
               </button>
             );
             if (!expanded) return row;
-            const inTeam = teams.find((v) => (v.team.members || []).some((m) => m.sessionId === `cc-${s.sessionId}`))?.team;
+            const inView = teams.find((v) => (v.team.members || []).some((m) => m.sessionId === `cc-${s.sessionId}`));
+            const inTeam = inView?.team;
+            const spawned = spawnedTask(inView, `cc-${s.sessionId}`);
             const offer = inTeam ? [] : teams.filter((v) => (v.team.agents || []).includes(s.agent)).map((v) => v.team);
             return (
               <div key={s.key} data-row className="flex flex-col gap-0.5">
@@ -91,7 +94,7 @@ export function SessionRail({ sessions, current, onPick, onAgent, termHref, team
                 </div>
                 {inTeam && onLeaveTeam && (
                   <div className="flex items-center gap-1.5 pl-6 text-caption text-nav-fg">
-                    <span className="truncate">team {inTeam.name}</span>
+                    <span className="truncate">team {inTeam.name}{spawned ? `, spawned: ${spawned.title}` : ""}</span>
                     <button type="button" onClick={() => onLeaveTeam(s, inTeam.id)} aria-label={`Leave team ${inTeam.name}`}
                       className="rounded-sm px-1 underline-offset-2 hover:underline">leave</button>
                   </div>

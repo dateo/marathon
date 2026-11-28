@@ -9,6 +9,7 @@ import { CheckItem } from "@/components/ui/choice";
 import { AgentChip, EmptyState, ErrorLine, toast } from "@/components/common";
 import { SidePanel } from "@/components/panel";
 import { api, SignedOut } from "@/lib/api";
+import { spawnedTask } from "@/lib/teams";
 
 // Teams: phei's teams of the user. Standing teams (made here, from agents)
 // can be edited and deleted; a session takes part when it is started for
@@ -19,6 +20,8 @@ function TeamForm({ team, agents, onClose, onSaved, onSignedOut }) {
   const [name, setName] = useState(team?.name || "");
   const [picked, setPicked] = useState(team?.agents || []);
   const [leader, setLeader] = useState(team?.leaderAgent || "");
+  const [mode, setMode] = useState(team?.spawn?.mode || "ask");
+  const [max, setMax] = useState(String(team?.spawn?.max || 3));
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const known = [...new Set([...agents, ...picked])].sort();
@@ -34,6 +37,7 @@ function TeamForm({ team, agents, onClose, onSaved, onSignedOut }) {
         if (name !== team.name) body.name = name;
         if (picked.join() !== (team.agents || []).join()) body.agents = picked;
         if (leader !== (team.leaderAgent || "")) body.leaderAgent = leader;
+        if (mode !== (team.spawn?.mode || "ask") || Number(max) !== (team.spawn?.max || 3)) body.spawn = { mode, max: Number(max) };
         await api(`/api/phei/teams/${encodeURIComponent(team.id)}`, body, "PATCH");
       } else {
         await api("/api/phei/teams", { name, agents: picked, leaderAgent: leader });
@@ -64,6 +68,18 @@ function TeamForm({ team, agents, onClose, onSaved, onSignedOut }) {
           </label>
         ))}
       </fieldset>
+      {team && <fieldset className="m-0 flex flex-col gap-1.5 border-0 p-0">
+        <legend className="mb-1.5 p-0 text-label">The leader starts sessions on the team's agents</legend>
+        {[["ask", "Ask me first"], ["free", "Without asking"]].map(([v, label]) => (
+          <label key={v} className="flex items-center gap-2 text-body">
+            <input type="radio" name="team-spawn" value={v} checked={mode === v} onChange={() => setMode(v)} aria-label={label} />
+            {label}
+          </label>
+        ))}
+        <Field label="At most at a time" htmlFor="team-spawn-max">
+          <Input id="team-spawn-max" type="number" min={1} max={20} value={max} onChange={(e) => setMax(e.target.value)} />
+        </Field>
+      </fieldset>}
     </SidePanel>
   );
 }
@@ -89,6 +105,7 @@ function TeamCard({ view, onEdit, onDelete }) {
       <CardContent className="flex flex-col gap-2 pt-3 text-table">
         {standing && <p className="m-0 flex flex-wrap items-center gap-2">Agents: {t.agents.map((a) => <AgentChip key={a} agent={a} />)}</p>}
         {standing && <p className="m-0">Leader: {t.leaderAgent || "none chosen"}{acting && acting.agent !== t.leaderAgent ? ` (acting: ${acting.agent})` : ""}</p>}
+        {standing && t.spawn && <p className="m-0">The leader starts sessions: {t.spawn.mode === "free" ? "without asking" : "after you allow each"}, at most {t.spawn.max} at a time</p>}
         {open > 0 && <p className="m-0">{open} open {open === 1 ? "task" : "tasks"}</p>}
         {members.length === 0
           ? <p className="m-0 text-muted">No session in the team. Start one with New session, Team.</p>
@@ -97,6 +114,8 @@ function TeamCard({ view, onEdit, onDelete }) {
               <li key={m.sessionId} className="flex flex-wrap items-center gap-2">
                 <AgentChip agent={m.agent} /><Badge tone={m.role === "leader" ? "success" : "neutral"}>{m.role}</Badge>
                 {peer[m.sessionId]?.info?.state && <span className="text-caption text-muted">{peer[m.sessionId].info.state}</span>}
+                {spawnedTask(view, m.sessionId) && <Badge tone="info">spawned</Badge>}
+                {spawnedTask(view, m.sessionId) && <span className="min-w-0 truncate">{spawnedTask(view, m.sessionId).title}</span>}
                 {peer[m.sessionId]?.run?.title && <span className="min-w-0 truncate">{peer[m.sessionId].run.title}</span>}
               </li>
             ))}

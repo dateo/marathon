@@ -108,6 +108,14 @@ describe("SessionRail teams", () => {
     expect(onLeaveTeam).toHaveBeenCalledWith(sessions[0], "t_0123456789abcdef");
   });
 
+  it("a session the leader spawned shows its task", () => {
+    const views = [{ ...teamViews[0], tasks: [{ id: "k_1", title: "Fix the tests", spawnAgent: "claude-1", assignee: "cc-a1", status: "assigned" }] }];
+    const { container } = render(<SessionRail sessions={sessions} current="" onPick={() => {}} onAgent={() => {}} teams={views} onAddToTeam={() => {}} onLeaveTeam={() => {}} />);
+    expand();
+    const row = container.querySelector('[data-session="claude-1/a1"]').closest("[data-row]");
+    expect(row.textContent).toContain("spawned: Fix the tests");
+  });
+
   it("add to team lists only standing teams of the session's agent", () => {
     const onAddToTeam = vi.fn();
     render(<SessionRail sessions={sessions} current="" onPick={() => {}} onAgent={() => {}} teams={teamViews} onAddToTeam={onAddToTeam} onLeaveTeam={() => {}} />);

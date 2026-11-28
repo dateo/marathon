@@ -21,3 +21,7 @@ export function useTeams() {
   const leave = (s, id) => change(() => api(`/api/phei/teams/${encodeURIComponent(id)}/members/cc-${encodeURIComponent(s.sessionId)}`, undefined, "DELETE"));
   return { teams, error, add, leave };
 }
+
+// The task a team leader spawned member session sid (cc-…) for, or undefined.
+export const spawnedTask = (view, sid) =>
+  (view?.tasks || []).find((k) => k.spawnAgent && k.assignee === sid && k.status === "assigned");

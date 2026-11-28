@@ -97,4 +97,27 @@ describe("TeamsPage", () => {
     expect(spy.mock.calls.some((c) => c[1] === 10000)).toBe(true);
     spy.mockRestore();
   });
+
+  it("sets how the leader may start sessions", async () => {
+    teams = [{ team: { ...shop.team, spawn: { mode: "ask", max: 3 } } }];
+    render(<TeamsPage activity={activity} onSignedOut={() => {}} />);
+    const card = (await screen.findByText("shop")).closest("[data-team]");
+    expect(within(card).getByText(/The leader starts sessions: after you allow each, at most 3 at a time/)).toBeTruthy();
+    fireEvent.click(within(card).getByRole("button", { name: "Edit" }));
+    expect(screen.getByRole("radio", { name: "Ask me first" }).checked).toBe(true);
+    fireEvent.click(screen.getByRole("radio", { name: "Without asking" }));
+    fireEvent.change(screen.getByLabelText("At most at a time"), { target: { value: "5" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(calls.find((c) => c.method === "PATCH")).toBeTruthy());
+    expect(calls.find((c) => c.method === "PATCH").body).toEqual({ spawn: { mode: "free", max: 5 } });
+  });
+
+  it("marks sessions the leader spawned, with their task", async () => {
+    teams = [{ ...shop, tasks: [{ id: "k_1", title: "Fix the tests", spawnAgent: "claude-2", assignee: "cc-b", status: "assigned" }] }];
+    render(<TeamsPage activity={activity} onSignedOut={() => {}} />);
+    const card = (await screen.findByText("shop")).closest("[data-team]");
+    const row = within(card).getByText("member").closest("li");
+    expect(row.textContent).toContain("spawned");
+    expect(row.textContent).toContain("Fix the tests");
+  });
 });
