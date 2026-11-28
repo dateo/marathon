@@ -633,6 +633,18 @@ func TestNewSessionTeams(t *testing.T) {
 	if resp, out := start(shop); resp.StatusCode != http.StatusConflict || !strings.Contains(fmt.Sprint(out["error"]), "recreate") {
 		t.Fatalf("old relay: %d %v", resp.StatusCode, out)
 	}
+	// No report from the agent's relay yet (e.g. just after a broker restart):
+	// not the advice to recreate it.
+	h.b.activity.mu.Lock()
+	saved := h.b.activity.agents
+	h.b.activity.agents = nil
+	h.b.activity.mu.Unlock()
+	if resp, out := start(shop); resp.StatusCode != http.StatusConflict || strings.Contains(fmt.Sprint(out["error"]), "recreate") || !strings.Contains(fmt.Sprint(out["error"]), "no report") {
+		t.Fatalf("no relay report yet: %d %v", resp.StatusCode, out)
+	}
+	h.b.activity.mu.Lock()
+	h.b.activity.agents = saved
+	h.b.activity.mu.Unlock()
 	relay("interrupt", "team")
 	if resp, _ := start(docs); resp.StatusCode != http.StatusBadRequest {
 		t.Fatalf("a team claude-2 is not in: %d", resp.StatusCode)
@@ -653,4 +665,10 @@ func TestNewSessionTeams(t *testing.T) {
 	}
 	h.post(context.Background(), h.hook.URL, "/relay/done", "hook", map[string]any{"id": d.ID, "ok": true, "pane": "%9"}, nil)
 	<-done
+
+	// phei away at Start: say so, not "the team does not include the agent".
+	fake.Close()
+	if resp, out := start(shop); resp.StatusCode != http.StatusBadGateway || !strings.HasPrefix(fmt.Sprint(out["error"]), "phei:") {
+		t.Fatalf("phei away at start: %d %v", resp.StatusCode, out)
+	}
 }

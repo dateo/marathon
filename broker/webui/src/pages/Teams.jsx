@@ -70,6 +70,8 @@ function TeamForm({ team, agents, onClose, onSaved, onSignedOut }) {
 
 function TeamCard({ view, onEdit, onDelete }) {
   const t = view.team;
+  const peer = Object.fromEntries((view.peers || []).map((p) => [p.sessionId, p]));
+  const open = (view.tasks || []).filter((k) => k.status === "open" || k.status === "assigned").length;
   const standing = (t.agents || []).length > 0;
   const members = t.members || [];
   const acting = members.find((m) => m.role === "leader");
@@ -87,11 +89,16 @@ function TeamCard({ view, onEdit, onDelete }) {
       <CardContent className="flex flex-col gap-2 pt-3 text-table">
         {standing && <p className="m-0 flex flex-wrap items-center gap-2">Agents: {t.agents.map((a) => <AgentChip key={a} agent={a} />)}</p>}
         {standing && <p className="m-0">Leader: {t.leaderAgent || "none chosen"}{acting && acting.agent !== t.leaderAgent ? ` (acting: ${acting.agent})` : ""}</p>}
+        {open > 0 && <p className="m-0">{open} open {open === 1 ? "task" : "tasks"}</p>}
         {members.length === 0
           ? <p className="m-0 text-muted">No session in the team. Start one with New session, Team.</p>
           : <ul className="m-0 flex list-none flex-col gap-1 p-0">
             {members.map((m) => (
-              <li key={m.sessionId} className="flex items-center gap-2"><AgentChip agent={m.agent} /><Badge tone={m.role === "leader" ? "success" : "neutral"}>{m.role}</Badge></li>
+              <li key={m.sessionId} className="flex flex-wrap items-center gap-2">
+                <AgentChip agent={m.agent} /><Badge tone={m.role === "leader" ? "success" : "neutral"}>{m.role}</Badge>
+                {peer[m.sessionId]?.info?.state && <span className="text-caption text-muted">{peer[m.sessionId].info.state}</span>}
+                {peer[m.sessionId]?.run?.title && <span className="min-w-0 truncate">{peer[m.sessionId].run.title}</span>}
+              </li>
             ))}
           </ul>}
       </CardContent>
@@ -109,7 +116,11 @@ export function TeamsPage({ activity, onSignedOut }) {
       if (e instanceof SignedOut) onSignedOut(); else setError(e.message || "no answer");
     }
   }, [onSignedOut]);
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    load();
+    const t = setInterval(load, 10000); // members come and go with their sessions
+    return () => clearInterval(t);
+  }, [load]);
   const agents = (activity?.agents || []).map((a) => a.agent);
   const remove = async () => {
     const t = doomed; setDoomed(null);

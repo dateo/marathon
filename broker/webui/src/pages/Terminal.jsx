@@ -240,7 +240,7 @@ export function TerminalWithSwitcher() {
         keyHandler={switching ? (e) => keyTarget.current?.(e) || false : undefined}
         onPane={setShown} sessionTitle={current?.title || ""} connectKey={connectKey}
         rail={switching ? <SessionRail sessions={sessions} current={currentKey} onPick={pick} onAgent={(a) => go(a, "")}
-          teams={teams.teams} onAddToTeam={teams.add} onLeaveTeam={teams.leave} /> : null} />
+          teams={teams.teams} onAddToTeam={teams.add} onLeaveTeam={teams.leave} teamError={teams.error} /> : null} />
       {switching && <Switcher sessions={sessions} current={currentKey} onPick={pick} keyTarget={keyTarget} />}
     </>
   );

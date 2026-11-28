@@ -772,7 +772,7 @@ func (b *Broker) handleNewSessionSurface(w http.ResponseWriter, r *http.Request)
 	}
 	var teams []pheiTeam
 	if chosen != "" {
-		teams = b.pheiTeamsOf(r.Context(), chosen)
+		teams, _ = b.pheiTeamsOf(r.Context(), chosen) // phei away: the form just has no team field
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"agents": agents, "agent": chosen, "a2ui": NewSessionSurface(agents, past, chosen, teams)})
 }
@@ -852,16 +852,21 @@ func (b *Broker) handleStartSession(w http.ResponseWriter, r *http.Request, name
 	team := ""
 	if list := strList(ctx["team"]); len(list) > 0 && list[0] != "" {
 		team = list[0]
-		ok := teamIDRe.MatchString(team)
-		if ok {
-			ok = slices.ContainsFunc(b.pheiTeamsOf(r.Context(), agent), func(t pheiTeam) bool { return t.ID == team })
+		teams, err := b.pheiTeamsOf(r.Context(), agent)
+		if err != nil {
+			fail(w, http.StatusBadGateway, pheiErr(err))
+			return
 		}
-		if !ok {
+		if !teamIDRe.MatchString(team) || !slices.ContainsFunc(teams, func(t pheiTeam) bool { return t.ID == team }) {
 			fail(w, http.StatusBadRequest, "this team does not include "+agent+" (any more); reload the form")
 			return
 		}
 		if !b.relayHas(agent, "team") {
-			fail(w, http.StatusConflict, agent+" cannot start team sessions yet: recreate the agent once (its relay is older than teams)")
+			msg := agent + " cannot start team sessions yet: recreate the agent once (its relay is older than teams)"
+			if !b.relayReported(agent) {
+				msg = "no report from " + agent + "'s relay yet: wait a few seconds and try again"
+			}
+			fail(w, http.StatusConflict, msg)
 			return
 		}
 	}

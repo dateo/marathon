@@ -125,3 +125,12 @@ describe("SessionRail teams", () => {
     expect(screen.queryByRole("combobox", { name: "Add Import gaps to a team" })).toBeNull();
   });
 });
+
+describe("SessionRail team errors", () => {
+  it("shows why a team change failed", () => {
+    render(<SessionRail sessions={sessions} current="" onPick={() => {}} onAgent={() => {}} teams={teamViews}
+      onAddToTeam={() => {}} onLeaveTeam={() => {}} teamError="phei: no running agent session" />);
+    fireEvent.click(screen.getByRole("button", { name: "Expand sessions" }));
+    expect(screen.getByRole("alert").textContent).toContain("no running agent session");
+  });
+});

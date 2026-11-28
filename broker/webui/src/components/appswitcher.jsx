@@ -33,7 +33,7 @@ export function ChatRail({ activity, agent, session }) {
       onPick={(s) => go(openTarget(s, "chat", location.hash))}
       onAgent={(a) => { location.href = termLink(a, "", back); }}
       termHref={(s) => (s.pane ? termLink(s.agent, s.pane, back) : "")}
-      teams={teams.teams} onAddToTeam={teams.add} onLeaveTeam={teams.leave} />
+      teams={teams.teams} onAddToTeam={teams.add} onLeaveTeam={teams.leave} teamError={teams.error} />
   );
 }
 

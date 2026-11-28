@@ -250,6 +250,11 @@ func (b *Broker) handlePheiTeams(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusUnauthorized {
+		// phei does not know the broker's token: not the user's sign-in.
+		fail(w, http.StatusBadGateway, "phei: it does not accept the broker's token; run ./scripts/phei-config.py and recreate phei")
+		return
+	}
 	if ct := resp.Header.Get("Content-Type"); ct != "" {
 		w.Header().Set("Content-Type", ct)
 	}
@@ -266,17 +271,17 @@ type pheiTeam struct {
 
 var teamIDRe = regexp.MustCompile(`^t_[0-9a-f]{16}$`)
 
-// pheiTeamsOf are the standing teams that list agent (none when phei is off
-// or away: New session then just has no team field).
-func (b *Broker) pheiTeamsOf(ctx context.Context, agent string) []pheiTeam {
+// pheiTeamsOf are the standing teams that list agent (none when phei is
+// off; with an error when it is away).
+func (b *Broker) pheiTeamsOf(ctx context.Context, agent string) ([]pheiTeam, error) {
 	if !b.phei.on() {
-		return nil
+		return nil, nil
 	}
 	var views []struct {
 		Team pheiTeam `json:"team"`
 	}
 	if err := b.phei.do(ctx, http.MethodGet, "/api/teams", nil, nil, &views); err != nil {
-		return nil
+		return nil, err
 	}
 	var out []pheiTeam
 	for _, v := range views {
@@ -284,5 +289,5 @@ func (b *Broker) pheiTeamsOf(ctx context.Context, agent string) []pheiTeam {
 			out = append(out, v.Team)
 		}
 	}
-	return out
+	return out, nil
 }

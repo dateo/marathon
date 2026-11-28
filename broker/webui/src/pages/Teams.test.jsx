@@ -84,4 +84,17 @@ describe("TeamsPage", () => {
     expect(await screen.findByText(/phei: connection refused/)).toBeTruthy();
     expect(screen.queryByText(/No teams/)).toBeNull();
   });
+  it("shows what each team session does and the open tasks, and refreshes", async () => {
+    const spy = vi.spyOn(globalThis, "setInterval");
+    teams = [{ ...shop,
+      peers: [{ sessionId: "cc-a", agent: "claude-3", role: "leader", label: "claude-3", info: { state: "working" }, run: { title: "Port the API" } }],
+      tasks: [{ status: "open" }, { status: "assigned" }, { status: "done" }] }];
+    render(<TeamsPage activity={activity} onSignedOut={() => {}} />);
+    const card = (await screen.findByText("shop")).closest("[data-team]");
+    expect(within(card).getByText(/Port the API/)).toBeTruthy();
+    expect(within(card).getByText("working")).toBeTruthy();
+    expect(within(card).getByText(/2 open tasks/)).toBeTruthy();
+    expect(spy.mock.calls.some((c) => c[1] === 10000)).toBe(true);
+    spy.mockRestore();
+  });
 });

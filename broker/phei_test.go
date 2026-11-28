@@ -260,3 +260,24 @@ func TestPheiTeamsForwarded(t *testing.T) {
 		t.Fatalf("phei away: %d", code)
 	}
 }
+
+// A phei 401 (stale broker token) must not sign the user out of the stack UI.
+func TestPheiTeams401IsNotASignOut(t *testing.T) {
+	h := newHarness(t)
+	fake := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "unknown token"})
+	}))
+	t.Cleanup(fake.Close)
+	h.b.phei = newPheiSource(fake.URL, "stale")
+	req, _ := http.NewRequest(http.MethodGet, h.ui.URL+"/api/phei/teams", nil)
+	req.Header.Set("Authorization", "Bearer ui")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != http.StatusBadGateway || !strings.Contains(string(raw), "phei-config") {
+		t.Fatalf("phei 401: %d %s", resp.StatusCode, raw)
+	}
+}

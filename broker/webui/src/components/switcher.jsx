@@ -25,7 +25,7 @@ function byAgent(sessions) {
 // teams (phei's team views), onAddToTeam(session, id), onLeaveTeam(session, id):
 // a team session shows its team and can leave it; another session can be
 // added to a standing team that lists its agent.
-export function SessionRail({ sessions, current, onPick, onAgent, termHref, teams = [], onAddToTeam, onLeaveTeam }) {
+export function SessionRail({ sessions, current, onPick, onAgent, termHref, teams = [], onAddToTeam, onLeaveTeam, teamError = "" }) {
   const [pinned, setPinned] = useState(readPinned);
   const [open, setOpen] = useState(pinned);
   const hover = useRef(0);
@@ -56,6 +56,7 @@ export function SessionRail({ sessions, current, onPick, onAgent, termHref, team
       ) : (
         <button type="button" onClick={() => setOpen(true)} aria-label="Expand sessions" className="rounded-sm px-1 text-caption text-nav-fg hover:bg-nav-hover">»</button>
       )}
+      {expanded && teamError && <p role="alert" className="m-0 px-1 text-caption text-warning">{teamError}</p>}
       {byAgent(sessions).map(([agent, list]) => (
         <div key={agent} className={`flex flex-col gap-1 ${expanded ? "" : "items-center"}`}>
           <button type="button" onClick={() => onAgent(agent)} aria-label={`Open ${agent}'s tmux`} title={`${agent}: whole tmux session`}
