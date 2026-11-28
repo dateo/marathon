@@ -95,6 +95,9 @@ x-agent: &agent
       HOST_GID: ${HOST_GID:-1000}
       CLAUDE_CODE_VERSION: ${CLAUDE_CODE_VERSION:-latest}
       DOCKER_REGISTRY: ${DOCKER_REGISTRY:-docker.autonubil.net}
+    # The phei binary comes from the phei image (COPY --from=phei).
+    additional_contexts:
+      phei: service:phei
   image: local/claude-tmux:latest
   init: true
   tty: true
@@ -134,6 +137,9 @@ services:
       <<: *agent-env
       AGENT_ID: agent-1
       AGENT_FALLBACK_LABEL: ${AGENT_1_LABEL:-claude-1}
+      PHEI_URL: http://phei:7777
+      PHEI_AGENT: claude-1
+      PHEI_TOKEN: ${PHEI_TOKEN_1:-}
     volumes:
       - claude_1_home:/home/${USER_NAME:-developer}
       - claude_1_state:/home/${USER_NAME:-developer}/.claude
@@ -147,6 +153,9 @@ services:
       <<: *agent-env
       AGENT_ID: agent-2
       AGENT_FALLBACK_LABEL: ${AGENT_2_LABEL:-claude-2}
+      PHEI_URL: http://phei:7777
+      PHEI_AGENT: claude-2
+      PHEI_TOKEN: ${PHEI_TOKEN_2:-}
     volumes:
       - claude_2_home:/home/${USER_NAME:-developer}
       - claude_2_state:/home/${USER_NAME:-developer}/.claude
@@ -160,6 +169,9 @@ services:
       <<: *agent-env
       AGENT_ID: agent-3
       AGENT_FALLBACK_LABEL: ${AGENT_3_LABEL:-claude-3}
+      PHEI_URL: http://phei:7777
+      PHEI_AGENT: claude-3
+      PHEI_TOKEN: ${PHEI_TOKEN_3:-}
     volumes:
       - claude_3_home:/home/${USER_NAME:-developer}
       - claude_3_state:/home/${USER_NAME:-developer}/.claude
@@ -173,6 +185,9 @@ services:
       <<: *agent-env
       AGENT_ID: agent-4
       AGENT_FALLBACK_LABEL: ${AGENT_4_LABEL:-claude-4}
+      PHEI_URL: http://phei:7777
+      PHEI_AGENT: claude-4
+      PHEI_TOKEN: ${PHEI_TOKEN_4:-}
     volumes:
       - claude_4_home:/home/${USER_NAME:-developer}
       - claude_4_state:/home/${USER_NAME:-developer}/.claude
@@ -186,6 +201,9 @@ services:
       <<: *agent-env
       AGENT_ID: agent-5
       AGENT_FALLBACK_LABEL: ${AGENT_5_LABEL:-claude-5}
+      PHEI_URL: http://phei:7777
+      PHEI_AGENT: claude-5
+      PHEI_TOKEN: ${PHEI_TOKEN_5:-}
     volumes:
       - claude_5_home:/home/${USER_NAME:-developer}
       - claude_5_state:/home/${USER_NAME:-developer}/.claude
@@ -348,6 +366,25 @@ services:
     networks: [mcp-net]
     security_opt: [no-new-privileges:true]
 
+  # phei: agents notify and ask their human through it (see
+  # docs/developer/phei-adoption.md). Only reachable inside the stack; the
+  # session-broker will show its inbox. scripts/phei-config.py writes the config.
+  phei:
+    build:
+      context: ${PHEI_SRC:-${HOME}/src/gitlab.autonubil.net/czeumer/phei}
+    image: local/phei:latest
+    restart: unless-stopped
+    volumes:
+      - phei_state:/var/lib/phei
+      - type: bind
+        source: ./phei/phei.yaml
+        target: /etc/phei/phei.yaml
+        read_only: true
+        bind:
+          create_host_path: false
+    networks: [mcp-net]
+    security_opt: [no-new-privileges:true]
+
 networks:
   mcp-net:
     driver: bridge
@@ -364,3 +401,5 @@ volumes:
   claude_3_state:
   claude_4_state:
   claude_5_state:
+
+  phei_state:

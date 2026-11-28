@@ -1,0 +1,64 @@
+#!/usr/bin/env python3
+"""Writes phei's config (phei/phei.yaml) from .env, for the phei service.
+
+Missing secrets are added to .env first: PHEI_SECRET (signs answer links),
+PHEI_TOKEN_1..5 (one per agent) and PHEI_BROKER_TOKEN (the session-broker's).
+Existing values are kept. The config holds only the tokens' SHA-256, as phei
+expects. Safe to rerun: nothing changes when nothing is missing.
+
+usage: phei-config.py [.env] [phei/phei.yaml]
+"""
+import getpass
+import hashlib
+import os
+import re
+import secrets
+import sys
+from pathlib import Path
+
+TOKENS = ['PHEI_BROKER_TOKEN'] + [f'PHEI_TOKEN_{i}' for i in range(1, 6)]
+
+
+def main(env_path, out_path):
+    data = env_path.read_text() if env_path.exists() else ''
+    values = dict(re.findall(r'(?m)^([A-Za-z_][A-Za-z0-9_]*)=(.*)$', data))
+    wanted = {'PHEI_SECRET': lambda: secrets.token_hex(32)}
+    wanted.update({key: lambda: 'phei_' + secrets.token_urlsafe(32) for key in TOKENS})
+    added = {key: make() for key, make in wanted.items() if not values.get(key)}
+    if added:
+        data = data.rstrip('\n') + '\n\n# phei (scripts/phei-config.py): link secret and access tokens\n'
+        data += ''.join(f'{key}={value}\n' for key, value in added.items())
+        env_path.write_text(data)
+        env_path.chmod(0o600)
+        values.update(added)
+        print('Added to .env: ' + ', '.join(added))
+
+    user = values.get('USER_NAME') or getpass.getuser()
+    hashes = ''.join(f'      - {hashlib.sha256(values[key].encode()).hexdigest()}\n' for key in TOKENS)
+    config = f'''# Written by scripts/phei-config.py from .env; rerun it after changing tokens.
+listen: 0.0.0.0:7777
+public_url: http://phei:7777
+secret: "{values['PHEI_SECRET']}"
+plugin_dir: /usr/lib/phei/plugins
+state_file: /var/lib/phei/phei.db
+
+users:
+  - id: "{user}"
+    # The session-broker's token and one per agent (PHEI_TOKEN_1..5).
+    token_sha256:
+{hashes}    routes:
+      - driver: inbox
+'''
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    if not out_path.exists() or out_path.read_text() != config:
+        out_path.write_text(config)
+        print(f'Wrote {out_path}')
+    # phei runs as uid 65532 and must read the bind-mounted file.
+    os.chmod(out_path, 0o644)
+
+
+if __name__ == '__main__':
+    root = Path(__file__).resolve().parents[1]
+    env = Path(sys.argv[1]) if len(sys.argv) > 1 else root / '.env'
+    out = Path(sys.argv[2]) if len(sys.argv) > 2 else root / 'phei/phei.yaml'
+    main(env, out)
