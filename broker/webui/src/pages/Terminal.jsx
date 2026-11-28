@@ -131,7 +131,10 @@ export function TerminalPage({ agent, pane, back, mode, standalone, keyHandler, 
 
       <div className="relative flex min-h-0 flex-1">
         {rail}
-        <div ref={box} className={`min-w-0 flex-1 p-1.5 ${rail ? "pl-[50px]" : ""}`} aria-label={`Terminal of ${agent}`} />
+        {/* The collapsed rail's own column: xterm measures its box including
+            padding, so the rail gets real width instead of a padding. */}
+        {rail && <div data-rail-space="" aria-hidden className="w-[44px] shrink-0" />}
+        <div ref={box} className="min-w-0 flex-1 p-1.5" aria-label={`Terminal of ${agent}`} />
         {legend && (
           <aside className="w-64 shrink-0 overflow-y-auto border-l border-white/10 p-3 text-caption text-nav-fg max-sm:hidden" aria-label="tmux shortcuts">
             <p className="m-0 mb-2 text-label text-nav-active">tmux shortcuts</p>

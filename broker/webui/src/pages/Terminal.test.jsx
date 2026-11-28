@@ -72,6 +72,14 @@ describe("TerminalPage", () => {
 });
 
 describe("TerminalWithSwitcher", () => {
+  it("the terminal gets its own width beside the rail, no padding xterm would miscount", async () => {
+    const { container } = render(<TerminalWithSwitcher />);
+    await screen.findByText("Fix the login", { selector: "[data-session-title]" });
+    const box = container.querySelector('[aria-label="Terminal of claude-1"]');
+    expect(box.className).not.toMatch(/\bpl-/);
+    expect(box.previousElementSibling?.dataset.railSpace).toBe("");
+  });
+
   it("the header shows the session title for the current pane", async () => {
     render(<TerminalWithSwitcher />);
     expect(await screen.findByText("Fix the login", { selector: "[data-session-title]" })).toBeTruthy();
