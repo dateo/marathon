@@ -2,6 +2,7 @@
 
 ## 2026-11-28
 
+* **Update**: `security-insights.yml` (Security Insights 2.2) for Baseline tooling; [OpenSSF Baseline Level 1](developer/openssf-baseline.md) says what the Baseline scanner will report and adds the scanner run to the publication steps.
 * **Update**: [OpenSSF Baseline Level 1](developer/openssf-baseline.md) has the steps for the day of publication; `scripts/github-settings.sh` also sets the description, homepage and topics from `.github/about.json`; `tests/requirements.txt` lists the Python test dependency; a social preview image in `images/brand/`.
 * **Creation**: [OpenSSF Baseline Level 1](developer/openssf-baseline.md): how marathon meets each Level 1 control of the OSPS Baseline (2026.08.28) and the GitHub settings it depends on; `SECURITY.md`, `CONTRIBUTING.md`, a bug report form and a pull request template at the repository root.
 * **Update**: The web UI build (`broker/web/`) is no longer in Git: the broker image builds it, `make test` builds it when missing; the [developer guide](developer/developer-guide.md) says so. CI scans for secrets, rejects build output and executables, and treats the base branch name as untrusted input.

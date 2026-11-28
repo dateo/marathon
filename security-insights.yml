@@ -1,0 +1,95 @@
+header:
+  schema-version: 2.2.0
+  last-updated: '2026-11-28'
+  last-reviewed: '2026-11-28'
+  url: https://raw.githubusercontent.com/dateo/marathon/main/security-insights.yml
+  comment: >
+    Security Insights for marathon, read by OpenSSF Baseline tooling. The
+    control-by-control Baseline Level 1 evidence is in
+    docs/developer/openssf-baseline.md.
+
+project:
+  name: marathon
+  administrators:
+    - name: dateo
+      social: https://github.com/dateo
+      primary: true
+  repositories:
+    - name: marathon
+      url: https://github.com/dateo/marathon
+      comment: The project - source, documentation and the issue tracker.
+    - name: phei
+      url: https://github.com/dateo/phei
+      comment: Optional; built into the stack only when PHEI_SRC is set.
+  vulnerability-reporting:
+    reports-accepted: true
+    bug-bounty-available: false
+    policy: https://github.com/dateo/marathon/blob/main/SECURITY.md
+    contact:
+      name: dateo
+      social: https://github.com/dateo
+      primary: true
+    comment: >
+      Report privately through a GitHub security advisory:
+      https://github.com/dateo/marathon/security/advisories/new
+  documentation:
+    quickstart-guide: https://github.com/dateo/marathon/blob/main/README.md#quick-start
+    detailed-guide: https://github.com/dateo/marathon/blob/main/docs/index.md
+
+repository:
+  url: https://github.com/dateo/marathon
+  status: active
+  accepts-change-request: true
+  accepts-automated-change-request: false
+  core-team:
+    - name: dateo
+      social: https://github.com/dateo
+      primary: true
+  documentation:
+    contributing-guide: https://github.com/dateo/marathon/blob/main/CONTRIBUTING.md
+    security-policy: https://github.com/dateo/marathon/blob/main/SECURITY.md
+  license:
+    url: https://github.com/dateo/marathon/blob/main/LICENSE
+    expression: AGPL-3.0-only
+  release:
+    automated-pipeline: false
+    distribution-points:
+      - uri: https://github.com/dateo/marathon
+        comment: Source only, cloned over HTTPS or SSH; the images are built locally from it.
+  security:
+    assessments:
+      self:
+        evidence: https://github.com/dateo/marathon/blob/main/docs/developer/openssf-baseline.md
+        date: '2026-11-28'
+        comment: OpenSSF Security Baseline Level 1 self-assessment.
+    tools:
+      - name: gitleaks
+        type: other
+        rulesets:
+          - default
+        integration:
+          adhoc: false
+          ci: true
+          release: false
+        results: {}
+        comment: Secret scanning of the whole history on every pull request and push to main (.gitleaks.toml).
+      - name: go vet
+        type: SAST
+        rulesets:
+          - default
+        integration:
+          adhoc: true
+          ci: true
+          release: false
+        results: {}
+        comment: The session-broker and stackctl, on every pull request.
+      - name: GitHub secret scanning
+        type: other
+        rulesets:
+          - default
+        integration:
+          adhoc: false
+          ci: true
+          release: false
+        results: {}
+        comment: Secret scanning with push protection on the repository (scripts/github-settings.sh).
