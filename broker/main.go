@@ -81,6 +81,8 @@ func main() {
 	if len(allow) > 0 {
 		log.Printf("web inbox: this machine and %s only", os.Getenv("BROKER_ALLOW"))
 	}
+	b.llm = newLLMGateway(os.Getenv("VLLM_URL"), os.Getenv("VLLM_API_KEY"),
+		env("BROKER_STATE_DIR", "/var/lib/broker")+"/llm.json", os.Environ())
 	go b.store.Janitor()
 	b.phei = newPheiSource(os.Getenv("PHEI_URL"), os.Getenv("PHEI_TOKEN"))
 	go b.runPhei()
@@ -107,6 +109,7 @@ type Broker struct {
 	restore  restoreState // finished turns put back after restarts (restore.go)
 	phei     *pheiSource  // phei's questions in the inbox (phei.go)
 	mcp      mcpStore     // MCP status reports of the agents (mcpadmin.go)
+	llm      *llmGateway  // the local agents' model gateway (llm.go); nil: off
 }
 
 func bearer(r *http.Request, token string) bool {
@@ -148,6 +151,10 @@ func (b *Broker) hookMux() http.Handler {
 	mux.HandleFunc("POST /relay/mcp", auth(b.handleRelayMCP))
 	// phei starting a team leader's spawned session: its own token, not the hook token.
 	mux.HandleFunc("POST /hook/spawn", b.handleSpawn)
+	// The local agents' model gateway: their own tokens, not the hook token (llm.go).
+	mux.HandleFunc("POST /llm/v1/messages", b.handleLLM)
+	mux.HandleFunc("POST /llm/v1/messages/count_tokens", b.handleLLM)
+	mux.HandleFunc("/llm/", func(w http.ResponseWriter, _ *http.Request) { fail(w, http.StatusNotFound, "not a gateway path") })
 	// The stack's MCP server for the agents (ask_user, notify_*), see mcp.go.
 	mcpH := b.mcpHandler()
 	mux.Handle("/mcp", auth(mcpH.ServeHTTP))
