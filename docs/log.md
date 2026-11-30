@@ -2,6 +2,9 @@
 
 ## 2026-11-30
 
+* **Creation**: [Get push notifications on your iPhone](how-to/get-push-notifications-on-iphone.md): the session-broker sends an APNs push to the marathon iOS app for every new inbox item (`BROKER_APNS_KEY_FILE`, `BROKER_APNS_KEY_ID`, `BROKER_APNS_TEAM_ID`, `BROKER_APNS_TOPIC`; the `.p8` key mounted read-only through `compose.override.yaml`). Registered devices are kept in the new `broker_state` volume (`BROKER_STATE_DIR`).
+* **Update**: The [broker API](developer/broker-api.md) lists `/api/push/register`, `/unregister`, `/status` and `/test` and says that a native client with the Bearer token needs no `Origin`; [State and restarts](architecture/state-and-restarts.md) lists the push devices.
+
 * **Update**: `scripts/github-settings.sh` also turns on GitHub's "Automatically delete head branches", so merged pull request branches no longer pile up; [OpenSSF Baseline Level 1](developer/openssf-baseline.md) lists it.
 
 * **Fix**: Saving on the Sign-in page with a host worker built before the page failed with `unknown operation "oidc_save"`. The worker now lists its operations in its report; the broker refuses to queue the save for an older one, and the page says to rebuild and restart stackctl. [Update the stack](how-to/update-and-rebuild.md) and [Troubleshooting](how-to/troubleshoot.md) say so.

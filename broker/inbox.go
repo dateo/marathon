@@ -89,6 +89,7 @@ type Option struct {
 type entry struct {
 	Item
 	reply chan any
+	quiet bool // not news to the person (restored after a restart): no push
 }
 
 // Delivery is work for the agent-side relay: paste a reply into a tmux pane
@@ -137,6 +138,8 @@ type Store struct {
 	wake      map[string]chan struct{}
 	relaySeen map[string]time.Time // last poll of each agent's stack-inbox-relay
 	dismissed map[string]time.Time // interrupted sets the person dealt with (stoppedKey)
+	// onAdd is told about every new item (push.go); set before serving.
+	onAdd func(Item)
 }
 
 func NewStore() *Store {
@@ -161,9 +164,14 @@ func (s *Store) bump() {
 func (s *Store) Add(e *entry) {
 	e.A2UI = Surface(&e.Item)
 	s.mu.Lock()
+	_, existed := s.items[e.ID]
 	s.items[e.ID] = e
 	s.bump()
+	it := e.Item
 	s.mu.Unlock()
+	if !existed && !e.quiet && s.onAdd != nil {
+		s.onAdd(it)
+	}
 }
 
 func (s *Store) Remove(id string) {
