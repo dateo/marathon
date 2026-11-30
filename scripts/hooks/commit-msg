@@ -2,10 +2,14 @@
 # Rejects commit messages that carry tooling attribution. Messages describe
 # the change and nothing else; trailers crediting generators are not allowed.
 #
+# marathon runs Claude Code agents, so a message may name the product it is
+# about (the agent CLI, claude-1 … claude-5); like the pre-commit hook this one
+# looks for attribution only: trailers and generator notes.
+#
 # Activate once per clone:  git config core.hooksPath scripts/hooks  (make hooks)
 set -eu
 
-pattern='claude|anthropic|co-authored-by|generated with'
+pattern='co-authored-by|generated with|noreply@anthropic\.com'
 
 # Comment lines are stripped by git before the commit is recorded.
 if grep -v '^#' "$1" | grep -inE "$pattern" >&2; then

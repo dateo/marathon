@@ -87,8 +87,9 @@ Run a second broker on other ports with test tokens and drive it with hand-made 
 # How do I set up the commit hooks?
 
 Run `make hooks` once per clone (`git config core.hooksPath scripts/hooks`). The commit-msg
-hook rejects messages that name the tools that helped write a change; the pre-commit hook
-rejects added lines with attribution trailers or generator notes. CI checks the messages of
+hook rejects messages with attribution trailers or generator notes (it does not mind the
+product's name, which marathon's own changes need); the pre-commit hook rejects added lines
+with the same. CI checks the messages of
 every pull request the same way, so a commit the hooks would stop also fails there.
 
 # What do I check before calling a change done?
