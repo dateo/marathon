@@ -108,5 +108,12 @@ func TestTerminalPageCSP(t *testing.T) {
 		if strings.Contains(c, "'unsafe-inline'") != inline || !strings.Contains(c, "script-src 'self';") {
 			t.Errorf("%s: CSP %q", path, c)
 		}
+		// A hash next to 'unsafe-inline' makes browsers ignore 'unsafe-inline': the
+		// terminal page has none; the app allows BoopFace's style block by its hash.
+		style := c[strings.Index(c, "style-src"):]
+		style = style[:strings.Index(style, ";")]
+		if strings.Contains(style, "'sha256-") == inline {
+			t.Errorf("%s: style-src %q", path, style)
+		}
 	}
 }

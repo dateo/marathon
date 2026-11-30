@@ -29,10 +29,11 @@ describe("AgentFace", () => {
     rerender(<AgentFace mood="idle" color="#123456" />);
     expect(calls).toContainEqual(["stopWaiting"]);
   });
-  it("the agent's colour goes to the eyes, the body stays quiet and flat", () => {
+  it("the face takes the agent's colour; the eyes keep BoopFace's own", () => {
     const { container } = render(<AgentFace mood="idle" color="#123456" />);
     const el = container.querySelector("boop-face");
-    expect(el.getAttribute("eye-color")).toBe("#123456");
+    expect(el.getAttribute("color")).toBe("#123456");
+    expect(el.hasAttribute("eye-color")).toBe(false);
     expect(el.view).toBe("2d"); // the default view; flat, no 3D head
     expect(el.getAttribute("auto-sleep")).toBe("0");
   });
