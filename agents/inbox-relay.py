@@ -427,6 +427,53 @@ def note_prompt(t, text):
         t["next"] = text[:160]
 
 
+SENTENCE_END = re.compile(r"(?<=[.!?])\s")
+TASK_CREATED = re.compile(r"Task #(\S+) created successfully")
+
+
+def step_of_tool(s, name, inp, tid=""):
+    """The session's current step from its to-do list (TodoWrite, or TaskCreate
+    and TaskUpdate) or its latest progress report, until notify_end. Claude Code
+    numbers tasks itself (the list may be shared): a TaskCreate waits for the id
+    its result names (task_created)."""
+    if name == "TodoWrite":
+        now = next((t for t in inp.get("todos") or [] if isinstance(t, dict) and t.get("status") == "in_progress"), None)
+        s["step"] = (now.get("activeForm") or now.get("content") or "") if now else ""
+    elif name == "TaskCreate":
+        if len(s["created"]) > 50:
+            s["created"].pop(next(iter(s["created"])))
+        s["created"][tid] = inp.get("activeForm") or inp.get("subject") or ""
+    elif name == "TaskUpdate":
+        tid = str(inp.get("taskId", ""))
+        if inp.get("activeForm") or inp.get("subject"):
+            s["tasks"][tid] = inp.get("activeForm") or inp["subject"]
+        if inp.get("status") == "in_progress":
+            s["step"], s["task"] = s["tasks"].get(tid, ""), tid
+        elif inp.get("status") in ("completed", "deleted") and s.get("task") == tid:
+            s["step"], s["task"] = "", ""
+    elif name.endswith("__notify_progress"):
+        msg = " ".join(str(inp.get("message") or "").split())
+        s["step"] = SENTENCE_END.split(msg, 1)[0][:100]
+    elif name.endswith("__notify_end"):
+        s["step"] = ""
+
+
+def task_created(s, line):
+    """Names the tasks whose TaskCreate results arrived in this transcript line."""
+    try:
+        blocks = (json.loads(line).get("message") or {}).get("content") or []
+    except (ValueError, AttributeError):
+        return
+    for b in blocks:
+        if isinstance(b, dict) and b.get("tool_use_id") in s["created"]:
+            label = s["created"].pop(b["tool_use_id"])
+            m = TASK_CREATED.search(_text_of(b.get("content")))
+            if m and not b.get("is_error"):
+                if len(s["tasks"]) > 200:
+                    s["tasks"].pop(next(iter(s["tasks"])))
+                s["tasks"][m.group(1)] = label
+
+
 def scan_transcript(path):
     try:
         size = os.path.getsize(path)
@@ -435,7 +482,7 @@ def scan_transcript(path):
     s = _scan.get(path)
     if s is None or size < s["off"]:
         s = {"off": 0, "title": "", "prompt": "", "tool": None, "text": "", "last": "", "model": "", "context": 0,
-             "bg": {}, "stopped": [], "titles": {}}
+             "bg": {}, "stopped": [], "titles": {}, "step": "", "tasks": {}, "created": {}}
         _scan[path] = s
     if size == s["off"]:
         return s
@@ -450,8 +497,8 @@ def scan_transcript(path):
             try:
                 d = json.loads(line)
                 t = s["titles"]
-                if d.get("type") == "custom-title" and d.get("customTitle"):
-                    t["custom"] = d["customTitle"]
+                if d.get("type") == "custom-title":
+                    t["custom"] = d.get("customTitle") or ""  # empty: back to Claude Code's own
                 elif d.get("aiTitle"):
                     t["ai"] = d["aiTitle"]
                 s["title"] = session_title(t)
@@ -461,6 +508,8 @@ def scan_transcript(path):
         if '"type":"user"' in line:
             if '"tool_use_id"' in line:
                 s["last"] = "tool_result"
+                if s["created"]:
+                    task_created(s, line)
                 if "Command running in background" in line:
                     try:
                         for b in (json.loads(line).get("message") or {}).get("content") or []:
@@ -486,6 +535,7 @@ def scan_transcript(path):
                 continue
             if text and not text.startswith("<"):
                 s["stopped"] = []  # a new prompt: whatever was interrupted is the person's call now
+                s["step"] = ""
                 s["last"] = "user"
                 s["prompt"] = s["prompt"] or " ".join(text.split())[:160]
                 note_prompt(s["titles"], text)
@@ -514,6 +564,7 @@ def scan_transcript(path):
                         if len(s["bg"]) > 200:
                             s["bg"].pop(next(iter(s["bg"])))
                         s["bg"][block.get("id", "")] = {"description": tool_detail("Bash", inp)}
+                    step_of_tool(s, block.get("name", ""), inp, block.get("id", ""))
                     s["tool"] = {"name": block.get("name", ""), "detail": tool_detail(block.get("name", ""), block.get("input"))}
                     s["last"] = "assistant_tool"
                 elif block.get("type") == "text" and block.get("text", "").strip():
@@ -538,6 +589,19 @@ def identity():
             pass
         _identity["at"] = time.time()
     return _identity["data"]
+
+
+def status_of(reg, scan, mtime):
+    """(status, waitingFor) of a session: Claude Code's registry says busy, idle or
+    waiting (a question, permission or other dialog on screen, waitingFor says
+    which); an older Claude Code without it is judged by its transcript."""
+    status = reg.get("status") or ""
+    if status == "waiting":
+        return status, reg.get("waitingFor") or ""
+    if status not in ("busy", "idle"):
+        recent = time.time() - mtime < 120
+        status = "busy" if scan and recent and scan["last"] in ("user", "tool_result", "assistant_tool") else "idle"
+    return status, ""
 
 
 def collect_activity():
@@ -605,14 +669,12 @@ def collect_activity():
                 break
             if p <= 1:
                 break
-        status = reg.get("status") or ""
-        if status not in ("busy", "idle"):
-            recent = time.time() - mtime < 120
-            status = "busy" if scan and recent and scan["last"] in ("user", "tool_result", "assistant_tool") else "idle"
+        status, waiting_for = status_of(reg, scan, mtime)
         sessions.append({
             "sessionId": sid, "pid": pid, "pane": pane, "window": window, "cwd": cwd,
             "title": (scan or {}).get("title") or "", "prompt": (scan or {}).get("prompt") or "",
-            "status": status, "since": int(mtime), "started": started,
+            "status": status, "waitingFor": waiting_for, "step": (scan or {}).get("step") or "",
+            "since": int(mtime), "started": started,
             "tool": (scan or {}).get("tool"), "text": (scan or {}).get("text") or "",
             "model": (scan or {}).get("model") or "", "context": (scan or {}).get("context") or 0,
             "new": not path, "shells": shells.get(pid, 0), "proc": "%d:%s" % (pid, start),
@@ -623,7 +685,7 @@ def collect_activity():
     # features: deliveries beyond replies that this relay understands (an older
     # relay would take an unknown kind for a reply).
     return {"agent": AGENT, "identity": identity(), "sessions": sessions, "restarted": restart_report(sessions),
-            "features": ["interrupt", "mcp", "dialog", "team", "restarted", "spawn"]}
+            "features": ["interrupt", "mcp", "dialog", "team", "restarted", "spawn", "rename"]}
 
 
 # ---- sessions stopped by a restart ---------------------------------------------------------
@@ -722,6 +784,22 @@ def report_activity():
 def transcript_path(sid):
     hits = glob.glob(os.path.join(CLAUDE_DIR, "projects", "*", sid + ".jsonl"))
     return max(hits, key=os.path.getmtime) if hits else None
+
+
+def rename_session(sid, name):
+    """Names a session from the web UI: appends the record /rename writes, so
+    Claude Code's own lists show the name too. An empty name goes back to
+    Claude Code's own title."""
+    path = transcript_path(sid) if UUID.match(sid or "") else None
+    if not path:
+        return "no transcript for this session"
+    rec = {"type": "custom-title", "customTitle": " ".join(name.split())[:200], "sessionId": sid}
+    try:
+        with open(path, "a") as f:
+            f.write(json.dumps(rec, ensure_ascii=False, separators=(",", ":")) + "\n")
+    except OSError as e:
+        return "could not write the transcript: %s" % e
+    return None
 
 
 def transcript_cwd(path):
@@ -905,8 +983,8 @@ def scan_usage(path, cutoff):
             sid = d.get("sessionId")
             if sid:
                 t = _title_parts.setdefault(sid, {})
-                if d.get("type") == "custom-title" and d.get("customTitle"):
-                    t["custom"] = d["customTitle"]
+                if d.get("type") == "custom-title":
+                    t["custom"] = d.get("customTitle") or ""  # empty: back to Claude Code's own
                 elif d.get("aiTitle"):
                     t["ai"] = d["aiTitle"]
                 _titles[sid] = session_title(t)
@@ -1234,6 +1312,8 @@ def main():
                 err = select_option(pane, d.get("proc", ""), d.get("text", ""))
             elif d.get("kind") == "interrupt":
                 err = interrupt(pane, d.get("proc", ""))
+            elif d.get("kind") == "rename":
+                err = rename_session(d.get("session", ""), d.get("text", ""))
             elif d.get("kind") == "transcript":
                 try:
                     data, err = conversation(d.get("session", ""), int(d.get("cursor") or 0))

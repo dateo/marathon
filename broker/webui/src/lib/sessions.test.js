@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach, vi } from "vitest";
-import { flattenSessions, readMru, touchMru, orderByMru } from "@/lib/sessions";
+import { currentStep, flattenSessions, readMru, touchMru, orderByMru } from "@/lib/sessions";
 
 afterEach(() => { vi.restoreAllMocks(); localStorage.clear(); });
 
@@ -14,7 +14,24 @@ const activity = { agents: [
   ] },
 ] };
 
+describe("currentStep", () => {
+  it("shows the step only while the session works, waits on shells or waits for you", () => {
+    expect(currentStep({ status: "busy", step: "Running tests" })).toBe("Running tests");
+    expect(currentStep({ status: "waiting", step: "Running tests" })).toBe("Running tests");
+    expect(currentStep({ status: "idle", shells: 1, step: "Running tests" })).toBe("Running tests");
+    expect(currentStep({ status: "idle", step: "Running tests" })).toBe(""); // the turn is over
+    expect(currentStep(undefined)).toBe("");
+  });
+});
+
 describe("flattenSessions", () => {
+  it("a question on screen waits, even with background shells running", () => {
+    const [s] = flattenSessions({ agents: [{ agent: "claude-1", sessions: [
+      { sessionId: "q1", status: "waiting", waitingFor: "input needed", shells: 2, step: "Running tests", since: 1 }] }] });
+    expect(s.waiting).toBe("terminal");
+    expect(s.status).toBe("waiting");
+    expect(s.step).toBe("Running tests");
+  });
   it("flattens agents in order and skips id-less entries", () => {
     expect(flattenSessions(activity).map((s) => s.key)).toEqual(["claude-1/a1", "claude-1/a2", "claude-2/b2"]);
   });

@@ -8,17 +8,25 @@ const MRU_MAX = 30;
 // status, waiting, since, key}], agents by name, sessions by start time.
 // A finished turn ("idle" inbox item) waits only when it lists open points, as
 // on the Agents page; one that ended while background shells still run works on.
+// A question or dialog on its screen (Claude Code's "waiting") waits, shells or not.
+// currentStep is a session's step while its work goes on (working, waiting on
+// background shells or for the user); a finished turn shows none.
+export function currentStep(s) {
+  return s && (s.status === "busy" || s.status === "waiting" || s.shells > 0) ? s.step || "" : "";
+}
+
 export function flattenSessions(activity) {
   const agents = [...(activity?.agents || [])].sort((a, b) => a.agent.localeCompare(b.agent));
   return agents.flatMap((a) => (a.sessions || [])
     .filter((s) => s.sessionId)
     .sort((x, y) => (x.since || 0) - (y.since || 0))
     .map((s) => {
-      const background = s.shells > 0;
+      const background = s.shells > 0, onScreen = s.status === "waiting";
       return {
         agent: a.agent, sessionId: s.sessionId, pane: s.pane || "",
-        title: s.title || s.prompt || "untitled", status: background ? "busy" : s.status || "",
-        waiting: s.waiting === "idle" && !(s.waitingOpen > 0) ? "" : s.waiting || "",
+        title: s.title || s.prompt || "untitled", step: currentStep(s),
+        status: onScreen ? "waiting" : background ? "busy" : s.status || "",
+        waiting: s.waiting === "idle" && !(s.waitingOpen > 0) ? (onScreen ? "terminal" : "") : s.waiting || (onScreen ? "terminal" : ""),
         since: s.since || 0, key: `${a.agent}/${s.sessionId}`,
       };
     }));

@@ -99,6 +99,30 @@ func (b *Broker) handleChatInterrupt(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// handleSessionRename names a session, as /rename in its terminal does: the
+// relay writes the name into its transcript. An empty name goes back to
+// Claude Code's own title. Ended sessions can be renamed too.
+func (b *Broker) handleSessionRename(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Agent   string `json:"agent"`
+		Session string `json:"session"`
+		Name    string `json:"name"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&req); err != nil ||
+		!agentRe.MatchString(req.Agent) || !sessionIDRe.MatchString(req.Session) {
+		fail(w, http.StatusBadRequest, "agent and session are required")
+		return
+	}
+	if !b.relayHas(req.Agent, "rename") {
+		fail(w, http.StatusConflict, "The relay in "+req.Agent+" cannot rename sessions yet. Rebuild the agent image once (Containers, Update).")
+		return
+	}
+	if _, ok := b.relayCall(w, r, &Delivery{Kind: "rename", Agent: req.Agent, Session: req.Session, Text: strings.TrimSpace(req.Name)}, 15*time.Second); ok {
+		log.Printf("%s: session %s renamed from the web", req.Agent, req.Session)
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+	}
+}
+
 // relayHas reports whether agent's relay announced a feature.
 // relayReported tells whether agent's relay has reported its activity yet.
 func (b *Broker) relayReported(agent string) bool {

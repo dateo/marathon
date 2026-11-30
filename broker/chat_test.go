@@ -186,3 +186,38 @@ func TestChatInterrupt(t *testing.T) {
 		t.Fatalf("not running: %d", resp.StatusCode)
 	}
 }
+
+func TestSessionRename(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	sid := "0b9c1f6e-1111-4222-8333-444455556666"
+	report := func(features ...string) {
+		h.post(ctx, h.hook.URL, "/relay/activity", "hook", map[string]any{"agent": "claude-1", "features": features,
+			"sessions": []map[string]any{{"sessionId": sid, "pid": 42, "status": "waiting", "waitingFor": "input needed", "step": "Running tests"}}}, nil)
+	}
+	h.b.store.mu.Lock()
+	h.b.store.relaySeen["claude-1"] = time.Now()
+	h.b.store.mu.Unlock()
+	rename := map[string]any{"agent": "claude-1", "session": sid, "name": "Fix login"}
+	if resp, _ := h.post(ctx, h.ui.URL, "/api/session/rename", "ui", rename, nil); resp.StatusCode != http.StatusConflict {
+		t.Fatalf("no relay report: %d", resp.StatusCode)
+	}
+	report()
+	if resp, _ := h.post(ctx, h.ui.URL, "/api/session/rename", "ui", rename, nil); resp.StatusCode != http.StatusConflict {
+		t.Fatalf("old relay: %d", resp.StatusCode)
+	}
+	if resp, _ := h.post(ctx, h.ui.URL, "/api/session/rename", "ui", map[string]any{"agent": "claude-1", "session": "nope"}, nil); resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("bad session: %d", resp.StatusCode)
+	}
+	report("rename")
+	seen := fakeRelay(t, h, "claude-1", func(map[string]any) map[string]any { return map[string]any{"ok": true} })
+	if resp, out := h.post(ctx, h.ui.URL, "/api/session/rename", "ui", rename, nil); resp.StatusCode != 200 {
+		t.Fatalf("rename: %d %v", resp.StatusCode, out)
+	}
+	if d := <-seen; d["kind"] != "rename" || d["session"] != sid || d["text"] != "Fix login" {
+		t.Fatalf("delivery %v", d)
+	}
+	if s, _ := h.b.liveSession("claude-1", sid); s.Status != "waiting" || s.WaitingFor != "input needed" || s.Step != "Running tests" {
+		t.Fatalf("activity %+v", s)
+	}
+}

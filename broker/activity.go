@@ -42,10 +42,14 @@ type SessionActivity struct {
 	Cwd       string `json:"cwd"`
 	Title     string `json:"title"`
 	Prompt    string `json:"prompt"`
-	Status    string `json:"status"` // busy | idle; the UI adds "waiting" from the inbox
-	Since     int64  `json:"since"`
-	Started   int64  `json:"started"`
-	Tool      *struct {
+	Status    string `json:"status"` // busy | idle | waiting (a question or dialog on its screen)
+	// WaitingFor is Claude Code's reason while waiting ("input needed", "dialog open", …).
+	WaitingFor string `json:"waitingFor,omitempty"`
+	// Step is what the session does now: its to-do item in progress or latest progress report.
+	Step    string `json:"step,omitempty"`
+	Since   int64  `json:"since"`
+	Started int64  `json:"started"`
+	Tool    *struct {
 		Name   string `json:"name"`
 		Detail string `json:"detail"`
 	} `json:"tool"`
