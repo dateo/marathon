@@ -71,7 +71,7 @@ offer the right control:
 
 | Point looks like | Kind | Control |
 |---|---|---|
-| `… [both \| DNP3 only \| IEC 61850 only]` (explicit options) | `choice` (or `yesno` for `[yes \| no]`) | One chip per option, plus an optional comment |
+| `… [both \| web only \| API only]` (explicit options) | `choice` (or `yesno` for `[yes \| no]`) | One chip per option, plus an optional comment |
 | `Shall I commit …, or do you want to build …?` | `choice` | One chip per alternative |
 | `Did you want the attacker side too?` | `yesno` | Yes and No chips |
 | `Which port should the API use?` | `text` | A text field |

@@ -23,9 +23,9 @@ func TestClassifyOpenPoint(t *testing.T) {
 		{"Postgres or SQLite?", "choice", []string{"Postgres", "SQLite"}},
 		{"Shall I commit these on a branch and open an MR, or do you want to build/push the two images and tweak the Dockerfiles first?", "choice",
 			[]string{"Commit these on a branch and open an MR", "Build/push the two images and tweak the Dockerfiles first"}},
-		{"Confirm scope: keep **both** targets, or DNP3 only / IEC 61850 only? (Profinet stays out unless you want an on-segment variant.)", "choice",
-			[]string{"Keep both targets", "DNP3 only", "IEC 61850 only"}},
-		{"Did you actually want the **attacker side** too — Caldera + caldera-ot as a red-team console (:8888) generating OT attack traffic into your example detection pipeline? That's a separate app, not done here.", "yesno", []string{"Yes", "No"}},
+		{"Confirm scope: keep **both** targets, or web only / API only? (The mobile app stays out unless you want it too.)", "choice",
+			[]string{"Keep both targets", "Web only", "API only"}},
+		{"Did you actually want the **admin side** too — a dashboard for the support team (:8888) that reads the same orders as the shop? That's a separate app, not done here.", "yesno", []string{"Yes", "No"}},
 	}
 	for _, c := range cases {
 		p := classifyOpenPoint(c.in)
@@ -39,13 +39,13 @@ func TestClassifyOpenPoint(t *testing.T) {
 }
 
 func TestMergeAnswers(t *testing.T) {
-	got := mergeAnswers(3, []any{[]any{"Yes"}, []any{}, []any{"DNP3 only"}}, []string{"", "port 8443", " keep the build files "})
-	want := []string{"Yes", "port 8443", "DNP3 only — keep the build files"}
+	got := mergeAnswers(3, []any{[]any{"Yes"}, []any{}, []any{"web only"}}, []string{"", "port 8443", " keep the build files "})
+	want := []string{"Yes", "port 8443", "web only — keep the build files"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %q", got)
 	}
 	reply := ComposeReply([]string{"Keep it? [yes | no]", "Port?", "Scope?"}, got, "")
-	if reply != "Answers to the open points:\n1. Keep it? [yes | no]\n   Yes\n2. Port?\n   port 8443\n3. Scope?\n   DNP3 only — keep the build files" {
+	if reply != "Answers to the open points:\n1. Keep it? [yes | no]\n   Yes\n2. Port?\n   port 8443\n3. Scope?\n   web only — keep the build files" {
 		t.Fatalf("reply %q", reply)
 	}
 }

@@ -954,7 +954,7 @@ func capitalizeFirst(s string) string {
 }
 
 // mergeAnswers puts a point's chosen option and its comment together:
-// "DNP3 only — keep the build files", or just one of them.
+// "web only — keep the build files", or just one of them.
 func mergeAnswers(n int, choice any, comments []string) []string {
 	picks, _ := choice.([]any)
 	out := make([]string, n)

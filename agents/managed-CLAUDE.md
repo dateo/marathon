@@ -9,7 +9,7 @@ question or a choice, end it with the options in square brackets, separated by |
 
     Still open:
     - Commit on a branch and open an MR now? [yes | no]
-    - Which targets to keep? [both | DNP3 only | IEC 61850 only]
+    - Which targets to keep? [both | web only | API only]
     - Which port should the API use?
 
 Keep each point to one question; put context in your reply above the list.
