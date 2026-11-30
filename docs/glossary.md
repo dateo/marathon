@@ -1,11 +1,11 @@
 ---
 type: Reference
 title: "Glossary"
-description: "The terms used across the stack's documentation and interfaces, from agent and session to open point, relay and host worker."
+description: "The terms used across the stack's documentation and interfaces, from agent and session to open point, relay, host worker, teams and local-model agents."
 tags: [glossary, reference]
 status: stable
-timestamp: "2026-11-27T18:00:00Z"
-generated: {by: claude-code/opus-5-5, at: "2026-11-27T18:00:00Z"}
+timestamp: "2026-11-30T11:21:00Z"
+generated: {by: claude-code/opus-5-5, at: "2026-11-30T11:21:00Z"}
 ---
 
 # Glossary
@@ -13,26 +13,42 @@ generated: {by: claude-code/opus-5-5, at: "2026-11-27T18:00:00Z"}
 | Term | Meaning |
 |---|---|
 | **A2UI** | A JSON format for agent-made user interfaces ([a2ui.org](https://a2ui.org)). The broker describes every inbox item as an A2UI v1.0 surface; the web UI renders it and sends actions back. |
-| **Agent** | One Claude Code container, `claude-1` … `claude-5`, with its own login and tmux. |
-| **Background** | A finished turn while Bash commands started with `run_in_background` still run; Claude continues by itself. |
-| **Delivery** | Work the broker hands an agent's relay: `reply`, `start`, `transcript` or `interrupt`. |
-| **Features** | What an agent's relay announces it can do beyond replies (for example `interrupt`), so the broker never sends an older relay something it does not understand. |
+| **Agent** | One Claude Code container with its own tmux: `claude-1` … `claude-5`, each with its own Claude login, and the local-model agent `claude-local-1`, which needs none. |
+| **Background** | A finished turn while Bash commands started with `run_in_background` still run; Claude continues by itself. A question or dialog on the session's screen wins: the session then counts as waiting. |
+| **Channel** | A way phei reaches you: its inbox, Matrix, Rocket.Chat, mail, Teams, Slack, … Internal channels run on your own servers, external clouds do not. Listed on the Channels page. |
+| **Current step** | What a working session does now: its to-do item in progress (`TodoWrite`, `TaskCreate`/`TaskUpdate`) or its latest `notify_progress`. Shown under the session's title. |
+| **Delivery** | Work the broker hands an agent's relay: `reply`, `start` (also with a team, a task and a worktree), `transcript`, `interrupt`, `select`, `rename`, `dismiss_restarted`, `mcp_check` or `mcp_remove`. |
+| **Features** | What an agent's relay announces it can do beyond replies (`interrupt`, `mcp`, `dialog`, `team`, `restarted`, `spawn`, `rename`), so the broker never sends an older relay something it does not understand. |
 | **Finished turn** | Inbox item of kind `idle`: Claude ended a turn and waits for the next prompt. |
 | **Gateway key** | `MCP_GATEWAY_KEY`: the token between agents and the broker's hook listener, the MCP bridges and MegaLinter. |
 | **Hook** | A Claude Code hook; `stack-inbox-hook` sends permission requests, questions, finished turns and session events to the broker. |
 | **Host worker** | stackctl on the host (`stackctl serve` or the open TUI) that runs Docker operations and terminals for the web UI. |
 | **Inbox** | The list of everything the sessions wait for, shared by stackctl and the web UI. |
-| **Interrupted** | A resumed session whose background commands were stopped when its previous Claude process ended. |
+| **Interrupted** | A resumed session whose background commands were stopped when its previous Claude process ended. After **Resume** from **Stopped by restart** the task continues by itself. |
+| **Leader** | The session that leads a team: it may hand on tasks and, if the team allows, start sessions on the team's agents. A standing team names the agent that leads. |
+| **`/llm` gateway** | The broker's endpoint (`/llm/v1/messages`) that passes a local agent's requests to vLLM with the vLLM key, which the agent never sees. |
+| **Local-model agent** | `claude-local-1`: Claude Code on your own model server (vLLM) through the broker's `/llm` gateway, on `local-net`, with only its own folder `~/src/local`. |
+| **`local-net`** | The internal Docker network of the local agents: it reaches only the session-broker and phei, nothing outside. |
 | **Open point** | One entry of the `Still open:` list at the end of a turn; shown as Yes/No, a choice, a text field or a comment. |
 | **Pane** | A tmux pane (`%3`); replies are typed into the pane the session runs in. |
+| **phei** | The companion service that agents reach over MCP and hooks: questions on your channels, teams and tasks. |
+| **Recently used** | The order the session switcher lists sessions in (Alt+`): the current one first, kept per browser. |
 | **Relay** | `stack-inbox-relay` in each agent: carries out deliveries and reports activity and usage. |
 | **Run** | A piece of long work an agent reports with `notify_start`, `notify_progress` and `notify_end`. |
 | **Session** | One Claude Code conversation, identified by a UUID, with a transcript in the agent's `~/.claude`. |
+| **Session rail** | The column beside the web UI's Conversation and Terminal listing the running sessions of all agents; with the keyboard switcher (Alt+`, Alt+K, Alt+↑/↓) it switches between sessions. |
 | **session-broker** | The service that holds the inbox, the stack MCP server and the web UI. |
-| **Stack MCP list** | `config/mcp-servers.json`: the MCP servers every agent gets, applied by the relays; edited on the MCP page or in stackctl's tab 7. |
-| **stack MCP server** | The broker's MCP server, registered in every agent as `stack`: `ask_user`, `await_answer`, `cancel_question`, `notify_*`. |
+| **Spawned session** | A session a team leader started for a task (`team_spawn`), in its own git worktree `<repository>.worktrees/<task>` on the branch `spawn/<team>/<task>`. |
+| **Stack MCP list** | `config/mcp-servers.json`: the MCP servers the agents `claude-1` … `claude-5` get (not local agents), applied by the relays; edited on the MCP page or in stackctl's tab 7. |
+| **stack MCP server** | The broker's MCP server, registered in the agents `claude-1` … `claude-5` as `stack`: `ask_user`, `await_answer`, `cancel_question`, `notify_*`. |
 | **stackctl** | The Go terminal UI and host worker in `tui/`, built to `bin/stackctl`. |
+| **Standing team** | A team you made on the Teams page from agents, with an optional leader and a rule for starting sessions. Teams the agents form themselves are read-only. |
 | **Startup question** | A question on Claude Code's own screen before a session starts (trust this folder, a project's `.mcp.json` servers), shown in the inbox as a `dialog` item. |
 | **Stop** | Esc into a working session's pane from the web UI: Claude ends the turn. |
+| **Stopped by restart** | Sessions that ran when their container was recreated or restarted; the Agents page offers to **Resume** them with their team and task. |
 | **Surface** | One A2UI user interface, here one per inbox item. |
+| **Team** | Sessions that work together through phei: they see each other, hand tasks on and ask the leader first. |
+| **Terminal view** | One browser terminal on an agent's tmux: a grouped tmux session `view-<id>` with its own current window, ended when the tab closes. |
 | **Turn** | One round of Claude working on a prompt, ending with the `Stop` hook. |
+| **vLLM** | The model server the local agents run on (`VLLM_URL`). |
+| **Waiting (on screen)** | A session whose screen shows a question, permission prompt or dialog, as Claude Code reports it (`waitingFor` gives the reason, such as "input needed"). Shown as **Needs you**. |

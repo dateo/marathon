@@ -1,11 +1,11 @@
 ---
 type: Concept
 title: "State and restarts"
-description: "Where the stack keeps its state, what survives a broker redeploy or an agent recreation, and how finished turns, interrupted tasks and MCP sessions are recovered."
+description: "Where the stack keeps its state, what survives a broker redeploy or an agent recreation, and how finished turns, interrupted tasks, sessions stopped by a restart and MCP sessions are recovered."
 tags: [architecture, state, volumes, restarts, session-broker]
 status: stable
-timestamp: "2026-11-30T20:00:00Z"
-generated: {by: claude-code/opus-5-5, at: "2026-11-30T20:00:00Z"}
+timestamp: "2026-11-30T11:21:00Z"
+generated: {by: claude-code/opus-5-5, at: "2026-11-30T11:21:00Z"}
 sources:
   - compose.yaml
   - broker/restore.go
@@ -13,6 +13,10 @@ sources:
   - broker/mcprevive.go
   - broker/web.go
   - broker/push.go
+  - broker/activity.go
+  - broker/llm.go
+  - agents/inbox-relay.py
+  - scripts/phei-config.py
 ---
 
 # State and restarts
@@ -27,14 +31,21 @@ matters.
 |---|---|---|---|
 | Claude login, settings, MCP registrations, plugins | Agent volume `claude_N_home` (the home directory) | yes | not affected |
 | Transcripts, history, file history | Agent volume `claude_N_state` (`~/.claude`) | yes | not affected |
+| Sessions that were running, and those a restart stopped | Agent volume `claude_N_state` (`~/.claude/stack-live.json`) | yes: listed under **Stopped by restart** | not affected |
+| Local agent's home and transcripts | Volumes `claude_local_1_home` and `claude_local_1_state` | yes | not affected |
+| Local agent's workspace | Host directory `LOCAL_REPOS_DIR` (default `~/src/local`, bind mount) | yes | not affected |
 | Stack MCP list | Host file `config/mcp-servers.json`; applied into each agent's `~/.claude.json` | yes, re-applied at relay start | not affected |
 | Repositories and their working trees | Host directory `SHARED_REPOS_DIR` (bind mount) | yes | not affected |
+| Worktrees of spawned team sessions | Next to their repository in `SHARED_REPOS_DIR` (`<repo>.worktrees/<task>`) | yes; nothing removes them | not affected |
 | tmux sessions and running Claude processes | Inside the agent container | **no** | not affected |
 | Background Bash commands of a session | Inside the agent container | **no**: reported as interrupted | not affected |
 | Inbox items (prompts, questions, finished turns) | Broker memory | see below | see below |
 | `ask_user` questions and runs | Broker memory | not affected | **no** |
 | Web sign-in | Cookie signed with `BROKER_TOKEN` (30 days) | not affected | yes; ends when the token changes |
 | Push devices of the iOS app | Broker volume `broker_state` (`/var/lib/session-broker/push-devices.json`) | not affected | yes |
+| Local agents' model choice | Broker volume `broker_state` (`/var/lib/session-broker/llm.json`) | not affected | yes |
+| phei's questions, runs, teams and tasks | phei volume `phei_state` (`/var/lib/phei/phei.db`) | not affected | not affected |
+| phei's config and channel secrets | Host files `phei/phei.yaml` (written by `scripts/phei-config.py`), `phei/channels.yaml`, `phei/phei.env` | not affected | not affected |
 | Usage and container status | Broker memory, re-sent by relays and the host worker | rebuilt within a minute | rebuilt within a minute |
 
 `make down` and `docker compose down` keep the volumes. `docker compose down -v` deletes every
@@ -71,10 +82,25 @@ flowchart TD
 # What happens when an agent container is recreated?
 
 Recreating an agent (rebuild, update, `apply`) ends its tmux server and every Claude session in
-it. Logins and transcripts stay in the volumes. Sessions can be resumed from stackctl's Sessions
-tab or the web UI's Sessions page (`claude --resume`). A background command that was running is
-gone; the resumed session shows as **Interrupted** with **Continue the task**. The web UI and
-stackctl ask before an operation that ends sessions and say how many.
+it. Logins and transcripts stay in the volumes. The web UI and stackctl ask before an operation
+that ends sessions and say how many.
+
+The relay keeps a list of the sessions that run, in `~/.claude/stack-live.json` on the agent's
+volume, with each session's folder, window, title and, for team sessions, its team and task. The
+relay starts only with its container, so when it starts, every session still on that list was
+stopped by the restart. The web UI shows them on the Agents page, in the agent's card, under
+**Stopped by restart**:
+
+- **Resume** starts the session again (`claude --resume` in its folder), with its team and task,
+  so it rejoins its team. **Resume all** appears when there are several.
+- If a background command was running, the resumed session continues its task by itself: the
+  broker types **Continue the task** for the session's next **Interrupted** report within
+  10 minutes of the Resume.
+- **X** (Forget) takes a session off the list. A session that runs again leaves it by itself.
+
+Nothing restarts without a click. Sessions can also be resumed from stackctl's Sessions tab or
+the web UI's Sessions page; resumed that way, a session keeps no team, and an interrupted task
+waits as **Interrupted** with **Continue the task** for your click.
 
 # What is still lost on a broker restart?
 
@@ -90,3 +116,8 @@ keeps them in a bbolt file) is the next step in
 4. `broker/mcprevive.go`: MCP session revival.
 5. `broker/web.go`: `sessionValue`, cookie lifetime.
 6. `broker/push.go`: the push devices file in `BROKER_STATE_DIR`.
+7. `agents/inbox-relay.py`: `RESTART_FILE`, `restart_start`, `restart_pass`, `restart_report`.
+8. `broker/activity.go`: `handleRestarted`; `broker/interrupted.go`: `AutoContinue`,
+   `autoContinueFor`.
+9. `broker/llm.go`: the model choice in `llm.json`.
+10. `scripts/phei-config.py` and `compose.yaml`: phei's config, `phei_state`, `phei/phei.env`.

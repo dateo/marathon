@@ -84,6 +84,10 @@ try {
   await shot(page, "containers.png");
   await open(page, "#/mcp", "docs-search");
   await shot(page, "mcp.png");
+  await open(page, "#/teams", "release 3.2");
+  await shot(page, "teams.png");
+  await open(page, "#/channels", "Add a channel");
+  await shot(page, "channels.png");
   await desk.close();
 
   // ---- phone, light ----

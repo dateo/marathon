@@ -43,11 +43,28 @@ from there.
 
 ### Watch your agents
 
-- **Agents page.** Every agent as a card, every running session saying in plain words what it does.
-- **Conversations.** Markdown, tables and highlighted code with a Copy button; type a reply or
-  stop a turn. The agent's tmux opens in the browser when you need the real terminal.
+- **Agents page.** Every agent as a card, every running session saying in plain words what it does
+  and which step of its to-do list it is on. An agent that is not logged in yet has a Log in button
+  that opens `claude auth login` in the browser.
+- **Conversations.** Markdown, tables and highlighted code with a Copy button; type a reply,
+  rename the session or stop a turn. The agent's tmux opens in the browser when you need the real
+  terminal, with clickable links and copy to your clipboard.
+- **Switch sessions fast.** A rail beside the conversation and the terminal lists every session;
+  on a keyboard, Alt+` goes back to the last one and Alt+K searches them all.
 - **Sessions and usage.** Every session with its tokens and state; usage per day, agent and model,
   plan limits, and a cost estimate at API list prices.
+
+### Work in teams, on your own model too
+
+- **Teams.** Agents work together through phei: a standing team has a leader that hands on tasks
+  and can start sessions on the other agents, each in its own git worktree: after you allow each one,
+  or without asking if you set the team so.
+  See [Work in teams](docs/how-to/work-in-teams.md).
+- **Channels.** The Channels page shows how phei reaches you, and how to add Matrix,
+  Rocket.Chat, mail or a cloud channel ([Choose how phei reaches you](docs/how-to/set-up-phei-channels.md)).
+- **Local-model agents.** `claude-local-1` runs Claude Code on your own vLLM through the broker,
+  on a network with no way out, for data that must not leave your infrastructure
+  ([Run an agent on our own model server](docs/how-to/run-local-model-agents.md)).
 
 ### Manage MCP servers
 
@@ -61,15 +78,18 @@ from there.
   sessions name them and ask first.
 - **stackctl.** The same features in the terminal, plus a setup wizard. On the host it runs the
   Docker operations the web UI asks for; the broker itself has no Docker socket.
-- **Robust to restarts.** Finished turns are restored from the transcripts, interrupted background
-  work can be continued with one tap, and agents keep their MCP session when the broker is
+- **Robust to restarts.** Sessions a container restart stopped are listed on the Agents page and
+  come back with one tap, in their team, continuing an interrupted task by themselves. Finished
+  turns are restored from the transcripts, and agents keep their MCP session when the broker is
   redeployed.
 
 | Inbox | Usage | MCP servers |
 |---|---|---|
 | ![Inbox with a selected request](docs/images/inbox.png) | ![Usage with plan limits and cost](docs/images/usage.png) | ![MCP servers with their status per agent](docs/images/mcp.png) |
 | **Sessions** | **Containers** | **Conversation on a phone** |
-| ![Sessions with tokens and state](docs/images/sessions.png) | ![Containers with update status](docs/images/containers.png) | ![Open points in a conversation](docs/images/phone-chat-answer.png) |
+| ![Sessions with tokens and state](docs/images/sessions.png) | ![Containers with update status and the local model](docs/images/containers.png) | ![Open points in a conversation, with the session rail](docs/images/phone-chat-answer.png) |
+| **Teams** | **Channels** | |
+| ![Teams with their leader, members and spawned sessions](docs/images/teams.png) | ![Channels phei runs and how to add others](docs/images/channels.png) | |
 
 ## Quick start
 
@@ -84,11 +104,11 @@ or without stackctl:
 $EDITOR .env        # agent count, repository folder, MCP backend tokens
 make build          # build the images
 make up             # start the selected agents and services
-make agent-1        # attach to agent 1's tmux, then /login in Claude
+make agent-1        # attach to agent 1's tmux, then /login in Claude (or Log in in the web UI)
 make check          # status, MCP registrations, account labels, skills
 ```
 
-Every agent logs in by itself; never put `ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN` into
+Every agent logs in by itself (the local-model agent needs no login); never put `ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN` into
 `.env`. To use the web UI from your phone, choose a VPN interface for the broker and allow your
 phone's address in stackctl (Setup, "Web inbox access"), then press `W` and scan the QR code. The
 full walkthrough is in [Set up the stack](docs/how-to/get-started.md) and
@@ -101,6 +121,7 @@ full walkthrough is in [Set up the stack](docs/how-to/get-started.md) and
 | Linux with Docker Engine and Docker Compose v2 | the agents, the broker and the MCP services |
 | The Go SDK on the host (Go 1.26.2 or newer) | building stackctl; the agents mount it as `HOST_GOROOT` |
 | A Claude account per agent | each agent logs in with `/login` in its own container |
+| A vLLM server (optional) | the local-model agent `claude-local-1`, through the broker |
 | Network access from Docker builds | Docker Hub (or `DOCKER_REGISTRY`), GitHub, npm, ghcr.io, mcr.microsoft.com, gcr.io |
 | Tokens for the MCP backends you use | GitLab, Sentry, SonarQube, GitHub (an empty token keeps a backend off) |
 | Node.js 22 (development only) | building and testing the web UI (`make web`, `make test`) |

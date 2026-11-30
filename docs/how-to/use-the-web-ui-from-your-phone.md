@@ -1,18 +1,22 @@
 ---
 type: Howto
 title: "How do I use the web UI from my phone?"
-description: "Publish the web UI on a VPN interface, allow your phone's address, sign in with the QR code, and find your way around the Agents, Sessions, Inbox, Usage and Containers pages."
-tags: [howto, web-ui, phone, vpn, access]
-aliases: [mobile, handy, wireguard, qr code]
+description: "Publish the web UI on a VPN interface, allow your phone's address, sign in with the QR code, find your way around the Agents, Sessions, Inbox, Usage, Containers, MCP, Teams, Channels and Sign-in pages, switch between sessions and rename them."
+tags: [howto, web-ui, phone, vpn, access, sessions]
+aliases: [mobile, handy, wireguard, qr code, session switcher, rename]
 status: stable
-timestamp: "2026-11-30T12:00:00Z"
-generated: {by: claude-code/opus-5-5, at: "2026-11-30T12:00:00Z"}
+timestamp: "2026-11-30T11:21:00Z"
+generated: {by: claude-code/opus-5-5, at: "2026-11-30T11:21:00Z"}
 sources:
   - broker/access.go
   - broker/web.go
   - broker/oidc.go
   - tui/webpanel.go
   - tui/wizard.go
+  - broker/webui/src/components/switcher.jsx
+  - broker/webui/src/lib/switchkeys.js
+  - broker/webui/src/components/rename.jsx
+  - broker/webui/src/pages/Terminal.jsx
 ---
 
 # How do I use the web UI from my phone?
@@ -24,8 +28,8 @@ the phone's address to the access list, then scan the QR code from stackctl (`W`
 
 - The stack runs, and stackctl is built (`make tui-build`).
 - Your phone reaches the Docker host over a network you trust, for example WireGuard on `wg0`.
-- For Containers, Sessions operations and the terminal, a host worker must run, see
-  [Run the host worker](run-the-host-worker.md).
+- For Containers, Sessions operations, the terminal and logging an agent in from the web UI, a
+  host worker must run, see [Run the host worker](run-the-host-worker.md).
 
 # Steps
 
@@ -62,17 +66,54 @@ not use the stack inbox" instead, the phone's address is not in `BROKER_ALLOW`.
 
 | Page | Shows | Does |
 |---|---|---|
-| **Agents** | Every Claude session as a bot that works, waits for you, idles or sleeps, with the current tool, runs from `notify_*` and the account per agent | Answer or continue a waiting session, **Stop** a working one, open the conversation or tmux, start a new session |
-| **Sessions** | All sessions, running and ended, with tokens, context, search and filters | Resume, delete, open the conversation; a waiting session links to its request |
+| **Agents** | Every Claude session as a face in the agent's colour that works, waits for you, idles or sleeps, with the current tool, its current step (the to-do item in progress or its latest progress report), runs from `notify_*` and the account per agent. A session with a question or dialog on its screen says "Waits for you in the terminal". An agent without a Claude login shows **Not logged in**; a local agent shows **Local model: …**. Sessions a container restart stopped are listed under **Stopped by restart** | Answer or continue a waiting session, **Stop** a working one, open the conversation or tmux, start a new session, **Log in** an agent, **Resume** (or **Resume all**) sessions stopped by a restart |
+| **Sessions** | All sessions, running and ended, with tokens, context, search and filters; a running session's side panel shows "Now:" and its current step | Resume, delete, rename, open the conversation; a waiting session links to its request |
 | **Inbox** | The same requests as stackctl's Inbox tab | Answer, see [Answer the inbox](answer-the-inbox.md) |
-| **Conversation** | Your messages, Claude's answers (Markdown with tables, code highlighted in its language with a Copy button), its steps in words (a step's command and output as copyable code), and waiting requests | Write into the session; resumes an ended session with your message |
-| **Terminal** | The agent's tmux in the browser, with a key bar for Esc, Tab, Ctrl, arrows and the tmux prefix | Detach ends only the view |
+| **Conversation** | Your messages, Claude's answers (Markdown with tables, code highlighted in its language with a Copy button), its steps in words (a step's command and output as copyable code), waiting requests, and the session's current step under its title. The [session rail](#how-do-i-switch-between-sessions) sits at the left edge | Write into the session (on a phone Enter adds a line and Ctrl+Enter or the button sends; on a computer Enter sends); resumes an ended session with your message; rename the session with the pencil next to its title |
+| **Terminal** | The agent's tmux in the browser, with a key bar for Esc, Tab, Ctrl, arrows and the tmux prefix, and the session rail. Links in the output open in a new tab; what you copy in tmux, and what Claude Code copies, lands in your phone's or computer's clipboard | Detach ends only the view. **New session** opens the new session's window here; **Log in** opens `claude auth login` here |
 | **Usage** | Tokens per day, hour, agent, model and session, plan limits per account, and an API-price estimate | |
+| **Containers** | State, image freshness, config sync and Claude Code version per service; the **Local model** card lists the models the local model server offers | Check, update, restart, logs, update all, apply configuration; choose the local agents' model |
 | **MCP** | The stack's MCP servers with their status in each agent, and servers agents added themselves | Add, edit, switch off, delete for all agents; check now; remove an agent's own server |
-| **Containers** | State, image freshness, config sync and Claude Code version per service | Check, update, restart, logs, update all, apply configuration |
+| **Teams** | phei's teams: standing teams you made from agents, with their leader and how the leader may start sessions, and teams the agents formed themselves; each team's sessions and open tasks | Make, edit and delete standing teams, see [Work in teams](work-in-teams.md) |
+| **Channels** | The channels phei reaches you on (inbox, Matrix, mail, …), internal or external cloud, and what each can do | Read how to add another channel; nothing is changed from here |
+| **Sign-in** | How people sign in to the web UI | See [Sign in with OIDC](sign-in-with-oidc.md) |
 
 The pages are built for touch: inputs use 16-pixel text so the phone does not zoom, buttons are
 large enough to tap, and wide tables scroll sideways instead of squeezing.
+
+# How do I switch between sessions?
+
+Use the session rail on the Conversation and Terminal pages, or the keyboard switcher on every
+page. Both list the running sessions of all agents.
+
+**The rail** sits at the left edge. Collapsed, it is a narrow column with each agent's number in
+its colour and one dot per session: a pulsing dot waits for you, a coloured one works, a grey one
+is idle. On a phone, tap **»** to open it; on a computer it also opens when the mouse rests on it.
+Open, it shows each session's title, current step, whether it waits, and a link to its terminal;
+**Pin** keeps it open. A session in a team shows the team with a **leave** link, other sessions
+offer **Add to team…** (see [Work in teams](work-in-teams.md)).
+
+**The keyboard switcher** needs a keyboard, so it is for a computer or a tablet with one:
+
+| Keys | What happens |
+|---|---|
+| Alt+` | Opens the recently used sessions on the second entry; press again to move down, let go of Alt to switch |
+| Shift+Alt+` | Moves back up the list |
+| Alt+K | Searches the sessions by agent and title; ↑ and ↓ move, Enter opens |
+| Alt+↑, Alt+↓ | The previous or next session, in agent and start order |
+| Esc | Closes the list or the search |
+
+What a pick opens depends on where you are: on the Conversation page the session's
+conversation, in the terminal the session's window in place, elsewhere the session's terminal (or
+its conversation when it has no terminal window). The order of recently used sessions is kept per
+browser.
+
+# How do I rename a session?
+
+Tap the pencil next to the session's title, on the Conversation page or in the Sessions page's
+side panel, type the name and press Enter (Esc cancels). The name is written into the session's
+transcript the way Claude Code's `/rename` does, so stackctl and Claude Code show it too. Leave
+the field empty to go back to Claude Code's own title. Ended sessions can be renamed as well.
 
 # What if it does not work?
 
@@ -84,6 +125,8 @@ large enough to tap, and wide tables scroll sideways instead of squeezing.
 | **Sign in with SSO** comes back with an error | The provider refused, or your account is not allowed | The message says which; see [Sign in with OIDC](sign-in-with-oidc.md#troubleshooting) |
 | Containers or Terminal say no host worker is connected | Neither stackctl nor `stackctl serve` runs | [Run the host worker](run-the-host-worker.md) |
 | No **Stop** button on a working session | The agent's relay predates Stop | Rebuild the agent image once |
+| Renaming says the relay "cannot rename sessions yet" | The agent's relay predates renaming | Rebuild the agent image once (Containers, **Update**) |
+| Alt+` or Alt+K does nothing | The phone has no keyboard, or the browser or system uses the keys | Use the rail; on a computer, check for a system shortcut on Alt+` |
 
 # Limitations
 

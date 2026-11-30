@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """Feed a test session-broker with neutral demo data for screenshots.
 
-Plays everything a real stack would send: the relay of four agents (activity,
-usage and MCP reports, and answers to deliveries such as transcripts for the
-Chat page), their Claude Code hooks (permission prompt, question, finished
-turns), the stack MCP server (a reported run, an ask_user question) and the
-host worker (container status, session list, the stack MCP list).
+Plays everything a real stack would send: the relay of four agents and one
+local-model agent (activity, usage and MCP reports, and answers to deliveries
+such as transcripts for the Chat page), their Claude Code hooks (permission
+prompt, question, finished turns), the stack MCP server (a reported run, an
+ask_user question) and the host worker (container status, session list, the
+stack MCP list). It also answers as phei (teams, channels) and as the vLLM
+model server (its model list) on --fake, where start.sh points the broker.
 
 All data is fictional: a shop project with the repositories shop-web, shop-api
 and shop-infra, worked on by alice@example.org and bob@example.org.
@@ -16,6 +18,7 @@ real stack: it uses the test broker's tokens and ports (see start.sh).
 
 import argparse
 import datetime
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import random
 import sys
@@ -32,6 +35,7 @@ P.add_argument("--hook", default="http://127.0.0.1:18790", help="hook listener o
 P.add_argument("--ui", default="http://127.0.0.1:18791", help="UI listener of the test broker")
 P.add_argument("--hook-token", default="hooktest")
 P.add_argument("--ui-token", default="uitest-0123456789abcdef")
+P.add_argument("--fake", default="127.0.0.1:18792", help="address to answer on as phei and as vLLM")
 ARGS = P.parse_args()
 
 NOW = int(time.time())
@@ -87,6 +91,9 @@ AGENTS = {
     "claude-3": {"email": "bob@example.org", "organization": "Example Shop"},
     "claude-4": {"email": "bob@example.org", "organization": "Example Shop"},
 }
+# A local-model agent (LLM_TOKEN_LOCAL_1 in start.sh): no Claude account, so no usage.
+LOCAL_AGENTS = {"claude-local-1": {}}
+LOCAL_MODELS = [{"id": "qwen3-coder-30b", "max_model_len": 32768}, {"id": "gpt-oss-20b", "max_model_len": 32768}]
 OPUS, SONNET, HAIKU = "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"
 
 
@@ -138,7 +145,8 @@ SEARCH_DONE = """The product search index is rebuilt: 18,240 products, 2.1 s per
 SESSIONS = [
     # claude-1 (alice)
     dict(agent="claude-1", n=11, pane="%1", win="code:1", cwd="shop-api", title="Checkout payment retries", status="busy",
-         tool=("Bash", "Run the checkout integration tests"), model=OPUS, context=148_000, ago=8, prompts=21),
+         tool=("Bash", "Run the checkout integration tests"), model=OPUS, context=148_000, ago=8, prompts=21,
+         step="Retry declined cards with backoff"),
     dict(agent="claude-1", n=12, pane="%2", win="code:2", cwd="shop-api", title="Cursor pagination for orders", status="idle",
          done=PAGINATION_DONE, model=OPUS, context=96_000, ago=190, prompts=14),
     dict(agent="claude-1", n=13, pane="%3", win="code:3", cwd="shop-web", title="Product search ranking", status="busy",
@@ -157,20 +165,26 @@ SESSIONS = [
     dict(agent="claude-3", n=32, pane="%2", win="code:2", cwd="shop-infra", title="Staging database rollout", status="idle",
          model=OPUS, context=88_000, ago=540, prompts=17, interrupted=True),
     dict(agent="claude-3", n=33, pane="%3", win="code:3", cwd="shop-api", title="Cart service caching", status="busy",
-         tool=("Edit", "cart/cache.go"), model=OPUS, context=119_000, ago=5, prompts=12),
+         tool=("Edit", "cart/cache.go"), model=OPUS, context=119_000, ago=5, prompts=12,
+         step="Invalidate the cache when the cart changes"),
     # claude-4 (bob)
     dict(agent="claude-4", n=0, pane="%1", win="code:1", cwd="shop-web", title="", status="idle",
          model="", context=0, ago=20, prompts=0, dialog=True),
     dict(agent="claude-4", n=42, pane="%2", win="code:2", cwd="shop-web", title="Checkout accessibility audit", status="busy",
-         tool=("Bash", "Run the accessibility checks on /checkout"), model=OPUS, context=102_000, ago=12, prompts=10),
+         tool=("Bash", "Run the accessibility checks on /checkout"), model=OPUS, context=102_000, ago=12, prompts=10,
+         step="Label the address form fields"),
     dict(agent="claude-4", n=43, pane="%3", win="code:3", cwd="shop-api", title="Search index rebuild", status="idle",
          done=SEARCH_DONE, model=HAIKU, context=24_000, ago=1500, prompts=3, quiet=True),
+    # claude-local-1: on the local model, on data that stays in-house
+    dict(agent="claude-local-1", n=51, pane="%1", win="code:1", cwd="local/sales-q3", title="Quarterly sales summary",
+         status="busy", tool=("Read", "sales-q3.csv"), model="qwen3-coder-30b", context=21_000, ago=15, prompts=3,
+         step="Sum the revenue per region"),
 ]
 for i, s in enumerate(SESSIONS):
     s["id"] = sid(s["n"]) if s["n"] else ""
     s["pid"] = 4100 + i * 7
     s["proc"] = "%d:%d" % (s["pid"], 880000 + i * 131)
-    s["cwd"] = REPOS + s["cwd"]
+    s["cwd"] = ("/home/dev/src/" if s["agent"] in LOCAL_AGENTS else REPOS) + s["cwd"]  # local agents see only ~/src/local
     s["since"] = NOW - s["ago"]
     s["started"] = NOW - s["ago"] - 3600 - i * 600
 
@@ -235,6 +249,7 @@ def prompt_of(s):
         33: "Cache the cart totals per session to cut the database load.",
         42: "Audit the checkout pages for accessibility with the browser and fix what you find.",
         43: "Rebuild the product search index and add synonyms for clothing sizes.",
+        51: "Summarise the Q3 sales per region from sales-q3.csv: totals and the change to Q2.",
         14: "Lazy-load the product images below the fold.",
         24: "Validate coupon codes on the server and show why a code was rejected.",
         34: "Run a backup restore drill for the shop database on staging.",
@@ -309,13 +324,15 @@ def activity(agent):
         out.append({
             "sessionId": s["id"], "pid": s["pid"], "pane": s["pane"], "proc": s["proc"], "window": s["win"],
             "cwd": s["cwd"], "title": s["title"], "prompt": prompt_of(s) if s["id"] else "",
-            "status": s["status"], "since": since(s), "started": s["started"], "tool": tool,
+            "status": s["status"], "step": s.get("step", ""), "since": since(s), "started": s["started"], "tool": tool,
             "text": (s.get("done") or "").split("\n")[0][:200], "model": s["model"], "context": s["context"],
             "new": not s["id"], "shells": 0,
             "interrupted": INTERRUPTED if s.get("interrupted") else [],
             "dialog": DIALOG if s.get("dialog") else None,
         })
-    return {"agent": agent, "identity": AGENTS[agent], "features": ["interrupt", "mcp", "dialog"], "sessions": out}
+    identity = AGENTS.get(agent) or LOCAL_AGENTS.get(agent) or {}
+    return {"agent": agent, "identity": identity, "features": ["interrupt", "mcp", "dialog", "rename", "team", "spawn"],
+            "sessions": out}
 
 
 def usage(agent):
@@ -422,7 +439,7 @@ def host_report():
     ok_state, ok_img, ok_cfg = badge("ok", "●", "Running"), badge("ok", "✓", "Up to date"), badge("ok", "✓", "In sync")
     created = iso(NOW - 4 * 86400)
     svcs = []
-    for a in AGENTS:
+    for a in [*AGENTS, *LOCAL_AGENTS]:
         img = badge("warn", "↑", "Update available") if a == "claude-4" else ok_img
         svcs.append({"name": a, "image": "local/claude-tmux:latest", "agent": True, "buildable": True, "orphan": False,
                      "running": True, "status": "Up 3 hours", "state": ok_state, "imageState": img, "config": ok_cfg,
@@ -627,6 +644,70 @@ def start_mcp():
 
 # ---- main --------------------------------------------------------------------------------------
 
+# ---- phei and vLLM, as the broker sees them -------------------------------------------------
+
+def cc(n):
+    return "cc-" + sid(n)
+
+
+TEAMS = [{
+    "team": {"id": "t_5a1e0d0c0ffee001", "name": "shop", "agents": ["claude-1", "claude-2", "claude-3"],
+             "leaderAgent": "claude-1", "spawn": {"mode": "ask", "max": 3},
+             "members": [{"sessionId": cc(11), "agent": "claude-1", "role": "leader"},
+                         {"sessionId": cc(21), "agent": "claude-2", "role": "member"},
+                         {"sessionId": cc(33), "agent": "claude-3", "role": "member"}]},
+    "peers": [{"sessionId": cc(11), "info": {"state": "working"}, "run": {"title": "Checkout payment retries"}},
+              {"sessionId": cc(21), "info": {"state": "waiting"}, "run": {"title": "Invoice PDF export"}},
+              {"sessionId": cc(33), "info": {"state": "working"}}],
+    "tasks": [{"id": "k_0c0ffee000000001", "title": "Cache the cart totals per session", "status": "assigned",
+               "assignee": cc(33), "spawnAgent": "claude-3"},
+              {"id": "k_0c0ffee000000002", "title": "Load test the checkout after the retries land", "status": "open"}],
+}, {
+    "team": {"id": "t_5a1e0d0c0ffee002", "name": "release 3.2", "agents": [],
+             "members": [{"sessionId": cc(22), "agent": "claude-2", "role": "leader"},
+                         {"sessionId": cc(42), "agent": "claude-4", "role": "member"}]},
+    "peers": [{"sessionId": cc(22), "info": {"state": "idle"}, "run": {"title": "Release notes 3.2"}},
+              {"sessionId": cc(42), "info": {"state": "working"}, "run": {"title": "Checkout accessibility audit"}}],
+    "tasks": [],
+}]
+CHANNELS = [
+    {"name": "inbox", "capabilities": {"buttons": True, "freeText": True, "forms": True, "inbound": True, "secure": True}},
+    {"name": "matrix", "capabilities": {"buttons": True, "freeText": True, "threads": True, "editInPlace": True, "inbound": True, "secure": True}},
+]
+
+
+class Fake(BaseHTTPRequestHandler):
+    """phei (teams, channels, an empty inbox) and vLLM (its model list), read-only."""
+
+    def do_GET(self):
+        path = self.path.split("?", 1)[0]
+        body = {"/api/inbox": {"questions": []}, "/api/drivers": CHANNELS, "/api/me": {"question_mode": "first"},
+                "/api/teams": TEAMS, "/v1/models": {"data": LOCAL_MODELS}}.get(path)
+        self.answer(200 if body is not None else 404, body if body is not None else {"error": "not in the demo"})
+
+    def do_POST(self):
+        self.answer(400, {"error": "the demo does not change teams"})
+
+    do_PATCH = do_DELETE = do_PUT = do_POST
+
+    def answer(self, status, body):
+        raw = json.dumps(body).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(raw)))
+        self.end_headers()
+        self.wfile.write(raw)
+
+    def log_message(self, *args):
+        pass
+
+
+def start_fake():
+    host, port = ARGS.fake.rsplit(":", 1)
+    srv = ThreadingHTTPServer((host, int(port)), Fake)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+
+
 def wait_for_broker():
     for _ in range(100):
         try:
@@ -648,13 +729,16 @@ def report_all():
     for a in AGENTS:
         hook_post("/relay/activity", activity(a))
         hook_post("/relay/mcp", mcp_report(a))
+    for a in LOCAL_AGENTS:
+        hook_post("/relay/activity", activity(a))
     http("POST", ARGS.ui + "/host/report", ARGS.ui_token, host_report())
     http("POST", ARGS.ui + "/host/sessions", ARGS.ui_token, host_sessions())
 
 
 def main():
+    start_fake()
     wait_for_broker()
-    for a in AGENTS:
+    for a in [*AGENTS, *LOCAL_AGENTS]:
         threading.Thread(target=relay_loop, args=(a,), daemon=True).start()
     threading.Thread(target=host_loop, daemon=True).start()
     time.sleep(1)  # relays polled once: finished turns are restored from the transcripts with their age
@@ -670,7 +754,7 @@ def main():
         time.sleep(4)
         tick += 1
         try:
-            report_all() if tick % 5 == 0 else [hook_post("/relay/activity", activity(a)) for a in AGENTS]
+            report_all() if tick % 5 == 0 else [hook_post("/relay/activity", activity(a)) for a in [*AGENTS, *LOCAL_AGENTS]]
             if tick % 15 == 0:
                 for a in AGENTS:
                     hook_post("/relay/usage", usage(a))

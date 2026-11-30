@@ -5,8 +5,8 @@ description: "The stackctl terminal UI tab by tab: containers, accounts, session
 tags: [howto, stackctl, tui, keys]
 aliases: [terminal ui, tui keys, tastenkürzel]
 status: stable
-timestamp: "2026-11-27T18:00:00Z"
-generated: {by: claude-code/opus-5-5, at: "2026-11-27T18:00:00Z"}
+timestamp: "2026-11-30T11:21:00Z"
+generated: {by: claude-code/opus-5-5, at: "2026-11-30T11:21:00Z"}
 sources:
   - tui/model.go
   - tui/inboxtab.go
@@ -52,13 +52,19 @@ mouse go to tmux except `F12` (back to stackctl; tmux keeps running, like `Ctrl-
 (legend on or off; it hides itself below 90 columns).
 
 - Copying in tmux (mouse drag, or `Ctrl-b [` … `Space` … `Enter`) puts the text on your
-  clipboard, as OSC 52 and through `wl-copy`, `xclip` or `xsel` on the host.
+  clipboard, as OSC 52 and through `wl-copy`, `xclip` or `xsel` on the host. What Claude Code
+  copies itself goes through a tmux buffer and reaches the clipboard the same way. The web
+  terminal gets these copies too.
 - `Ctrl-Shift-V` pastes; Shift and drag uses your terminal's own selection.
 - The Claude login (`l`, `C`) runs full screen so the login URL can be copied in one piece.
 - `STACKCTL_TERMLOG=<file>` records the raw tmux output when debugging rendering problems.
 
 A new tmux session starts Claude in its first window; when Claude exits, that window drops to a
 shell. `Ctrl-b C` opens another window with Claude, `Ctrl-b c` a plain shell window.
+
+Each web terminal is a view of its own on the agent's tmux session `code` (a grouped session
+`view-<id>` with the same windows): switching windows in the browser does not move stackctl's
+window, and the view ends when its browser tab closes.
 
 # Limitations
 

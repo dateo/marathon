@@ -5,8 +5,8 @@ description: "Update Claude Code, the agent image, the broker and the MCP servic
 tags: [howto, update, rebuild, containers]
 aliases: [upgrade, aktualisieren, rebuild agents]
 status: stable
-timestamp: "2026-11-27T18:00:00Z"
-generated: {by: claude-code/opus-5-5, at: "2026-11-27T18:00:00Z"}
+timestamp: "2026-11-30T11:21:00Z"
+generated: {by: claude-code/opus-5-5, at: "2026-11-30T11:21:00Z"}
 sources:
   - Makefile
   - scripts/up.sh
@@ -37,8 +37,19 @@ operations the web UI asks for, and a broker newer than the worker can ask for o
 know. Pages that need a newer worker say so ("The host worker … is older than the broker").
 
 stackctl and the web UI ask before an operation that ends sessions and say how many. After an
-agent update, resume the sessions from the **Sessions** tab or page; a session whose background
-command was cut off shows as **Interrupted** with **Continue the task**.
+agent update, the Agents page lists the sessions the restart stopped under **Stopped by
+restart**: **Resume** (or **Resume all**) starts each again in its folder and team, and a task
+whose background command was cut off continues by itself. Resumed from the **Sessions** tab or
+page instead, such a session shows as **Interrupted** with **Continue the task**. See
+[State and restarts](../architecture/state-and-restarts.md#what-happens-when-an-agent-container-is-recreated).
+
+# Why does the web UI ask me to recreate an agent?
+
+Teams, spawned sessions and Rename need the relay from the same release. An agent created from
+an older image refuses them with a message such as "claude-2 cannot start team sessions yet:
+recreate the agent once" or "The relay in claude-2 cannot rename sessions yet", and shows no
+**Stopped by restart** list. Update the agent once (Containers, **Update**); like every agent
+update, this ends its running sessions.
 
 # Steps for a Claude Code update
 
@@ -52,6 +63,9 @@ command was cut off shows as **Interrupted** with **Continue the task**.
 `COMPOSE_PROFILES` selects `instances-1` … `instances-5`. When you lower it, plain
 `docker compose up` can leave the higher-numbered agents running; `scripts/up.sh` removes them.
 It never deletes their home volumes, so their logins return when you raise the number again.
+
+The local-model agent `claude-local-1` is in every one of these profiles, so it runs whatever
+the number, see [How do I run agents on our own model server?](run-local-model-agents.md).
 
 # What must I never run?
 

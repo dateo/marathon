@@ -4,8 +4,8 @@ title: "UI design: stackctl and the web UI"
 description: "How stackctl and the web UI apply the dateo Design System: the marathon mark and its rules, tokens, components, wording and accessibility rules."
 tags: [design, dateo, stackctl, web-ui]
 status: stable
-timestamp: "2026-11-28T12:00:00Z"
-generated: {by: claude-code/opus-5-5, at: "2026-11-28T12:00:00Z"}
+timestamp: "2026-11-30T11:21:00Z"
+generated: {by: claude-code/opus-5-5, at: "2026-11-30T11:21:00Z"}
 ---
 
 # Design: stackctl (TUI) and the web inbox
@@ -75,7 +75,7 @@ design system's `tokens.css`. When the design system changes a value, change bot
 | `success`, `warning`, `danger` (+ `-soft`) | state only, always with a word or symbol |
 | `border`, `border-strong` | panel and table rules |
 | `nav-bg`, `nav-fg`, `nav-fg-active` | the frame (TUI title bar, web top bar), dark in both themes |
-| `chart-1` … `chart-8` | agents as categories: `claude-N` is `chart-N`, everywhere (TUI, web, and the tmux status bar, there with `brand-ink` text) |
+| `chart-1` … `chart-8` | agents as categories: `claude-N` is `chart-N`, everywhere (TUI, web, and the tmux status bar, there with `brand-ink` text). A local agent `claude-local-N` takes the same `chart-N` as `claude-N`; its **Local model** badge tells them apart |
 
 ## Content
 
@@ -96,9 +96,9 @@ Colour is never the only signal: every state has its word.
 | Where | Words |
 | --- | --- |
 | Containers | Running, Not created, Exited, Restarting · Up to date, Update available, Old image: recreate, Not built, Not pulled · In sync, Changed: apply |
-| Sessions | Busy, Idle, Open, New |
+| Sessions | Needs you, Interrupted, N open points, Ended, New, Working, Background, Idle (in that order of precedence) |
 | Inbox | Decision (`warning`), Question (`brand`), Idle (`success`), Interrupted (`danger`) · Sending…, Not delivered |
-| Accounts | Not logged in, Not running |
+| Accounts | Not logged in, Not running · Local model: … (a local agent, in `info`) |
 
 ## TUI specifics
 
@@ -133,11 +133,17 @@ a sign-in link and a QR code). Source in `broker/webui/` (React, built by `make 
   `src/index.css` points every colour, radius and shadow at `tokens.css` (vendored unchanged with
   the IBM Plex fonts in `webui/public/vendor/dateo/`), the way molekai themes shadcn/ui.
 - **Agents** (the start page): every agent as a card in its chart colour, every running Claude
-  session as a bot (`bot-avatars` from Libraries.dev) at its desk with a speech bubble saying in
-  plain words what it does: working bots hop, idle ones look around, after 10 minutes idle they
-  fall asleep, a bot waiting for a decision raises its hand and offers Answer. `thinking-orbs`
-  marks sessions that are thinking. The playfulness is in the motion and the bots only; copy
-  stays plain (Content rules). Reduced motion keeps the poses and drops the motion.
+  session as a face (`<boop-face>` from `boopface`, flat 2D) at its desk with a speech bubble
+  saying in plain words what it does, and its current step under the title. The head takes the
+  agent's chart colour (`fg-muted` grey until the theme's colour is known); the expression
+  follows the session: working `think` and background `waiting-wave` loop until the mood
+  changes, waiting `wary`, interrupted `failure`, finished `success`, new `wake`, idle `idle`,
+  after 10 minutes idle it sleeps. A waiting session also gets a Hand badge and offers Answer;
+  one waiting only on its screen says "Waits for you in the terminal" with Claude Code's reason.
+  `thinking-orbs` marks sessions that are thinking. Per agent: **Not logged in** with **Log in**,
+  or **Local model: …**, and a **Stopped by restart** box (warning tint) with Resume, Resume all
+  and Forget. The playfulness is in the motion and the faces only; copy stays plain (Content
+  rules). Reduced motion keeps the expressions and drops the motion.
 - **Inbox**: the queue as a DataTable, the selected request in a SideSheet-style inspector
   (docked right, no scrim, full screen below 900px, URL holds the selection), its A2UI surface
   rendered by `src/components/a2ui.jsx` with the footer buttons (one primary).
@@ -156,20 +162,49 @@ a sign-in link and a QR code). Source in `broker/webui/` (React, built by `make 
   filter row above it (search, agent, Running only, sort; all in the URL), state as StatusBadges
   (Working, Needs you, Idle, Background, New, Ended) merged from the agents' live activity, the
   selected session in the SideSheet with Resume (primary), Delete (danger, confirmed in a
-  `<dialog>`) and New session; results as toasts, failures inline.
+  `<dialog>`) and New session; the SideSheet title renames in place (pencil, Enter saves, Esc
+  cancels, empty goes back to Claude Code's title) and a running session shows "Now:" with its
+  current step; results as toasts, failures inline.
 - **Containers**: the TUI's Containers tab as a DataTable (one card per service below `sm`), the
   status words shared with the TUI (`tui/stackops.go`: Running, Up to date, Old image: recreate,
   Changed: apply …) as StatusBadges; operations as buttons per row, the global ones in the page
   header; operations that end agent sessions confirm in a native `<dialog>` naming every
   container affected and the sessions that end (danger action, Cancel focused); the output in
   the SideSheet with step progress (Stepper style) and the log in `data` type.
-- **New session**: the broker's A2UI form in the inspector, from any page.
+- **Containers, Local model**: a card above the services, one radio per model the local model
+  server offers (with its context length and an "in use" badge); a stale choice and an
+  unreachable server are said in a sentence.
+- **New session**: the broker's A2UI form in the inspector, from any page: the agent, a first
+  prompt, "Or continue an earlier session" (that agent's ten most recent sessions that do not
+  run) and, when phei has standing teams for the agent, a Team choice. After the start the page
+  goes to the new session's terminal window.
+- **Teams**: phei's teams as Cards: standing teams (Badge `info`) with their agents as chips,
+  leader, spawn rule and open tasks, Edit and Delete (confirmed); teams the agents formed
+  (Badge `neutral`) read-only. Members as rows: agent chip, role badge (leader `success`), peer
+  state, and a "spawned" badge with the task title. New team and Edit in the SideSheet.
+- **Channels**: read-only. "Running now" lists phei's channels with an internal (`success`),
+  external cloud (`warning`) or unknown (`neutral`) badge and their capabilities in words; "Add a
+  channel" has one collapsed section per missing channel with the `phei/channels.yaml` snippet,
+  the secrets for `phei/phei.env` and a link to phei's docs.
+- **Session rail and switcher**: beside the Conversation and the Terminal, a 44 px rail (agent
+  number in its chart colour, one dot per session: `warning` pulsing when waiting, `brand` when
+  working, `line-strong` when idle) that opens to 260 px on hover (300 ms) or **»**, and can be
+  pinned. Open, it shows titles, current steps, "waiting", terminal links and team actions.
+  Keyboard switching on every page (matched by `e.code`, so any layout): Alt+` recent list,
+  Alt+K search overlay, Alt+↑/↓ previous and next; the recent order is per browser.
+- **Terminal** (`/terminal.html`): xterm.js on `nav-bg`, the session's title in the header, a key
+  bar on touch, links clickable (http and https only), tmux copies to the clipboard with a
+  "Copied" badge, the session rail; each view is its own grouped tmux session.
+- **Side panel width**: `clamp(560px, 40vw, 960px)` above 900 px, full screen below.
 - **Feedback**: a danger banner while the broker cannot be reached, toasts bottom left for done
   actions, errors inline at the action, a polite live region for new requests.
 - **Sign-in**: the inbox token (`BROKER_TOKEN`) once, typed or from stackctl's sign-in link or QR
   code (the token sits in the URL fragment, which browsers do not send); the browser then holds a
   signed, HttpOnly, SameSite=Strict session cookie for 30 days, valid until the token changes.
-- **Security**: strict Content-Security-Policy (only same-origin scripts, styles and fonts; no
-  library that injects styles), every text from Claude rendered as text, cookie-authenticated
-  changes must be same-origin JSON. Dependencies are pinned to releases at least two weeks old.
+- **Security**: strict Content-Security-Policy (only same-origin scripts, styles and fonts). The
+  one library that injects styles, BoopFace, is allowed exactly its inline styles by SHA-256 hash
+  (with `'unsafe-hashes'` for its attribute style); a test renders a real face and checks each
+  hash, so an update that changes them fails the build. `/terminal.html` keeps
+  `'unsafe-inline'` styles for xterm.js. Every text from Claude rendered as text,
+  cookie-authenticated changes must be same-origin JSON. Dependencies are pinned to releases at least two weeks old.
 - **Review gate**: screenshots in light and dark at 1440, 1100, 900 and 390 wide.
