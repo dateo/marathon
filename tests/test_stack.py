@@ -77,10 +77,11 @@ class IdentityTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             home = Path(tmp)
             (home / '.claude.json').write_text('{broken')
-            self.assertEqual(identity_module.identity(home=home)['label'], 'claude')
+            # No AGENT_* from the host: inside an agent they set the label.
+            self.assertEqual(identity_module.identity(home=home, environ={})['label'], 'claude')
             (home / '.claude.json').write_text(json.dumps({'oauthAccount': {
                 'emailAddress': 'danger\x1b]1337;evil#(curl)' }}))
-            label = identity_module.identity(home=home)['label']
+            label = identity_module.identity(home=home, environ={})['label']
             self.assertNotIn('\x1b', label)
             self.assertNotIn('#', label)
             self.assertNotIn('(', label)
