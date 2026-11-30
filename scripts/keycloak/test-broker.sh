@@ -6,8 +6,10 @@
 #   BROKER_OIDC_ONLY=true scripts/keycloak/test-broker.sh   # without token sign-in
 #
 # Then open http://127.0.0.1:18791/ and choose "Sign in with SSO":
-#   ada / ada   allowed by e-mail          bob / bob   allowed by group
-#   eve / eve   refused (other group)      mal / mal   refused (e-mail not verified)
+#   ada / ada   allowed by e-mail          bob / bob    allowed by group
+#   rita / rita allowed by client role     otto / otto  allowed by client role via group
+#   ray / ray   allowed by realm role
+#   eve / eve   refused (other group)      mal / mal    refused (e-mail not verified)
 # The broker embeds broker/web/: run `make web` first if the web UI changed.
 set -euo pipefail
 
@@ -34,5 +36,6 @@ BROKER_OIDC_ISSUER=$issuer \
 BROKER_OIDC_CLIENT_ID=marathon BROKER_OIDC_CLIENT_SECRET=marathon-local-keycloak-test \
 BROKER_OIDC_REDIRECT_URL=http://127.0.0.1:18791/api/oidc/callback \
 BROKER_OIDC_ALLOW_EMAILS=ada@example.org BROKER_OIDC_ALLOW_GROUPS=marathon-users \
+BROKER_OIDC_ALLOW_ROLES="inbox-user realm:marathon-admin" \
 BROKER_OIDC_ONLY=${BROKER_OIDC_ONLY:-false} \
 "$tmp/test-broker"

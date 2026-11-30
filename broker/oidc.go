@@ -30,8 +30,10 @@ import (
 //
 // Authorization Code flow with PKCE (S256), state and nonce. The ID token is
 // verified (signature against the provider's JWKS, iss, aud, exp, nonce); the
-// user must have a verified e-mail address in BROKER_OIDC_ALLOW_EMAILS or a
-// group in BROKER_OIDC_ALLOW_GROUPS. OIDC stays off without one of these lists,
+// user must have a verified e-mail address in BROKER_OIDC_ALLOW_EMAILS, a group
+// in BROKER_OIDC_ALLOW_GROUPS or a role in BROKER_OIDC_ALLOW_ROLES (client roles
+// of this client, "realm:<role>" for realm roles, as Keycloak puts them into
+// resource_access and realm_access). OIDC stays off without one of these lists,
 // so "everyone in the realm" is never the accidental default. A successful
 // callback gets the broker's own signed session cookie (web.go), naming the
 // user; stackctl and the host worker keep using BROKER_TOKEN as Bearer.
@@ -46,6 +48,7 @@ type oidcConfig struct {
 	Issuer, ClientID, ClientSecret, RedirectURL string
 	Scopes                                      []string
 	AllowEmails, AllowGroups                    []string
+	AllowRoles, AllowRealmRoles                 []string      // client roles of ClientID; realm roles
 	Only                                        bool          // the browser cannot sign in with the token
 	SessionTTL                                  time.Duration // lifetime of an OIDC session cookie
 }
@@ -71,6 +74,15 @@ func oidcConfigFromEnv() *oidcConfig {
 	for _, g := range splitList(os.Getenv("BROKER_OIDC_ALLOW_GROUPS")) {
 		c.AllowGroups = append(c.AllowGroups, strings.TrimPrefix(g, "/"))
 	}
+	for _, r := range splitList(os.Getenv("BROKER_OIDC_ALLOW_ROLES")) {
+		if realm, ok := strings.CutPrefix(r, "realm:"); ok {
+			if realm != "" {
+				c.AllowRealmRoles = append(c.AllowRealmRoles, realm)
+			}
+		} else {
+			c.AllowRoles = append(c.AllowRoles, r)
+		}
+	}
 	hours, err := strconv.Atoi(env("BROKER_OIDC_SESSION_HOURS", "12"))
 	if err != nil || hours < 1 || hours > 24*30 {
 		hours = 12
@@ -92,8 +104,8 @@ func (c *oidcConfig) validate() error {
 		return errors.New("BROKER_OIDC_CLIENT_ID and BROKER_OIDC_CLIENT_SECRET are required")
 	case c.RedirectURL == "":
 		return errors.New("BROKER_OIDC_REDIRECT_URL is required, e.g. https://inbox.example/api/oidc/callback")
-	case len(c.AllowEmails) == 0 && len(c.AllowGroups) == 0:
-		return errors.New("set BROKER_OIDC_ALLOW_EMAILS or BROKER_OIDC_ALLOW_GROUPS (who may sign in)")
+	case len(c.AllowEmails) == 0 && len(c.AllowGroups) == 0 && len(c.AllowRoles) == 0 && len(c.AllowRealmRoles) == 0:
+		return errors.New("set BROKER_OIDC_ALLOW_EMAILS, BROKER_OIDC_ALLOW_GROUPS or BROKER_OIDC_ALLOW_ROLES (who may sign in)")
 	case !slices.Contains(c.Scopes, "openid"):
 		return errors.New("BROKER_OIDC_SCOPES must contain openid")
 	}
@@ -110,10 +122,13 @@ func (c *oidcConfig) validate() error {
 // fingerprint changes when the allow lists change, so that removing someone
 // from them ends their existing sessions.
 func (c *oidcConfig) fingerprint() string {
-	e, g := slices.Clone(c.AllowEmails), slices.Clone(c.AllowGroups)
-	sort.Strings(e)
-	sort.Strings(g)
-	h := sha256.Sum256([]byte(c.Issuer + "\x00" + c.ClientID + "\x00" + strings.Join(e, ",") + "\x00" + strings.Join(g, ",")))
+	parts := []string{c.Issuer, c.ClientID}
+	for _, l := range [][]string{c.AllowEmails, c.AllowGroups, c.AllowRoles, c.AllowRealmRoles} {
+		l = slices.Clone(l)
+		sort.Strings(l)
+		parts = append(parts, strings.Join(l, ","))
+	}
+	h := sha256.Sum256([]byte(strings.Join(parts, "\x00")))
 	return hex.EncodeToString(h[:8])
 }
 
@@ -180,6 +195,12 @@ type oidcClaims struct {
 	EmailVerified *bool    `json:"email_verified"`
 	Username      string   `json:"preferred_username"`
 	Groups        []string `json:"groups"`
+	RealmAccess   struct {
+		Roles []string `json:"roles"`
+	} `json:"realm_access"`
+	ResourceAccess map[string]struct {
+		Roles []string `json:"roles"`
+	} `json:"resource_access"`
 }
 
 // allowed says whether the user may use the web UI, and as whom (for the log
@@ -198,6 +219,18 @@ func (c *oidcConfig) allowed(cl oidcClaims) (string, bool) {
 	}
 	for _, g := range cl.Groups {
 		if slices.Contains(c.AllowGroups, strings.TrimPrefix(g, "/")) {
+			return who, true
+		}
+	}
+	// Only roles of this client count: a role of the same name on another
+	// client says nothing about this one.
+	for _, r := range cl.ResourceAccess[c.ClientID].Roles {
+		if slices.Contains(c.AllowRoles, r) {
+			return who, true
+		}
+	}
+	for _, r := range cl.RealmAccess.Roles {
+		if slices.Contains(c.AllowRealmRoles, r) {
 			return who, true
 		}
 	}
@@ -340,7 +373,7 @@ func (b *Broker) handleOIDCCallback(w http.ResponseWriter, r *http.Request) {
 	}
 	who, allowed := b.oidc.cfg.allowed(cl)
 	if !allowed {
-		signInFailed(w, r, "forbidden", fmt.Errorf("%q is not in BROKER_OIDC_ALLOW_EMAILS (verified) or BROKER_OIDC_ALLOW_GROUPS", who))
+		signInFailed(w, r, "forbidden", fmt.Errorf("%q matches none of BROKER_OIDC_ALLOW_EMAILS (verified), BROKER_OIDC_ALLOW_GROUPS, BROKER_OIDC_ALLOW_ROLES", who))
 		return
 	}
 	exp := time.Now().Add(b.oidc.cfg.SessionTTL)

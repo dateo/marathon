@@ -1,12 +1,12 @@
 ---
 type: Howto
 title: "How do I sign in to the web UI with OIDC?"
-description: "Let people sign in to the web UI through an OpenID Connect provider such as Keycloak instead of sharing BROKER_TOKEN: the client to create, the BROKER_OIDC_* settings, who may sign in, switching the token sign-in off, and trying it against a local Keycloak."
+description: "Let people sign in to the web UI through an OpenID Connect provider such as Keycloak instead of sharing BROKER_TOKEN: the BROKER_OIDC_* settings, who may sign in (e-mail addresses, groups, roles), switching the token sign-in off, and trying it against a local Keycloak."
 tags: [howto, web-ui, security, oidc, sso, keycloak]
 aliases: [sso, single sign-on, keycloak, openid connect]
 status: stable
-timestamp: "2026-11-30T12:00:00Z"
-generated: {by: claude-code/opus-5-5, at: "2026-11-30T12:00:00Z"}
+timestamp: "2026-11-30T15:00:00Z"
+generated: {by: claude-code/opus-5-5, at: "2026-11-30T15:00:00Z"}
 sources:
   - broker/oidc.go
   - broker/web.go
@@ -33,24 +33,17 @@ sequenceDiagram
   B->>S: callback with the state cookie
   S->>P: code + PKCE verifier + client secret
   P-->>S: ID token
-  S->>S: verify signature, iss, aud, exp, nonce; allowed e-mail or group?
+  S->>S: verify signature, iss, aud, exp, nonce; allowed e-mail, group or role?
   S-->>B: session cookie, 303 to /
 ```
 
 # Steps
 
-1. **Create the client** at the provider. For Keycloak: Clients, Create client, OpenID Connect,
-   client ID `marathon`, Client authentication on, only Standard flow. Then:
-
-   | Setting | Value |
-   |---|---|
-   | Valid redirect URIs | `https://inbox.example/api/oidc/callback`, the address you open the web UI at plus `/api/oidc/callback` |
-   | Valid post logout redirect URIs | `https://inbox.example/` |
-   | Advanced, Proof Key for Code Exchange method | `S256` |
-
-   To allow people by group, add a mapper: Client scopes, `marathon-dedicated`, Add mapper,
-   By configuration, Group Membership, token claim name `groups`, Add to ID token on. Copy the
-   secret from the Credentials tab.
+1. **Create the client** at the provider: a confidential client with the Authorization Code
+   flow, PKCE `S256`, the redirect URI `https://inbox.example/api/oidc/callback` (the address you
+   open the web UI at plus `/api/oidc/callback`) and the post-logout redirect URI
+   `https://inbox.example/`. For Keycloak, [Set up Keycloak for marathon](set-up-keycloak-for-marathon.md)
+   goes through it click by click, with a client role, the mappers and how to check the ID token.
 
 2. **Fill in `.env`** (stackctl, Environment tab, or an editor; the file stays mode 0600):
 
@@ -59,8 +52,7 @@ sequenceDiagram
    BROKER_OIDC_CLIENT_ID=marathon
    BROKER_OIDC_CLIENT_SECRET=<from the Credentials tab>
    BROKER_OIDC_REDIRECT_URL=https://inbox.example/api/oidc/callback
-   BROKER_OIDC_ALLOW_EMAILS=ada@example.org
-   BROKER_OIDC_ALLOW_GROUPS=marathon-users
+   BROKER_OIDC_ALLOW_ROLES=inbox-user
    ```
 
 3. **Restart the broker**: `docker compose up -d session-broker`. Its log says
@@ -78,12 +70,14 @@ sequenceDiagram
 | `BROKER_OIDC_REDIRECT_URL` | Exactly `http(s)://<address of the web UI>/api/oidc/callback`. It is configured, not taken from the request's `Host` header. |
 | `BROKER_OIDC_ALLOW_EMAILS` | E-mail addresses that may sign in, comma separated, case-insensitive. Only counts when the provider says `email_verified: true`. |
 | `BROKER_OIDC_ALLOW_GROUPS` | Groups from the ID token's `groups` claim. A leading `/` (Keycloak's full group path) is ignored, so `marathon-users` matches `/marathon-users`. |
+| `BROKER_OIDC_ALLOW_ROLES` | Roles, as Keycloak puts them into the ID token. A plain name is a client role of this client (`resource_access.<client ID>.roles`); a role of the same name on another client does not count. `realm:<name>` is a realm role (`realm_access.roles`). Example: `inbox-user realm:marathon-admin`. |
 | `BROKER_OIDC_ONLY` | `true`: the browser can no longer sign in with the token, and existing token sessions end; stackctl's sign-in link and QR code then no longer work in the browser. stackctl and the host worker keep the Bearer token. |
 | `BROKER_OIDC_SESSION_HOURS` | How long an OIDC session lasts, 1 to 720 hours, default 12. |
 | `BROKER_OIDC_SCOPES` | Scopes to ask for, default `openid email profile`. |
 
-At least one of the two allow lists must be set; without them OIDC stays off, so that everyone
-with an account at the provider is never let in by accident.
+At least one of the allow lists must be set; without them OIDC stays off, so that everyone with
+an account at the provider is never let in by accident. A user gets in when any one of them
+matches.
 
 # What does the broker check?
 
@@ -94,12 +88,13 @@ with an account at the provider is never let in by accident.
   once.
 - **The ID token**: signature against the provider's published keys, issuer, audience (the
   client ID), expiry and nonce. A token that fails any of these signs nobody in.
-- **The user**: a verified e-mail address in `BROKER_OIDC_ALLOW_EMAILS` or a group in
-  `BROKER_OIDC_ALLOW_GROUPS`.
+- **The user**: a verified e-mail address in `BROKER_OIDC_ALLOW_EMAILS`, a group in
+  `BROKER_OIDC_ALLOW_GROUPS` or a role in `BROKER_OIDC_ALLOW_ROLES`.
 - **The session**: the broker's own cookie (`HttpOnly`, `SameSite=Strict`, `Secure` over HTTPS or
   with an `https` redirect URL), naming the user and signed with a key derived from
-  `BROKER_TOKEN`. Changing `BROKER_TOKEN`, the issuer, the client ID or either allow list ends
-  every OIDC session; so does switching OIDC off.
+  `BROKER_TOKEN`. Changing `BROKER_TOKEN`, the issuer, the client ID or any allow list ends
+  every OIDC session; so does switching OIDC off. Taking a role away in the provider takes
+  effect at the next sign-in; to lock someone out at once, also change the allow list.
 - **Sign-out** ends the broker session and, when the provider has an `end_session_endpoint`,
   sends the browser there so the provider session ends too.
 
@@ -126,7 +121,8 @@ your browser.
 # How do I try it against a local Keycloak?
 
 `scripts/keycloak/` has a throwaway Keycloak (development mode, loopback only) with the realm
-`marathon`, the client and four test users, and a script that starts a test broker against it:
+`marathon`, the client with the role `inbox-user` and its mappers, test users, and a script that
+starts a test broker against it:
 
 ```bash
 docker compose -f scripts/keycloak/compose.yaml up -d   # Keycloak on 127.0.0.1:18180
@@ -140,6 +136,9 @@ Open `http://127.0.0.1:18791/` and choose **Sign in with SSO**:
 |---|---|
 | `ada` / `ada` | signed in (allowed e-mail) |
 | `bob` / `bob` | signed in (group `marathon-users`) |
+| `rita` / `rita` | signed in (client role `inbox-user`) |
+| `otto` / `otto` | signed in (client role `inbox-user` through the group `marathon-operators`) |
+| `ray` / `ray` | signed in (realm role `marathon-admin`) |
 | `eve` / `eve` | refused: "this stack does not allow your account" |
 | `mal` / `mal` | refused: e-mail address not verified |
 
@@ -151,7 +150,7 @@ Keycloak or its client secret for a real stack.
 
 | Message on the sign-in page | Cause | Fix |
 |---|---|---|
-| "this stack does not allow your account" | Not in either allow list, e-mail not verified, or no `groups` claim | Add the address or group; check the group mapper puts `groups` into the ID token |
+| "this stack does not allow your account" | No allow list matches: e-mail not verified, or the `groups`, `resource_access` or `realm_access` claim is missing from the ID token | Assign the role or group; check the mappers have Add to ID token on ([check the ID token](set-up-keycloak-for-marathon.md#how-do-i-check-what-the-broker-sees)) |
 | "The sign-in provider cannot be reached" | The broker cannot read the issuer's discovery document | Check `BROKER_OIDC_ISSUER` from inside the container, the CA, DNS |
 | "could not complete the sign-in" | Wrong client secret, or the redirect URL differs from the registered one | Compare `BROKER_OIDC_REDIRECT_URL` with the client's Valid redirect URIs |
 | "took too long or was started in another tab" | The state cookie expired (10 minutes) or was not sent back | Try again; open the web UI under the address of the redirect URL |

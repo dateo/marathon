@@ -2,7 +2,22 @@
   "realm": "marathon",
   "enabled": true,
   "sslRequired": "external",
-  "groups": [{ "name": "marathon-users" }, { "name": "others" }],
+  "groups": [
+    {
+      "name": "marathon-users"
+    },
+    {
+      "name": "others"
+    },
+    {
+      "name": "marathon-operators",
+      "clientRoles": {
+        "marathon": [
+          "inbox-user"
+        ]
+      }
+    }
+  ],
   "clients": [
     {
       "clientId": "marathon",
@@ -16,8 +31,12 @@
       "implicitFlowEnabled": false,
       "directAccessGrantsEnabled": false,
       "serviceAccountsEnabled": false,
-      "redirectUris": ["http://127.0.0.1:18791/api/oidc/callback"],
-      "webOrigins": ["http://127.0.0.1:18791"],
+      "redirectUris": [
+        "http://127.0.0.1:18791/api/oidc/callback"
+      ],
+      "webOrigins": [
+        "http://127.0.0.1:18791"
+      ],
       "attributes": {
         "pkce.code.challenge.method": "S256",
         "post.logout.redirect.uris": "http://127.0.0.1:18791/"
@@ -34,30 +53,176 @@
             "access.token.claim": "false",
             "userinfo.token.claim": "true"
           }
+        },
+        {
+          "name": "client roles",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-client-role-mapper",
+          "config": {
+            "usermodel.clientRoleMapping.clientId": "marathon",
+            "claim.name": "resource_access.${client_id}.roles",
+            "multivalued": "true",
+            "jsonType.label": "String",
+            "id.token.claim": "true",
+            "access.token.claim": "true",
+            "userinfo.token.claim": "true"
+          }
+        },
+        {
+          "name": "realm roles",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-realm-role-mapper",
+          "config": {
+            "claim.name": "realm_access.roles",
+            "multivalued": "true",
+            "jsonType.label": "String",
+            "id.token.claim": "true",
+            "access.token.claim": "true",
+            "userinfo.token.claim": "true"
+          }
         }
       ]
     }
   ],
   "users": [
     {
-      "username": "ada", "email": "ada@example.org", "emailVerified": true,
-      "firstName": "Ada", "lastName": "Allowed", "enabled": true,
-      "credentials": [{ "type": "password", "value": "ada", "temporary": false }]
+      "username": "ada",
+      "email": "ada@example.org",
+      "emailVerified": true,
+      "firstName": "Ada",
+      "lastName": "Allowed",
+      "enabled": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "ada",
+          "temporary": false
+        }
+      ]
     },
     {
-      "username": "bob", "email": "bob@example.org", "emailVerified": true,
-      "firstName": "Bob", "lastName": "Group", "enabled": true, "groups": ["/marathon-users"],
-      "credentials": [{ "type": "password", "value": "bob", "temporary": false }]
+      "username": "bob",
+      "email": "bob@example.org",
+      "emailVerified": true,
+      "firstName": "Bob",
+      "lastName": "Group",
+      "enabled": true,
+      "groups": [
+        "/marathon-users"
+      ],
+      "credentials": [
+        {
+          "type": "password",
+          "value": "bob",
+          "temporary": false
+        }
+      ]
     },
     {
-      "username": "eve", "email": "eve@example.org", "emailVerified": true,
-      "firstName": "Eve", "lastName": "Outsider", "enabled": true, "groups": ["/others"],
-      "credentials": [{ "type": "password", "value": "eve", "temporary": false }]
+      "username": "eve",
+      "email": "eve@example.org",
+      "emailVerified": true,
+      "firstName": "Eve",
+      "lastName": "Outsider",
+      "enabled": true,
+      "groups": [
+        "/others"
+      ],
+      "credentials": [
+        {
+          "type": "password",
+          "value": "eve",
+          "temporary": false
+        }
+      ]
     },
     {
-      "username": "mal", "email": "ada@example.net", "emailVerified": false,
-      "firstName": "Mal", "lastName": "Unverified", "enabled": true,
-      "credentials": [{ "type": "password", "value": "mal", "temporary": false }]
+      "username": "mal",
+      "email": "ada@example.net",
+      "emailVerified": false,
+      "firstName": "Mal",
+      "lastName": "Unverified",
+      "enabled": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "mal",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "rita",
+      "email": "rita@example.org",
+      "emailVerified": true,
+      "firstName": "Rita",
+      "lastName": "ClientRole",
+      "enabled": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "rita",
+          "temporary": false
+        }
+      ],
+      "clientRoles": {
+        "marathon": [
+          "inbox-user"
+        ]
+      }
+    },
+    {
+      "username": "otto",
+      "email": "otto@example.org",
+      "emailVerified": true,
+      "firstName": "Otto",
+      "lastName": "RoleViaGroup",
+      "enabled": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "otto",
+          "temporary": false
+        }
+      ],
+      "groups": [
+        "/marathon-operators"
+      ]
+    },
+    {
+      "username": "ray",
+      "email": "ray@example.org",
+      "emailVerified": true,
+      "firstName": "Ray",
+      "lastName": "RealmRole",
+      "enabled": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "ray",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "marathon-admin",
+        "default-roles-marathon"
+      ]
     }
-  ]
+  ],
+  "roles": {
+    "realm": [
+      {
+        "name": "marathon-admin",
+        "description": "May use the marathon web UI (realm-wide role)"
+      }
+    ],
+    "client": {
+      "marathon": [
+        {
+          "name": "inbox-user",
+          "description": "May use the marathon web UI"
+        }
+      ]
+    }
+  }
 }

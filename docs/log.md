@@ -2,6 +2,9 @@
 
 ## 2026-11-30
 
+* **Creation**: [Set up Keycloak for marathon](how-to/set-up-keycloak-for-marathon.md): the Keycloak client click by click, with the client role `inbox-user`, the mappers that put roles and groups into the ID token, role assignment through groups, and checking the ID token.
+* **Update**: [Sign in with OIDC](how-to/sign-in-with-oidc.md): `BROKER_OIDC_ALLOW_ROLES` lets people in by Keycloak client role (`resource_access.<client ID>.roles`) or realm role (`realm:<name>`); the local Keycloak in `scripts/keycloak/` has the role, its mappers and test users for each case.
+
 * **Creation**: [Sign in with OIDC](how-to/sign-in-with-oidc.md): the web UI can sign people in through an OpenID Connect provider such as Keycloak (`BROKER_OIDC_*`, Authorization Code flow with PKCE, allow lists for verified e-mail addresses and groups, `BROKER_OIDC_ONLY`), with a local Keycloak in `scripts/keycloak/` to try it.
 * **Update**: [Use the web UI from your phone](how-to/use-the-web-ui-from-your-phone.md) explains signing in with SSO instead of the token.
 * **Update**: [Security model](architecture/security.md) describes the OIDC sign-in and its session cookie; [How do I run a test broker?](developer/test-broker.md) points to the Keycloak test broker.

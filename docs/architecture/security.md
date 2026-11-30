@@ -71,7 +71,8 @@ Prefer loopback or a VPN interface for `BROKER_BIND`, and list the clients. See
   valid 30 days, signed with `BROKER_TOKEN` (changing the token signs everyone out).
 - **OIDC sign-in** (optional, `BROKER_OIDC_*`) lets people sign in through a provider such as
   Keycloak instead of knowing the token: Authorization Code flow with PKCE, state and nonce, a
-  verified ID token, and only verified e-mail addresses or groups from the allow lists. Its
+  verified ID token, and only verified e-mail addresses, groups or roles (Keycloak client or realm
+  roles) from the allow lists. Its
   session cookie names the user, lasts 12 hours by default and ends when the allow lists change.
   `BROKER_OIDC_ONLY=true` switches the token sign-in off in the browser. See
   [Sign in with OIDC](../how-to/sign-in-with-oidc.md).
