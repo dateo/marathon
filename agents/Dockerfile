@@ -138,6 +138,7 @@ RUN npm install -g "chrome-devtools-mcp@${CHROME_DEVTOOLS_MCP_VERSION}"
 
 # Existing stack configuration
 COPY agents/tmux.conf /etc/tmux.conf
+COPY agents/osc52.sh /usr/local/bin/stack-osc52
 COPY agents/claude-identity.py /usr/local/bin/claude-identity
 COPY agents/sync-skills.sh /usr/local/bin/sync-claude-skills
 COPY agents/bootstrap.mjs /opt/claude-stack/bootstrap.mjs

@@ -96,6 +96,11 @@ func main() {
 	b.push = newPusher(apnsConfigFromEnv(), stateDir)
 	b.store.onAdd = b.push.itemAdded
 	go b.push.run()
+	llmState := "" // the local model choice; with no state dir it lasts until a restart
+	if stateDir != "" {
+		llmState = stateDir + "/llm.json"
+	}
+	b.llm = newLLMGateway(os.Getenv("VLLM_URL"), os.Getenv("VLLM_API_KEY"), llmState, os.Environ())
 	go b.store.Janitor()
 	b.phei = newPheiSource(os.Getenv("PHEI_URL"), os.Getenv("PHEI_TOKEN"))
 	go b.runPhei()
@@ -124,6 +129,7 @@ type Broker struct {
 	mcp      mcpStore     // MCP status reports of the agents (mcpadmin.go)
 	oidc     *oidcAuth    // OIDC sign-in for the web UI, nil when off (oidc.go)
 	push     *pusher      // APNs notifications for new items (push.go)
+	llm      *llmGateway  // the local agents' model gateway (llm.go); nil: off
 }
 
 func bearer(r *http.Request, token string) bool {
@@ -165,6 +171,10 @@ func (b *Broker) hookMux() http.Handler {
 	mux.HandleFunc("POST /relay/mcp", auth(b.handleRelayMCP))
 	// phei starting a team leader's spawned session: its own token, not the hook token.
 	mux.HandleFunc("POST /hook/spawn", b.handleSpawn)
+	// The local agents' model gateway: their own tokens, not the hook token (llm.go).
+	mux.HandleFunc("POST /llm/v1/messages", b.handleLLM)
+	mux.HandleFunc("POST /llm/v1/messages/count_tokens", b.handleLLM)
+	mux.HandleFunc("/llm/", func(w http.ResponseWriter, _ *http.Request) { fail(w, http.StatusNotFound, "not a gateway path") })
 	// The stack's MCP server for the agents (ask_user, notify_*), see mcp.go.
 	mcpH := b.mcpHandler()
 	mux.Handle("/mcp", auth(mcpH.ServeHTTP))
@@ -525,6 +535,8 @@ func (b *Broker) uiMux() http.Handler {
 	mux.HandleFunc("POST /api/push/unregister", b.authUI(b.handlePushUnregister))
 	mux.HandleFunc("GET /api/push/status", b.authUI(b.handlePushStatus))
 	mux.HandleFunc("POST /api/push/test", b.authUI(b.handlePushTest))
+	mux.HandleFunc("GET /api/llm/models", b.authUI(b.handleLLMModels))
+	mux.HandleFunc("PUT /api/llm/model", b.authUI(b.handleLLMSelect))
 	mux.HandleFunc("GET /api/containers", b.authUI(b.handleContainers))
 	mux.HandleFunc("GET /api/containers/job", b.authUI(b.handleContainerJob))
 	mux.HandleFunc("POST /api/containers/action", b.authUI(b.handleContainerAction))

@@ -193,9 +193,11 @@ function Room({ a, theme }) {
       <CardHeader className="border-b border-line">
         <AgentChip agent={a.agent} className="text-section" />
         {a.identity?.email && <span className="truncate text-table text-muted">{a.identity.email}</span>}
-        {a.connected && !a.identity?.email && <Badge tone="warning">Not logged in</Badge>}
+        {/* A local agent runs on our vLLM through the broker: no Claude login. */}
+        {a.local && <Badge tone="info">Local model: {a.model || "unknown"}</Badge>}
+        {a.connected && !a.local && !a.identity?.email && <Badge tone="warning">Not logged in</Badge>}
         <span className="flex-1" />
-        {a.connected && !a.identity?.email && (
+        {a.connected && !a.local && !a.identity?.email && (
           <Button asChild size="sm" variant="primary"><a href={termLink(a.agent, "", "/#/agents", "login")}><LogIn />Log in</a></Button>
         )}
         {a.connected

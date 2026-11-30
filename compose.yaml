@@ -188,6 +188,58 @@ services:
       - claude_5_home:/home/${USER_NAME:-developer}
       - claude_5_state:/home/${USER_NAME:-developer}/.claude
 
+  # A local-model agent: full Claude Code on our own vLLM, through the broker's
+  # /llm gateway (broker/llm.go). It is only on local-net, which has no route
+  # out of Docker, and reaches only the broker and phei: no Anthropic, no MCP
+  # bridges, no shared repositories, no host credentials. Its work goes in
+  # LOCAL_REPOS_DIR. See docs/superpowers/specs/2026-11-28-local-model-agents-design.md.
+  claude-local-1:
+    # A YAML merge, not extends: its networks, depends_on and volumes replace the
+    # agent's instead of adding to them.
+    <<: *agent
+    hostname: claude-local-1
+    profiles: [instances-1, instances-2, instances-3, instances-4, instances-5]
+    environment:
+      HOME: /home/${USER_NAME:-developer}
+      AGENT_DISPLAY_MODE: ${AGENT_DISPLAY_MODE:-email}
+      AGENT_ID: agent-local-1
+      AGENT_FALLBACK_LABEL: claude-local-1
+      # The broker's hooks and relay (not a model credential).
+      MCP_GATEWAY_KEY: ${MCP_GATEWAY_KEY:?Set MCP_GATEWAY_KEY in .env}
+      GOROOT: /opt/host-go
+      GIT_CONFIG_GLOBAL: /etc/claude-shared/gitconfig
+      ANTHROPIC_BASE_URL: http://session-broker:8790/llm
+      ANTHROPIC_AUTH_TOKEN: ${LLM_TOKEN_LOCAL_1:-}
+      # "local" is an alias: the broker puts the model chosen in the web UI in.
+      ANTHROPIC_MODEL: local
+      ANTHROPIC_DEFAULT_HAIKU_MODEL: local
+      ANTHROPIC_DEFAULT_SONNET_MODEL: local
+      ANTHROPIC_DEFAULT_OPUS_MODEL: local
+      CLAUDE_CODE_SUBAGENT_MODEL: local
+      # Claude Code asks for 32000 output tokens otherwise, the model's whole context.
+      CLAUDE_CODE_MAX_OUTPUT_TOKENS: "4096"
+      # Claude Code does not know "local" and would assume 1M tokens of context,
+      # compacting far too late: the vLLM model has 32k (max_model_len).
+      CLAUDE_CODE_MAX_CONTEXT_TOKENS: "32768"
+      CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1"
+      STACK_LOCAL_MODEL: "1"
+      PHEI_URL: http://phei:7777
+      PHEI_AGENT: claude-local-1
+      PHEI_TOKEN: ${PHEI_TOKEN_LOCAL_1:-}
+    networks: [local-net]
+    depends_on: [session-broker, phei]
+    volumes:
+      - claude_local_1_home:/home/${USER_NAME:-developer}
+      - claude_local_1_state:/home/${USER_NAME:-developer}/.claude
+      - *go-sdk
+      - *git-config
+      - *shared-skills
+      - type: bind
+        source: ${LOCAL_REPOS_DIR:-${HOME}/src/local}
+        target: /home/${USER_NAME:-developer}/src/local
+        bind:
+          create_host_path: false
+
   gitlab-mcp:
     build:
       context: .
@@ -401,6 +453,11 @@ services:
       BROKER_STATE_DIR: /var/lib/session-broker
       # phei's token for /hook/spawn (team leaders starting sessions); empty: off.
       PHEI_SPAWN_TOKEN: ${PHEI_SPAWN_TOKEN:-}
+      # The local agents' model gateway (broker/llm.go): the vLLM key is the
+      # broker's alone; each local agent has its own token.
+      VLLM_URL: ${VLLM_URL:-http://vllm.example.com:8000}
+      VLLM_API_KEY: ${VLLM_API_KEY:-}
+      LLM_TOKEN_LOCAL_1: ${LLM_TOKEN_LOCAL_1:-}
     volumes:
       - broker_state:/var/lib/session-broker
     ports:
@@ -409,7 +466,7 @@ services:
       test: ["CMD", "/session-broker", "-health"]
       interval: 30s
       timeout: 5s
-    networks: [mcp-net]
+    networks: [mcp-net, local-net]
     security_opt: [no-new-privileges:true]
 
   # phei: agents notify and ask their human through it (see
@@ -440,12 +497,16 @@ services:
         read_only: true
         bind:
           create_host_path: false
-    networks: [mcp-net]
+    networks: [mcp-net, local-net]
     security_opt: [no-new-privileges:true]
 
 networks:
   mcp-net:
     driver: bridge
+  # The local agents' network: no route out of Docker (internal).
+  local-net:
+    driver: bridge
+    internal: true
 
 volumes:
   claude_1_home:
@@ -459,6 +520,10 @@ volumes:
   claude_3_state:
   claude_4_state:
   claude_5_state:
+
+  claude_local_1_home:
+  claude_local_1_state:
+  broker_state:
 
   phei_state:
   broker_state:
