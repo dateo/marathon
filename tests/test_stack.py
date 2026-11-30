@@ -417,6 +417,12 @@ class DevToolingTests(unittest.TestCase):
         self.assertIn('signed-by=/etc/apt/keyrings/google-chrome.asc', dockerfile)
         self.assertIn('chrome-devtools-mcp@${CHROME_DEVTOOLS_MCP_VERSION}', dockerfile)
 
+    def test_github_cli_is_pinned_and_verified(self):
+        dockerfile = (ROOT / 'agents/Dockerfile').read_text()
+        self.assertRegex(dockerfile, r'(?m)^ARG GH_VERSION=\d+\.\d+\.\d+$')
+        self.assertIn('gh_${GH_VERSION}_checksums.txt', dockerfile)
+        self.assertIn('install -o root -g root -m 0755 "$name/bin/gh" /usr/local/bin/gh', dockerfile)
+
     def test_bootstrap_registers_local_chrome_devtools(self):
         bootstrap = (ROOT / 'agents/bootstrap.mjs').read_text()
         self.assertIn("'chrome-devtools-local'", bootstrap)
