@@ -182,6 +182,55 @@ func TestOIDCGroupSignIn(t *testing.T) {
 	}
 }
 
+func TestOIDCRoleSignIn(t *testing.T) {
+	roles := func(c *oidcConfig) {
+		c.AllowEmails, c.AllowGroups, c.AllowRoles, c.AllowRealmRoles = nil, nil, []string{"inbox-user"}, []string{"marathon-admin"}
+	}
+	cases := []struct {
+		name   string
+		claims map[string]any
+		want   string
+	}{
+		{"client role", map[string]any{"sub": "r1", "resource_access": map[string]any{
+			"account": map[string]any{"roles": []string{"view-profile"}}, "marathon": map[string]any{"roles": []string{"inbox-user"}}}}, "/"},
+		{"realm role", map[string]any{"sub": "r2", "realm_access": map[string]any{"roles": []string{"offline_access", "marathon-admin"}}}, "/"},
+		{"role of another client", map[string]any{"sub": "r3", "resource_access": map[string]any{
+			"other-app": map[string]any{"roles": []string{"inbox-user"}}}}, "/?signin_error=forbidden"},
+		{"client role name as realm role", map[string]any{"sub": "r4", "realm_access": map[string]any{"roles": []string{"inbox-user"}}}, "/?signin_error=forbidden"},
+		{"realm role name as client role", map[string]any{"sub": "r5", "resource_access": map[string]any{
+			"marathon": map[string]any{"roles": []string{"marathon-admin"}}}}, "/?signin_error=forbidden"},
+		{"no roles", map[string]any{"sub": "r6"}, "/?signin_error=forbidden"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newOIDCHarness(t, roles)
+			if where, _ := h.signIn(t, tc.claims, nil); where != tc.want {
+				t.Fatalf("redirected to %q, want %q", where, tc.want)
+			}
+		})
+	}
+}
+
+func TestOIDCRolesFromEnv(t *testing.T) {
+	t.Setenv("BROKER_OIDC_ISSUER", "https://kc.example/realms/m")
+	t.Setenv("BROKER_OIDC_CLIENT_ID", "marathon")
+	t.Setenv("BROKER_OIDC_CLIENT_SECRET", "s")
+	t.Setenv("BROKER_OIDC_REDIRECT_URL", "https://inbox.example/api/oidc/callback")
+	t.Setenv("BROKER_OIDC_ALLOW_ROLES", "inbox-user, realm:marathon-admin realm:")
+	c := oidcConfigFromEnv()
+	if c == nil {
+		t.Fatal("roles alone should enable OIDC")
+	}
+	if strings.Join(c.AllowRoles, ",") != "inbox-user" || strings.Join(c.AllowRealmRoles, ",") != "marathon-admin" {
+		t.Fatalf("roles %q, realm roles %q", c.AllowRoles, c.AllowRealmRoles)
+	}
+	before := c.fingerprint()
+	c.AllowRoles = append(c.AllowRoles, "other")
+	if c.fingerprint() == before {
+		t.Fatal("changing the roles must end existing sessions")
+	}
+}
+
 func TestOIDCRefusals(t *testing.T) {
 	expired := verified("ada@example.org")
 	expired["exp"] = time.Now().Add(-time.Minute).Unix()

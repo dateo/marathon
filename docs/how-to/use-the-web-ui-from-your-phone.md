@@ -43,7 +43,7 @@ the phone's address to the access list, then scan the QR code from stackctl (`W`
 
 Yes, when the stack is set up for OIDC: the sign-in page then shows **Sign in with SSO**, and the
 phone signs in through your provider (Keycloak, ...) with its own password and second factor
-instead of the shared `BROKER_TOKEN`. Only the e-mail addresses and groups you allow get in, and
+instead of the shared `BROKER_TOKEN`. Only the roles, groups and e-mail addresses you allow get in, and
 the session lasts 12 hours by default. With `BROKER_OIDC_ONLY=true` the QR code and sign-in
 link no longer sign in; open the address and choose **Sign in with SSO**. The redirect URL must
 use the address the phone opens, for example `http://10.8.0.2:8791/api/oidc/callback`, and the

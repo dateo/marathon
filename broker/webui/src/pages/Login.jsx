@@ -12,7 +12,7 @@ import { signIn } from "@/lib/api";
 
 // Why an SSO sign-in came back without a session (oidc.go, signInFailed).
 const ssoErrors = {
-  forbidden: "You signed in at the provider, but this stack does not allow your account. Ask its owner to add your verified e-mail address or one of your groups (BROKER_OIDC_ALLOW_EMAILS, BROKER_OIDC_ALLOW_GROUPS).",
+  forbidden: "You signed in at the provider, but this stack does not allow your account. Ask its owner for one of the allowed roles or groups, or to add your verified e-mail address (BROKER_OIDC_ALLOW_ROLES, BROKER_OIDC_ALLOW_GROUPS, BROKER_OIDC_ALLOW_EMAILS).",
   denied: "The sign-in provider did not sign you in. Try again.",
   state: "The sign-in took too long or was started in another tab. Try again.",
   provider: "The sign-in provider cannot be reached from the stack right now. Try again in a moment, or check BROKER_OIDC_ISSUER.",

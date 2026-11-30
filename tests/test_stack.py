@@ -264,7 +264,7 @@ class PheiTests(unittest.TestCase):
     def test_oidc_settings_reach_only_the_broker(self):
         compose = self.compose()
         keys = ['BROKER_OIDC_ISSUER', 'BROKER_OIDC_CLIENT_ID', 'BROKER_OIDC_CLIENT_SECRET', 'BROKER_OIDC_REDIRECT_URL',
-                'BROKER_OIDC_ALLOW_EMAILS', 'BROKER_OIDC_ALLOW_GROUPS', 'BROKER_OIDC_ONLY', 'BROKER_OIDC_SESSION_HOURS', 'BROKER_OIDC_SCOPES']
+                'BROKER_OIDC_ALLOW_EMAILS', 'BROKER_OIDC_ALLOW_GROUPS', 'BROKER_OIDC_ALLOW_ROLES', 'BROKER_OIDC_ONLY', 'BROKER_OIDC_SESSION_HOURS', 'BROKER_OIDC_SCOPES']
         env = compose['services']['session-broker']['environment']
         example = (ROOT / '.env.example').read_text()
         for key in keys:
