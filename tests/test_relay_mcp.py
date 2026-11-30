@@ -68,6 +68,8 @@ class SyncTest(unittest.TestCase):
         self.cfg = os.path.join(self.home, ".claude.json")
         self.stack = os.path.join(self.home, "mcp-servers.json")
         self.relay.MCP_FILE = self.stack
+        # Not the host's default list: inside an agent, /etc/claude-stack has one.
+        self.relay.MCP_DEFAULT = os.path.join(self.home, "mcp-servers.default.json")
         self.relay.MCP_APPLIED = os.path.join(self.home, ".claude", "stack-mcp-applied.json")
         self.calls = []
 
