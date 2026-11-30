@@ -10,6 +10,8 @@ import { UsagePage } from "@/pages/Usage";
 import { ContainersPage } from "@/pages/Containers";
 import { MCPPage } from "@/pages/MCP";
 import { SignInSettingsPage } from "@/pages/SignInSettings";
+import { ChannelsPage } from "@/pages/Channels";
+import { AppSwitcher, ChatRail } from "@/components/appswitcher";
 import { SessionsPage } from "@/pages/Sessions";
 import { ChatPage } from "@/pages/Chat";
 import { termLink } from "@/lib/format";
@@ -27,7 +29,7 @@ import { api, signIn, sleep, SignedOut } from "@/lib/api";
 function parseRoute(hash) {
   const [path, query = ""] = hash.replace(/^#/, "").split("?");
   const parts = path.split("/").filter(Boolean);
-  const page = ["inbox", "usage", "containers", "mcp", "signin", "sessions", "chat", "terminal"].includes(parts[0]) ? parts[0] : "agents";
+  const page = ["inbox", "usage", "containers", "mcp", "signin", "channels", "sessions", "chat", "terminal"].includes(parts[0]) ? parts[0] : "agents";
   const q = new URLSearchParams(query);
   let panel = null;
   if (parts[1] === "r" && parts[2]) panel = { type: "item", id: parts[2] };
@@ -61,6 +63,7 @@ export default function App() {
   const [route, setRoute] = useState(() => parseRoute(location.hash));
   const [inbox, setInbox] = useState({ items: [], version: 0, loaded: false, updated: null });
   const [activity, setActivity] = useState(null);
+  const reloadActivity = useRef(() => {});
   const [connected, setConnected] = useState(true);
   const [live, setLive] = useState("");
   const seen = useRef(new Set());
@@ -121,6 +124,8 @@ export default function App() {
     if (auth.state !== "in") return;
     let stop = false;
     const load = () => api("/api/activity").then((d) => !stop && setActivity(d)).catch((e) => e instanceof SignedOut && signedOut());
+    // After a new session: now, and again once its relay has reported it.
+    reloadActivity.current = () => { load(); setTimeout(load, 1500); setTimeout(load, 4000); };
     load();
     const t = setInterval(load, 4000);
     return () => { stop = true; clearInterval(t); };
@@ -128,7 +133,7 @@ export default function App() {
 
   useEffect(() => {
     const n = inbox.items.length;
-    document.title = `${n ? `(${n}) ` : ""}${{ inbox: "Inbox", usage: "Usage", containers: "Containers", mcp: "MCP servers", signin: "Sign-in", sessions: "Sessions", chat: "Conversation", terminal: "Terminal" }[route.page] || "Agents"} · marathon`;
+    document.title = `${n ? `(${n}) ` : ""}${{ inbox: "Inbox", usage: "Usage", containers: "Containers", mcp: "MCP servers", signin: "Sign-in", channels: "Channels", sessions: "Sessions", chat: "Conversation", terminal: "Terminal" }[route.page] || "Agents"} · marathon`;
   }, [inbox.items.length, route.page]);
 
   // Keyboard: ↑ ↓ (or j k) walk the inbox, n starts a session.
@@ -180,7 +185,7 @@ export default function App() {
           <img src="/brand/marathon-wordmark-dark.svg" alt="" width="119" height="22" className="h-[22px] w-auto max-sm:hidden" />
           <img src="/brand/marathon-symbol-small-dark.svg" alt="" width="28" height="28" className="size-7 sm:hidden" />
         </a>
-        {auth.state === "in" && <nav className="flex min-w-0 shrink items-center overflow-x-auto [scrollbar-width:none]" aria-label="Pages">{nav("agents", "Agents")}{nav("sessions", "Sessions")}{nav("inbox", "Inbox", waiting)}{nav("usage", "Usage")}{nav("containers", "Containers")}{nav("mcp", "MCP")}{nav("signin", "Sign-in")}</nav>}
+        {auth.state === "in" && <nav className="flex min-w-0 shrink items-center overflow-x-auto [scrollbar-width:none]" aria-label="Pages">{nav("agents", "Agents")}{nav("sessions", "Sessions")}{nav("inbox", "Inbox", waiting)}{nav("usage", "Usage")}{nav("containers", "Containers")}{nav("mcp", "MCP")}{nav("channels", "Channels")}{nav("signin", "Sign-in")}</nav>}
         <span className="flex-1" />
         {auth.state === "in" && (
           <>
@@ -214,16 +219,18 @@ export default function App() {
           {route.page === "inbox" && <InboxPage items={inbox.items} updated={inbox.updated} openId={route.panel?.id} panelOpen={!!route.panel} />}
           {route.page === "usage" && <UsagePage range={route.range} metric={route.metric} onSignedOut={signedOut} />}
           {route.page === "terminal" && <ForwardToTerminal {...route.terminal} />}
-          {route.page === "chat" && <ChatPage agent={route.chat.agent} session={route.chat.id} activity={activity} inbox={inbox.items} onSignedOut={signedOut} />}
+          {route.page === "chat" && <div className="relative pl-[44px]"><ChatRail activity={activity} agent={route.chat.agent} session={route.chat.id} /><ChatPage agent={route.chat.agent} session={route.chat.id} activity={activity} inbox={inbox.items} onSignedOut={signedOut} /></div>}
           {route.page === "sessions" && <SessionsPage activity={activity} query={route.query} open={route.panel?.type === "session" ? route.panel : null} onSignedOut={signedOut} />}
           {route.page === "mcp" && <MCPPage onSignedOut={signedOut} />}
           {route.page === "signin" && <SignInSettingsPage onSignedOut={signedOut} />}
+          {route.page === "channels" && <ChannelsPage onSignedOut={signedOut} />}
+          <AppSwitcher activity={activity} page={route.page} chat={route.chat || null} />
           {route.page === "containers" && <ContainersPage activity={activity} jobId={route.panel?.type === "job" ? route.panel.id : ""} onSignedOut={signedOut} />}
           {route.panel?.type === "item" && inbox.loaded && (
             <ItemPanel item={inbox.items.find((it) => it.id === route.panel.id)} onClose={closePanel} onDone={afterAnswer}
               onReplied={(id) => answered.current.add(id)} onSignedOut={signedOut} />
           )}
-          {route.panel?.type === "new" && <NewSessionPanel agent={route.panel.agent} onClose={closePanel} onSignedOut={signedOut} />}
+          {route.panel?.type === "new" && <NewSessionPanel agent={route.panel.agent} onClose={closePanel} onStarted={() => reloadActivity.current()} onSignedOut={signedOut} />}
         </>
       )}
       <Toaster />

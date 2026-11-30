@@ -65,8 +65,10 @@ export function untilLong(date) {
 }
 
 // The terminal page (its own document, see terminal-main.jsx).
-export function termLink(agent, pane, back) {
+// mode "login": the terminal runs claude auth login instead of attaching tmux.
+export function termLink(agent, pane, back, mode) {
   const p = new URLSearchParams({ agent, back });
   if (pane) p.set("pane", pane);
+  if (mode) p.set("mode", mode);
   return `/terminal.html#${p}`;
 }

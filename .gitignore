@@ -18,3 +18,5 @@ broker/stackbroker
 # Per-install files
 config/mcp-servers.json
 compose.override.yaml
+phei/channels.yaml
+phei/phei.env

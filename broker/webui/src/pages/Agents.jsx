@@ -1,6 +1,6 @@
 import { BotAvatar, botAvatarTypes } from "bot-avatars";
 import { ThinkingOrb } from "thinking-orbs";
-import { Hand, LoaderCircle, Plus, PlugZap, Bot, SquareTerminal } from "lucide-react";
+import { Hand, LoaderCircle, LogIn, Plus, PlugZap, Bot, SquareTerminal } from "lucide-react";
 import { Card, CardHeader, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -154,7 +154,11 @@ function Room({ a, theme }) {
       <CardHeader className="border-b border-line">
         <AgentChip agent={a.agent} className="text-section" />
         {a.identity?.email && <span className="truncate text-table text-muted">{a.identity.email}</span>}
+        {a.connected && !a.identity?.email && <Badge tone="warning">Not logged in</Badge>}
         <span className="flex-1" />
+        {a.connected && !a.identity?.email && (
+          <Button asChild size="sm" variant="primary"><a href={termLink(a.agent, "", "/#/agents", "login")}><LogIn />Log in</a></Button>
+        )}
         {a.connected
           ? <Badge tone="success">{plural(sessions.length, "session")}</Badge>
           : <Badge tone="neutral">No reports</Badge>}

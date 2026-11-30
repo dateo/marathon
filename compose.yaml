@@ -421,6 +421,10 @@ services:
         DOCKER_REGISTRY: ${DOCKER_REGISTRY:-docker.io}
     image: local/phei:latest
     restart: unless-stopped
+    # Channel secrets (the *_env names in phei/channels.yaml), phei's alone.
+    env_file:
+      - path: ./phei/phei.env
+        required: false
     volumes:
       - phei_state:/var/lib/phei
       - type: bind

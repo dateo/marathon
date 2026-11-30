@@ -1,0 +1,48 @@
+import { useEffect, useRef } from "react";
+import { SessionRail, Switcher } from "@/components/switcher";
+import { flattenSessions, touchMru } from "@/lib/sessions";
+import { termLink } from "@/lib/format";
+
+// The session switcher in the main app: a rail beside the chat view, and the
+// switch keys (Alt+`, Alt+K, Alt+↑/↓) on every page. A switch opens the chat
+// from the chat view, else the terminal when the session runs in tmux.
+
+export function openTarget(s, page, hash) {
+  const chat = { hash: `#/chat/${s.agent}/${s.sessionId}` };
+  if (page === "chat" || !s.pane) return chat;
+  return { href: termLink(s.agent, s.pane, `/${hash || "#/agents"}`) };
+}
+
+function go(t) {
+  if (t.hash) location.hash = t.hash;
+  else location.href = t.href;
+}
+
+export function ChatRail({ activity, agent, session }) {
+  const sessions = flattenSessions(activity);
+  const current = `${agent}/${session}`;
+  const back = `/#/chat/${agent}/${session}`;
+  useEffect(() => {
+    const t = setTimeout(() => touchMru(current), 2000);
+    return () => clearTimeout(t);
+  }, [current]);
+  return (
+    <SessionRail sessions={sessions} current={current}
+      onPick={(s) => go(openTarget(s, "chat", location.hash))}
+      onAgent={(a) => { location.href = termLink(a, "", back); }}
+      termHref={(s) => (s.pane ? termLink(s.agent, s.pane, back) : "")} />
+  );
+}
+
+export function AppSwitcher({ activity, page, chat }) {
+  const keyTarget = useRef(null);
+  useEffect(() => {
+    const onKey = (e) => { if (keyTarget.current?.(e)) e.preventDefault(); };
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("keyup", onKey);
+    return () => { window.removeEventListener("keydown", onKey); window.removeEventListener("keyup", onKey); };
+  }, []);
+  const current = chat?.agent && chat?.id ? `${chat.agent}/${chat.id}` : "";
+  return <Switcher sessions={flattenSessions(activity)} current={current}
+    onPick={(s) => go(openTarget(s, page, location.hash))} keyTarget={keyTarget} />;
+}
