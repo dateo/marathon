@@ -57,6 +57,22 @@ class IdentityTests(unittest.TestCase):
         env = {'AGENT_ID': 'agent-3', 'AGENT_DISPLAY_MODE': 'manual'}
         self.assertEqual(identity_module.identity(environ=env)['color'], colors[2])
 
+    def test_local_agents_have_their_own_readable_colour(self):
+        def luminance(hex_color):
+            def channel(value):
+                value /= 255
+                return value / 12.92 if value <= 0.03928 else ((value + 0.055) / 1.055) ** 2.4
+            r, g, b = (int(hex_color[i:i + 2], 16) for i in (1, 3, 5))
+            return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b)
+
+        locals_ = [identity_module.color(f'agent-local-{i}') for i in range(1, 4)]
+        # The design system's chart-6 ... chart-8, as in stackctl and the web UI.
+        self.assertEqual(locals_, ['#93C45A', '#EE8C70', '#9AA6B8'])
+        self.assertNotIn(identity_module.color('agent-local-1'), [identity_module.color(f'agent-{i}') for i in range(1, 6)])
+        fg = luminance(identity_module.AGENT_FOREGROUND)
+        for color in locals_:
+            self.assertGreaterEqual((luminance(color) + 0.05) / (fg + 0.05), 4.5)
+
     def test_tmux_conf_keeps_literal_hash_out_of_run_shell(self):
         """tmux format-expands run-shell args: a literal '#F' becomes window flags."""
         conf = (ROOT / 'agents/tmux.conf').read_text()

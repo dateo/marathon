@@ -33,8 +33,11 @@ export function plural(n, noun) {
   return `${n.toLocaleString()} ${noun}${n === 1 ? "" : "s"}`;
 }
 
-// claude-N is chart-N, everywhere (TUI, web, tmux bar).
+// claude-N is chart-N, everywhere (TUI, web, tmux bar); the local-model agents
+// claude-local-N follow the five as chart-6 … chart-8, so they never share a colour.
 export function agentNumber(agent) {
+  const local = String(agent || "").match(/local-(\d+)$/);
+  if (local) return 6 + ((parseInt(local[1], 10) - 1) % 3);
   const m = String(agent || "").match(/(\d+)$/);
   return m ? ((parseInt(m[1], 10) - 1) % 8) + 1 : 8;
 }

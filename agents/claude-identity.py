@@ -17,11 +17,20 @@ AGENT_COLORS = (
     "#E27AB8",  # agent-4 chart-4 pink
     "#8FA0F0",  # agent-5 chart-5 periwinkle
 )
+# The local-model agents (agent-local-N) follow the five: chart-6 ... chart-8.
+LOCAL_AGENT_COLORS = (
+    "#93C45A",  # agent-local-1 chart-6 green
+    "#EE8C70",  # agent-local-2 chart-7 coral
+    "#9AA6B8",  # agent-local-3 chart-8 grey
+)
 AGENT_FOREGROUND = "#0A1222"
 
 
 def color(agent):
     """Map an agent id onto a toolbar colour; ids outside 1-5 wrap around."""
+    local = re.search(r"local-(\d+)\s*$", str(agent or ""))
+    if local:
+        return LOCAL_AGENT_COLORS[(int(local.group(1)) - 1) % len(LOCAL_AGENT_COLORS)]
     match = re.search(r"(\d+)\s*$", str(agent or ""))
     index = int(match.group(1)) - 1 if match else sum(str(agent or "").encode())
     return AGENT_COLORS[index % len(AGENT_COLORS)]
