@@ -19,6 +19,13 @@ describe("SessionRail", () => {
     expect(container.querySelector('[data-session="claude-1/a2"]').dataset.status).toBe("waiting");
     expect(screen.queryByText("Spec freeze")).toBeNull(); // collapsed: no titles
   });
+  it("the expanded rail shows each session's current step, the dot's tooltip too", () => {
+    const withStep = [S("claude-1", "a1", "Spec freeze", { step: "Running tests" })];
+    const { container } = render(<SessionRail sessions={withStep} current="" onPick={() => {}} onAgent={() => {}} />);
+    expect(container.querySelector('[data-session="claude-1/a1"]').getAttribute("title")).toContain("Running tests");
+    fireEvent.click(screen.getByRole("button", { name: "Expand sessions" }));
+    expect(screen.getByText("Running tests")).toBeTruthy();
+  });
   it("current session is marked", () => {
     const { container } = render(<SessionRail sessions={sessions} current="claude-2/b1" onPick={() => {}} onAgent={() => {}} />);
     expect(container.querySelector('[data-session="claude-2/b1"]').getAttribute("aria-current")).toBe("true");

@@ -7,6 +7,8 @@ import { Input } from "@/components/ui/input";
 import { Table, TableHead, TableRow, TableCell } from "@/components/ui/table";
 import { ConfirmDialog } from "@/components/ui/dialog";
 import { AgentChip, EmptyState, ErrorLine, toast, useTick } from "@/components/common";
+import { currentStep } from "@/lib/sessions";
+import { RenameTitle } from "@/components/rename";
 import { SidePanel, Facts } from "@/components/panel";
 import { api, SignedOut } from "@/lib/api";
 import { runHostOp } from "@/lib/hostops";
@@ -25,7 +27,7 @@ const inTokens = (u) => (u?.input || 0) + (u?.cacheWrite || 0);
 const sid = (s) => s.id || `pid${s.live?.pid || 0}`;
 const keyOf = (s) => `${s.agent}/${sid(s)}`;
 
-function stateOf(s, act) {
+export function stateOf(s, act) {
   if (act?.waiting === "permission" || act?.waiting === "question" || act?.waiting === "ask" || act?.waiting === "dialog") return { tone: "warning", word: "Needs you", Icon: Hand };
   if (s.live && act?.waiting === "interrupted") return { tone: "danger", word: "Interrupted", Icon: Unplug };
   // A finished turn whose last message lists open points waits for answers, it is not idle.
@@ -33,6 +35,7 @@ function stateOf(s, act) {
     return { tone: "warning", word: act.waitingOpen === 1 ? "1 open point" : `${act.waitingOpen} open points`, Icon: ListChecks };
   if (!s.live) return { tone: "neutral", word: "Ended" };
   if (s.pending) return { tone: "info", word: "New" };
+  if (act?.status === "waiting") return { tone: "warning", word: "Needs you", Icon: Hand }; // a question in its terminal
   if ((act?.status || s.live.status) === "busy") return { tone: "info", word: "Working", Icon: LoaderCircle, spin: true };
   if (act?.shells > 0) return { tone: "info", word: "Background" };
   return { tone: "success", word: "Idle" };
@@ -283,13 +286,14 @@ function SessionPanel({ s, act, why, busy, op, onDelete, onClose }) {
   const u = s.usage || {};
   const models = Object.entries(s.models || {}).sort((a, b) => b[1] - a[1]);
   return (
-    <SidePanel title={labelOf(s)} head={<><AgentChip agent={s.agent} /><StateBadge st={st} /></>} onClose={onClose}
+    <SidePanel title={s.id ? <RenameTitle agent={s.agent} session={s.id} title={labelOf(s)} /> : labelOf(s)} titleKey={`${s.agent}/${sid(s)}`} head={<><AgentChip agent={s.agent} /><StateBadge st={st} /></>} onClose={onClose}
       foot={<>
         {s.id && <Button asChild variant="primary"><a href={`#/chat/${s.agent}/${s.id}`}><MessagesSquare />Open conversation</a></Button>}
         {s.live && act?.pane && <Button asChild variant={s.id ? "default" : "primary"}><a href={termLink(s.agent, act.pane, `/#/sessions/s/${s.agent}/${sid(s)}`)}><SquareTerminal />Open tmux</a></Button>}
         <RowOps s={s} act={act} why={why} busy={busy} op={op} onDelete={onDelete} big />
         <Button asChild><a href={`#/sessions/new?agent=${encodeURIComponent(s.agent)}`}><Plus />New session on {s.agent}</a></Button>
       </>}>
+      {currentStep(act) && <p className="m-0 text-table text-muted">Now: {currentStep(act)}</p>}
       {act?.tool && st.word === "Working" && (
         <p className="m-0 rounded-md border border-line bg-subtle px-3 py-2 text-table">
           <b className="font-medium">{act.tool.name}</b>{act.tool.detail ? ` · ${act.tool.detail}` : ""}

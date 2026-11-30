@@ -7,7 +7,7 @@ vi.mock("@/lib/api", () => ({
   SignedOut: class extends Error {},
   api: vi.fn(async (path, body) => { calls.push([path, body]); if (failResume && path.endsWith("/resume")) throw new Error(failResume); return { ok: true }; }),
 }));
-const { AgentsPage } = await import("@/pages/Agents");
+const { AgentsPage, mood } = await import("@/pages/Agents");
 import { termLink } from "@/lib/format";
 
 // An agent without a Claude login offers to log it in, in a terminal.
@@ -64,5 +64,25 @@ describe("AgentsPage after a restart", () => {
     render(<AgentsPage activity={{ agents: [restarted(agent("claude-2", "dev@example.org"))], now: new Date().toISOString() }} theme="light" />);
     fireEvent.click(screen.getByRole("button", { name: "Resume Port the API" }));
     expect(await screen.findByText(/no session s1/)).toBeTruthy();
+  });
+});
+
+describe("Agents moods", () => {
+  const now = Math.floor(Date.now() / 1000);
+  it("a question on screen waits, even with background shells running", () => {
+    expect(mood({ status: "waiting", waitingFor: "input needed", shells: 2, since: now })).toBe("waiting");
+    expect(mood({ status: "idle", shells: 2, since: now })).toBe("background");
+  });
+  it("the bubble says the session waits in the terminal, and why", () => {
+    const s = { sessionId: "q1", status: "waiting", waitingFor: "input needed", shells: 2, since: now, title: "Fix login", step: "Running tests" };
+    render(<AgentsPage activity={{ agents: [{ ...agent("claude-1", "dev@example.org"), sessions: [s] }], now: new Date().toISOString() }} theme="light" />);
+    expect(screen.getByText("Waits for you in the terminal")).toBeTruthy();
+    expect(screen.getByText("input needed")).toBeTruthy();
+    expect(screen.getByText("Running tests")).toBeTruthy();
+  });
+  it("a phei question keeps its own words", () => {
+    const s = { sessionId: "q1", status: "waiting", waitingFor: "input needed", waiting: "ask", since: now };
+    render(<AgentsPage activity={{ agents: [{ ...agent("claude-1", "dev@example.org"), sessions: [s] }], now: new Date().toISOString() }} theme="light" />);
+    expect(screen.getByText("Has a question for you")).toBeTruthy();
   });
 });

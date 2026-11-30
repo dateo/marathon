@@ -13,6 +13,9 @@ x-agent-env: &agent-env
   GITLAB_TOKEN: ${GITLAB_PERSONAL_ACCESS_TOKEN:?Set GITLAB_PERSONAL_ACCESS_TOKEN}
   GOROOT: /opt/host-go
   GOPATH: /home/${USER_NAME:-developer}/go
+  # The to-do tools (TaskCreate/TaskUpdate), hidden from current models by default:
+  # the web UI shows the item in progress as the session's current step.
+  CLAUDE_CODE_ENABLE_TODO_TOOLS: "1"
   GOMODCACHE: /home/${USER_NAME:-developer}/go/pkg/mod
   GOCACHE: /home/${USER_NAME:-developer}/.cache/go-build
   GIT_CONFIG_GLOBAL: /etc/claude-shared/gitconfig

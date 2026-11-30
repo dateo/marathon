@@ -71,12 +71,17 @@ export function SessionRail({ sessions, current, onPick, onAgent, termHref, team
             const term = expanded && termHref ? termHref(s) : "";
             const row = (
               <button key={s.key} type="button" data-session={s.key} data-status={st} aria-current={here ? "true" : undefined}
-                title={`${s.title} (${st})`} onClick={() => onPick(s)}
+                title={`${s.title}${s.step ? ` · ${s.step}` : ""} (${st})`} onClick={() => onPick(s)}
                 className={expanded
                   ? `flex w-full items-center gap-2 rounded-sm px-2 py-1 text-left text-caption ${here ? "bg-nav-hover text-nav-active" : "hover:bg-nav-hover"}`
                   : `grid size-6 place-items-center rounded-full ${here ? "ring-2 ring-nav-active" : ""}`}>
                 <i className={`size-2 shrink-0 rounded-full ${DOT[st] || DOT.idle}`} />
-                {expanded && <span className="min-w-0 flex-1 truncate">{s.title}</span>}
+                {expanded && (
+                  <span className="flex min-w-0 flex-1 flex-col">
+                    <span className="truncate">{s.title}</span>
+                    {s.step && <span className="truncate text-faint">{s.step}</span>}
+                  </span>
+                )}
                 {expanded && s.waiting && <span className="text-caption text-warning">waiting</span>}
               </button>
             );

@@ -1,5 +1,4 @@
 import { useState } from "react";
-import { BotAvatar, botAvatarTypes } from "bot-avatars";
 import { ThinkingOrb } from "thinking-orbs";
 import { Hand, LoaderCircle, LogIn, Plus, PlugZap, Bot, SquareTerminal, RotateCcw, X } from "lucide-react";
 import { Card, CardHeader, CardContent } from "@/components/ui/card";
@@ -7,27 +6,26 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { AgentChip, EmptyState, useTick } from "@/components/common";
 import { StopButton } from "@/components/stop";
+import { AgentFace } from "@/components/agentface";
 import { agentNumber, compact, rel, shortPath, absFmt, plural, termLink } from "@/lib/format";
 import { api } from "@/lib/api";
+import { currentStep } from "@/lib/sessions";
 
 // The title page: every agent as a room, every running Claude session as a bot
-// at its desk. The bots move with the work (hop while working, sleep when idle
-// long), and the bubble says in plain words what each one is doing.
+// at its desk. Their faces show the work (thinking, waiting on shells, wary when
+// a question waits, asleep when idle long), and the bubble says it in plain words.
 
 function chartColor(agent) {
   return getComputedStyle(document.documentElement).getPropertyValue(`--chart-${agentNumber(agent)}`).trim() || undefined;
 }
 
-function shapeFor(key) {
-  let h = 0;
-  for (const c of String(key)) h = (h * 31 + c.charCodeAt(0)) >>> 0;
-  return botAvatarTypes[h % botAvatarTypes.length];
-}
-
 const SLEEP_AFTER = 10 * 60; // seconds idle before a bot dozes off
 
-function mood(s) {
+// mood: the inbox's open requests first, then a question or dialog on the
+// session's screen (Claude Code's "waiting"), before any background shells.
+export function mood(s) {
   if (s.waiting === "permission" || s.waiting === "question" || s.waiting === "ask" || s.waiting === "interrupted" || s.waiting === "dialog" || (s.waiting === "idle" && s.waitingOpen > 0)) return "waiting";
+  if (s.status === "waiting") return "waiting";
   if (s.status === "busy") return "working";
   if (s.shells > 0) return "background";
   if (s.new) return "new";
@@ -39,11 +37,13 @@ function Bubble({ s, m }) {
   let line, sub;
   switch (m) {
     case "waiting":
-      line = s.waiting === "idle" ? `Finished, ${s.waitingOpen === 1 ? "1 open point" : `${s.waitingOpen} open points`} for you`
+      line = !s.waiting || (s.waiting === "idle" && !(s.waitingOpen > 0)) ? "Waits for you in the terminal"
+        : s.waiting === "idle" ? `Finished, ${s.waitingOpen === 1 ? "1 open point" : `${s.waitingOpen} open points`} for you`
         : s.waiting === "interrupted" ? "Interrupted: a background command was stopped"
         : s.waiting === "dialog" ? "Asks before it starts"
         : s.waiting === "question" || s.waiting === "ask" ? "Has a question for you" : "Waits for your decision";
-      sub = s.waiting === "interrupted" ? "The session restarted mid-task and does not continue by itself." : tool;
+      sub = s.waiting === "interrupted" ? "The session restarted mid-task and does not continue by itself."
+        : line === "Waits for you in the terminal" ? s.waitingFor : tool;
       break;
     case "working":
       line = tool || "Thinking";
@@ -75,12 +75,13 @@ function Bubble({ s, m }) {
 
 function Desk({ agent, s, color, canStop }) {
   const m = mood(s);
-  const avatarState = m === "working" || m === "background" ? "working" : m === "sleeping" ? "sleeping" : "default";
+  const face = m === "waiting" && s.waiting === "interrupted" ? "interrupted"
+    : m === "idle" && s.waiting === "idle" ? "finished" : m;
   return (
     <article className="flex flex-col gap-3 rounded-md border border-line bg-surface p-3 pt-5">
       <div className="flex items-start gap-3">
         <div className="relative shrink-0">
-          <BotAvatar type={shapeFor(s.sessionId || s.pid)} state={avatarState} size={64} color={color} face="mouth" />
+          <AgentFace mood={face} color={color} />
           {m === "waiting" && (
             <span className="absolute -right-1 -top-1 grid size-6 animate-bounce place-items-center rounded-full bg-warning text-surface shadow-sm" aria-hidden>
               <Hand className="size-3.5" />
@@ -95,6 +96,7 @@ function Desk({ agent, s, color, canStop }) {
             ? <a href={`#/chat/${agent}/${s.sessionId}`} className="text-fg no-underline hover:underline pointer-coarse:inline-block pointer-coarse:py-2.5">{s.title || s.prompt || "Untitled session"}</a>
             : s.title || s.prompt || "Untitled session"}
         </h4>
+        {currentStep(s) && <p className="m-0 truncate text-caption text-muted" title={currentStep(s)}>{currentStep(s)}</p>}
         <p className="m-0 truncate text-data text-faint" translate="no" title={s.cwd}>{shortPath(s.cwd)}</p>
         <p className="m-0 text-caption text-faint" title={absFmt.format(new Date(s.since * 1000))}>
           {[s.window && `tmux ${s.window}`, s.context ? `context ${compact(s.context)}` : null, s.model && s.model.replace(/^claude-/, "")]
@@ -215,7 +217,7 @@ function Room({ a, theme }) {
           </EmptyState>
         ) : sessions.length === 0 ? (
           <div className="flex flex-col items-center gap-2 py-6 text-center">
-            <BotAvatar key={theme} type={shapeFor(a.agent)} state="sleeping" size={72} color={color} />
+            <AgentFace key={theme} mood="sleeping" color={color} size={72} />
             <h4 className="m-0 text-section">No sessions running</h4>
             <p className="m-0 text-table text-muted">Start one to give {a.agent} something to do.</p>
           </div>

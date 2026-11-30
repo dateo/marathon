@@ -257,6 +257,25 @@ class LocalAgentTeamTests(unittest.TestCase):
             self.assertIn(phrase, text)
 
 
+class SessionStepTests(unittest.TestCase):
+    """The web UI shows each session's current step from Claude's to-do list, so the
+    agents get the to-do tools (hidden from current models by default) and are told
+    to keep a list at the right grain."""
+
+    def test_agent_env_enables_todo_tools(self):
+        try:
+            import yaml
+        except ImportError:
+            self.skipTest('PyYAML not installed')
+        compose = yaml.safe_load((ROOT / 'compose.yaml').read_text())
+        self.assertEqual(compose['x-agent-env']['CLAUDE_CODE_ENABLE_TODO_TOOLS'], '1')
+
+    def test_managed_claude_md_asks_for_a_todo_list(self):
+        text = (ROOT / 'agents/managed-CLAUDE.md').read_text()
+        for phrase in ('to-do list', 'takes minutes', 'current step'):
+            self.assertIn(phrase, text)
+
+
 class TmuxClipboardTests(unittest.TestCase):
     """Copies inside the agents' tmux reach the attached terminal (the web UI's
     xterm.js copies OSC 52 to the browser clipboard). Claude Code copies with
