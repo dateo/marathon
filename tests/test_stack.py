@@ -217,6 +217,16 @@ class DevToolingTests(unittest.TestCase):
         compose = yaml.safe_load((ROOT / 'compose.yaml').read_text())
         self.assertIn('shm_size', compose['services']['agent-base'])
 
+class DocsTests(unittest.TestCase):
+    def test_mermaid_blocks_have_no_semicolons(self):
+        # Mermaid ends a statement at ';', so one inside a label or message breaks
+        # the whole diagram on GitHub ("Parse error ... got ','").
+        found = []
+        for path in sorted((ROOT / 'docs').rglob('*.md')) + [ROOT / 'README.md']:
+            for block in re.findall(r'```mermaid\n(.*?)```', path.read_text(), re.S):
+                found += [f'{path.relative_to(ROOT)}: {line.strip()}' for line in block.splitlines() if ';' in line]
+        self.assertEqual(found, [], 'use a comma or a new line instead of ";" in Mermaid')
+
 
 if __name__ == '__main__':
     unittest.main(verbosity=2)
