@@ -33,6 +33,14 @@ const shop = { team: { id: "t_0123456789abcdef", name: "shop", agents: ["claude-
 const adhoc = { team: { id: "t_1111111111111111", name: "adhoc", members: [{ sessionId: "cc-c", agent: "claude-1", role: "leader" }] } };
 
 describe("TeamsPage", () => {
+  it("offers a local agent as member and as leader of a new team", async () => {
+    teams = [];
+    render(<TeamsPage activity={{ agents: [{ agent: "claude-1" }, { agent: "claude-local-1", local: true }] }} onSignedOut={() => {}} />);
+    fireEvent.click(await screen.findByRole("button", { name: "New team" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "claude-local-1" }));
+    expect(screen.getByRole("radio", { name: "claude-local-1" })).toBeTruthy();
+  });
+
   it("lists standing teams with agents, chosen leader and members; agent-formed teams read-only", async () => {
     teams = [shop, adhoc];
     render(<TeamsPage activity={activity} onSignedOut={() => {}} />);

@@ -29,7 +29,7 @@ type termReq struct {
 }
 
 var (
-	termAgentRe = regexp.MustCompile(`^claude-\d+$`)
+	termAgentRe = regexp.MustCompile(`^claude-(local-)?\d+$`)
 	termPaneRe  = regexp.MustCompile(`^%\d+$`)
 	termViewRe  = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`) // the view id reaches tmux as a session name
 )
