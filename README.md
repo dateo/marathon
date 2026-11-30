@@ -146,7 +146,9 @@ is optional: set `PHEI_SRC` in `.env` to build it into the stack. Everything els
 
 Only the broker's web listener is published, on loopback by default. Anyone who can reach it and
 holds `BROKER_TOKEN` can approve commands and open a shell in your agents, so keep it on loopback
-or a VPN and list the allowed clients in `BROKER_ALLOW`. The web UI runs under a strict Content
+or a VPN and list the allowed clients in `BROKER_ALLOW`. Instead of sharing the token, people can
+[sign in through an OIDC provider](docs/how-to/sign-in-with-oidc.md) such as Keycloak, limited to
+the e-mail addresses and groups you allow. The web UI runs under a strict Content
 Security Policy, no container gets the Docker socket, and `.env` is mode 0600 and ignored by Git.
 See [Security model](docs/architecture/security.md). Report vulnerabilities privately, as
 [SECURITY.md](SECURITY.md) explains.

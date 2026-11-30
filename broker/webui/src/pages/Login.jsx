@@ -1,13 +1,34 @@
 import { useEffect, useRef, useState } from "react";
-import { CircleX, Eye, EyeOff, TriangleAlert } from "lucide-react";
+import { CircleX, Eye, EyeOff, LogIn, TriangleAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { signIn } from "@/lib/api";
 
 // dateo LoginPage, for the inbox token: who you sign in to (brand pane with the
-// node identity), how (one secret field), errors above the field. Two panes
-// from 1024px, below that a 96px band and the form. No SSO and no second step:
-// the inbox has one token (BROKER_TOKEN); stackctl hands it out as a sign-in
-// link and QR code.
+// node identity), how (SSO and/or one secret field), errors above the field.
+// Two panes from 1024px, below that a 96px band and the form. SSO (OIDC) is a
+// plain navigation to the broker, which sends the browser to the provider and
+// back; the token (BROKER_TOKEN) is what stackctl hands out as a sign-in link
+// and QR code, unless BROKER_OIDC_ONLY switched it off.
+
+// Why an SSO sign-in came back without a session (oidc.go, signInFailed).
+const ssoErrors = {
+  forbidden: "You signed in at the provider, but this stack does not allow your account. Ask its owner to add your verified e-mail address or one of your groups (BROKER_OIDC_ALLOW_EMAILS, BROKER_OIDC_ALLOW_GROUPS).",
+  denied: "The sign-in provider did not sign you in. Try again.",
+  state: "The sign-in took too long or was started in another tab. Try again.",
+  provider: "The sign-in provider cannot be reached from the stack right now. Try again in a moment, or check BROKER_OIDC_ISSUER.",
+  exchange: "The stack could not complete the sign-in with the provider. Try again; if it keeps failing, check the client secret.",
+  token: "The provider's answer could not be verified, so nobody was signed in. Try again.",
+};
+
+// The reason code once, then off the address bar so a reload does not repeat it.
+function takeSsoError() {
+  const q = new URLSearchParams(location.search);
+  const code = q.get("signin_error");
+  if (!code) return "";
+  q.delete("signin_error");
+  history.replaceState(null, "", location.pathname + (q.size ? `?${q}` : "") + location.hash);
+  return ssoErrors[code] || "The sign-in did not work. Try again.";
+}
 
 function useNode() {
   const [node, setNode] = useState(null);
@@ -30,7 +51,9 @@ export function LoginPage({ message, onSignedIn }) {
   const [show, setShow] = useState(false);
   const [caps, setCaps] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState(message || "");
+  const [error, setError] = useState(() => takeSsoError() || message || "");
+  const sso = !!node?.sso;
+  const tokenSignIn = node ? node.tokenSignIn !== false : true;
   const input = useRef(null);
 
   const submit = async (e) => {
@@ -84,13 +107,25 @@ export function LoginPage({ message, onSignedIn }) {
             </div>
           )}
 
+          {sso && (
+            <Button asChild variant="primary" className="h-10 w-full text-[14px] no-underline">
+              <a href="/api/oidc/login"><LogIn aria-hidden />Sign in with SSO</a>
+            </Button>
+          )}
+          {sso && tokenSignIn && (
+            <div className="flex items-center gap-3 text-caption text-faint" aria-hidden>
+              <span className="h-px flex-1 bg-line" />or with the inbox token<span className="h-px flex-1 bg-line" />
+            </div>
+          )}
+
+          {tokenSignIn && <>
           {/* For password managers: the token is the "password" of this inbox. */}
           <input type="text" name="username" autoComplete="username" value="claude-stack-inbox" readOnly hidden />
           <div className="flex flex-col gap-1.5">
             <label htmlFor="token" className="text-label">Inbox token</label>
             <div className="relative">
               <input ref={input} id="token" name="token" type={show ? "text" : "password"} autoComplete="current-password"
-                spellCheck={false} autoCapitalize="off" autoFocus value={token} aria-invalid={!!error || undefined}
+                spellCheck={false} autoCapitalize="off" autoFocus={!sso} value={token} aria-invalid={!!error || undefined}
                 aria-describedby="token-help"
                 onChange={(e) => setToken(e.target.value)}
                 onKeyUp={(e) => setCaps(e.getModifierState?.("CapsLock") || false)}
@@ -107,7 +142,8 @@ export function LoginPage({ message, onSignedIn }) {
             </span>
           </div>
 
-          <Button variant="primary" type="submit" disabled={busy} className="h-10 w-full text-[14px]">{busy ? "Signing in…" : "Sign in"}</Button>
+          <Button variant={sso ? "default" : "primary"} type="submit" disabled={busy} className="h-10 w-full text-[14px]">{busy ? "Signing in…" : sso ? "Sign in with token" : "Sign in"}</Button>
+          </>}
 
           <div className="mt-2 flex justify-between gap-3 text-caption text-faint">
             <span translate="no">marathon</span>

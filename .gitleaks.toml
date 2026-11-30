@@ -1,11 +1,12 @@
 # gitleaks configuration for CI (OpenSSF OSPS-BR-07.01): every default rule,
 # plus one allowed value. uitest-0123456789abcdef is the documented sign-in
 # token of a local test broker (docs/developer/test-broker.md, scripts/demo),
-# never a real token. Allow values only, never whole files or rules.
+# never a real token. marathon-local-keycloak-test is the client secret of the
+# throwaway Keycloak in scripts/keycloak/. Allow values only, never whole files or rules.
 [extend]
 useDefault = true
 
 [allowlist]
 description = "Test values from the docs and the demo scripts"
 regexTarget = "secret"
-regexes = ['''^uitest-0123456789abcdef$''']
+regexes = ['''^uitest-0123456789abcdef$''', '''^marathon-local-keycloak-test$''']

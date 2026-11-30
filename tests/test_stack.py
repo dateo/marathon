@@ -261,6 +261,19 @@ class PheiTests(unittest.TestCase):
         self.assertEqual(env['PHEI_URL'], 'http://phei:7777')
         self.assertEqual(env['PHEI_TOKEN'], '${PHEI_BROKER_TOKEN:-}')
 
+    def test_oidc_settings_reach_only_the_broker(self):
+        compose = self.compose()
+        keys = ['BROKER_OIDC_ISSUER', 'BROKER_OIDC_CLIENT_ID', 'BROKER_OIDC_CLIENT_SECRET', 'BROKER_OIDC_REDIRECT_URL',
+                'BROKER_OIDC_ALLOW_EMAILS', 'BROKER_OIDC_ALLOW_GROUPS', 'BROKER_OIDC_ONLY', 'BROKER_OIDC_SESSION_HOURS', 'BROKER_OIDC_SCOPES']
+        env = compose['services']['session-broker']['environment']
+        example = (ROOT / '.env.example').read_text()
+        for key in keys:
+            self.assertTrue(env[key].startswith(f'${{{key}:-'), key)
+            self.assertIn(f'\n{key}=', example)
+        for name, service in compose['services'].items():
+            if name != 'session-broker':
+                self.assertNotIn('BROKER_OIDC_CLIENT_SECRET', str(service.get('environment', {})), name)
+
     def test_agent_image_carries_the_phei_binary(self):
         compose = self.compose()
         contexts = compose['x-agent']['build']['additional_contexts']

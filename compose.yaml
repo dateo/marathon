@@ -372,6 +372,17 @@ services:
       # Who may use the web inbox besides this machine (IPs and CIDR networks).
       BROKER_ALLOW: ${BROKER_ALLOW:-}
       BROKER_BIND: ${BROKER_BIND:-127.0.0.1}
+      # Optional sign-in through an OpenID Connect provider (broker/oidc.go);
+      # empty issuer: off. See docs/how-to/sign-in-with-oidc.md.
+      BROKER_OIDC_ISSUER: ${BROKER_OIDC_ISSUER:-}
+      BROKER_OIDC_CLIENT_ID: ${BROKER_OIDC_CLIENT_ID:-}
+      BROKER_OIDC_CLIENT_SECRET: ${BROKER_OIDC_CLIENT_SECRET:-}
+      BROKER_OIDC_REDIRECT_URL: ${BROKER_OIDC_REDIRECT_URL:-}
+      BROKER_OIDC_ALLOW_EMAILS: ${BROKER_OIDC_ALLOW_EMAILS:-}
+      BROKER_OIDC_ALLOW_GROUPS: ${BROKER_OIDC_ALLOW_GROUPS:-}
+      BROKER_OIDC_ONLY: ${BROKER_OIDC_ONLY:-false}
+      BROKER_OIDC_SESSION_HOURS: ${BROKER_OIDC_SESSION_HOURS:-12}
+      BROKER_OIDC_SCOPES: ${BROKER_OIDC_SCOPES:-openid email profile}
       # phei's open questions in the inbox (broker/phei.go); empty token: off.
       PHEI_URL: http://phei:7777
       PHEI_TOKEN: ${PHEI_BROKER_TOKEN:-}

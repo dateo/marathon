@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"embed"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"io/fs"
@@ -35,24 +36,57 @@ func (b *Broker) sessionValue(exp time.Time) string {
 	return e + "." + hex.EncodeToString(mac.Sum(nil))
 }
 
-func (b *Broker) validSession(r *http.Request) bool {
+// userSessionValue is "<expiry unix>.<base64 user>.<hmac>", for an OIDC
+// sign-in (oidc.go). Its MAC also covers the OIDC client and allow lists, so
+// changing them ends these sessions.
+func (b *Broker) userSessionValue(exp time.Time, who string) string {
+	v := strconv.FormatInt(exp.Unix(), 10) + "." + base64.RawURLEncoding.EncodeToString([]byte(who))
+	return v + "." + b.sign("oidc-session", v+"."+b.oidc.cfg.fingerprint())
+}
+
+// sessionUser checks the session cookie. who is the OIDC user, "" for a token
+// session. A token session does not count when BROKER_OIDC_ONLY is set, an
+// OIDC session not when OIDC is off.
+func (b *Broker) sessionUser(r *http.Request) (who string, ok bool) {
 	if b.cfg.UIToken == "" {
-		return false
+		return "", false
 	}
 	c, err := r.Cookie(cookieName)
 	if err != nil {
-		return false
+		return "", false
 	}
-	e, _, ok := strings.Cut(c.Value, ".")
-	if !ok {
-		return false
+	parts := strings.Split(c.Value, ".")
+	if len(parts) < 2 || len(parts) > 3 {
+		return "", false
 	}
-	exp, err := strconv.ParseInt(e, 10, 64)
+	exp, err := strconv.ParseInt(parts[0], 10, 64)
 	if err != nil || time.Now().Unix() > exp {
-		return false
+		return "", false
 	}
-	want := b.sessionValue(time.Unix(exp, 0))
-	return subtle.ConstantTimeCompare([]byte(c.Value), []byte(want)) == 1
+	if len(parts) == 2 {
+		if b.oidc != nil && b.oidc.cfg.Only {
+			return "", false
+		}
+		want := b.sessionValue(time.Unix(exp, 0))
+		return "", subtle.ConstantTimeCompare([]byte(c.Value), []byte(want)) == 1
+	}
+	if b.oidc == nil {
+		return "", false
+	}
+	v := parts[0] + "." + parts[1]
+	if subtle.ConstantTimeCompare([]byte(parts[2]), []byte(b.sign("oidc-session", v+"."+b.oidc.cfg.fingerprint()))) != 1 {
+		return "", false
+	}
+	raw, err := base64.RawURLEncoding.DecodeString(parts[1])
+	if err != nil {
+		return "", false
+	}
+	return string(raw), true
+}
+
+func (b *Broker) validSession(r *http.Request) bool {
+	_, ok := b.sessionUser(r)
+	return ok
 }
 
 // authUI accepts the Bearer token (stackctl) or a session cookie (browser).
@@ -94,6 +128,10 @@ func (b *Broker) handleLogin(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusForbidden, "cross-site request refused")
 		return
 	}
+	if b.oidc != nil && b.oidc.cfg.Only {
+		fail(w, http.StatusForbidden, "token sign-in is off here; sign in with SSO")
+		return
+	}
 	var req struct {
 		Token string `json:"token"`
 	}
@@ -110,12 +148,21 @@ func (b *Broker) handleLogin(w http.ResponseWriter, r *http.Request) {
 }
 
 func (b *Broker) handleLogout(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
 	if !sameOrigin(r) {
 		fail(w, http.StatusForbidden, "cross-site request refused")
 		return
 	}
+	who, ok := b.sessionUser(r)
 	http.SetCookie(w, &http.Cookie{Name: cookieName, Value: "", Path: "/", MaxAge: -1,
 		HttpOnly: true, SameSite: http.SameSiteStrictMode})
+	// An OIDC session also ends at the provider: the page navigates there.
+	if ok && who != "" && b.oidc != nil {
+		if u := b.oidc.logoutURL(); u != "" {
+			writeJSON(w, http.StatusOK, map[string]string{"redirect": u})
+			return
+		}
+	}
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -175,7 +222,8 @@ func staticHandler() http.Handler {
 
 // handleNode tells the sign-in page which stack it is about to sign in to, before
 // sign-in (dateo LoginPage: "am I on the right machine?"): the host name the host
-// worker reported and the address this device connects from. Nothing else.
+// worker reported, the address this device connects from and which sign-in
+// methods there are. Nothing else.
 func (b *Broker) handleNode(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	host := ""
@@ -189,5 +237,6 @@ func (b *Broker) handleNode(w http.ResponseWriter, r *http.Request) {
 	}
 	b.host.mu.Unlock()
 	client, _, _ := net.SplitHostPort(r.RemoteAddr)
-	writeJSON(w, http.StatusOK, map[string]string{"node": host, "address": r.Host, "client": client})
+	writeJSON(w, http.StatusOK, map[string]any{"node": host, "address": r.Host, "client": client,
+		"sso": b.oidc != nil, "tokenSignIn": b.oidc == nil || !b.oidc.cfg.Only})
 }

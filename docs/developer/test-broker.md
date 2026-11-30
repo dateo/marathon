@@ -35,6 +35,13 @@ agents: you play the hooks and the relay with `curl`.
 
 3. Open `http://127.0.0.1:18791/#token=uitest-0123456789abcdef` to sign in.
 
+# How do I try the OIDC sign-in?
+
+`scripts/keycloak/compose.yaml` starts a throwaway Keycloak on `127.0.0.1:18180` with test users,
+and `scripts/keycloak/test-broker.sh` starts a test broker on the ports above that signs in
+through it. [Sign in with OIDC](../how-to/sign-in-with-oidc.md) lists the users and what each
+should see.
+
 # How do I fill it with demo data?
 
 `scripts/demo/start.sh` builds and starts a test broker on these ports and runs `demo.py`, which
