@@ -530,6 +530,7 @@ func (b *Broker) uiMux() http.Handler {
 	mux.HandleFunc("POST /api/logout", b.handleLogout)
 	mux.HandleFunc("GET /api/oidc/login", b.handleOIDCLogin)
 	mux.HandleFunc("GET /api/oidc/callback", b.handleOIDCCallback)
+	mux.HandleFunc("POST /api/oidc/app-session", b.handleOIDCAppSession) // the iOS app's code exchange
 	mux.HandleFunc("GET /api/oidc/settings", b.authUI(b.handleOIDCSettings))
 	mux.HandleFunc("POST /api/oidc/discover", b.authUI(b.handleOIDCDiscover))
 	mux.HandleFunc("POST /api/oidc/save", b.authUI(b.handleOIDCSave))

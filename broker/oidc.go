@@ -51,6 +51,7 @@ type oidcConfig struct {
 	AllowRoles, AllowRealmRoles                 []string      // client roles of ClientID; realm roles
 	Only                                        bool          // the browser cannot sign in with the token
 	SessionTTL                                  time.Duration // lifetime of an OIDC session cookie
+	AppRedirect                                 string        // where an app sign-in ends (oidcapp.go); "" = default
 }
 
 func splitList(s string) []string {
@@ -88,6 +89,7 @@ func oidcConfigFromEnv() *oidcConfig {
 		hours = 12
 	}
 	c.SessionTTL = time.Duration(hours) * time.Hour
+	c.AppRedirect = appRedirectFromEnv(os.Getenv("BROKER_OIDC_APP_REDIRECT"))
 	if c.Issuer == "" {
 		return nil
 	}
@@ -143,6 +145,8 @@ func (c *oidcConfig) secureCookies(r *http.Request) bool {
 type oidcAuth struct {
 	cfg    *oidcConfig
 	client *http.Client
+
+	appCodes appCodeStore // one-time codes of app sign-ins (oidcapp.go)
 
 	mu       sync.Mutex
 	provider *oidc.Provider
@@ -244,6 +248,7 @@ type oidcFlow struct {
 	Nonce    string `json:"n"`
 	Verifier string `json:"v"`
 	Exp      int64  `json:"e"`
+	App      string `json:"a,omitempty"` // PKCE challenge of the native app's sign-in (oidcapp.go); "" for the browser
 }
 
 func randomString() string {
@@ -309,13 +314,18 @@ func (b *Broker) handleOIDCLogin(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, notFoundPage(r.URL.Path))
 		return
 	}
+	app := r.URL.Query().Get("app")
+	if r.URL.Query().Has("app") && !validAppChallenge(app) {
+		fail(w, http.StatusBadRequest, "app must be the base64url SHA-256 challenge of the app's verifier (43 characters)")
+		return
+	}
 	p, err := b.oidc.discover(r.Context())
 	if err != nil {
-		signInFailed(w, r, "provider", err)
+		b.oidcFailed(w, r, app, "provider", err)
 		return
 	}
 	f := oidcFlow{State: randomString(), Nonce: randomString(), Verifier: oauth2.GenerateVerifier(),
-		Exp: time.Now().Add(oidcStateTTL).Unix()}
+		Exp: time.Now().Add(oidcStateTTL).Unix(), App: app}
 	// Lax, not Strict: the callback is a navigation coming from the provider's site.
 	http.SetCookie(w, &http.Cookie{Name: oidcStateCookie, Value: b.flowCookie(f), Path: oidcStatePath,
 		MaxAge: int(oidcStateTTL.Seconds()), HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: b.oidc.cfg.secureCookies(r)})
@@ -331,49 +341,61 @@ func (b *Broker) handleOIDCCallback(w http.ResponseWriter, r *http.Request) {
 	}
 	f, ok := b.readFlow(r)
 	b.clearFlow(w, r) // one attempt per flow
+	if !ok {
+		f = oidcFlow{} // not trusted, so not known to be an app's flow either
+	}
+	failed := func(code string, detail error) { b.oidcFailed(w, r, f.App, code, detail) }
 	q := r.URL.Query()
 	if e := q.Get("error"); e != "" {
-		signInFailed(w, r, "denied", fmt.Errorf("provider answered %q: %.200s", e, q.Get("error_description")))
+		failed("denied", fmt.Errorf("provider answered %q: %.200s", e, q.Get("error_description")))
 		return
 	}
 	if !ok || q.Get("state") == "" || subtle.ConstantTimeCompare([]byte(q.Get("state")), []byte(f.State)) != 1 {
-		signInFailed(w, r, "state", errors.New("missing, expired or mismatching state"))
+		failed("state", errors.New("missing, expired or mismatching state"))
 		return
 	}
 	p, err := b.oidc.discover(r.Context())
 	if err != nil {
-		signInFailed(w, r, "provider", err)
+		failed("provider", err)
 		return
 	}
 	ctx, cancel := context.WithTimeout(b.oidc.ctx(r.Context()), 15*time.Second)
 	defer cancel()
 	tok, err := b.oidc.oauth2(p).Exchange(ctx, q.Get("code"), oauth2.VerifierOption(f.Verifier))
 	if err != nil {
-		signInFailed(w, r, "exchange", err)
+		failed("exchange", err)
 		return
 	}
 	rawID, _ := tok.Extra("id_token").(string)
 	if rawID == "" {
-		signInFailed(w, r, "token", errors.New("no id_token in the token response"))
+		failed("token", errors.New("no id_token in the token response"))
 		return
 	}
 	idt, err := p.Verifier(&oidc.Config{ClientID: b.oidc.cfg.ClientID}).Verify(ctx, rawID)
 	if err != nil {
-		signInFailed(w, r, "token", err)
+		failed("token", err)
 		return
 	}
 	if subtle.ConstantTimeCompare([]byte(idt.Nonce), []byte(f.Nonce)) != 1 {
-		signInFailed(w, r, "token", errors.New("nonce does not match"))
+		failed("token", errors.New("nonce does not match"))
 		return
 	}
 	var cl oidcClaims
 	if err := idt.Claims(&cl); err != nil {
-		signInFailed(w, r, "token", err)
+		failed("token", err)
 		return
 	}
 	who, allowed := b.oidc.cfg.allowed(cl)
 	if !allowed {
-		signInFailed(w, r, "forbidden", fmt.Errorf("%q matches none of BROKER_OIDC_ALLOW_EMAILS (verified), BROKER_OIDC_ALLOW_GROUPS, BROKER_OIDC_ALLOW_ROLES", who))
+		failed("forbidden", fmt.Errorf("%q matches none of BROKER_OIDC_ALLOW_EMAILS (verified), BROKER_OIDC_ALLOW_GROUPS, BROKER_OIDC_ALLOW_ROLES", who))
+		return
+	}
+	if f.App != "" {
+		// The app's browser sheet gets no session cookie, only a one-time code
+		// for the app to exchange at /api/oidc/app-session with its verifier.
+		code := b.oidc.appCodes.add(f.App, who)
+		log.Printf("app: %s passed OIDC sign-in from %s, waiting for the app to collect the session", who, r.RemoteAddr)
+		http.Redirect(w, r, b.oidc.cfg.appRedirectWith("code", code), http.StatusSeeOther)
 		return
 	}
 	exp := time.Now().Add(b.oidc.cfg.SessionTTL)

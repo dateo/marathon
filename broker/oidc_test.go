@@ -108,9 +108,15 @@ func noRedirects(jar http.CookieJar) *http.Client {
 // sent the browser and the browser's cookie jar.
 func (h *oidcHarness) signIn(t *testing.T, claims map[string]any, tamper func(q url.Values)) (string, http.CookieJar) {
 	t.Helper()
+	return h.signInFrom(t, "/api/oidc/login", claims, tamper)
+}
+
+// signInFrom is signIn starting at the given login path (the app adds ?app=).
+func (h *oidcHarness) signInFrom(t *testing.T, login string, claims map[string]any, tamper func(q url.Values)) (string, http.CookieJar) {
+	t.Helper()
 	jar, _ := cookiejar.New(nil)
 	c := noRedirects(jar)
-	resp, err := c.Get(h.ui.URL + "/api/oidc/login")
+	resp, err := c.Get(h.ui.URL + login)
 	if err != nil {
 		t.Fatal(err)
 	}
