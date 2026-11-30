@@ -17,7 +17,8 @@ import { useTeams } from "@/lib/teams";
 // An agent's tmux in the browser: the host worker attaches it in a pty (like
 // stackctl's embedded terminal) and the broker connects it here over a
 // WebSocket. Detaching ends only this view; tmux and Claude keep running.
-// Route: #/terminal/<agent>?pane=%3 (the pane of a session) or without pane.
+// Page: /terminal.html#agent=<agent>&pane=%3&back=<page> (the pane of a session,
+// or without pane for the whole tmux; mode=login runs claude auth login instead).
 
 // What phone keyboards lack: Esc, Tab, Ctrl, arrows, the tmux prefix.
 const KEYS = [

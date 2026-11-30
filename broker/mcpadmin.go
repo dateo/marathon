@@ -25,9 +25,12 @@ type mcpServerStatus struct {
 }
 
 type mcpReport struct {
-	Agent     string            `json:"agent"`
-	CheckedAt int64             `json:"checkedAt"`
-	Managed   bool              `json:"managed"` // the agent sees the stack list
+	Agent     string `json:"agent"`
+	CheckedAt int64  `json:"checkedAt"`
+	Managed   bool   `json:"managed"` // the agent sees the stack list
+	// Local is set by the broker, not the relay: a local-model agent never gets
+	// the stack list (it is on local-net, phei only), so unmanaged is expected.
+	Local     bool              `json:"local"`
 	SyncError string            `json:"syncError"`
 	Error     string            `json:"error"`
 	Servers   []mcpServerStatus `json:"servers"`
@@ -67,9 +70,11 @@ func (b *Broker) handleMCP(w http.ResponseWriter, r *http.Request) {
 	b.host.mu.Unlock()
 
 	b.mcp.mu.Lock()
-	agents := make([]*mcpReport, 0, len(b.mcp.agents))
+	agents := make([]mcpReport, 0, len(b.mcp.agents))
 	for _, a := range b.mcp.agents {
-		agents = append(agents, a)
+		rep := *a
+		rep.Local = b.llm.IsLocal(rep.Agent)
+		agents = append(agents, rep)
 	}
 	b.mcp.mu.Unlock()
 	sort.Slice(agents, func(i, j int) bool { return agents[i].Agent < agents[j].Agent })
