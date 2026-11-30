@@ -19,11 +19,21 @@ tmp=$(mktemp -d "${TMPDIR:-/tmp}/marathon-oidc.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT
 
 issuer=http://127.0.0.1:18180/realms/marathon
-if ! curl -fsS -o /dev/null "$issuer/.well-known/openid-configuration"; then
-  echo "Keycloak is not up at $issuer; start it with:" >&2
-  echo "  docker compose -f scripts/keycloak/compose.yaml up -d" >&2
-  exit 1
-fi
+# Keycloak needs a while after `up -d` to start and import the realm: wait for
+# it (KEYCLOAK_WAIT seconds, default 120) instead of failing at once.
+wait_s=${KEYCLOAK_WAIT:-120}
+deadline=$((SECONDS + wait_s))
+until curl -fs -o /dev/null "$issuer/.well-known/openid-configuration" 2>/dev/null; do
+  if [ "$SECONDS" -ge "$deadline" ]; then
+    echo "Keycloak did not answer at $issuer within ${wait_s}s. Is it running?" >&2
+    echo "  docker compose -f scripts/keycloak/compose.yaml up -d" >&2
+    echo "  docker compose -f scripts/keycloak/compose.yaml logs keycloak" >&2
+    exit 1
+  fi
+  [ "$SECONDS" -eq 0 ] || printf '.' >&2
+  sleep 2
+done
+[ "$SECONDS" -lt 2 ] || echo " Keycloak is up." >&2
 
 (cd "$root/broker" && go build -o "$tmp/test-broker" .)
 echo "Test broker: http://127.0.0.1:18791/ (token sign-in: uitest-0123456789abcdef). Ctrl-C stops."
