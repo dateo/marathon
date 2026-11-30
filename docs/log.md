@@ -2,6 +2,8 @@
 
 ## 2026-11-30
 
+* **Update**: The commit-msg hook (and the CI check that runs it) rejects attribution trailers and generator notes only, like the pre-commit hook; a message may name Claude Code, which marathon's own changes need. The [developer guide](developer/developer-guide.md#how-do-i-set-up-the-commit-hooks) says so.
+
 * **Update**: The iOS app can sign in with SSO: `GET /api/oidc/login?app=<challenge>` ends at the app's URL scheme (`BROKER_OIDC_APP_REDIRECT`, default `com.dateo.marathon://oidc`) with a one-time code, `POST /api/oidc/app-session` exchanges it with the app's PKCE verifier for a session value, and the `/api/*` endpoints accept that value as `Authorization: Bearer`; `/api/node` says `ssoApp`. Documented in [Sign in with OIDC](how-to/sign-in-with-oidc.md#sign-in-from-the-ios-app) and the [broker API](developer/broker-api.md#how-does-the-ios-app-sign-in).
 * **Creation**: [Get push notifications on your iPhone](how-to/get-push-notifications-on-iphone.md): the session-broker sends an APNs push to the marathon iOS app for every new inbox item (`BROKER_APNS_KEY_FILE`, `BROKER_APNS_KEY_ID`, `BROKER_APNS_TEAM_ID`, `BROKER_APNS_TOPIC`; the `.p8` key mounted read-only through `compose.override.yaml`). Registered devices are kept in the new `broker_state` volume (`BROKER_STATE_DIR`).
 * **Update**: The [broker API](developer/broker-api.md) lists `/api/push/register`, `/unregister`, `/status` and `/test` and says that a native client with the Bearer token needs no `Origin`; [State and restarts](architecture/state-and-restarts.md) lists the push devices.
