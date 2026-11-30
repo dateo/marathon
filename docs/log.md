@@ -2,6 +2,8 @@
 
 ## 2026-11-30
 
+* **Update**: The iOS app can sign in with SSO: `GET /api/oidc/login?app=<challenge>` ends at the app's URL scheme (`BROKER_OIDC_APP_REDIRECT`, default `com.dateo.marathon://oidc`) with a one-time code, `POST /api/oidc/app-session` exchanges it with the app's PKCE verifier for a session value, and the `/api/*` endpoints accept that value as `Authorization: Bearer`; `/api/node` says `ssoApp`. Documented in [Sign in with OIDC](how-to/sign-in-with-oidc.md#sign-in-from-the-ios-app) and the [broker API](developer/broker-api.md#how-does-the-ios-app-sign-in).
+
 * **Update**: `scripts/github-settings.sh` also turns on GitHub's "Automatically delete head branches", so merged pull request branches no longer pile up; [OpenSSF Baseline Level 1](developer/openssf-baseline.md) lists it.
 
 * **Fix**: Saving on the Sign-in page with a host worker built before the page failed with `unknown operation "oidc_save"`. The worker now lists its operations in its report; the broker refuses to queue the save for an older one, and the page says to rebuild and restart stackctl. [Update the stack](how-to/update-and-rebuild.md) and [Troubleshooting](how-to/troubleshoot.md) say so.

@@ -4,11 +4,13 @@ title: "session-broker HTTP API"
 description: "Every endpoint of the session-broker's two listeners: hook and relay endpoints for the agents, the web and stackctl API, and the host worker endpoints, with authentication and purpose."
 tags: [developer, api, session-broker, reference]
 status: stable
-timestamp: "2026-11-27T18:00:00Z"
-generated: {by: claude-code/opus-5-5, at: "2026-11-27T18:00:00Z"}
+timestamp: "2026-11-30T20:00:00Z"
+generated: {by: claude-code/opus-5-5, at: "2026-11-30T20:00:00Z"}
 sources:
   - broker/main.go
   - broker/web.go
+  - broker/oidc.go
+  - broker/oidcapp.go
   - broker/chat.go
   - broker/containers.go
   - broker/term.go
@@ -38,14 +40,17 @@ All need `Authorization: Bearer <BROKER_HOOK_TOKEN>` (in compose: `MCP_GATEWAY_K
 
 # Which endpoints serve the web UI and stackctl?
 
-Each needs the access list to allow the client, then `Authorization: Bearer <BROKER_TOKEN>` or
-the sign-in cookie. Writing requests from a browser need `Content-Type: application/json` and a
-same-origin `Origin`.
+Each needs the access list to allow the client, then `Authorization: Bearer <BROKER_TOKEN>`,
+the sign-in cookie, or the cookie's value as `Authorization: Bearer <session value>` (the iOS
+app, after its [SSO sign-in](#how-does-the-ios-app-sign-in)). The session value is checked like
+the cookie: signature and expiry, and an OIDC one only while OIDC is on. Writing requests with
+the cookie need `Content-Type: application/json` and a same-origin `Origin`; with either Bearer
+they do not, since browsers never send an `Authorization` header by themselves.
 
 | Method and path | Does |
 |---|---|
 | `POST /api/login`, `POST /api/logout` | Exchange the token for the sign-in cookie, or end it. |
-| `GET /api/node` | Public: which stack this is (shown on the sign-in page). |
+| `GET /api/node` | Public: which stack this is (shown on the sign-in page): `node`, `address`, `client`, and the sign-in methods `sso`, `ssoApp` (the iOS app's SSO sign-in is available) and `tokenSignIn`. |
 | `GET /api/session` | 204 if signed in. |
 | `GET /api/inbox?since=&wait=` | Items and a version; with `since` equal to the current version, waits up to `wait` seconds (at most 60) for a change. |
 | `POST /api/action` | An A2UI v1.0 action message `{version, action: {name, surfaceId, sourceComponentId, context}}`; `name` is qualified by the item kind, for example `idle.reply`. |
@@ -59,7 +64,8 @@ same-origin `Origin`.
 | `GET /api/oidc/settings` | The OIDC settings the broker runs with (`hasSecret` instead of the secret), whether OIDC is on, a suggested redirect URL and whether a host worker is connected. |
 | `POST /api/oidc/discover` | `{source}`: issuer, Well-Known URL or the discovery document itself; returns the checked issuer, endpoints and warnings. Saves nothing. |
 | `POST /api/oidc/save` | The settings (`issuer`, `clientId`, `clientSecret` (empty keeps it), `redirectUrl`, `allowRoles`, `allowGroups`, `allowEmails`, `only`, `sessionHours`) or `{disable: true}`; checked, then written by the host worker (job `oidc_save`), which recreates the broker. |
-| `GET /api/oidc/login`, `GET /api/oidc/callback` | Public: the OIDC sign-in flow (browser navigation). |
+| `GET /api/oidc/login`, `GET /api/oidc/callback` | Public: the OIDC sign-in flow (browser navigation). `?app=<challenge>` on the login starts [the iOS app's flow](#how-does-the-ios-app-sign-in). |
+| `POST /api/oidc/app-session` | Public, only with OIDC on (else 404): `{code, verifier}` from the iOS app's sign-in; returns `{session, expires, user}`. |
 | `POST /api/mcp/check` | Asks every agent's relay (or `{agent}`) to check its MCP servers now. |
 | `POST /api/mcp/remove` | `{agent, name}`: removes a server the agent added itself. |
 | `GET /api/usage?tz=` | Token usage per day, hour, agent, model and session, plan limits and the API-price estimate. |
@@ -71,7 +77,7 @@ same-origin `Origin`.
 
 # Which endpoints serve the host worker?
 
-Bearer `BROKER_TOKEN` only; a cookie is not accepted.
+Bearer `BROKER_TOKEN` only; a cookie or a session value as Bearer is not accepted.
 
 | Method and path | Does |
 |---|---|
@@ -81,6 +87,38 @@ Bearer `BROKER_TOKEN` only; a cookie is not accepted.
 | `POST /host/sessions` | Session list, every 30 s. |
 | `GET /host/term-next` | Long poll for the next terminal to open. |
 | `GET /host/term?id=` | WebSocket: the worker's end of a terminal. |
+
+# How does the iOS app sign in?
+
+With SSO, after RFC 8252 (OAuth 2.0 for native apps), in `broker/oidcapp.go`. The app never
+gets the cookie; it gets the same signed session value and sends it as Bearer.
+
+1. The app makes a random `verifier` and opens
+   `GET /api/oidc/login?app=<challenge>` in an `ASWebAuthenticationSession`, where `challenge`
+   is base64url without padding of SHA-256(`verifier`): exactly 43 characters of
+   `A-Z a-z 0-9 - _`, anything else is answered with 400. The broker keeps the challenge in the
+   signed flow cookie and runs the usual flow with the provider (its own PKCE towards the
+   provider, unchanged).
+2. `GET /api/oidc/callback` sets no cookie for such a flow. It redirects (303) to the app
+   redirect, `com.dateo.marathon://oidc` unless `BROKER_OIDC_APP_REDIRECT` says otherwise:
+   - success: `<app redirect>?code=<one-time code>`; the code (32 random bytes, base64url) is
+     kept in memory for 2 minutes, at most 1000 at a time;
+   - failure: `<app redirect>?error=<code>`, with the codes the sign-in page knows: `denied`,
+     `state`, `provider`, `exchange`, `token`, `forbidden`. When the flow cookie is missing or
+     expired, the broker cannot know the sign-in came from the app and sends the sheet to the
+     web sign-in page (`/?signin_error=state`); the app gets no callback and sees the user
+     close the sheet.
+3. `POST /api/oidc/app-session` with `{"code": "…", "verifier": "…"}`. The code is used up by
+   any attempt. When it is known, younger than 2 minutes and base64url(SHA-256(verifier))
+   equals its challenge, the answer is 200
+   `{"session": "<session value>", "expires": "<RFC 3339>", "user": "<who>"}`, valid for
+   `BROKER_OIDC_SESSION_HOURS`; otherwise 400 `{"error": "…"}`.
+4. The app sends `Authorization: Bearer <session value>` to the `/api/*` endpoints above;
+   `GET /api/session` answers 204 while it is valid. Signing in again is the only renewal;
+   like the cookie, the value cannot be revoked one by one (changing an allow list,
+   `BROKER_TOKEN`, the issuer or the client ID ends every OIDC session).
+
+The flow works with `BROKER_OIDC_ONLY=true`.
 
 # How do I call the API from a shell?
 

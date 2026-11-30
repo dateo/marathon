@@ -4,14 +4,15 @@ title: "Security model"
 description: "Who can reach what in the stack: the two broker listeners and their tokens, the web access list, browser protections, secrets in .env, and the limits of agent isolation."
 tags: [architecture, security, tokens, access, csp]
 status: stable
-timestamp: "2026-11-30T12:00:00Z"
-generated: {by: claude-code/opus-5-5, at: "2026-11-30T12:00:00Z"}
+timestamp: "2026-11-30T20:00:00Z"
+generated: {by: claude-code/opus-5-5, at: "2026-11-30T20:00:00Z"}
 sources:
   - compose.yaml
   - broker/main.go
   - broker/web.go
   - broker/access.go
   - broker/oidc.go
+  - broker/oidcapp.go
   - scripts/setup.sh
 ---
 
@@ -76,6 +77,13 @@ Prefer loopback or a VPN interface for `BROKER_BIND`, and list the clients. See
   session cookie names the user, lasts 12 hours by default and ends when the allow lists change.
   `BROKER_OIDC_ONLY=true` switches the token sign-in off in the browser. See
   [Sign in with OIDC](../how-to/sign-in-with-oidc.md).
+- **The iOS app** signs in through the same OIDC flow, but gets no cookie: the callback sends
+  its browser sheet to the app's URL scheme with a one-time code (two minutes, single use), which
+  only the app instance that started the sign-in can exchange, because the exchange needs the
+  verifier of the PKCE challenge it started with. It gets the same signed session value as the
+  cookie and sends it as `Authorization: Bearer`; like the `BROKER_TOKEN` Bearer, that skips the
+  cross-site checks below (browsers never send the header by themselves). The host worker
+  endpoints still take `BROKER_TOKEN` only.
 - **Changing the sign-in from the web UI** (page Sign-in) is as powerful as editing the MCP list:
   whoever is signed in can change who may sign in. The broker checks the settings and that it
   can reach the provider; the host worker writes only `BROKER_OIDC_*` keys into `.env`, refuses

@@ -5,10 +5,11 @@ description: "Let people sign in to the web UI through an OpenID Connect provide
 tags: [howto, web-ui, security, oidc, sso, keycloak]
 aliases: [sso, single sign-on, keycloak, openid connect]
 status: stable
-timestamp: "2026-11-30T18:00:00Z"
-generated: {by: claude-code/opus-5-5, at: "2026-11-30T18:00:00Z"}
+timestamp: "2026-11-30T20:00:00Z"
+generated: {by: claude-code/opus-5-5, at: "2026-11-30T20:00:00Z"}
 sources:
   - broker/oidc.go
+  - broker/oidcapp.go
   - broker/web.go
   - broker/oidcdiscover.go
   - broker/oidcadmin.go
@@ -115,6 +116,7 @@ in the repository. `BROKER_OIDC_ISSUER` also accepts the Well-Known URL; the bro
 | `BROKER_OIDC_ONLY` | `true`: the browser can no longer sign in with the token, and existing token sessions end; stackctl's sign-in link and QR code then no longer work in the browser. stackctl and the host worker keep the Bearer token. |
 | `BROKER_OIDC_SESSION_HOURS` | How long an OIDC session lasts, 1 to 720 hours, default 12. |
 | `BROKER_OIDC_SCOPES` | Scopes to ask for, default `openid email profile`. |
+| `BROKER_OIDC_APP_REDIRECT` | Where the [iOS app's sign-in](#sign-in-from-the-ios-app) returns to, default `com.dateo.marathon://oidc`. Must be a URL with the app's own scheme (not http or https); anything else is logged and the default is used. |
 
 At least one of the allow lists must be set; without them OIDC stays off, so that everyone with
 an account at the provider is never let in by accident. A user gets in when any one of them
@@ -141,6 +143,34 @@ matches.
 
 The broker log names every OIDC sign-in and, for a refused one, why. The page shows only a short
 reason.
+
+# Sign in from the iOS app
+
+The app opens the broker's own sign-in in a system browser sheet, and the broker sends the sheet
+back to the app with a one-time code instead of setting a cookie. The app exchanges the code,
+together with a secret only it knows (PKCE), for a session that it sends with every request
+([details in the API reference](../developer/broker-api.md#how-does-the-ios-app-sign-in)).
+
+- **Nothing changes at the provider.** The redirect URI stays the broker's
+  `https://inbox.example/api/oidc/callback`; the app's URL scheme is never registered there.
+- **Open the broker in the app at that same address**, the one in `BROKER_OIDC_REDIRECT_URL`.
+  The flow cookie is set for the address the sheet starts at and must come back with the
+  callback; another address (an IP instead of the host name, another port) fails with `state`.
+- The phone must be in `BROKER_ALLOW`, as for the web UI.
+- `BROKER_OIDC_APP_REDIRECT` is only needed for a build of the app with another URL scheme.
+- It also works with `BROKER_OIDC_ONLY=true`. The session lasts `BROKER_OIDC_SESSION_HOURS`;
+  the app then asks you to sign in again.
+
+The broker log says `app: <user> passed OIDC sign-in` at the callback and
+`<user> signed in through OIDC from the app` when the app collects its session.
+
+| What the app shows | Cause | Fix |
+|---|---|---|
+| No SSO sign-in offered | OIDC is off (`/api/node` has no `ssoApp: true`) | The broker log's `WARNING: OIDC sign-in is off` line says why |
+| The sheet shows the web sign-in page, and closing it cancels the sign-in | The flow cookie did not come back: the app opened the broker at another address than the redirect URL, or the sign-in took longer than ten minutes. The broker cannot tell the app, so the app sees a cancel | Use the redirect URL's address in the app; try again |
+| "this stack does not allow your account" (`error=forbidden`) | No allow list matches | As for the web UI, see [Troubleshooting](#troubleshooting) |
+| The sign-in finished but the session was refused | The one-time code is older than two minutes, was used already, or the broker restarted in between (codes are kept in memory) | Sign in again |
+| The sheet does not return to the app | `BROKER_OIDC_APP_REDIRECT` does not match the app's URL scheme | Leave it empty for the released app; the broker log shows the value it uses when it is invalid |
 
 # What if the provider uses a company CA?
 
@@ -203,8 +233,9 @@ Keycloak or its client secret for a real stack.
 
 # Citations
 
-1. `broker/oidc.go`: settings, the flow, ID token checks, allow lists, sign-out.
+1. `broker/oidc.go`: settings, the flow, ID token checks, allow lists, sign-out;
+   `broker/oidcapp.go`: the iOS app's sign-in.
 2. `broker/oidcdiscover.go`, `tui/oidcimport.go`: the import and its checks; `broker/oidcadmin.go`, `tui/hostworker.go`: saving from the web UI.
-3. `broker/web.go`: session cookies, `BROKER_OIDC_ONLY`, `/api/node`.
+3. `broker/web.go`: session cookies, the session value as Bearer, `BROKER_OIDC_ONLY`, `/api/node`.
 4. `compose.yaml`: the `BROKER_OIDC_*` variables of `session-broker`.
 5. `scripts/keycloak/`: the local Keycloak and the test broker script.

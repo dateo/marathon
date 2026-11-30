@@ -44,18 +44,36 @@ func (b *Broker) userSessionValue(exp time.Time, who string) string {
 	return v + "." + b.sign("oidc-session", v+"."+b.oidc.cfg.fingerprint())
 }
 
-// sessionUser checks the session cookie. who is the OIDC user, "" for a token
-// session. A token session does not count when BROKER_OIDC_ONLY is set, an
-// OIDC session not when OIDC is off.
+// sessionUser checks the session cookie, or else a session value sent as
+// Bearer (the iOS app, oidcapp.go). who is the OIDC user, "" for a token
+// session.
 func (b *Broker) sessionUser(r *http.Request) (who string, ok bool) {
+	if c, err := r.Cookie(cookieName); err == nil {
+		if who, ok := b.checkSession(c.Value); ok {
+			return who, true
+		}
+	}
+	return b.sessionBearer(r)
+}
+
+// sessionBearer checks "Authorization: Bearer <session value>". BROKER_TOKEN
+// itself is not a session value and is checked by bearer().
+func (b *Broker) sessionBearer(r *http.Request) (who string, ok bool) {
+	v, found := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	if !found || v == "" {
+		return "", false
+	}
+	return b.checkSession(v)
+}
+
+// checkSession checks a session value's signature and expiry. A token session
+// does not count when BROKER_OIDC_ONLY is set, an OIDC session not when OIDC
+// is off.
+func (b *Broker) checkSession(value string) (who string, ok bool) {
 	if b.cfg.UIToken == "" {
 		return "", false
 	}
-	c, err := r.Cookie(cookieName)
-	if err != nil {
-		return "", false
-	}
-	parts := strings.Split(c.Value, ".")
+	parts := strings.Split(value, ".")
 	if len(parts) < 2 || len(parts) > 3 {
 		return "", false
 	}
@@ -68,7 +86,7 @@ func (b *Broker) sessionUser(r *http.Request) (who string, ok bool) {
 			return "", false
 		}
 		want := b.sessionValue(time.Unix(exp, 0))
-		return "", subtle.ConstantTimeCompare([]byte(c.Value), []byte(want)) == 1
+		return "", subtle.ConstantTimeCompare([]byte(value), []byte(want)) == 1
 	}
 	if b.oidc == nil {
 		return "", false
@@ -89,13 +107,19 @@ func (b *Broker) validSession(r *http.Request) bool {
 	return ok
 }
 
-// authUI accepts the Bearer token (stackctl) or a session cookie (browser).
-// Cookie requests that change state must be JSON from this origin: a cross-site
-// page can neither send that without a CORS preflight nor fake the Origin.
+// authUI accepts the Bearer token (stackctl), a session value as Bearer (the
+// iOS app) or a session cookie (browser). Cookie requests that change state
+// must be JSON from this origin: a cross-site page can neither send that
+// without a CORS preflight nor fake the Origin. A Bearer needs no such check:
+// browsers never add an Authorization header by themselves.
 func (b *Broker) authUI(h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		if bearer(r, b.cfg.UIToken) {
+			h(w, r)
+			return
+		}
+		if _, ok := b.sessionBearer(r); ok {
 			h(w, r)
 			return
 		}
@@ -223,7 +247,7 @@ func staticHandler() http.Handler {
 // handleNode tells the sign-in page which stack it is about to sign in to, before
 // sign-in (dateo LoginPage: "am I on the right machine?"): the host name the host
 // worker reported, the address this device connects from and which sign-in
-// methods there are. Nothing else.
+// methods there are (ssoApp: the iOS app's sign-in, oidcapp.go). Nothing else.
 func (b *Broker) handleNode(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	host := ""
@@ -238,5 +262,5 @@ func (b *Broker) handleNode(w http.ResponseWriter, r *http.Request) {
 	b.host.mu.Unlock()
 	client, _, _ := net.SplitHostPort(r.RemoteAddr)
 	writeJSON(w, http.StatusOK, map[string]any{"node": host, "address": r.Host, "client": client,
-		"sso": b.oidc != nil, "tokenSignIn": b.oidc == nil || !b.oidc.cfg.Only})
+		"sso": b.oidc != nil, "ssoApp": b.oidc != nil, "tokenSignIn": b.oidc == nil || !b.oidc.cfg.Only})
 }
