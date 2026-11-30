@@ -54,7 +54,14 @@ type hostReport struct {
 	Claude    hostClaude    `json:"claude"`
 	Services  []hostService `json:"services"`
 	MCP       hostMCP       `json:"mcp"` // the stack MCP list (config/mcp-servers.json)
+	// Ops are the operations with data this worker runs, so a newer broker can
+	// tell an outdated stackctl apart instead of queueing a job it rejects.
+	Ops []string `json:"ops"`
 }
+
+// workerOps: operations added after the first host worker; the broker checks
+// this list before it queues one of them (broker/containers.go, workerSupports).
+var workerOps = []string{"mcp_save", "oidc_save"}
 
 type hostMCP struct {
 	Path    string      `json:"path"`
@@ -239,7 +246,7 @@ func (w *hostWorker) buildReport() hostReport {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	host, _ := os.Hostname()
-	r := hostReport{Host: host, Mode: w.mode, Project: w.snap.Project, Checking: w.checking, Services: []hostService{}}
+	r := hostReport{Host: host, Mode: w.mode, Project: w.snap.Project, Checking: w.checking, Services: []hostService{}, Ops: workerOps}
 	if w.snap.Err != nil {
 		r.Error = w.snap.Err.Error()
 	}

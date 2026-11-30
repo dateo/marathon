@@ -72,6 +72,14 @@ describe("SignInSettingsPage", () => {
     expect(screen.getByRole("button", { name: /Switch OIDC off/ })).toBeTruthy();
   });
 
+  it("tells to rebuild an outdated host worker", async () => {
+    settings = { ...base(), hostWorker: true, workerOutdated: true };
+    render(<SignInSettingsPage onSignedOut={() => {}} />);
+    await screen.findByText(/older than the broker/);
+    expect(screen.queryByText(/No host worker is connected/)).toBeNull();
+    expect(screen.getByRole("button", { name: /Save and restart/ }).disabled).toBe(true);
+  });
+
   it("cannot save without a host worker", async () => {
     settings = { ...base(), hostWorker: false };
     render(<SignInSettingsPage onSignedOut={() => {}} />);

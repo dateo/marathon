@@ -131,9 +131,36 @@ func (h *adminHarness) call(t *testing.T, method, path, body string) (int, map[s
 }
 
 func (h *adminHarness) connectWorker() {
+	h.connectWorkerReporting(`{"host":"h","services":[],"ops":["mcp_save","oidc_save"]}`)
+}
+
+func (h *adminHarness) connectWorkerReporting(report string) {
 	h.b.host.mu.Lock()
 	h.b.host.polledAt = time.Now()
+	h.b.host.report = json.RawMessage(report)
 	h.b.host.mu.Unlock()
+}
+
+func TestOIDCSaveNeedsACurrentWorker(t *testing.T) {
+	h := newAdminHarness(t)
+	h.connectWorkerReporting(`{"host":"h","services":[]}`) // stackctl from before oidc_save
+	code, out := h.call(t, http.MethodPost, "/api/oidc/save", h.settings(`,"clientSecret":"s3cret"`))
+	if code != http.StatusConflict || !strings.Contains(out["error"].(string), "make tui-build") {
+		t.Fatalf("outdated worker: %d %v", code, out)
+	}
+	h.b.host.mu.Lock()
+	n := len(h.b.host.jobs)
+	h.b.host.mu.Unlock()
+	if n != 0 {
+		t.Fatal("a job was queued for a worker that cannot run it")
+	}
+	if _, s := h.call(t, http.MethodGet, "/api/oidc/settings", ""); s["hostWorker"] != true || s["workerOutdated"] != true {
+		t.Fatalf("settings: %v", s)
+	}
+	h.connectWorker()
+	if _, s := h.call(t, http.MethodGet, "/api/oidc/settings", ""); s["workerOutdated"] != false {
+		t.Fatalf("settings with a current worker: %v", s)
+	}
 }
 
 func (h *adminHarness) settings(extra string) string {
