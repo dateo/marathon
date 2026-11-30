@@ -5,7 +5,7 @@ description: "Set up claude-local-1, the local-model agent: Claude Code on your 
 tags: [howto, local-model, vllm, agents, security]
 aliases: [local agent, claude-local-1, vLLM, local model, on-premises model]
 status: stable
-timestamp: "2026-11-30T11:21:00Z"
+timestamp: "2026-11-30T12:06:00Z"
 generated: {by: claude-code/opus-5-5, at: "2026-11-30T11:21:00Z"}
 sources:
   - compose.yaml
@@ -110,7 +110,7 @@ Look at the broker's log first: `docker compose logs session-broker | grep llm:`
 | What you see | What it means | What to do |
 |---|---|---|
 | The agent's sessions fail with **bad token** (401), and the Agents page shows **Not logged in** instead of **Local model** | `LLM_TOKEN_LOCAL_1` is empty, or the broker started before it was set. | Run `make up` (it adds the token), so both the broker and the agent are recreated with it. |
-| `.env` has `LLM_TOKEN_LOCAL_1` twice | `.env.example` has the line empty, and `local-agents-config.py` appends the generated value at the end. | Keep the one line with a value and delete the empty one, then `make up`. |
+| `.env` has `LLM_TOKEN_LOCAL_1` twice | An install from before the fix: `local-agents-config.py` appended the value after the empty line from `.env.example`. It now fills the empty line in. | Nothing needed, the line with the value counts; you can delete the empty one. |
 | **no local model configured (VLLM_URL, VLLM_API_KEY)** (503); on the Containers page "No local model server configured" | `VLLM_URL` or `VLLM_API_KEY` is empty. | Set both in `.env`, then `make up`. |
 | **no model from the local model server: …** or **the local model server did not answer: …** (502); on the Containers page "The model server did not answer" | vLLM is down or not reachable from the broker. | Start vLLM. The broker remembers a failed model list for 15 seconds and a good one for a minute. |
 | vLLM errors in the broker log for paths with `/v1/v1/` | `VLLM_URL` ends in `/v1`, and the gateway adds `/v1` again. | Remove `/v1` from `VLLM_URL`. |
@@ -118,7 +118,6 @@ Look at the broker's log first: `docker compose logs session-broker | grep llm:`
 | vLLM refuses long requests (400 in the broker log) | The model's `max_model_len` is probably below the 32,768 tokens the agent assumes. | Serve the model with at least a 32k context. |
 | `bind source path does not exist` for `claude-local-1` | `LOCAL_REPOS_DIR` is missing; plain `docker compose up` does not create it. | `make up` (or create the folder). |
 | The phei MCP server fails in `claude-local-1` | `PHEI_TOKEN_LOCAL_1` is missing on an older install. | `python3 scripts/phei-config.py`, then `make up`. |
-| The MCP page says "claude-local-1 does not see the stack list yet" | Expected: local agents never get the stack list. | Nothing; see [Manage MCP servers](manage-mcp-servers.md#what-about-the-local-model-agent). |
 | The Usage page shows no plan for `claude-local-1` | Expected: it has no Claude account. | Nothing. |
 
 # Limitations

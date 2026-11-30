@@ -5,7 +5,7 @@ description: "See every MCP server of the stack with its status in each agent, a
 tags: [howto, mcp, stackctl, web-ui, agents]
 aliases: [mcp server, mcp list, mcp status, plugins]
 status: stable
-timestamp: "2026-11-30T11:21:00Z"
+timestamp: "2026-11-30T12:06:00Z"
 generated: {by: claude-code/opus-5-5, at: "2026-11-30T11:21:00Z"}
 sources:
   - config/mcp-servers.json
@@ -148,9 +148,9 @@ the list would not answer it anyway. It does not mount `/etc/claude-stack`, and 
 registers only `phei` (`STACK_LOCAL_MODEL=1`) and removes the built-in servers. Changes to the
 stack list never reach it.
 
-Because its relay cannot see the list, the MCP page always says "claude-local-1 does not see
-the stack list yet: recreate the agent once (`make up`)." For this agent that is expected:
-recreating it changes nothing. See [Run local-model agents](run-local-model-agents.md).
+The MCP page knows this: it leaves `claude-local-1` out of the stack servers' status and does
+not ask to recreate it. Its `phei` shows under **Added inside agents**. See
+[Run local-model agents](run-local-model-agents.md).
 
 # Limitations
 

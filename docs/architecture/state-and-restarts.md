@@ -4,7 +4,7 @@ title: "State and restarts"
 description: "Where the stack keeps its state, what survives a broker redeploy or an agent recreation, and how finished turns, interrupted tasks, sessions stopped by a restart and MCP sessions are recovered."
 tags: [architecture, state, volumes, restarts, session-broker]
 status: stable
-timestamp: "2026-11-30T11:21:00Z"
+timestamp: "2026-11-30T12:06:00Z"
 generated: {by: claude-code/opus-5-5, at: "2026-11-30T11:21:00Z"}
 sources:
   - compose.yaml
@@ -36,7 +36,7 @@ matters.
 | Local agent's workspace | Host directory `LOCAL_REPOS_DIR` (default `~/src/local`, bind mount) | yes | not affected |
 | Stack MCP list | Host file `config/mcp-servers.json`; applied into each agent's `~/.claude.json` | yes, re-applied at relay start | not affected |
 | Repositories and their working trees | Host directory `SHARED_REPOS_DIR` (bind mount) | yes | not affected |
-| Worktrees of spawned team sessions | Next to their repository in `SHARED_REPOS_DIR` (`<repo>.worktrees/<task>`) | yes; nothing removes them | not affected |
+| Worktrees of spawned team sessions | Next to their repository in `SHARED_REPOS_DIR` (`<repo>.worktrees/<task>`) | yes, until the session ends or is forgotten: then the relay removes them, unless they hold changes or unmerged commits | not affected |
 | tmux sessions and running Claude processes | Inside the agent container | **no** | not affected |
 | Background Bash commands of a session | Inside the agent container | **no**: reported as interrupted | not affected |
 | Inbox items (prompts, questions, finished turns) | Broker memory | see below | see below |

@@ -4,7 +4,7 @@ title: "The agent relay"
 description: "What stack-inbox-relay does inside each agent: deliveries from the broker (replies, new and spawned sessions, transcripts, Stop, rename), activity and usage reports with status and current step, the list of sessions a restart stopped, and the safety checks before it types into tmux or runs git."
 tags: [architecture, relay, tmux, agents]
 status: stable
-timestamp: "2026-11-30T11:21:00Z"
+timestamp: "2026-11-30T12:06:00Z"
 generated: {by: claude-code/opus-5-5, at: "2026-11-30T11:21:00Z"}
 sources:
   - agents/inbox-relay.py
@@ -85,6 +85,13 @@ format. Every git call runs with `core.hooksPath=/dev/null` and `core.fsmonitor=
 the broker's 30 seconds for a delivery. When git times out or tmux cannot open the window, the
 relay removes the worktree and the branch again. See
 [How do agents work in teams?](../how-to/work-in-teams.md).
+
+When a spawned session ends while the relay runs (it leaves the live list of `stack-live.json`),
+or is forgotten from the restart list, `spawn_cleanup` removes its worktree with
+`git worktree remove` (no `--force`, so git keeps one with changes or untracked files) and its
+branch with `git branch -d` (so git keeps one that is not merged). It leaves everything alone
+while a process still has its current folder inside the worktree, and logs each decision as
+`spawn cleanup: …` in `/tmp/stack-inbox-relay.log`. A session a container restart stopped keeps its worktree for Resume.
 
 # What does the relay report?
 
