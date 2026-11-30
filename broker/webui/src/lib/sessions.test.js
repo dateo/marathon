@@ -1,0 +1,55 @@
+import { describe, it, expect, afterEach, vi } from "vitest";
+import { flattenSessions, readMru, touchMru, orderByMru } from "@/lib/sessions";
+
+afterEach(() => { vi.restoreAllMocks(); localStorage.clear(); });
+
+const activity = { agents: [
+  { agent: "claude-2", sessions: [
+    { sessionId: "b2", pane: "%4", title: "", prompt: "Fix the login", status: "busy", since: 200 },
+    { sessionId: "", pane: "%9", title: "no id" },
+  ] },
+  { agent: "claude-1", sessions: [
+    { sessionId: "a2", pane: "", title: "", prompt: "", status: "idle", since: 300 },
+    { sessionId: "a1", pane: "%1", title: "Spec freeze", status: "idle", since: 100, waiting: "idle" },
+  ] },
+] };
+
+describe("flattenSessions", () => {
+  it("flattens agents in order and skips id-less entries", () => {
+    expect(flattenSessions(activity).map((s) => s.key)).toEqual(["claude-1/a1", "claude-1/a2", "claude-2/b2"]);
+  });
+  it("title falls back to prompt then untitled", () => {
+    const by = Object.fromEntries(flattenSessions(activity).map((s) => [s.key, s]));
+    expect(by["claude-1/a1"].title).toBe("Spec freeze");
+    expect(by["claude-2/b2"].title).toBe("Fix the login");
+    expect(by["claude-1/a2"].title).toBe("untitled");
+    expect(by["claude-1/a1"].waiting).toBe("idle");
+    expect(by["claude-1/a2"].pane).toBe("");
+  });
+  it("copes with no activity", () => {
+    expect(flattenSessions(null)).toEqual([]);
+  });
+});
+
+describe("MRU", () => {
+  it("touchMru moves to front, dedupes, caps at 30", () => {
+    for (let i = 0; i < 31; i++) touchMru(`claude-1/s${i}`);
+    touchMru("claude-1/s5");
+    const mru = readMru();
+    expect(mru).toHaveLength(30);
+    expect(mru[0]).toBe("claude-1/s5");
+    expect(mru.filter((k) => k === "claude-1/s5")).toHaveLength(1);
+    expect(mru).not.toContain("claude-1/s0");
+  });
+  it("orderByMru puts used first", () => {
+    const sessions = flattenSessions(activity);
+    expect(orderByMru(sessions, ["claude-2/b2", "claude-1/gone"]).map((s) => s.key))
+      .toEqual(["claude-2/b2", "claude-1/a1", "claude-1/a2"]);
+  });
+  it("storage that throws gives an empty MRU and touch does not throw", () => {
+    vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => { throw new Error("blocked"); });
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("blocked"); });
+    expect(readMru()).toEqual([]);
+    expect(() => touchMru("claude-1/a1")).not.toThrow();
+  });
+});

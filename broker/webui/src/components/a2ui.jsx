@@ -35,7 +35,8 @@ export { Markdown };
 
 // children({ body, buttons }) places the surface: body in the inspector,
 // buttons (with their resolved context) in its footer.
-export function Surface({ id, messages, children }) {
+// onChange(path, value) reports a choice the user made (e.g. to reload a form).
+export function Surface({ id, messages, children, onChange }) {
   const create = (messages || []).map((m) => m.createSurface).find(Boolean);
   const model = useRef(null);
   if (model.current === null || model.current.__id !== id) {
@@ -73,7 +74,7 @@ export function Surface({ id, messages, children }) {
       case "ChoicePicker": {
         const path = isBound(c.value) ? pathOf(c.value) : null;
         const current = (path && get(model.current, path)) || [];
-        const store = (v) => { if (path) { set(model.current, path, v); redraw(); } };
+        const store = (v) => { if (path) { set(model.current, path, v); redraw(); onChange?.(path, v); } };
         if (c.displayStyle === "chips") {
           // Options as chips (Basic Catalog displayStyle "chips"): one tap answers.
           const multi = c.variant === "multipleSelection";

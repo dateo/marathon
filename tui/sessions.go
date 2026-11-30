@@ -180,6 +180,30 @@ fi
 exec tmux attach -t code
 `
 
+// viewScript is the web terminal's view of the agent's "code" tmux session
+// ($1 = the view id, $2 = an optional pane): a grouped session view-<id> with
+// the same windows but its own current window, so switching in one browser
+// view moves no other view and not stackctl's. It goes away with its client.
+// tmux reports the view's active pane as the terminal title
+// (stack-pane:%N) whenever it changes, also after ^b n or ^b w, so the page
+// always knows which session it shows.
+const viewScript = `v="view-$1"; p=$2
+if ! tmux has-session -t code 2>/dev/null; then
+  tmux new-session -d -s code -n claude 'claude; exec bash -l'
+fi
+` + claudeKeyBinding + `
+at=()
+if [ -n "$p" ]; then
+  # display-message exits 0 for a pane that is gone, with no output.
+  w=$(tmux display-message -p -t "$p" '#{window_id}' 2>/dev/null)
+  [ -n "$w" ] || { echo "pane $p is gone"; sleep 3; exit 1; }
+  at=(\; select-window -t "$w" \; select-pane -t "$p")
+fi
+# Created and attached in one command, so no view is left behind when the
+# attach fails; destroy-unattached then ends it with its client.
+exec tmux new-session -t code -s "$v" \; set destroy-unattached on \; set set-titles on \; set set-titles-string 'stack-pane:#{pane_id}' "${at[@]}"
+`
+
 // claudeKeyBinding prepares the running tmux server (it also lives in
 // agents/tmux.conf, this makes it work before the image is rebuilt):
 //   - Ctrl-b C opens a new window running Claude.

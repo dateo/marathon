@@ -1,11 +1,17 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ChevronLeft, Keyboard, LoaderCircle, Unplug } from "lucide-react";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
+import { WebLinksAddon } from "@xterm/addon-web-links";
+import { ClipboardAddon } from "@xterm/addon-clipboard";
+import { copyText } from "@/lib/clipboard";
 import "@xterm/xterm/css/xterm.css";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { AgentChip } from "@/components/common";
+import { SessionRail, Switcher } from "@/components/switcher";
+import { api } from "@/lib/api";
+import { flattenSessions, touchMru } from "@/lib/sessions";
 
 // An agent's tmux in the browser: the host worker attaches it in a pty (like
 // stackctl's embedded terminal) and the broker connects it here over a
@@ -28,7 +34,17 @@ const LEGEND = [
 
 const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
 
-export function TerminalPage({ agent, pane, back, standalone }) {
+const openLink = (uri) => { if (/^https?:\/\//i.test(uri)) window.open(uri, "_blank", "noopener"); };
+
+// mode "login": the host worker runs claude auth login in the agent instead of tmux.
+// keyHandler(e) -> true takes a key away from the shell (the session switcher);
+// onPane(%N) reports the pane tmux shows (its title stack-pane:%N); rail is
+// drawn over the terminal's left edge; sessionTitle names the current session.
+export function TerminalPage({ agent, pane, back, mode, standalone, keyHandler, onPane, rail, sessionTitle, connectKey }) {
+  const keyRef = useRef(keyHandler);
+  keyRef.current = keyHandler;
+  const paneRef = useRef(onPane);
+  paneRef.current = onPane;
   const box = useRef(null);
   const term = useRef(null);
   const ws = useRef(null);
@@ -37,23 +53,40 @@ export function TerminalPage({ agent, pane, back, standalone }) {
   const [ctrl, setCtrl] = useState(false);
   const [legend, setLegend] = useState(false);
   const ctrlRef = useRef(false);
+  const [copied, setCopied] = useState(false);
   ctrlRef.current = ctrl;
 
   useEffect(() => {
+    setState("connecting");
+    setReason("");
     const t = new Terminal({
       fontFamily: '"IBM Plex Mono", ui-monospace, monospace', fontSize: 13, cursorBlink: true, scrollback: 5000,
       allowProposedApi: false, macOptionIsMeta: true,
+      // OSC 8 hyperlinks (e.g. from Claude Code) open in a new tab.
+      linkHandler: { activate: (e, uri) => openLink(uri) },
       theme: { background: css("--nav-bg") || "#0f1724", foreground: "#e6eaf0", cursor: css("--brand") || "#5c95f2", selectionBackground: "#2a3a5c" },
     });
     const fit = new FitAddon();
     t.loadAddon(fit);
+    t.loadAddon(new WebLinksAddon((e, uri) => openLink(uri))); // plain URLs
+    // tmux copies (mouse drag, copy mode) arrive as OSC 52: to the clipboard.
+    // Reading the clipboard through OSC 52 stays off.
+    t.loadAddon(new ClipboardAddon(undefined, {
+      readText: async () => "",
+      writeText: async (_sel, text) => { if (await copyText(text)) { setCopied(true); setTimeout(() => setCopied(false), 1500); } },
+    }));
     t.open(box.current);
     fit.fit();
     term.current = t;
+    t.attachCustomKeyEventHandler((e) => !keyRef.current?.(e));
+    const onTitle = t.onTitleChange((title) => {
+      const m = /^stack-pane:(%\d+)$/.exec(title || "");
+      if (m) paneRef.current?.(m[1]);
+    });
 
     const enc = new TextEncoder();
     const url = `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/api/term?agent=${encodeURIComponent(agent)}` +
-      `${pane ? `&pane=${encodeURIComponent(pane)}` : ""}&cols=${t.cols}&rows=${t.rows}`;
+      `${pane ? `&pane=${encodeURIComponent(pane)}` : ""}${mode ? `&mode=${encodeURIComponent(mode)}` : ""}&cols=${t.cols}&rows=${t.rows}`;
     const sock = new WebSocket(url);
     sock.binaryType = "arraybuffer";
     ws.current = sock;
@@ -78,8 +111,8 @@ export function TerminalPage({ agent, pane, back, standalone }) {
     const ro = new ResizeObserver(() => { try { fit.fit(); } catch { /* not visible */ } });
     ro.observe(box.current);
     term.sendKey = send;
-    return () => { ro.disconnect(); onData.dispose(); onResize.dispose(); sock.close(1000, "detached"); t.dispose(); };
-  }, [agent, pane]);
+    return () => { ro.disconnect(); onTitle.dispose(); onData.dispose(); onResize.dispose(); sock.onopen = sock.onmessage = sock.onclose = null; sock.close(1000, "detached"); t.dispose(); };
+  }, [agent, pane, mode, connectKey]);
 
   const key = (seq) => {
     if (seq === null) { setCtrl((c) => !c); term.current?.focus(); return; }
@@ -93,10 +126,12 @@ export function TerminalPage({ agent, pane, back, standalone }) {
       <header className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-white/10 px-3 py-2 text-nav-fg sm:px-4">
         <a href={back} className="flex items-center gap-0.5 text-label text-nav-fg no-underline hover:text-nav-active"><ChevronLeft className="size-4" aria-hidden />Back</a>
         <span className="rounded-sm bg-surface px-1.5 py-0.5"><AgentChip agent={agent} /></span>
-        <span className="text-data text-nav-fg" translate="no">tmux{pane ? ` ${pane}` : ""}</span>
+        <span className="text-data text-nav-fg" translate="no">{mode === "login" ? "claude auth login" : `tmux${pane ? ` ${pane}` : ""}`}</span>
+        {sessionTitle && <span data-session-title className="min-w-0 max-w-[40ch] truncate text-table text-nav-active">{sessionTitle}</span>}
         {state === "connecting" && <Badge tone="info"><LoaderCircle className="animate-spin" aria-hidden />Connecting</Badge>}
         {state === "open" && <Badge tone="success">Connected</Badge>}
         {state === "closed" && <Badge tone="neutral">Ended</Badge>}
+        {copied && <Badge tone="info">Copied</Badge>}
         <span className="flex-1" />
         <Button variant="ghost" size="sm" className="text-nav-fg hover:bg-nav-hover hover:text-nav-active" aria-pressed={legend} onClick={() => setLegend((l) => !l)}>
           <Keyboard />Shortcuts
@@ -110,7 +145,11 @@ export function TerminalPage({ agent, pane, back, standalone }) {
         </p>
       )}
 
-      <div className="flex min-h-0 flex-1">
+      <div className="relative flex min-h-0 flex-1">
+        {rail}
+        {/* The collapsed rail's own column: xterm measures its box including
+            padding, so the rail gets real width instead of a padding. */}
+        {rail && <div data-rail-space="" aria-hidden className="w-[44px] shrink-0" />}
         <div ref={box} className="min-w-0 flex-1 p-1.5" aria-label={`Terminal of ${agent}`} />
         {legend && (
           <aside className="w-64 shrink-0 overflow-y-auto border-l border-white/10 p-3 text-caption text-nav-fg max-sm:hidden" aria-label="tmux shortcuts">
@@ -138,5 +177,68 @@ export function TerminalPage({ agent, pane, back, standalone }) {
         ))}
       </nav>
     </main>
+  );
+}
+
+// The terminal page with the session switcher: the agent and pane come from
+// the hash (#agent=…&pane=%N&back=…) and change in place; the running
+// sessions from /api/activity; the current session follows tmux's title.
+function hashParams() {
+  const p = new URLSearchParams(location.hash.replace(/^#/, ""));
+  return { agent: p.get("agent") || "", pane: p.get("pane") || "", back: p.get("back") || "/#/agents", mode: p.get("mode") === "login" ? "login" : "" };
+}
+
+export function TerminalWithSwitcher() {
+  const [p, setP] = useState(hashParams);
+  const [activity, setActivity] = useState(null);
+  const [shown, setShown] = useState(""); // the pane tmux reports, "" until it does
+  const [connectKey, setConnectKey] = useState(0); // bumped to reconnect to the same agent and pane
+  const keyTarget = useRef(null);
+
+  useEffect(() => {
+    const onHash = () => { setP(hashParams()); setShown(""); };
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, []);
+  useEffect(() => {
+    let stop = false;
+    const load = () => api("/api/activity").then((d) => !stop && setActivity(d)).catch(() => {});
+    load();
+    const t = setInterval(load, 4000);
+    return () => { stop = true; clearInterval(t); };
+  }, []);
+
+  const sessions = flattenSessions(activity);
+  const pane = shown || p.pane;
+  const current = sessions.find((s) => s.agent === p.agent && pane && s.pane === pane);
+  const currentKey = current?.key || "";
+  useEffect(() => {
+    if (!currentKey) return undefined;
+    const t = setTimeout(() => touchMru(currentKey), 2000);
+    return () => clearTimeout(t);
+  }, [currentKey]);
+
+  const go = useCallback((agent, paneId) => {
+    const q = new URLSearchParams({ agent, back: p.back });
+    if (paneId) q.set("pane", paneId);
+    if (agent === p.agent && (paneId || "") === p.pane) setConnectKey((k) => k + 1); // same hash: no hashchange
+    location.replace(`#${q}`);
+    setP(hashParams()); setShown("");
+  }, [p.agent, p.pane, p.back]);
+  const pick = useCallback((s) => {
+    if (s.pane) go(s.agent, s.pane);
+    else location.href = `/#/chat/${encodeURIComponent(s.agent)}/${encodeURIComponent(s.sessionId)}`;
+  }, [go]);
+
+  useEffect(() => { document.title = `Terminal ${p.agent}${current ? ` · ${current.title}` : ""} · marathon`; }, [p.agent, current?.title]);
+  const switching = p.mode !== "login";
+  return (
+    <>
+      <TerminalPage agent={p.agent} pane={p.pane} back={p.back} mode={p.mode} standalone
+        keyHandler={switching ? (e) => keyTarget.current?.(e) || false : undefined}
+        onPane={setShown} sessionTitle={current?.title || ""} connectKey={connectKey}
+        rail={switching ? <SessionRail sessions={sessions} current={currentKey} onPick={pick} onAgent={(a) => go(a, "")} /> : null} />
+      {switching && <Switcher sessions={sessions} current={currentKey} onPick={pick} keyTarget={keyTarget} />}
+    </>
   );
 }
