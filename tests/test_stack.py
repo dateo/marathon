@@ -1119,6 +1119,88 @@ class RelayRestartTests(unittest.TestCase):
         self.assertEqual(r.restart_dismiss({'live': {}, 'stopped': {'a': {}, 'b': {}}}, 'a'), {'live': {}, 'stopped': {'b': {}}})
 
 
+class RelaySpawnCleanupTests(unittest.TestCase):
+    """After a spawned session ended, its worktree and branch go, but never work:
+    changes or a branch that is not merged stay."""
+
+    TASK = 'k_0123456789abcdef'
+    BRANCH = 'spawn/shop/k_0123456789abcdef'
+
+    def setUp(self):
+        spec = importlib.util.spec_from_file_location('inbox_relay_cleanup', ROOT / 'agents/inbox-relay.py')
+        self.r = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.r)
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(subprocess.run, ['rm', '-rf', self.tmp])
+        self.r.REPO_ROOTS = [self.tmp]
+        self.root = Path(self.tmp) / 'shop'
+        self.root.mkdir()
+        self.git('init', '-q', '-b', 'main')
+        self.git('-c', 'user.name=t', '-c', 'user.email=t@x', 'commit', '-q', '--allow-empty', '-m', 'init')
+        self.path, err = self.r.make_worktree(str(self.root), self.TASK, self.BRANCH)
+        self.assertIsNone(err)
+        self.proc = Path(self.tmp) / 'proc'  # no process works anywhere
+        self.proc.mkdir()
+
+    def git(self, *a, cwd=None):
+        return subprocess.run(['git', '-C', str(cwd or self.root), *a], capture_output=True, text=True, check=True).stdout
+
+    def cleanup(self):
+        return self.r.spawn_cleanup({'task': self.TASK, 'cwd': self.path}, proc=str(self.proc))
+
+    def branches(self):
+        return self.git('branch', '--list', 'spawn/*').strip()
+
+    def test_a_clean_merged_worktree_and_its_branch_go(self):
+        self.assertIn('removed', self.cleanup())
+        self.assertFalse(os.path.exists(self.path))
+        self.assertEqual(self.branches(), '')
+
+    def test_uncommitted_work_keeps_the_worktree_and_the_branch(self):
+        Path(self.path, 'notes.txt').write_text('half done')
+        self.assertIn('kept', self.cleanup())
+        self.assertTrue(Path(self.path, 'notes.txt').exists())
+        self.assertIn(self.BRANCH, self.branches())
+
+    def test_unmerged_commits_keep_the_branch(self):
+        Path(self.path, 'feature.txt').write_text('done')
+        self.git('add', '.', cwd=self.path)
+        self.git('-c', 'user.name=t', '-c', 'user.email=t@x', 'commit', '-q', '-m', 'feature', cwd=self.path)
+        self.assertIn('kept branch', self.cleanup())
+        self.assertFalse(os.path.exists(self.path))
+        self.assertIn(self.BRANCH, self.branches())
+        self.assertIn('feature', self.git('log', '--oneline', self.BRANCH))
+
+    def test_a_process_working_inside_keeps_it(self):
+        (self.proc / '4242').mkdir()
+        os.symlink(self.path + '/src', self.proc / '4242' / 'cwd')
+        self.assertIn('a process still works in it', self.cleanup())
+        self.assertTrue(os.path.isdir(self.path))
+
+    def test_only_spawned_worktrees_in_the_shared_repositories(self):
+        self.r.REPO_ROOTS = ['/elsewhere']
+        self.assertEqual(self.cleanup(), 'no spawned worktree')
+        self.assertEqual(self.r.spawn_cleanup({'task': '', 'cwd': str(self.root)}, proc=str(self.proc)), 'no spawned worktree')
+        self.assertTrue(os.path.isdir(self.path))
+
+    def test_a_normal_end_cleans_up_a_restart_does_not(self):
+        cleaned = []
+        self.r.spawn_cleanup_later = lambda entries: cleaned.extend(entries)
+        self.r.RESTART_FILE = str(Path(self.tmp) / 'stack-live.json')
+        self.r.process_var = lambda pid, key, pattern: self.TASK if key == 'PHEI_TASK' else ''
+        running = [{'sessionId': 's1', 'pid': 1, 'cwd': self.path, 'title': 'spawned'},
+                   {'sessionId': 's2', 'pid': 2, 'cwd': str(self.root), 'title': 'other'}]
+        self.r.restart_report(running)
+        # A restart: live sessions become "stopped", nothing is cleaned up.
+        self.r._restart['state'] = self.r.restart_start(self.r._restart['state'])
+        self.r.restart_report([])
+        self.assertEqual(cleaned, [])
+        # Running again, then ending while the relay runs: cleaned up.
+        self.r.restart_report(running)
+        self.r.restart_report([])
+        self.assertEqual([e['cwd'] for e in cleaned], [self.path, str(self.root)])
+
+
 class RelayProcessTests(unittest.TestCase):
     """The relay counts interactive Claude sessions only, in their real window."""
 
