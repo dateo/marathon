@@ -2,6 +2,8 @@
 
 ## 2026-11-30
 
+* **Fix**: `scripts/keycloak/test-broker.sh` waits for Keycloak to start (up to two minutes) instead of failing right after `up -d`; [Sign in with OIDC](how-to/sign-in-with-oidc.md) says so.
+
 * **Creation**: [Set up Keycloak for marathon](how-to/set-up-keycloak-for-marathon.md): the Keycloak client click by click, with the client role `inbox-user`, the mappers that put roles and groups into the ID token, role assignment through groups, and checking the ID token.
 * **Update**: [Sign in with OIDC](how-to/sign-in-with-oidc.md): `BROKER_OIDC_ALLOW_ROLES` lets people in by Keycloak client role (`resource_access.<client ID>.roles`) or realm role (`realm:<name>`); the local Keycloak in `scripts/keycloak/` has the role, its mappers and test users for each case.
 

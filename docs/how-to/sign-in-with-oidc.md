@@ -130,6 +130,10 @@ make web                                                 # if the web UI changed
 scripts/keycloak/test-broker.sh                          # broker on 127.0.0.1:18791
 ```
 
+Keycloak needs some seconds after `up -d` to start and import the realm; the script waits up to
+two minutes for it (`KEYCLOAK_WAIT=<seconds>` changes that). The realm is imported only when
+the container starts: after changing `marathon-realm.json`, run `down` and `up -d` again.
+
 Open `http://127.0.0.1:18791/` and choose **Sign in with SSO**:
 
 | User / password | Expected |
