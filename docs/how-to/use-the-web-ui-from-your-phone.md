@@ -5,11 +5,12 @@ description: "Publish the web UI on a VPN interface, allow your phone's address,
 tags: [howto, web-ui, phone, vpn, access]
 aliases: [mobile, handy, wireguard, qr code]
 status: stable
-timestamp: "2026-11-27T18:00:00Z"
-generated: {by: claude-code/opus-5-5, at: "2026-11-27T18:00:00Z"}
+timestamp: "2026-11-30T12:00:00Z"
+generated: {by: claude-code/opus-5-5, at: "2026-11-30T12:00:00Z"}
 sources:
   - broker/access.go
   - broker/web.go
+  - broker/oidc.go
   - tui/webpanel.go
   - tui/wizard.go
 ---
@@ -37,6 +38,16 @@ the phone's address to the access list, then scan the QR code from stackctl (`W`
    (`c` copies it, `o` opens it here) and a QR code. Scan the QR code with the phone.
 5. The link carries the token once (`#token=…`); the page exchanges it for a sign-in cookie that
    lasts 30 days, and removes the token from the address bar.
+
+# Can I sign in without the token?
+
+Yes, when the stack is set up for OIDC: the sign-in page then shows **Sign in with SSO**, and the
+phone signs in through your provider (Keycloak, ...) with its own password and second factor
+instead of the shared `BROKER_TOKEN`. Only the e-mail addresses and groups you allow get in, and
+the session lasts 12 hours by default. With `BROKER_OIDC_ONLY=true` the QR code and sign-in
+link no longer sign in; open the address and choose **Sign in with SSO**. The redirect URL must
+use the address the phone opens, for example `http://10.8.0.2:8791/api/oidc/callback`, and the
+phone must reach the provider too. See [Sign in with OIDC](sign-in-with-oidc.md).
 
 # How do I check it worked?
 
@@ -70,6 +81,7 @@ large enough to tap, and wide tables scroll sideways instead of squeezing.
 | The page does not load at all | The broker listens on another interface, or a firewall blocks the port | Check `BROKER_BIND` and `BROKER_PORT`; from the phone, the address must be on its network |
 | "This device may not use the stack inbox" (403) | The phone's address is not in `BROKER_ALLOW` | Add it in Setup, "Web inbox access" |
 | Sign-in fails | Wrong or changed token | Scan the QR code again; a changed `BROKER_TOKEN` signs everyone out |
+| **Sign in with SSO** comes back with an error | The provider refused, or your account is not allowed | The message says which; see [Sign in with OIDC](sign-in-with-oidc.md#troubleshooting) |
 | Containers or Terminal say no host worker is connected | Neither stackctl nor `stackctl serve` runs | [Run the host worker](run-the-host-worker.md) |
 | No **Stop** button on a working session | The agent's relay predates Stop | Rebuild the agent image once |
 
