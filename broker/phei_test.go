@@ -191,3 +191,93 @@ func TestPheiChannels(t *testing.T) {
 		t.Fatalf("phei away: %d %v", code, out)
 	}
 }
+
+// TestPheiTeamsForwarded: the team API reaches phei with the broker's
+// (admin) token; phei's status and body come back as they are.
+func TestPheiTeamsForwarded(t *testing.T) {
+	h := newHarness(t)
+	type call struct{ method, path, body, auth string }
+	var got []call
+	fake := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		got = append(got, call{r.Method, r.URL.Path, string(raw), r.Header.Get("Authorization")})
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/api/teams":
+			writeJSON(w, http.StatusCreated, map[string]any{"id": "t_0123456789abcdef", "name": "shop"})
+		case r.Method == http.MethodDelete:
+			w.WriteHeader(http.StatusNoContent)
+		case r.Method == http.MethodPatch:
+			writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"error": "invalid answer: you already have a team called shop"})
+		default:
+			writeJSON(w, http.StatusOK, []any{})
+		}
+	}))
+	t.Cleanup(fake.Close)
+
+	do := func(method, path, body string) (int, string) {
+		req, _ := http.NewRequest(method, h.ui.URL+path, strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer ui")
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		raw, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, string(raw)
+	}
+	if code, _ := do(http.MethodGet, "/api/phei/teams", ""); code != http.StatusServiceUnavailable {
+		t.Fatalf("phei off: %d", code)
+	}
+	h.b.phei = newPheiSource(fake.URL, "phei-admin")
+	cases := []struct {
+		method, path, body string
+		code               int
+		pheiPath           string
+	}{
+		{http.MethodGet, "/api/phei/teams", "", 200, "/api/teams"},
+		{http.MethodPost, "/api/phei/teams", `{"name":"shop","agents":["claude-2"]}`, 201, "/api/teams"},
+		{http.MethodPatch, "/api/phei/teams/t_0123456789abcdef", `{"name":"shop"}`, 422, "/api/teams/t_0123456789abcdef"},
+		{http.MethodDelete, "/api/phei/teams/t_0123456789abcdef", "", 204, "/api/teams/t_0123456789abcdef"},
+		{http.MethodPost, "/api/phei/teams/t_0123456789abcdef/members", `{"session_id":"cc-x"}`, 200, "/api/teams/t_0123456789abcdef/members"},
+		{http.MethodDelete, "/api/phei/teams/t_0123456789abcdef/members/cc-x", "", 204, "/api/teams/t_0123456789abcdef/members/cc-x"},
+	}
+	for i, c := range cases {
+		code, body := do(c.method, c.path, c.body)
+		if code != c.code {
+			t.Fatalf("%s %s: %d %s", c.method, c.path, code, body)
+		}
+		last := got[len(got)-1]
+		if last.method != c.method || last.path != c.pheiPath || last.body != c.body || last.auth != "Bearer phei-admin" {
+			t.Fatalf("case %d forwarded as %+v", i, last)
+		}
+		if c.code == 422 && !strings.Contains(body, "already have a team") {
+			t.Fatalf("phei's message lost: %s", body)
+		}
+	}
+	fake.Close()
+	if code, _ := do(http.MethodGet, "/api/phei/teams", ""); code != http.StatusBadGateway {
+		t.Fatalf("phei away: %d", code)
+	}
+}
+
+// A phei 401 (stale broker token) must not sign the user out of the stack UI.
+func TestPheiTeams401IsNotASignOut(t *testing.T) {
+	h := newHarness(t)
+	fake := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "unknown token"})
+	}))
+	t.Cleanup(fake.Close)
+	h.b.phei = newPheiSource(fake.URL, "stale")
+	req, _ := http.NewRequest(http.MethodGet, h.ui.URL+"/api/phei/teams", nil)
+	req.Header.Set("Authorization", "Bearer ui")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != http.StatusBadGateway || !strings.Contains(string(raw), "phei-config") {
+		t.Fatalf("phei 401: %d %s", resp.StatusCode, raw)
+	}
+}

@@ -11,6 +11,7 @@ import { ContainersPage } from "@/pages/Containers";
 import { MCPPage } from "@/pages/MCP";
 import { SignInSettingsPage } from "@/pages/SignInSettings";
 import { ChannelsPage } from "@/pages/Channels";
+import { TeamsPage } from "@/pages/Teams";
 import { AppSwitcher, ChatRail } from "@/components/appswitcher";
 import { SessionsPage } from "@/pages/Sessions";
 import { ChatPage } from "@/pages/Chat";
@@ -29,7 +30,7 @@ import { api, signIn, sleep, SignedOut } from "@/lib/api";
 function parseRoute(hash) {
   const [path, query = ""] = hash.replace(/^#/, "").split("?");
   const parts = path.split("/").filter(Boolean);
-  const page = ["inbox", "usage", "containers", "mcp", "signin", "channels", "sessions", "chat", "terminal"].includes(parts[0]) ? parts[0] : "agents";
+  const page = ["inbox", "usage", "containers", "mcp", "signin", "channels", "teams", "sessions", "chat", "terminal"].includes(parts[0]) ? parts[0] : "agents";
   const q = new URLSearchParams(query);
   let panel = null;
   if (parts[1] === "r" && parts[2]) panel = { type: "item", id: parts[2] };
@@ -133,7 +134,7 @@ export default function App() {
 
   useEffect(() => {
     const n = inbox.items.length;
-    document.title = `${n ? `(${n}) ` : ""}${{ inbox: "Inbox", usage: "Usage", containers: "Containers", mcp: "MCP servers", signin: "Sign-in", channels: "Channels", sessions: "Sessions", chat: "Conversation", terminal: "Terminal" }[route.page] || "Agents"} · marathon`;
+    document.title = `${n ? `(${n}) ` : ""}${{ inbox: "Inbox", usage: "Usage", containers: "Containers", mcp: "MCP servers", signin: "Sign-in", channels: "Channels", teams: "Teams", sessions: "Sessions", chat: "Conversation", terminal: "Terminal" }[route.page] || "Agents"} · marathon`;
   }, [inbox.items.length, route.page]);
 
   // Keyboard: ↑ ↓ (or j k) walk the inbox, n starts a session.
@@ -185,7 +186,7 @@ export default function App() {
           <img src="/brand/marathon-wordmark-dark.svg" alt="" width="119" height="22" className="h-[22px] w-auto max-sm:hidden" />
           <img src="/brand/marathon-symbol-small-dark.svg" alt="" width="28" height="28" className="size-7 sm:hidden" />
         </a>
-        {auth.state === "in" && <nav className="flex min-w-0 shrink items-center overflow-x-auto [scrollbar-width:none]" aria-label="Pages">{nav("agents", "Agents")}{nav("sessions", "Sessions")}{nav("inbox", "Inbox", waiting)}{nav("usage", "Usage")}{nav("containers", "Containers")}{nav("mcp", "MCP")}{nav("channels", "Channels")}{nav("signin", "Sign-in")}</nav>}
+        {auth.state === "in" && <nav className="flex min-w-0 shrink items-center overflow-x-auto [scrollbar-width:none]" aria-label="Pages">{nav("agents", "Agents")}{nav("sessions", "Sessions")}{nav("inbox", "Inbox", waiting)}{nav("usage", "Usage")}{nav("containers", "Containers")}{nav("mcp", "MCP")}{nav("teams", "Teams")}{nav("channels", "Channels")}{nav("signin", "Sign-in")}</nav>}
         <span className="flex-1" />
         {auth.state === "in" && (
           <>
@@ -224,13 +225,18 @@ export default function App() {
           {route.page === "mcp" && <MCPPage onSignedOut={signedOut} />}
           {route.page === "signin" && <SignInSettingsPage onSignedOut={signedOut} />}
           {route.page === "channels" && <ChannelsPage onSignedOut={signedOut} />}
+          {route.page === "teams" && <TeamsPage activity={activity} onSignedOut={signedOut} />}
           <AppSwitcher activity={activity} page={route.page} chat={route.chat || null} />
           {route.page === "containers" && <ContainersPage activity={activity} jobId={route.panel?.type === "job" ? route.panel.id : ""} onSignedOut={signedOut} />}
           {route.panel?.type === "item" && inbox.loaded && (
             <ItemPanel item={inbox.items.find((it) => it.id === route.panel.id)} onClose={closePanel} onDone={afterAnswer}
               onReplied={(id) => answered.current.add(id)} onSignedOut={signedOut} />
           )}
-          {route.panel?.type === "new" && <NewSessionPanel agent={route.panel.agent} onClose={closePanel} onStarted={() => reloadActivity.current()} onSignedOut={signedOut} />}
+          {route.panel?.type === "new" && <NewSessionPanel agent={route.panel.agent} onClose={closePanel} onStarted={(started) => {
+            reloadActivity.current();
+            // Straight to the new session's terminal window (not tmux's active one).
+            if (started?.pane) location.assign(termLink(started.agent, started.pane, `/#/${route.page}`));
+          }} onSignedOut={signedOut} />}
         </>
       )}
       <Toaster />

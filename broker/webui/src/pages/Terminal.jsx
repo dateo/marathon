@@ -12,6 +12,7 @@ import { AgentChip } from "@/components/common";
 import { SessionRail, Switcher } from "@/components/switcher";
 import { api } from "@/lib/api";
 import { flattenSessions, touchMru } from "@/lib/sessions";
+import { useTeams } from "@/lib/teams";
 
 // An agent's tmux in the browser: the host worker attaches it in a pty (like
 // stackctl's embedded terminal) and the broker connects it here over a
@@ -194,6 +195,7 @@ export function TerminalWithSwitcher() {
   const [shown, setShown] = useState(""); // the pane tmux reports, "" until it does
   const [connectKey, setConnectKey] = useState(0); // bumped to reconnect to the same agent and pane
   const keyTarget = useRef(null);
+  const teams = useTeams();
 
   useEffect(() => {
     const onHash = () => { setP(hashParams()); setShown(""); };
@@ -237,7 +239,8 @@ export function TerminalWithSwitcher() {
       <TerminalPage agent={p.agent} pane={p.pane} back={p.back} mode={p.mode} standalone
         keyHandler={switching ? (e) => keyTarget.current?.(e) || false : undefined}
         onPane={setShown} sessionTitle={current?.title || ""} connectKey={connectKey}
-        rail={switching ? <SessionRail sessions={sessions} current={currentKey} onPick={pick} onAgent={(a) => go(a, "")} /> : null} />
+        rail={switching ? <SessionRail sessions={sessions} current={currentKey} onPick={pick} onAgent={(a) => go(a, "")}
+          teams={teams.teams} onAddToTeam={teams.add} onLeaveTeam={teams.leave} teamError={teams.error} /> : null} />
       {switching && <Switcher sessions={sessions} current={currentKey} onPick={pick} keyTarget={keyTarget} />}
     </>
   );

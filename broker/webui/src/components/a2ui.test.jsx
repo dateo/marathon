@@ -98,3 +98,34 @@ describe("Surface", () => {
     expect(get().buttons.map((b) => [b.id, b.context()])).toEqual([["yes", { value: true }], ["no", { value: false }]]);
   });
 });
+
+describe("Ctrl+Enter in a long text field", () => {
+  const reply = surface([
+    { id: "text", component: "TextField", label: "Reply", variant: "longText", value: { "@path": "/reply" } },
+    ...btn("later", "Later", "idle.later", {}, "borderless"),
+    ...btn("send", "Send", "idle.reply", { text: { "@path": "/reply" } }, "primary"),
+    { id: "buttons", component: "Row", children: ["later", "send"] },
+    { id: "content", component: "Column", children: ["text", "buttons"] },
+    { id: "root", component: "Card", child: "content" },
+  ], { reply: "" });
+  const acted = [];
+  const mount = () => render(<Surface id="r1" messages={reply}>{(r) => <div>{r.body}<FootButtons buttons={r.buttons} busy={null} onAct={(b) => acted.push([b.id, b.context()])} /></div>}</Surface>);
+
+  it("presses the primary button with what was typed", () => {
+    acted.length = 0;
+    mount();
+    const box = screen.getByLabelText("Reply");
+    fireEvent.change(box, { target: { value: "go on" } });
+    fireEvent.keyDown(box, { key: "Enter", ctrlKey: true });
+    expect(acted).toEqual([["send", { text: "go on" }]]);
+  });
+  it("Cmd+Enter too; plain Enter is a new line", () => {
+    acted.length = 0;
+    mount();
+    const box = screen.getByLabelText("Reply");
+    fireEvent.keyDown(box, { key: "Enter" });
+    expect(acted).toEqual([]);
+    fireEvent.keyDown(box, { key: "Enter", metaKey: true });
+    expect(acted.map((a) => a[0])).toEqual(["send"]);
+  });
+});

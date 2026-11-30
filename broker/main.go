@@ -32,7 +32,9 @@ import (
 type Config struct {
 	HookAddr, UIAddr   string
 	HookToken, UIToken string
-	QuestionWait       time.Duration
+	// SpawnToken is phei's for /hook/spawn (PHEI_SPAWN_TOKEN); agents don't hold it.
+	SpawnToken   string
+	QuestionWait time.Duration
 }
 
 func env(k, def string) string {
@@ -46,10 +48,11 @@ func main() {
 	health := flag.Bool("health", false, "check the UI listener and exit (for the container healthcheck)")
 	flag.Parse()
 	cfg := Config{
-		HookAddr:  env("BROKER_HOOK_ADDR", ":8790"),
-		UIAddr:    env("BROKER_UI_ADDR", ":8791"),
-		HookToken: os.Getenv("BROKER_HOOK_TOKEN"),
-		UIToken:   os.Getenv("BROKER_UI_TOKEN"),
+		HookAddr:   env("BROKER_HOOK_ADDR", ":8790"),
+		UIAddr:     env("BROKER_UI_ADDR", ":8791"),
+		HookToken:  os.Getenv("BROKER_HOOK_TOKEN"),
+		SpawnToken: os.Getenv("PHEI_SPAWN_TOKEN"),
+		UIToken:    os.Getenv("BROKER_UI_TOKEN"),
 	}
 	wait, _ := strconv.Atoi(env("BROKER_QUESTION_WAIT", "300"))
 	cfg.QuestionWait = time.Duration(wait) * time.Second
@@ -160,6 +163,8 @@ func (b *Broker) hookMux() http.Handler {
 	mux.HandleFunc("POST /relay/activity", auth(b.handleRelayActivity))
 	mux.HandleFunc("POST /relay/usage", auth(b.handleRelayUsage))
 	mux.HandleFunc("POST /relay/mcp", auth(b.handleRelayMCP))
+	// phei starting a team leader's spawned session: its own token, not the hook token.
+	mux.HandleFunc("POST /hook/spawn", b.handleSpawn)
 	// The stack's MCP server for the agents (ask_user, notify_*), see mcp.go.
 	mcpH := b.mcpHandler()
 	mux.Handle("/mcp", auth(mcpH.ServeHTTP))
@@ -499,6 +504,12 @@ func (b *Broker) uiMux() http.Handler {
 	mux.HandleFunc("GET /api/inbox", b.authUI(b.handleInbox))
 	mux.HandleFunc("POST /api/action", b.authUI(b.handleAction))
 	mux.HandleFunc("GET /api/phei/channels", b.authUI(b.handlePheiChannels))
+	mux.HandleFunc("POST /api/restarted/resume", b.authUI(b.handleRestarted))
+	mux.HandleFunc("POST /api/restarted/dismiss", b.authUI(b.handleRestarted))
+	for _, route := range []string{"GET /api/phei/teams", "POST /api/phei/teams", "PATCH /api/phei/teams/{team}", "DELETE /api/phei/teams/{team}",
+		"POST /api/phei/teams/{team}/members", "DELETE /api/phei/teams/{team}/members/{session}"} {
+		mux.HandleFunc(route, b.authUI(b.handlePheiTeams))
+	}
 	mux.HandleFunc("GET /api/session", b.authUI(b.handleSession))
 	mux.HandleFunc("GET /api/new-session", b.authUI(b.handleNewSessionSurface))
 	mux.HandleFunc("GET /api/activity", b.authUI(b.handleActivity))
@@ -800,7 +811,11 @@ func (b *Broker) handleNewSessionSurface(w http.ResponseWriter, r *http.Request)
 	if chosen != "" {
 		past = b.pastSessions([]string{chosen}, 10)
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"agents": agents, "agent": chosen, "a2ui": NewSessionSurface(agents, past, chosen)})
+	var teams []pheiTeam
+	if chosen != "" {
+		teams, _ = b.pheiTeamsOf(r.Context(), chosen) // phei away: the form just has no team field
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"agents": agents, "agent": chosen, "a2ui": NewSessionSurface(agents, past, chosen, teams)})
 }
 
 // pastSessions are the n most recent finished sessions of the given agents, as
@@ -873,11 +888,34 @@ func (b *Broker) handleStartSession(w http.ResponseWriter, r *http.Request, name
 		}
 		agent, resume, cwd = a, id, ""
 	}
+	// A team session: the team must list the agent, and the agent's relay must
+	// pass PHEI_TEAM on (relays from before teams do not).
+	team := ""
+	if list := strList(ctx["team"]); len(list) > 0 && list[0] != "" {
+		team = list[0]
+		teams, err := b.pheiTeamsOf(r.Context(), agent)
+		if err != nil {
+			fail(w, http.StatusBadGateway, pheiErr(err))
+			return
+		}
+		if !teamIDRe.MatchString(team) || !slices.ContainsFunc(teams, func(t pheiTeam) bool { return t.ID == team }) {
+			fail(w, http.StatusBadRequest, "this team does not include "+agent+" (any more); reload the form")
+			return
+		}
+		if !b.relayHas(agent, "team") {
+			msg := agent + " cannot start team sessions yet: recreate the agent once (its relay is older than teams)"
+			if !b.relayReported(agent) {
+				msg = "no report from " + agent + "'s relay yet: wait a few seconds and try again"
+			}
+			fail(w, http.StatusConflict, msg)
+			return
+		}
+	}
 	if resume != "" && !b.store.RelayConnected(agent) {
 		fail(w, http.StatusConflict, "no stack-inbox-relay is running in "+agent+", so its session cannot be continued from here")
 		return
 	}
-	d := &Delivery{ID: newID(), Kind: "start", Agent: agent, Cwd: strings.TrimSpace(cwd), Session: resume,
+	d := &Delivery{ID: newID(), Kind: "start", Agent: agent, Cwd: strings.TrimSpace(cwd), Session: resume, Team: team,
 		Text: strings.TrimSpace(prompt), result: make(chan DeliveryResult, 1)}
 	b.store.Enqueue(d)
 	log.Printf("%s: new session requested", agent)
