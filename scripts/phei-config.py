@@ -80,7 +80,7 @@ def main(env_path, out_path):
     hashes = ''.join(f'      - {sha(key)}\n' for key in TOKENS if key != 'PHEI_BROKER_TOKEN')
     config = f'''# Written by scripts/phei-config.py from .env; rerun it after changing tokens.
 listen: 0.0.0.0:7777
-public_url: http://phei:7777
+public_url: {values.get('PHEI_PUBLIC_URL') or 'http://phei:7777'}
 secret: "{values['PHEI_SECRET']}"
 plugin_dir: /usr/lib/phei/plugins
 state_file: /var/lib/phei/phei.db
