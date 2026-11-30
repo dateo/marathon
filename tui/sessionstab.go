@@ -233,11 +233,17 @@ func (m *model) agentChip(agent string) string {
 	return lipgloss.NewStyle().Foreground(agentChart(agent)).Render("■") + " " + lipgloss.NewStyle().Foreground(tFg).Render(agent)
 }
 
-// agentChart maps claude-N to chart-N, the fixed category order.
+// agentChart maps claude-N to chart-N, the fixed category order; the
+// local-model agents claude-local-N follow the five as chart-6 … chart-8, as
+// in the web UI (lib/format.js agentNumber).
 func agentChart(agent string) lipgloss.AdaptiveColor {
-	n := 0
+	n, digits := 0, 0
 	for i := len(agent) - 1; i >= 0 && agent[i] >= '0' && agent[i] <= '9'; i-- {
 		n = int(agent[i]-'0')*pow10(len(agent)-1-i) + n
+		digits++
+	}
+	if n >= 1 && strings.HasSuffix(agent[:len(agent)-digits], "local-") {
+		return tChart[5+(n-1)%3]
 	}
 	if n < 1 {
 		n = len(tChart)
