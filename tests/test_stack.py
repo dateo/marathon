@@ -4,6 +4,7 @@ import importlib.util
 import json
 import os
 import re
+import shlex
 from pathlib import Path
 import subprocess
 import tempfile
@@ -880,7 +881,41 @@ class RelayTeamTests(unittest.TestCase):
             calls.append(args)
             return Done()
         mod.tmux = tmux
+        # The fake tmux never runs the window's command, which removes the
+        # prompt file; keep those files out of /tmp.
+        prompts = tempfile.TemporaryDirectory()
+        self.addCleanup(prompts.cleanup)
+        mod.PROMPT_DIR = prompts.name
         return mod, calls
+
+    def test_the_window_reads_and_removes_the_prompt_file(self):
+        mod, calls = self.relay()
+        with tempfile.TemporaryDirectory() as cwd:
+            pane, err = mod.start_session(cwd, '-x "quoted"', '')
+        self.assertIsNone(err)
+        files = list(Path(mod.PROMPT_DIR).iterdir())
+        self.assertEqual(len(files), 1)
+        self.assertEqual(files[0].read_text(), '-x "quoted"')
+        cmd = [c for c in calls if c[0] in ('new-window', 'new-session')][0][-1]
+        self.assertIn('rm -f ' + shlex.quote(str(files[0])), cmd)
+
+    def test_a_failed_window_removes_the_prompt_file(self):
+        mod, calls = self.relay()
+
+        class Fail:
+            returncode, stdout, stderr = 1, '', 'no server'
+        mod.tmux = lambda *a: Fail()
+        made, mkstemp = [], tempfile.mkstemp
+
+        def record(*a, **k):
+            fd, path = mkstemp(*a, **k)
+            made.append(path)
+            return fd, path
+        with tempfile.TemporaryDirectory() as cwd, unittest.mock.patch.object(mod.tempfile, 'mkstemp', record):
+            pane, err = mod.start_session(cwd, 'Fix it', '')
+        self.assertTrue(err)
+        self.assertEqual(len(made), 1)
+        self.assertFalse(os.path.exists(made[0]), 'the prompt file outlived the failed window')
 
     def test_start_session_sets_phei_team(self):
         mod, calls = self.relay()

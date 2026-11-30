@@ -299,6 +299,10 @@ def drop_worktree(root, path, branch):
     subprocess.run(["git", *GIT_SAFE, "-C", root, "branch", "-D", branch], capture_output=True)
 
 
+# Where a first prompt waits for its window to read (and remove) it.
+PROMPT_DIR = "/tmp"
+
+
 def start_session(cwd, prompt, resume="", team="", task="", worktree=None):
     """New Claude session in a new window of the "code" tmux session; returns (pane, error).
     With resume (a session ID) it continues that conversation, in its own folder. A
@@ -324,10 +328,11 @@ def start_session(cwd, prompt, resume="", team="", task="", worktree=None):
     if not os.path.isdir(cwd):
         return None, "the folder %s does not exist in this agent" % cwd
     cmd = "claude" + (" --resume " + resume if resume else "") + "; exec bash -l"
+    pfile = None
     if prompt:
         # The prompt goes through a file: a tmux command has a size limit, and
         # "--" keeps a prompt that starts with "-" from being read as an option.
-        fd, pfile = tempfile.mkstemp(prefix="stack-prompt-", dir="/tmp")
+        fd, pfile = tempfile.mkstemp(prefix="stack-prompt-", dir=PROMPT_DIR)
         with os.fdopen(fd, "w") as f:
             f.write(prompt)
         q = shlex.quote(pfile)
@@ -345,6 +350,12 @@ def start_session(cwd, prompt, resume="", team="", task="", worktree=None):
     if r.returncode != 0:
         if made:
             drop_worktree(*made)
+        if pfile:
+            # No window started, so nothing will read and remove the prompt.
+            try:
+                os.remove(pfile)
+            except OSError:
+                pass
         return None, r.stderr.strip() or "tmux could not start the window"
     return r.stdout.strip(), None
 
