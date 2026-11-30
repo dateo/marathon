@@ -29,10 +29,17 @@ func TestMCPAdmin(t *testing.T) {
 	h.post(ctx, h.hook.URL, "/relay/activity", "hook", map[string]any{"agent": "claude-2", "features": []string{"interrupt"}, "sessions": []any{}}, nil)
 	h.post(ctx, h.hook.URL, "/relay/mcp", "hook", map[string]any{"agent": "claude-1", "checkedAt": 1, "managed": true,
 		"servers": []map[string]any{{"name": "gitlab", "status": "connected", "source": "stack"}, {"name": "mine", "status": "failed", "source": "agent"}}}, nil)
+	// A local-model agent never sees the stack list: the broker marks it local.
+	h.b.llm = newLLMGateway("", "", "", []string{"LLM_TOKEN_LOCAL_1=local-token"})
+	h.post(ctx, h.hook.URL, "/relay/mcp", "hook", map[string]any{"agent": "claude-local-1", "checkedAt": 1, "managed": false,
+		"servers": []map[string]any{{"name": "phei", "status": "connected", "source": "agent"}}}, nil)
 	out := get()
 	agents, _ := out["agents"].([]any)
-	if len(agents) != 1 || agents[0].(map[string]any)["agent"] != "claude-1" {
+	if len(agents) != 2 || agents[0].(map[string]any)["agent"] != "claude-1" || agents[1].(map[string]any)["agent"] != "claude-local-1" {
 		t.Fatalf("agents %v", out["agents"])
+	}
+	if agents[0].(map[string]any)["local"] != false || agents[1].(map[string]any)["local"] != true {
+		t.Fatalf("local flags %v", out["agents"])
 	}
 	if older, _ := out["olderRelays"].([]any); len(older) != 1 || older[0] != "claude-2" {
 		t.Fatalf("olderRelays %v", out["olderRelays"])

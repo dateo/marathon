@@ -52,9 +52,10 @@ function StatusBadge({ s }) {
   return <Badge tone={st.tone} title={s?.detail || st.word}>{st.word}</Badge>;
 }
 
-// One server's status in every agent.
+// One server's status in every agent that gets the stack list: a local-model
+// agent never does (local-net, phei only), so it would show every server missing.
 function statusOf(agents, name, enabled) {
-  return agents.map((a) => {
+  return agents.filter((a) => !a.local).map((a) => {
     const s = (a.servers || []).find((x) => x.name === name);
     return { agent: a.agent, s: s || { status: enabled ? "missing" : "off" } };
   });
@@ -224,7 +225,8 @@ export function MCPPage({ onSignedOut }) {
       {data && !worker && <ErrorLine>No host worker is connected, so the list cannot be changed from here. Keep stackctl open on the host, or run <code className="text-data">make serve-install</code>.</ErrorLine>}
       {config?.error && <ErrorLine>{config.error}</ErrorLine>}
       {data?.olderRelays?.length > 0 && <ErrorLine>{data.olderRelays.join(", ")}: the relay cannot apply the list or report MCP status yet. Rebuild the agent image once.</ErrorLine>}
-      {agents.filter((a) => !a.managed).map((a) => <ErrorLine key={a.agent}>{a.agent} does not see the stack list yet: recreate the agent once (<code className="text-data">make up</code>).</ErrorLine>)}
+      {/* Local-model agents never get the stack list (local-net, phei only): nothing to recreate. */}
+      {agents.filter((a) => !a.managed && !a.local).map((a) => <ErrorLine key={a.agent}>{a.agent} does not see the stack list yet: recreate the agent once (<code className="text-data">make up</code>).</ErrorLine>)}
       {agents.filter((a) => a.syncError).map((a) => <ErrorLine key={`s${a.agent}`}>{a.agent} could not apply everything: {a.syncError}</ErrorLine>)}
 
       <Card className="min-w-0">

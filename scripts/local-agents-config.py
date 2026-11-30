@@ -2,7 +2,9 @@
 """Sets up the local-model agents (claude-local-N, see compose.yaml).
 
 Adds LLM_TOKEN_LOCAL_1 (the agent's token for the broker's /llm gateway) to .env
-when missing, and creates LOCAL_REPOS_DIR, the agents' only workspace. Idempotent.
+when missing or empty, and creates LOCAL_REPOS_DIR, the agents' only workspace.
+An empty line for the token (as in .env.example) is filled in where it is, so the
+key is never in .env twice. Idempotent.
 The vLLM settings (VLLM_URL, VLLM_API_KEY) are yours to put in .env.
 
 Usage: scripts/local-agents-config.py [path/to/.env]
@@ -20,9 +22,16 @@ def main(env_path):
     data = env_path.read_text() if env_path.exists() else ''
     values = dict(re.findall(r'(?m)^([A-Za-z_][A-Za-z0-9_]*)=(.*)$', data))
     added = {key: 'llm_' + secrets.token_urlsafe(32) for key in TOKENS if not values.get(key)}
-    if added:
+    missing = {}
+    for key, value in added.items():
+        # An empty KEY= line gets the value in place; only a missing key is appended.
+        data, n = re.subn(rf'(?m)^{key}=[ \t]*$', f'{key}={value}', data, count=1)
+        if not n:
+            missing[key] = value
+    if missing:
         data = data.rstrip('\n') + '\n\n# Local-model agents (scripts/local-agents-config.py): /llm gateway tokens\n'
-        data += ''.join(f'{key}={value}\n' for key, value in added.items())
+        data += ''.join(f'{key}={value}\n' for key, value in missing.items())
+    if added:
         env_path.write_text(data)
         print('Added to .env: ' + ', '.join(added))
     env_path.chmod(0o600)

@@ -195,7 +195,7 @@ services:
   # /llm gateway (broker/llm.go). It is only on local-net, which has no route
   # out of Docker, and reaches only the broker and phei: no Anthropic, no MCP
   # bridges, no shared repositories, no host credentials. Its work goes in
-  # LOCAL_REPOS_DIR. See docs/superpowers/specs/2026-11-28-local-model-agents-design.md.
+  # LOCAL_REPOS_DIR. See docs/how-to/run-local-model-agents.md.
   claude-local-1:
     # A YAML merge, not extends: its networks, depends_on and volumes replace the
     # agent's instead of adding to them.

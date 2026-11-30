@@ -255,6 +255,17 @@ class LocalAgentComposeTests(unittest.TestCase):
             self.assertEqual(env.stat().st_mode & 0o777, 0o600)
             self.assertTrue(repos.is_dir())
 
+    def test_local_agents_config_fills_the_empty_line_of_env_example(self):
+        """.env.example ships LLM_TOKEN_LOCAL_1= empty: the token goes into that line, not a second one."""
+        with tempfile.TemporaryDirectory() as tmp:
+            env = Path(tmp) / '.env'
+            env.write_text(f'USER_NAME=dev\nLLM_TOKEN_LOCAL_1=\nLOCAL_REPOS_DIR={tmp}/local\n')
+            for _ in range(2):
+                subprocess.run(['python3', str(ROOT / 'scripts/local-agents-config.py'), str(env)], check=True, capture_output=True)
+            lines = env.read_text().splitlines()
+            self.assertEqual(len([l for l in lines if l.startswith('LLM_TOKEN_LOCAL_1=')]), 1)
+            self.assertRegex(lines[1], r'^LLM_TOKEN_LOCAL_1=llm_\S{20,}$')
+
     def test_phei_config_has_a_token_for_the_local_agent(self):
         import hashlib
         with tempfile.TemporaryDirectory() as tmp:
