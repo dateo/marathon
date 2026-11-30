@@ -257,6 +257,29 @@ class LocalAgentTeamTests(unittest.TestCase):
             self.assertIn(phrase, text)
 
 
+class ComposeFileTests(unittest.TestCase):
+    """docker compose refuses a mapping key defined twice; PyYAML would not notice."""
+
+    def test_compose_has_no_duplicate_keys(self):
+        try:
+            import yaml
+        except ImportError:
+            self.skipTest('PyYAML not installed')
+
+        class Strict(yaml.SafeLoader):
+            pass
+
+        def mapping(loader, node):
+            keys = [k.value for k, _ in node.value if k.tag != 'tag:yaml.org,2002:merge']
+            dup = sorted({k for k in keys if keys.count(k) > 1})
+            self.assertEqual(dup, [], 'defined twice at line %d' % (node.start_mark.line + 1))
+            loader.flatten_mapping(node)
+            return loader.construct_mapping(node)
+
+        Strict.add_constructor(yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, mapping)
+        yaml.load((ROOT / 'compose.yaml').read_text(), Loader=Strict)
+
+
 class SessionStepTests(unittest.TestCase):
     """The web UI shows each session's current step from Claude's to-do list, so the
     agents get the to-do tools (hidden from current models by default) and are told
