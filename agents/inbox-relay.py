@@ -299,6 +299,62 @@ def drop_worktree(root, path, branch):
     subprocess.run(["git", *GIT_SAFE, "-C", root, "branch", "-D", branch], capture_output=True)
 
 
+def path_in_use(path, proc="/proc"):
+    """Whether a process works inside path (its current folder is path or below it)."""
+    for pid in os.listdir(proc) if os.path.isdir(proc) else []:
+        if not pid.isdigit():
+            continue
+        try:
+            cwd = os.readlink(os.path.join(proc, pid, "cwd"))
+        except OSError:
+            continue
+        if cwd == path or cwd.startswith(path + "/"):
+            return True
+    return False
+
+
+def spawn_cleanup(entry, proc="/proc"):
+    """After a spawned session ended: removes its worktree <root>.worktrees/<task>
+    and its spawn/<team>/<task> branch, but never work. git itself refuses a
+    worktree with changes or untracked files (no --force) and a branch that is not
+    merged (-d, not -D); both then stay for you. Nothing is removed while a process
+    still works inside the worktree. Returns what happened, for the log."""
+    task, cwd = entry.get("task") or "", entry.get("cwd") or ""
+    if not TASK_ID.match(task) or not cwd or not SAFE_PATH.match(cwd) or ".." in cwd.split("/"):
+        return "no spawned worktree"
+    path, suffix = os.path.normpath(cwd), ".worktrees/" + task
+    root = path[:-len(suffix)] if path.endswith(suffix) else ""
+    if not root or not any(root.startswith(os.path.normpath(r) + "/") for r in REPO_ROOTS):
+        return "no spawned worktree"
+    if not os.path.isdir(path):
+        return "worktree %s is gone already" % path
+    if path_in_use(path, proc):
+        return "kept %s: a process still works in it" % path
+    run = lambda where, *a: subprocess.run(["git", *GIT_SAFE, "-C", where, *a], capture_output=True, text=True, timeout=20)
+    try:
+        branch = run(path, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip()
+        r = run(root, "worktree", "remove", path)
+        if r.returncode != 0:
+            return "kept %s: %s" % (path, (r.stderr or r.stdout).strip()[:200])
+        if not SPAWN_BRANCH.match(branch) or not branch.endswith("/" + task):
+            return "removed %s" % path
+        b = run(root, "branch", "-d", branch)
+        if b.returncode != 0:
+            return "removed %s, kept branch %s: not merged" % (path, branch)
+        return "removed %s and branch %s" % (path, branch)
+    except (subprocess.TimeoutExpired, OSError) as e:
+        return "kept %s: %s" % (path, e)
+
+
+def spawn_cleanup_later(entries):
+    """Cleans up after ended spawned sessions off the reporting thread."""
+    def run():
+        for e in entries:
+            print("spawn cleanup: %s" % spawn_cleanup(e), flush=True)
+    if entries:
+        threading.Thread(target=run, daemon=True).start()
+
+
 # Where a first prompt waits for its window to read (and remove) it.
 PROMPT_DIR = "/tmp"
 
@@ -769,11 +825,16 @@ def restart_report(sessions):
                              "title": s.get("title") or ""}
             for s in sessions if s.get("sessionId")}
     with _restart["lock"]:
+        # Sessions that left "live" while the relay runs ended normally (a restart
+        # makes them "stopped" instead): a spawned one's worktree can go.
+        ended = [e for sid, e in (_restart["state"].get("live") or {}).items() if sid not in live and e.get("task")]
         state = restart_pass(_restart["state"], live)
         if state != _restart["state"]:
             _restart["state"] = state
             restart_save(RESTART_FILE, state)
-        return [dict(e, sessionId=sid) for sid, e in sorted(state["stopped"].items())]
+        stopped = [dict(e, sessionId=sid) for sid, e in sorted(state["stopped"].items())]
+    spawn_cleanup_later(ended)
+    return stopped
 
 
 def report_activity():
@@ -1311,8 +1372,11 @@ def main():
                                           d.get("task", ""), d.get("worktree") or None)
             elif d.get("kind") == "dismiss_restarted":
                 with _restart["lock"]:
+                    # Forget: the session will not be resumed, so a spawned one's worktree can go.
+                    forgotten = (_restart["state"].get("stopped") or {}).get(d.get("session", ""))
                     _restart["state"] = restart_dismiss(_restart["state"], d.get("session", ""))
                     restart_save(RESTART_FILE, _restart["state"])
+                spawn_cleanup_later([forgotten] if forgotten and forgotten.get("task") else [])
                 err = None
             elif d.get("kind") == "mcp_check":
                 _mcp["event"].set()
