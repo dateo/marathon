@@ -2,6 +2,8 @@
 
 ## 2026-11-30
 
+* **Update**: `scripts/github-settings.sh` also turns on GitHub's "Automatically delete head branches", so merged pull request branches no longer pile up; [OpenSSF Baseline Level 1](developer/openssf-baseline.md) lists it.
+
 * **Fix**: Saving on the Sign-in page with a host worker built before the page failed with `unknown operation "oidc_save"`. The worker now lists its operations in its report; the broker refuses to queue the save for an older one, and the page says to rebuild and restart stackctl. [Update the stack](how-to/update-and-rebuild.md) and [Troubleshooting](how-to/troubleshoot.md) say so.
 
 * **Update**: The OIDC provider can be imported from its Well-Known URL, a saved `openid-configuration` file or pasted JSON, in the web UI (new page **Sign-in**, saved through the host worker) and in stackctl's Setup guide (step **Web inbox sign-in (OIDC)**); only the issuer is kept, client ID and secret are entered by hand. `BROKER_OIDC_ISSUER` accepts the Well-Known URL. Documented in [Sign in with OIDC](how-to/sign-in-with-oidc.md#what-does-the-import-take-from-the-provider), [Set up Keycloak](how-to/set-up-keycloak-for-marathon.md), the [security model](architecture/security.md), [stackctl](how-to/use-stackctl.md) and the [broker API](developer/broker-api.md).

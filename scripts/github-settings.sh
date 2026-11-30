@@ -26,14 +26,17 @@ gh_api() { # method path [json-file]
 }
 json() { python3 -c "import json,sys; d=json.load(sys.stdin); print($1)"; }
 
-echo "Description, homepage and topics from .github/about.json; issues on (OSPS-GV-02.01)"
+echo "Description, homepage and topics from .github/about.json; issues on (OSPS-GV-02.01); merged branches deleted"
 profile=$(mktemp)
 topics=$(mktemp)
 trap 'rm -f "$profile" "$topics"' EXIT
 python3 - "${root}/.github/about.json" "$profile" "$topics" <<'EOF'
 import json, sys
 about = json.load(open(sys.argv[1]))
-json.dump({"description": about["description"], "homepage": about["homepage"], "has_issues": True}, open(sys.argv[2], "w"))
+# delete_branch_on_merge: a pull request's branch goes once it is merged (the
+# ruleset keeps main itself from being deleted); the closed PR can restore it.
+json.dump({"description": about["description"], "homepage": about["homepage"], "has_issues": True,
+           "delete_branch_on_merge": True}, open(sys.argv[2], "w"))
 json.dump({"names": about["topics"]}, open(sys.argv[3], "w"))
 EOF
 gh_api PATCH "/repos/${repo}" "$profile" >/dev/null
