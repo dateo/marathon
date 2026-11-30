@@ -1,9 +1,12 @@
 export class SignedOut extends Error {}
 
 // Same-origin JSON API of the session broker (cookie session).
-export async function api(path, body) {
+// api calls the broker: GET without a body, POST with one, or the given
+// method (PATCH, DELETE). Always as JSON: the broker refuses other changes.
+export async function api(path, body, method) {
   const opts = { credentials: "same-origin", headers: { "Content-Type": "application/json" } };
   if (body !== undefined) Object.assign(opts, { method: "POST", body: JSON.stringify(body) });
+  if (method) opts.method = method;
   const r = await fetch(path, opts);
   if (r.status === 401) throw new SignedOut();
   const text = await r.text();

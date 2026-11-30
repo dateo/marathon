@@ -34,9 +34,11 @@ const managed = {
     headers: { Authorization: 'Bearer ${SONARQUBE_TOKEN}' },
   },
   // phei: ask the human without blocking, report long work. Its questions show
-  // in the stack inbox (broker/phei.go). X-Phei-Agent names this agent, as its hooks do.
+  // in the stack inbox (broker/phei.go). X-Phei-Agent names this agent, as its
+  // hooks do; phei mcp-headers names the Claude process, so team tools act as
+  // the hook session that is in the team.
   phei: {
-    type: 'http', url: 'http://phei:7777/mcp',
+    type: 'http', url: 'http://phei:7777/mcp', headersHelper: 'phei mcp-headers',
     headers: { Authorization: 'Bearer ${PHEI_TOKEN}', 'X-Phei-Agent': '${PHEI_AGENT}' },
   },
   // In-agent Chrome. --no-sandbox: no-new-privileges blocks the user-namespace sandbox.
@@ -52,6 +54,9 @@ const oldStack = {
   headers: { ...withBridgeAuth, 'X-Agent': process.env.STACK_AGENT_NAME || os.hostname() },
 };
 if (JSON.stringify(mcps.stack) === JSON.stringify(oldStack)) delete mcps.stack;
+// The phei entry from before the headers helper, unchanged by the user: update it.
+const { headersHelper: _, ...earlierPhei } = managed.phei;
+if (JSON.stringify(mcps.phei) === JSON.stringify(earlierPhei)) mcps.phei = managed.phei;
 for (const [name, value] of Object.entries(managed)) {
   // Do not clobber user modifications after first bootstrap.
   if (!Object.hasOwn(mcps, name)) mcps[name] = value;

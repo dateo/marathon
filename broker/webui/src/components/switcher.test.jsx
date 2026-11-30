@@ -88,3 +88,57 @@ describe("Switcher", () => {
     expect(onPick).toHaveBeenCalledWith(sessions[0]);
   });
 });
+
+const teamViews = [
+  { team: { id: "t_0123456789abcdef", name: "shop", agents: ["claude-1"], members: [{ sessionId: "cc-a1", agent: "claude-1", role: "leader" }] } },
+  { team: { id: "t_fedcba9876543210", name: "docs", agents: ["claude-1", "claude-3"], members: [] } },
+  { team: { id: "t_1111111111111111", name: "adhoc", members: [] } }, // formed by agents: never offered
+];
+
+describe("SessionRail teams", () => {
+  const expand = () => fireEvent.click(screen.getByRole("button", { name: "Expand sessions" }));
+
+  it("a team session shows its team and offers to leave it", () => {
+    const onLeaveTeam = vi.fn();
+    const { container } = render(<SessionRail sessions={sessions} current="" onPick={() => {}} onAgent={() => {}} teams={teamViews} onAddToTeam={() => {}} onLeaveTeam={onLeaveTeam} />);
+    expand();
+    const row = container.querySelector('[data-session="claude-1/a1"]').closest("[data-row]");
+    expect(row.textContent).toContain("shop");
+    fireEvent.click(screen.getByRole("button", { name: "Leave team shop" }));
+    expect(onLeaveTeam).toHaveBeenCalledWith(sessions[0], "t_0123456789abcdef");
+  });
+
+  it("a session the leader spawned shows its task", () => {
+    const views = [{ ...teamViews[0], tasks: [{ id: "k_1", title: "Fix the tests", spawnAgent: "claude-1", assignee: "cc-a1", status: "assigned" }] }];
+    const { container } = render(<SessionRail sessions={sessions} current="" onPick={() => {}} onAgent={() => {}} teams={views} onAddToTeam={() => {}} onLeaveTeam={() => {}} />);
+    expand();
+    const row = container.querySelector('[data-session="claude-1/a1"]').closest("[data-row]");
+    expect(row.textContent).toContain("spawned: Fix the tests");
+  });
+
+  it("add to team lists only standing teams of the session's agent", () => {
+    const onAddToTeam = vi.fn();
+    render(<SessionRail sessions={sessions} current="" onPick={() => {}} onAgent={() => {}} teams={teamViews} onAddToTeam={onAddToTeam} onLeaveTeam={() => {}} />);
+    expand();
+    const pick = screen.getByRole("combobox", { name: "Add Fix the login to a team" });
+    const values = [...pick.querySelectorAll("option")].map((o) => o.value).filter(Boolean);
+    expect(values).toEqual(["t_0123456789abcdef", "t_fedcba9876543210"]);
+    fireEvent.change(pick, { target: { value: "t_fedcba9876543210" } });
+    expect(onAddToTeam).toHaveBeenCalledWith(sessions[1], "t_fedcba9876543210");
+  });
+
+  it("no team actions for an agent in no team", () => {
+    render(<SessionRail sessions={sessions} current="" onPick={() => {}} onAgent={() => {}} teams={teamViews} onAddToTeam={() => {}} onLeaveTeam={() => {}} />);
+    expand();
+    expect(screen.queryByRole("combobox", { name: "Add Import gaps to a team" })).toBeNull();
+  });
+});
+
+describe("SessionRail team errors", () => {
+  it("shows why a team change failed", () => {
+    render(<SessionRail sessions={sessions} current="" onPick={() => {}} onAgent={() => {}} teams={teamViews}
+      onAddToTeam={() => {}} onLeaveTeam={() => {}} teamError="phei: no running agent session" />);
+    fireEvent.click(screen.getByRole("button", { name: "Expand sessions" }));
+    expect(screen.getByRole("alert").textContent).toContain("no running agent session");
+  });
+});

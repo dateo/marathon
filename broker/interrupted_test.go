@@ -88,3 +88,57 @@ func TestInterruptedSession(t *testing.T) {
 	time.Sleep(50 * time.Millisecond)
 	h.waitItems(t, 0)
 }
+
+// A session resumed with Resume after a restart continues its interrupted
+// task by itself: no click on "Continue the task". Others still wait.
+func TestResumedSessionContinuesByItself(t *testing.T) {
+	h := newHarness(t)
+	const sid = "ed05b45e-cc31-43cc-969b-72055bac7d71"
+	h.post(context.Background(), h.hook.URL, "/relay/activity", "hook", map[string]any{"agent": "claude-1", "sessions": []any{},
+		"features":  []string{"restarted"},
+		"restarted": []map[string]any{{"sessionId": sid, "cwd": "/w", "window": "claude", "title": "Rollout"}}}, nil)
+	h.b.store.mu.Lock()
+	h.b.store.relaySeen["claude-1"] = time.Now()
+	h.b.store.mu.Unlock()
+	next := func() Delivery {
+		req, _ := http.NewRequest(http.MethodGet, h.hook.URL+"/relay/next?agent=claude-1", nil)
+		req.Header.Set("Authorization", "Bearer hook")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil || resp.StatusCode != 200 {
+			t.Fatalf("relay next: %v %v", err, resp)
+		}
+		defer resp.Body.Close()
+		var d Delivery
+		_ = json.NewDecoder(resp.Body).Decode(&d)
+		return d
+	}
+	done := make(chan struct{})
+	go func() {
+		h.post(context.Background(), h.ui.URL, "/api/restarted/resume", "ui", map[string]any{"agent": "claude-1", "session": sid}, nil)
+		close(done)
+	}()
+	d := next()
+	h.post(context.Background(), h.hook.URL, "/relay/done", "hook", map[string]any{"id": d.ID, "ok": true, "pane": "%5"}, nil)
+	<-done
+
+	task := map[string]any{"task": "b3", "description": "Wait for the rollout", "output": "/tmp/b3.output"}
+	report := func(id string) {
+		s := map[string]any{"sessionId": id, "status": "idle", "pane": "%5", "proc": "401:1", "cwd": "/w", "interrupted": []any{task}}
+		h.post(context.Background(), h.hook.URL, "/relay/activity", "hook", map[string]any{"agent": "claude-1", "sessions": []any{s}}, nil)
+	}
+	report(sid)
+	if items := h.waitItems(t, 1); items[0].Status != "sending" {
+		t.Fatalf("not continued by itself: %+v", items[0])
+	}
+	if d := next(); d.Kind != "reply" || d.Pane != "%5" || !strings.Contains(d.Text, "Wait for the rollout") {
+		t.Fatalf("delivery %+v", d)
+	}
+
+	// A session nobody resumed with Resume keeps waiting for the click.
+	report("11111111-cc31-43cc-969b-72055bac7d71")
+	for _, it := range h.waitItems(t, 1) {
+		if it.SessionID != sid && it.Status != "pending" {
+			t.Fatalf("continued without a Resume: %+v", it)
+		}
+	}
+}

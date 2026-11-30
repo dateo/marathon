@@ -333,7 +333,7 @@ class PheiTests(unittest.TestCase):
             (user,) = config['users']
             self.assertEqual(user['id'], 'dev')
             want = sorted(hashlib.sha256(values[k].encode()).hexdigest()
-                          for k in ['PHEI_BROKER_TOKEN'] + [f'PHEI_TOKEN_{i}' for i in range(1, 6)])
+                          for k in [f'PHEI_TOKEN_{i}' for i in range(1, 6)])
             self.assertEqual(sorted(user['token_sha256']), want)
             self.assertNotIn('phei_kept', out.read_text())
             # Running again changes nothing.
@@ -384,7 +384,7 @@ class PheiChannelsTests(unittest.TestCase):
         (user,) = config['users']
         self.assertEqual(user['addresses'], {'matrix': '@dev:example.org'})
         self.assertEqual(user['routes'], [{'driver': 'inbox'}, {'driver': 'matrix', 'events': ['ask']}])
-        self.assertEqual(len(user['token_sha256']), 6)
+        self.assertEqual(len(user['token_sha256']), 5)
         self.assertEqual(texts[0], texts[1])
 
     def test_channels_without_routes_keep_the_inbox_route(self):
@@ -427,6 +427,47 @@ class PheiChannelsTests(unittest.TestCase):
         config, _ = self.config('\ufeff' + self.CHANNELS)
         self.assertIn('matrix', config['drivers'])
 
+    def test_broker_token_is_phei_admin(self):
+        import hashlib
+        try:
+            import yaml
+        except ImportError:
+            self.skipTest('PyYAML not installed')
+        with tempfile.TemporaryDirectory() as tmp:
+            env = Path(tmp) / '.env'
+            env.write_text('USER_NAME=dev\n')
+            out = Path(tmp) / 'phei' / 'phei.yaml'
+            subprocess.run(['python3', str(ROOT / 'scripts/phei-config.py'), str(env), str(out)], capture_output=True, check=True)
+            values = dict(l.split('=', 1) for l in env.read_text().splitlines() if '=' in l)
+            (user,) = yaml.safe_load(out.read_text())['users']
+            sha = lambda k: hashlib.sha256(values[k].encode()).hexdigest()
+            # Only the broker (the web UI acting for the user) may change teams.
+            self.assertEqual(user['admin_sha256'], [sha('PHEI_BROKER_TOKEN')])
+            self.assertEqual(sorted(user['token_sha256']), sorted(sha(f'PHEI_TOKEN_{i}') for i in range(1, 6)))
+
+    def test_phei_spawns_through_the_broker_with_its_own_token(self):
+        try:
+            import yaml
+        except ImportError:
+            self.skipTest('PyYAML not installed')
+        with tempfile.TemporaryDirectory() as tmp:
+            env = Path(tmp) / '.env'
+            env.write_text('USER_NAME=dev\n')
+            out = Path(tmp) / 'phei' / 'phei.yaml'
+            run = lambda: subprocess.run(['python3', str(ROOT / 'scripts/phei-config.py'), str(env), str(out)], capture_output=True, check=True)
+            run()
+            first = dict(l.split('=', 1) for l in env.read_text().splitlines() if '=' in l)['PHEI_SPAWN_TOKEN']
+            run()
+            self.assertEqual(env.read_text().count('PHEI_SPAWN_TOKEN='), 1)
+            self.assertTrue(first)
+            config = yaml.safe_load(out.read_text())
+            self.assertEqual(config['spawner'], {'url': 'http://session-broker:8790/hook/spawn', 'token_env': 'PHEI_SPAWN_TOKEN'})
+        compose = yaml.safe_load((ROOT / 'compose.yaml').read_text())
+        self.assertEqual(compose['services']['phei']['environment']['PHEI_SPAWN_TOKEN'], '${PHEI_SPAWN_TOKEN:-}')
+        self.assertEqual(compose['services']['session-broker']['environment']['PHEI_SPAWN_TOKEN'], '${PHEI_SPAWN_TOKEN:-}')
+        for i in range(1, 6):  # agents never hold it
+            self.assertNotIn('PHEI_SPAWN_TOKEN', compose['services'][f'claude-{i}']['environment'])
+
     def test_phei_gets_only_its_own_env_file(self):
         try:
             import yaml
@@ -458,8 +499,17 @@ class PheiAgentTests(unittest.TestCase):
     def test_bootstrap_registers_phei_not_stack(self):
         mcps = self.bootstrap()
         self.assertNotIn('stack', mcps)
-        self.assertEqual(mcps['phei'], {'type': 'http', 'url': 'http://phei:7777/mcp', 'headers': {
+        self.assertEqual(mcps['phei'], {'type': 'http', 'url': 'http://phei:7777/mcp', 'headersHelper': 'phei mcp-headers', 'headers': {
             'Authorization': 'Bearer ${PHEI_TOKEN}', 'X-Phei-Agent': '${PHEI_AGENT}'}})
+
+    def test_bootstrap_adds_the_headers_helper_to_the_earlier_phei_entry(self):
+        earlier = {'type': 'http', 'url': 'http://phei:7777/mcp', 'headers': {
+            'Authorization': 'Bearer ${PHEI_TOKEN}', 'X-Phei-Agent': '${PHEI_AGENT}'}}
+        self.assertEqual(self.bootstrap({'mcpServers': {'phei': earlier}})['phei']['headersHelper'], 'phei mcp-headers')
+
+    def test_stack_mcp_list_links_phei_mcp_to_the_hook_session(self):
+        servers = {s['name']: s for s in json.loads((ROOT / 'config/mcp-servers.default.json').read_text())['servers']}
+        self.assertEqual(servers['phei']['config']['headersHelper'], 'phei mcp-headers')
 
     def test_bootstrap_replaces_the_old_stack_entry_but_keeps_edited_ones(self):
         old = {'type': 'http', 'url': 'http://session-broker:8790/mcp',
@@ -519,3 +569,259 @@ class PheiAgentTests(unittest.TestCase):
         text = (ROOT / 'agents/managed-CLAUDE.md').read_text()
         self.assertIn('The `phei` MCP server', text)
         self.assertNotIn('`stack` MCP server', text)
+
+
+class RelayTeamTests(unittest.TestCase):
+    """The relay starts a team session with PHEI_TEAM in Claude's environment."""
+
+    def relay(self):
+        spec = importlib.util.spec_from_file_location('inbox_relay', ROOT / 'agents/inbox-relay.py')
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        calls = []
+
+        class Done:
+            returncode, stdout, stderr = 0, '%9\n', ''
+
+        def tmux(*args):
+            calls.append(args)
+            return Done()
+        mod.tmux = tmux
+        return mod, calls
+
+    def test_start_session_sets_phei_team(self):
+        mod, calls = self.relay()
+        with tempfile.TemporaryDirectory() as cwd:
+            pane, err = mod.start_session(cwd, '', '', 't_0123456789abcdef')
+        self.assertIsNone(err)
+        start = [c for c in calls if c[0] in ('new-window', 'new-session')][0]
+        i = start.index('-e')
+        self.assertEqual(start[i + 1], 'PHEI_TEAM=t_0123456789abcdef')
+
+    def test_a_team_that_is_no_id_is_refused(self):
+        mod, calls = self.relay()
+        with tempfile.TemporaryDirectory() as cwd:
+            pane, err = mod.start_session(cwd, '', '', 'shop; rm -rf /')
+        self.assertTrue(err)
+        self.assertEqual([c for c in calls if c[0] in ('new-window', 'new-session')], [])
+
+    def test_relay_announces_team_sessions(self):
+        text = (ROOT / 'agents/inbox-relay.py').read_text()
+        self.assertTrue(re.search(r'"features": \[[^\]]*"team"', text), 'the relay does not announce "team"')
+
+
+class RelaySpawnTests(unittest.TestCase):
+    """A session the team leader spawned: its own git worktree, PHEI_TEAM and
+    PHEI_TASK in Claude's environment."""
+
+    TASK = 'k_0123456789abcdef'
+    TEAM = 't_0123456789abcdef'
+
+    relay = RelayTeamTests.relay
+
+    def repo(self, tmp):
+        root = Path(tmp) / 'shop'
+        root.mkdir()
+        git = lambda *a: subprocess.run(['git', '-C', str(root), *a], check=True, capture_output=True)
+        git('init', '-q', '-b', 'main')
+        git('-c', 'user.name=t', '-c', 'user.email=t@x', 'commit', '-q', '--allow-empty', '-m', 'init')
+        return root
+
+    def test_spawned_session_gets_team_task_and_worktree(self):
+        mod, calls = self.relay()
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self.repo(tmp)
+            mod.REPO_ROOTS = [tmp]
+            pane, err = mod.start_session('', 'Fix it', '', self.TEAM, self.TASK,
+                                          {'root': str(root), 'branch': 'spawn/shop/' + self.TASK})
+            self.assertIsNone(err)
+            path = str(root) + '.worktrees/' + self.TASK
+            self.assertTrue(os.path.isdir(path))
+            branch = subprocess.run(['git', '-C', path, 'branch', '--show-current'], capture_output=True, text=True).stdout.strip()
+            self.assertEqual(branch, 'spawn/shop/' + self.TASK)
+        start = [c for c in calls if c[0] in ('new-window', 'new-session')][0]
+        self.assertIn('PHEI_TEAM=' + self.TEAM, start)
+        self.assertIn('PHEI_TASK=' + self.TASK, start)
+        self.assertEqual(start[start.index('-c') + 1], path)
+
+    def test_a_task_that_is_no_id_is_refused(self):
+        mod, calls = self.relay()
+        with tempfile.TemporaryDirectory() as cwd:
+            pane, err = mod.start_session(cwd, '', '', self.TEAM, 'k_1; rm -rf /')
+        self.assertTrue(err)
+        self.assertEqual([c for c in calls if c[0] in ('new-window', 'new-session')], [])
+
+    def test_a_task_needs_a_team(self):
+        mod, calls = self.relay()
+        with tempfile.TemporaryDirectory() as cwd:
+            pane, err = mod.start_session(cwd, '', '', '', self.TASK)
+        self.assertTrue(err)
+
+    def test_a_root_this_agent_lacks_fails_without_a_window(self):
+        mod, calls = self.relay()
+        pane, err = mod.start_session('', 'x', '', self.TEAM, self.TASK, {'root': '/nowhere/shop', 'branch': 'spawn/shop/' + self.TASK})
+        self.assertIn('/nowhere/shop', err)
+        self.assertEqual([c for c in calls if c[0] in ('new-window', 'new-session')], [])
+
+    def test_bad_roots_and_branches_are_refused(self):
+        mod, _ = self.relay()
+        for root, branch in [('rel/shop', 'spawn/shop/' + self.TASK), ('/src/../etc', 'spawn/shop/' + self.TASK),
+                             ('/src/shop', 'main'), ('/src/shop', 'spawn/a b/' + self.TASK)]:
+            path, err = mod.make_worktree(root, self.TASK, branch)
+            self.assertTrue(err, (root, branch))
+
+    def test_the_same_task_twice_fails_cleanly(self):
+        mod, calls = self.relay()
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self.repo(tmp)
+            mod.REPO_ROOTS = [tmp]
+            wt = {'root': str(root), 'branch': 'spawn/shop/' + self.TASK}
+            self.assertIsNone(mod.start_session('', 'x', '', self.TEAM, self.TASK, wt)[1])
+            pane, err = mod.start_session('', 'x', '', self.TEAM, self.TASK, wt)
+        self.assertTrue(err)
+        self.assertEqual(len([c for c in calls if c[0] in ('new-window', 'new-session')]), 1)
+
+    def test_restart_entries_keep_the_task(self):
+        mod, _ = self.relay()
+        env = b'PATH=/bin\0PHEI_TEAM=' + self.TEAM.encode() + b'\0PHEI_TASK=' + self.TASK.encode() + b'\0'
+        with tempfile.TemporaryDirectory() as tmp:
+            f = Path(tmp) / 'environ'
+            f.write_bytes(env)
+            real = open
+            mod.open = lambda p, *a, **k: real(f if str(p).endswith('/environ') else p, *a, **k)
+            self.assertEqual(mod.process_var(42, 'PHEI_TASK', mod.TASK_ID), self.TASK)
+            self.assertEqual(mod.process_var(42, 'PHEI_TEAM', mod.TEAM_ID), self.TEAM)
+            mod._restart['state'] = {'live': {}, 'stopped': {}}
+            mod.RESTART_FILE = str(Path(tmp) / 'live.json')
+            mod.restart_report([{'sessionId': 's1', 'pid': 42, 'cwd': '/w', 'window': 'claude', 'title': 'T'}])
+            self.assertEqual(mod._restart['state']['live']['s1']['task'], self.TASK)
+
+    def test_repo_hooks_do_not_run(self):
+        mod, _ = self.relay()
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self.repo(tmp)
+            mod.REPO_ROOTS = [tmp]
+            hook = root / '.git' / 'hooks' / 'post-checkout'
+            hook.write_text('#!/bin/sh\ntouch "%s/PWNED"\n' % tmp)
+            hook.chmod(0o755)
+            path, err = mod.make_worktree(str(root), self.TASK, 'spawn/shop/' + self.TASK)
+            self.assertIsNone(err)
+            self.assertFalse((Path(tmp) / 'PWNED').exists(), 'the repository hook ran')
+
+    def test_roots_outside_the_shared_repos_or_with_odd_characters_are_refused(self):
+        mod, _ = self.relay()
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self.repo(tmp)
+            mod.REPO_ROOTS = [str(Path(tmp) / 'elsewhere')]
+            self.assertIn('shared', mod.make_worktree(str(root), self.TASK, 'spawn/shop/' + self.TASK)[1])
+            mod.REPO_ROOTS = [tmp]
+            odd = root / '#(touch PWNED)'
+            odd.mkdir()
+            self.assertTrue(mod.make_worktree(str(odd), self.TASK, 'spawn/shop/' + self.TASK)[1])
+            sub = root / 'src'
+            sub.mkdir()
+            self.assertIn('top', mod.make_worktree(str(sub), self.TASK, 'spawn/shop/' + self.TASK)[1])
+            self.assertFalse((Path(tmp) / 'PWNED').exists())
+
+    def test_a_failed_window_removes_the_worktree(self):
+        mod, calls = self.relay()
+
+        class Fail:
+            returncode, stdout, stderr = 1, '', 'no server'
+        mod.tmux = lambda *a: Fail()
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self.repo(tmp)
+            mod.REPO_ROOTS = [tmp]
+            pane, err = mod.start_session('', 'x', '', self.TEAM, self.TASK, {'root': str(root), 'branch': 'spawn/shop/' + self.TASK})
+            self.assertTrue(err)
+            self.assertFalse(os.path.exists(str(root) + '.worktrees/' + self.TASK))
+            branches = subprocess.run(['git', '-C', str(root), 'branch', '--list', 'spawn/*'], capture_output=True, text=True).stdout
+            self.assertEqual(branches.strip(), '')
+
+    def test_relay_announces_spawn(self):
+        text = (ROOT / 'agents/inbox-relay.py').read_text()
+        self.assertTrue(re.search(r'"features": \[[^\]]*"spawn"', text), 'the relay does not announce "spawn"')
+
+
+class RelayRestartTests(unittest.TestCase):
+    """Sessions running when the container stopped come back as "stopped by
+    restart" (the relay's stack-live.json on the agent's volume)."""
+
+    def relay(self):
+        spec = importlib.util.spec_from_file_location('inbox_relay_restart', ROOT / 'agents/inbox-relay.py')
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod
+
+    E = lambda title: {'cwd': '/w', 'window': 'claude', 'team': '', 'title': title}
+
+    def test_live_sessions_become_stopped_at_start(self):
+        r = self.relay()
+        state = r.restart_start({'live': {'a': {'title': 'A'}}, 'stopped': {}})
+        self.assertEqual(state, {'live': {}, 'stopped': {'a': {'title': 'A'}}})
+
+    def test_running_again_leaves_stopped(self):
+        r = self.relay()
+        state = r.restart_pass({'live': {}, 'stopped': {'a': {'title': 'A'}, 'b': {'title': 'B'}}}, {'a': {'title': 'A2'}})
+        self.assertEqual(state, {'live': {'a': {'title': 'A2'}}, 'stopped': {'b': {'title': 'B'}}})
+
+    def test_second_restart_keeps_both(self):
+        r = self.relay()
+        state = r.restart_start({'live': {'c': {'title': 'C'}}, 'stopped': {'b': {'title': 'B'}}})
+        self.assertEqual(sorted(state['stopped']), ['b', 'c'])
+
+    def test_normal_end_is_not_a_restart(self):
+        r = self.relay()
+        state = r.restart_pass({'live': {'a': {'title': 'A'}}, 'stopped': {}}, {})
+        self.assertEqual(state, {'live': {}, 'stopped': {}})
+
+    def test_save_load_roundtrip_and_bad_file(self):
+        r = self.relay()
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'stack-live.json'
+            self.assertEqual(r.restart_load(str(path)), {'live': {}, 'stopped': {}})
+            r.restart_save(str(path), {'live': {'a': {'title': 'A'}}, 'stopped': {}})
+            self.assertEqual(r.restart_load(str(path)), {'live': {'a': {'title': 'A'}}, 'stopped': {}})
+            path.write_text('{nope')
+            self.assertEqual(r.restart_load(str(path)), {'live': {}, 'stopped': {}})
+
+    def test_dismiss_removes(self):
+        r = self.relay()
+        self.assertEqual(r.restart_dismiss({'live': {}, 'stopped': {'a': {}, 'b': {}}}, 'a'), {'live': {}, 'stopped': {'b': {}}})
+
+
+class RelayProcessTests(unittest.TestCase):
+    """The relay counts interactive Claude sessions only, in their real window."""
+
+    def relay(self):
+        spec = importlib.util.spec_from_file_location('inbox_relay_proc', ROOT / 'agents/inbox-relay.py')
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod
+
+    def test_background_and_print_processes_are_no_sessions(self):
+        r = self.relay()
+        self.assertTrue(r.interactive_claude(['claude']))
+        self.assertTrue(r.interactive_claude(['/usr/local/bin/claude', '--resume', 'ed05b45e']))
+        for argv in (['claude', 'bg-pty-host', '--bg-pty-host', '/tmp/x.sock', '200', '50'],
+                     ['claude', 'bg-spare', '--bg-spare', '/tmp/x.claim.sock'],
+                     ['claude', '-p', 'hi'], ['claude', 'mcp', 'list'], ['claude', 'auth', 'login'], ['node'], []):
+            self.assertFalse(r.interactive_claude(argv), argv)
+
+    def test_a_pane_keeps_its_code_window_not_a_view(self):
+        r = self.relay()
+        out = '130 %0 code:0\n130 %0 view-7a4332530efb7591:0\n140 %3 view-32adfa5c1c6edd70:1\n140 %3 code:1\n'
+        self.assertEqual(r.parse_panes(out), {130: ('%0', 'code:0'), 140: ('%3', 'code:1')})
+
+    def test_the_daemon_and_what_it_starts_are_no_sessions(self):
+        r = self.relay()
+        self.assertFalse(r.interactive_claude(['/x/claude.exe', 'daemon', 'run', '--origin', 'transient']))
+        tree = {601: (583, ['claude.exe', '--session-id', 's', '--fork-session', '--resume', '/p']),
+                583: (566, ['claude', 'bg-pty-host', '--bg-pty-host', '/tmp/x.sock']),
+                566: (132, ['claude.exe', 'daemon', 'run']),
+                132: (130, ['claude']), 130: (1, ['bash']),
+                700: (130, ['claude', '--resume', 's2', '--fork-session'])}  # a fork the user started in tmux
+        info = lambda pid: tree.get(pid, (0, []))
+        self.assertTrue(r.under_claude_helper(601, info))
+        self.assertFalse(r.under_claude_helper(132, info))
+        self.assertFalse(r.under_claude_helper(700, info))

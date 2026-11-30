@@ -1,6 +1,8 @@
 name: marathon
 
 x-agent-env: &agent-env
+  # Where spawned team sessions may work: the shared repositories' mount point.
+  STACK_REPO_ROOTS: ${REPOS_TARGET:-/home/${USER_NAME:-developer}/src/repos}
   HOME: /home/${USER_NAME:-developer}
   AGENT_DISPLAY_MODE: ${AGENT_DISPLAY_MODE:-email}
   SONARQUBE_TOKEN: ${SONARQUBE_TOKEN:?Set SONARQUBE_TOKEN in .env}
@@ -397,6 +399,8 @@ services:
       BROKER_APNS_TOPIC: ${BROKER_APNS_TOPIC:-}
       # What the broker keeps across restarts (registered push devices).
       BROKER_STATE_DIR: /var/lib/session-broker
+      # phei's token for /hook/spawn (team leaders starting sessions); empty: off.
+      PHEI_SPAWN_TOKEN: ${PHEI_SPAWN_TOKEN:-}
     volumes:
       - broker_state:/var/lib/session-broker
     ports:
@@ -425,6 +429,9 @@ services:
     env_file:
       - path: ./phei/phei.env
         required: false
+    environment:
+      # Sent to the broker's /hook/spawn (spawner.token_env in phei.yaml).
+      PHEI_SPAWN_TOKEN: ${PHEI_SPAWN_TOKEN:-}
     volumes:
       - phei_state:/var/lib/phei
       - type: bind

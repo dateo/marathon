@@ -23,7 +23,7 @@ vi.mock("@/lib/api", () => ({
           ] },
       }] };
     }
-    return { agent: "claude-1" };
+    return { agent: "claude-1", pane: "%7" };
   }),
 }));
 
@@ -37,8 +37,8 @@ describe("NewSessionPanel", () => {
     render(<NewSessionPanel agent="claude-1" onClose={onClose} onStarted={onStarted} onSignedOut={() => {}} />);
     fireEvent.click(await screen.findByRole("button", { name: "Start" }));
     await waitFor(() => expect(onClose).toHaveBeenCalled());
-    // The page reloads what the agents do, so the new session shows at once.
-    expect(onStarted).toHaveBeenCalled();
+    // The page reloads what the agents do, and opens the new session's terminal.
+    expect(onStarted).toHaveBeenCalledWith({ agent: "claude-1", pane: "%7" });
     const sent = calls.find((c) => c.path === "/api/action");
     expect(sent.body.action.surfaceId).toBe("new-session");
     expect(sent.body.action.name).toBe("start");

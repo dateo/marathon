@@ -7,6 +7,7 @@
       "config": {
         "type": "http",
         "url": "http://phei:7777/mcp",
+        "headersHelper": "phei mcp-headers",
         "headers": {
           "Authorization": "Bearer ${PHEI_TOKEN}",
           "X-Phei-Agent": "${PHEI_AGENT}"

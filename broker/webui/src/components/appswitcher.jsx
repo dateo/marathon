@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import { SessionRail, Switcher } from "@/components/switcher";
 import { flattenSessions, touchMru } from "@/lib/sessions";
 import { termLink } from "@/lib/format";
+import { useTeams } from "@/lib/teams";
 
 // The session switcher in the main app: a rail beside the chat view, and the
 // switch keys (Alt+`, Alt+K, Alt+↑/↓) on every page. A switch opens the chat
@@ -22,6 +23,7 @@ export function ChatRail({ activity, agent, session }) {
   const sessions = flattenSessions(activity);
   const current = `${agent}/${session}`;
   const back = `/#/chat/${agent}/${session}`;
+  const teams = useTeams();
   useEffect(() => {
     const t = setTimeout(() => touchMru(current), 2000);
     return () => clearTimeout(t);
@@ -30,7 +32,8 @@ export function ChatRail({ activity, agent, session }) {
     <SessionRail sessions={sessions} current={current}
       onPick={(s) => go(openTarget(s, "chat", location.hash))}
       onAgent={(a) => { location.href = termLink(a, "", back); }}
-      termHref={(s) => (s.pane ? termLink(s.agent, s.pane, back) : "")} />
+      termHref={(s) => (s.pane ? termLink(s.agent, s.pane, back) : "")}
+      teams={teams.teams} onAddToTeam={teams.add} onLeaveTeam={teams.leave} teamError={teams.error} />
   );
 }
 

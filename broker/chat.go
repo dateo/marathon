@@ -100,6 +100,13 @@ func (b *Broker) handleChatInterrupt(w http.ResponseWriter, r *http.Request) {
 }
 
 // relayHas reports whether agent's relay announced a feature.
+// relayReported tells whether agent's relay has reported its activity yet.
+func (b *Broker) relayReported(agent string) bool {
+	b.activity.mu.Lock()
+	defer b.activity.mu.Unlock()
+	return b.activity.agents[agent] != nil
+}
+
 func (b *Broker) relayHas(agent, feature string) bool {
 	b.activity.mu.Lock()
 	defer b.activity.mu.Unlock()

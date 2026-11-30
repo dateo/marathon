@@ -103,12 +103,24 @@ type Delivery struct {
 	Pane   string `json:"pane"`
 	Proc   string `json:"proc"` // the relay pastes only if this process still owns the pane
 	Text   string `json:"text"`
+	// start: the phei team (id) the session is started for ($PHEI_TEAM), and
+	// for a session a team leader spawned, its task ($PHEI_TASK) and the new
+	// git worktree it works in
+	Team     string    `json:"team,omitempty"`
+	Task     string    `json:"task,omitempty"`
+	Worktree *Worktree `json:"worktree,omitempty"`
 	// transcript: which session and from which byte on; start: the session to resume
 	Session string `json:"session,omitempty"`
 	Cursor  int64  `json:"cursor,omitempty"`
 	queued  time.Time
 	handed  time.Time
 	result  chan DeliveryResult // "start": the caller waits for the relay's answer
+}
+
+// Worktree is a new git worktree of Root on Branch, made by the relay.
+type Worktree struct {
+	Root   string `json:"root"`
+	Branch string `json:"branch"`
 }
 
 type DeliveryResult struct {
@@ -137,7 +149,10 @@ type Store struct {
 	inflight  map[string]*Delivery
 	wake      map[string]chan struct{}
 	relaySeen map[string]time.Time // last poll of each agent's stack-inbox-relay
-	dismissed map[string]time.Time // interrupted sets the person dealt with (stoppedKey)
+	// autoContinue: sessions resumed after a restart (Resume), until when an
+	// interrupted task of theirs is continued without asking (interrupted.go)
+	autoContinue map[string]time.Time
+	dismissed    map[string]time.Time // interrupted sets the person dealt with (stoppedKey)
 	// onAdd is told about every new item (push.go); set before serving.
 	onAdd func(Item)
 }
@@ -145,7 +160,7 @@ type Store struct {
 func NewStore() *Store {
 	return &Store{items: map[string]*entry{}, changed: make(chan struct{}),
 		queue: map[string][]*Delivery{}, inflight: map[string]*Delivery{}, wake: map[string]chan struct{}{},
-		relaySeen: map[string]time.Time{}}
+		relaySeen: map[string]time.Time{}, autoContinue: map[string]time.Time{}}
 }
 
 func newID() string {
