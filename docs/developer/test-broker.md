@@ -59,7 +59,7 @@ H=(-H "Authorization: Bearer hooktest" -H "Content-Type: application/json" -H "X
 # a finished turn with open points
 curl -s "${H[@]}" http://127.0.0.1:18790/hook -d '{
   "hook_event_name": "Stop", "session_id": "7a1b0c11-0000-4000-8000-000000000031", "cwd": "/home/dev/src/demo",
-  "last_assistant_message": "Done.\n\nStill open:\n- Keep both targets? [both | DNP3 only]\n- Which port should the API use?"}'
+  "last_assistant_message": "Done.\n\nStill open:\n- Keep both targets? [both | web only]\n- Which port should the API use?"}'
 
 # a permission prompt (blocks until answered; run it in the background)
 curl -s "${H[@]}" http://127.0.0.1:18790/hook -d '{

@@ -346,7 +346,7 @@ func TestPushOnNewItem(t *testing.T) {
 	register(t, h, map[string]any{"token": tokB, "environment": "production", "device": "iPad"})
 
 	stop := map[string]any{"hook_event_name": "Stop", "session_id": "s-push", "cwd": "/w",
-		"last_assistant_message": "Done.\n\nStill open:\n- Keep both targets? [both | DNP3 only]"}
+		"last_assistant_message": "Done.\n\nStill open:\n- Keep both targets? [both | web only]"}
 	if resp, _ := h.post(context.Background(), h.hook.URL, "/hook", "hook", stop, hdr); resp.StatusCode != 200 {
 		t.Fatalf("hook: %d", resp.StatusCode)
 	}
@@ -388,7 +388,7 @@ func TestPushOnNewItem(t *testing.T) {
 		t.Errorf("jwt %v %v", jh, jc)
 	}
 	alert := dev.body["aps"].(map[string]any)["alert"].(map[string]any)
-	if alert["title"] != "claude-1 · Turn finished" || alert["body"] != "1 open point: Keep both targets? [both | DNP3 only]" {
+	if alert["title"] != "claude-1 · Turn finished" || alert["body"] != "1 open point: Keep both targets? [both | web only]" {
 		t.Errorf("alert %v", alert)
 	}
 	if dev.body["itemId"] != items[0].ID || dev.body["sessionId"] != "s-push" || dev.body["kind"] != "idle" {

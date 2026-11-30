@@ -50,7 +50,7 @@ When Claude ends a turn with a `Still open:` list, every point becomes its own a
 
 Add a **Next prompt** if you like, then **Send to Claude**. Claude receives your next prompt,
 then "Answers to the open points:" with each answered point and your answer below it (a picked
-option and a comment are joined, for example `DNP3 only — keep the IEC Dockerfile as a draft`).
+option and a comment are joined, for example `web only — keep the API draft`).
 Points you left empty are skipped. The reply is typed into the session's tmux pane. In stackctl, options show as
 `[1 Yes / 2 No]` and typing the number picks the option.
 
@@ -60,7 +60,7 @@ Agents are told (in `/etc/claude-code/CLAUDE.md`) to name the options of a point
 
 ```markdown
 Still open:
-- Keep both targets? [both | DNP3 only | IEC 61850 only]
+- Keep both targets? [both | web only | API only]
 - Commit on a branch and open an MR? [yes | no]
 ```
 
