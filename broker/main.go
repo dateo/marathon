@@ -518,6 +518,9 @@ func (b *Broker) uiMux() http.Handler {
 	mux.HandleFunc("POST /api/logout", b.handleLogout)
 	mux.HandleFunc("GET /api/oidc/login", b.handleOIDCLogin)
 	mux.HandleFunc("GET /api/oidc/callback", b.handleOIDCCallback)
+	mux.HandleFunc("GET /api/oidc/settings", b.authUI(b.handleOIDCSettings))
+	mux.HandleFunc("POST /api/oidc/discover", b.authUI(b.handleOIDCDiscover))
+	mux.HandleFunc("POST /api/oidc/save", b.authUI(b.handleOIDCSave))
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
 	mux.Handle("GET /", staticHandler())
 	// Unknown API paths answer in JSON, like the rest of the API.

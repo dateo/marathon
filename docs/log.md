@@ -2,6 +2,8 @@
 
 ## 2026-11-30
 
+* **Update**: The OIDC provider can be imported from its Well-Known URL, a saved `openid-configuration` file or pasted JSON, in the web UI (new page **Sign-in**, saved through the host worker) and in stackctl's Setup guide (step **Web inbox sign-in (OIDC)**); only the issuer is kept, client ID and secret are entered by hand. `BROKER_OIDC_ISSUER` accepts the Well-Known URL. Documented in [Sign in with OIDC](how-to/sign-in-with-oidc.md#what-does-the-import-take-from-the-provider), [Set up Keycloak](how-to/set-up-keycloak-for-marathon.md), the [security model](architecture/security.md), [stackctl](how-to/use-stackctl.md) and the [broker API](developer/broker-api.md).
+
 * **Fix**: The sequence diagram in [Sign in with OIDC](how-to/sign-in-with-oidc.md) renders on GitHub again (a `;` in a message ended the statement); a test keeps `;` out of Mermaid blocks.
 
 * **Fix**: `scripts/keycloak/test-broker.sh` waits for Keycloak to start (up to two minutes) instead of failing right after `up -d`; [Sign in with OIDC](how-to/sign-in-with-oidc.md) says so.

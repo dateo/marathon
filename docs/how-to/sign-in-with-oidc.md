@@ -5,11 +5,15 @@ description: "Let people sign in to the web UI through an OpenID Connect provide
 tags: [howto, web-ui, security, oidc, sso, keycloak]
 aliases: [sso, single sign-on, keycloak, openid connect]
 status: stable
-timestamp: "2026-11-30T15:00:00Z"
-generated: {by: claude-code/opus-5-5, at: "2026-11-30T15:00:00Z"}
+timestamp: "2026-11-30T18:00:00Z"
+generated: {by: claude-code/opus-5-5, at: "2026-11-30T18:00:00Z"}
 sources:
   - broker/oidc.go
   - broker/web.go
+  - broker/oidcdiscover.go
+  - broker/oidcadmin.go
+  - tui/oidcimport.go
+  - tui/wizardoidc.go
   - compose.yaml
   - scripts/keycloak/
 ---
@@ -46,27 +50,63 @@ sequenceDiagram
    `https://inbox.example/`. For Keycloak, [Set up Keycloak for marathon](set-up-keycloak-for-marathon.md)
    goes through it click by click, with a client role, the mappers and how to check the ID token.
 
-2. **Fill in `.env`** (stackctl, Environment tab, or an editor; the file stays mode 0600):
+2. **Import the provider and enter the client**, in one of three places:
 
-   ```bash
-   BROKER_OIDC_ISSUER=https://keycloak.example/realms/marathon
-   BROKER_OIDC_CLIENT_ID=marathon
-   BROKER_OIDC_CLIENT_SECRET=<from the Credentials tab>
-   BROKER_OIDC_REDIRECT_URL=https://inbox.example/api/oidc/callback
-   BROKER_OIDC_ALLOW_ROLES=inbox-user
-   ```
+   - **Web UI**, page **Sign-in**: paste the provider's Well-Known URL (or choose a saved
+     `openid-configuration` file) and press **Import**, then enter client ID, secret and who may
+     sign in, and **Save and restart the broker**. Needs a connected host worker.
+   - **stackctl**, tab **Setup**, configuration guide, step **Web inbox sign-in (OIDC)**: the same
+     import, then the step **OIDC client**. The guide writes `.env`; the next Setup steps
+     (re)start the stack.
+   - **By hand** in `.env` (stackctl Environment tab, or an editor; the file stays mode 0600),
+     then `docker compose up -d session-broker`:
 
-3. **Restart the broker**: `docker compose up -d session-broker`. Its log says
-   `web inbox: OIDC sign-in through <issuer>`; a line starting with `WARNING: OIDC sign-in is off`
-   names what is missing.
+     ```bash
+     BROKER_OIDC_ISSUER=https://keycloak.example/realms/marathon
+     BROKER_OIDC_CLIENT_ID=marathon
+     BROKER_OIDC_CLIENT_SECRET=<from the Credentials tab>
+     BROKER_OIDC_REDIRECT_URL=https://inbox.example/api/oidc/callback
+     BROKER_OIDC_ALLOW_ROLES=inbox-user
+     ```
+
+3. **Check the broker log**: it says `web inbox: OIDC sign-in through <issuer>`; a line starting
+   with `WARNING: OIDC sign-in is off` names what is missing.
 
 4. Open the web UI and choose **Sign in with SSO**.
+
+# What does the import take from the provider?
+
+The import reads the provider's discovery document (`/.well-known/openid-configuration`) from
+the issuer, the Well-Known URL, a saved file or pasted JSON, and checks it:
+
+- its `issuer` is an http(s) URL and, when fetched, exactly the address it was fetched from (OpenID
+  Connect Discovery requires that; for Keycloak behind a proxy, set `KC_HOSTNAME`);
+- it has authorization, token and key (`jwks_uri`) endpoints;
+- it offers the authorization code flow, PKCE `S256` and an ID token signature the broker can
+  verify (RS, ES, PS or EdDSA; HMAC alone is refused).
+
+It shows the endpoints and warnings (plain HTTP, no logout endpoint, PKCE not declared).
+**Only the issuer is kept**; the endpoints, keys and everything else in the document are
+discarded, and the broker reads the document again itself when it starts, so changes at the
+provider apply without a new import. The client ID and secret are not part of the document and
+are always entered by hand.
+
+Where the result goes:
+
+| From | Writes | Notes |
+|---|---|---|
+| Web UI | `BROKER_OIDC_*` in `.env`, through the host worker (operation `oidc_save`), then recreates `session-broker` | The broker fetches the document, so the provider must be reachable from the stack. It refuses to save an issuer it cannot reach. The client secret is write-only: the page shows only whether one is set; leave the field empty to keep it. The broker hands the secret to the host worker once and keeps no copy. The worker writes only `BROKER_OIDC_*` keys. |
+| stackctl Setup | `BROKER_OIDC_*` in `.env` | stackctl fetches the document from the host; the broker must reach the same issuer URL too. An empty provider switches OIDC off. |
+
+`.env` is git-ignored and mode 0600, and nothing else is stored: no copy of the document ends up
+in the repository. `BROKER_OIDC_ISSUER` also accepts the Well-Known URL; the broker strips
+`/.well-known/openid-configuration`.
 
 # Which settings are there?
 
 | Variable | Meaning |
 |---|---|
-| `BROKER_OIDC_ISSUER` | The provider's issuer URL. The broker reads `/.well-known/openid-configuration` below it. Empty: OIDC is off. |
+| `BROKER_OIDC_ISSUER` | The provider's issuer URL (or its Well-Known URL). The broker reads `/.well-known/openid-configuration` below it at start. Empty: OIDC is off. |
 | `BROKER_OIDC_CLIENT_ID`, `BROKER_OIDC_CLIENT_SECRET` | The confidential client. |
 | `BROKER_OIDC_REDIRECT_URL` | Exactly `http(s)://<address of the web UI>/api/oidc/callback`. It is configured, not taken from the request's `Host` header. |
 | `BROKER_OIDC_ALLOW_EMAILS` | E-mail addresses that may sign in, comma separated, case-insensitive. Only counts when the provider says `email_verified: true`. |
@@ -164,6 +204,7 @@ Keycloak or its client secret for a real stack.
 # Citations
 
 1. `broker/oidc.go`: settings, the flow, ID token checks, allow lists, sign-out.
-2. `broker/web.go`: session cookies, `BROKER_OIDC_ONLY`, `/api/node`.
-3. `compose.yaml`: the `BROKER_OIDC_*` variables of `session-broker`.
-4. `scripts/keycloak/`: the local Keycloak and the test broker script.
+2. `broker/oidcdiscover.go`, `tui/oidcimport.go`: the import and its checks; `broker/oidcadmin.go`, `tui/hostworker.go`: saving from the web UI.
+3. `broker/web.go`: session cookies, `BROKER_OIDC_ONLY`, `/api/node`.
+4. `compose.yaml`: the `BROKER_OIDC_*` variables of `session-broker`.
+5. `scripts/keycloak/`: the local Keycloak and the test broker script.
