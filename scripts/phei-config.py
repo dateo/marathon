@@ -2,9 +2,12 @@
 """Writes phei's config (phei/phei.yaml) from .env, for the phei service.
 
 Missing secrets are added to .env first: PHEI_SECRET (signs answer links),
-PHEI_TOKEN_1..5 (one per agent) and PHEI_BROKER_TOKEN (the session-broker's).
+PHEI_TOKEN_1..5 (one per agent), PHEI_BROKER_TOKEN (the session-broker's) and
+PHEI_SPAWN_TOKEN (phei's for the broker's /hook/spawn).
 Existing values are kept. The config holds only the tokens' SHA-256, as phei
-expects. Safe to rerun: nothing changes when nothing is missing.
+expects. The user's channels come from phei/channels.yaml next to the config
+(drivers:, addresses:, routes:); their secrets go in phei/phei.env. Safe to
+rerun: nothing changes when nothing is missing.
 
 usage: phei-config.py [.env] [phei/phei.yaml]
 """
@@ -16,14 +19,52 @@ import secrets
 import sys
 from pathlib import Path
 
-TOKENS = ['PHEI_BROKER_TOKEN'] + [f'PHEI_TOKEN_{i}' for i in range(1, 6)]
+TOKENS = ['PHEI_BROKER_TOKEN'] + [f'PHEI_TOKEN_{i}' for i in range(1, 6)] + ['PHEI_TOKEN_LOCAL_1']
+# phei's token for the broker's /hook/spawn (team leaders starting sessions);
+# only phei and the broker get it, never an agent.
+SPAWN_TOKEN = 'PHEI_SPAWN_TOKEN'
+CHANNEL_KEYS = ('drivers', 'addresses', 'routes')
+
+
+def channels_blocks(path):
+    """The top-level blocks of phei/channels.yaml (the user's channels, in phei's
+    own format): key -> its lines below the key. Copied as text, no YAML parser,
+    so each section must start with a bare "drivers:", "addresses:" or "routes:"
+    line, once. Anything else at the left margin stops the script before it
+    writes, rather than dropping or misplacing the user's channels."""
+    blocks, key = {}, None
+    if not path.exists():
+        return blocks
+    for n, line in enumerate(path.read_text(encoding='utf-8-sig').splitlines(), 1):
+        if not line.strip() or line.lstrip().startswith('#'):
+            if key and line.strip():
+                blocks[key].append(line)
+            continue
+        if line[0] in ' \t':
+            if key is None:
+                sys.exit(f'{path}:{n}: indented line before any section')
+            blocks[key].append(line)
+            continue
+        top = re.match(r'^([a-z]+):\s*(#.*)?$', line)
+        if not top or top.group(1) not in CHANNEL_KEYS:
+            sys.exit(f'{path}:{n}: "{line.strip()}" cannot be merged: each section is a line of its own, '
+                     f'one of {", ".join(k + ":" for k in CHANNEL_KEYS)}, with its entries indented below')
+        key = top.group(1)
+        if key in blocks:
+            sys.exit(f'{path}:{n}: "{key}:" appears twice; put all entries in one {key}: section')
+        blocks[key] = []
+    return blocks
+
+
+def indented(lines, by):
+    return ''.join(' ' * by + line + '\n' for line in lines)
 
 
 def main(env_path, out_path):
     data = env_path.read_text() if env_path.exists() else ''
     values = dict(re.findall(r'(?m)^([A-Za-z_][A-Za-z0-9_]*)=(.*)$', data))
     wanted = {'PHEI_SECRET': lambda: secrets.token_hex(32)}
-    wanted.update({key: lambda: 'phei_' + secrets.token_urlsafe(32) for key in TOKENS})
+    wanted.update({key: lambda: 'phei_' + secrets.token_urlsafe(32) for key in TOKENS + [SPAWN_TOKEN]})
     added = {key: make() for key, make in wanted.items() if not values.get(key)}
     if added:
         data = data.rstrip('\n') + '\n\n# phei (scripts/phei-config.py): link secret and access tokens\n'
@@ -33,22 +74,36 @@ def main(env_path, out_path):
         values.update(added)
         print('Added to .env: ' + ', '.join(added))
 
+    channels = channels_blocks(out_path.parent / 'channels.yaml')
     user = values.get('USER_NAME') or getpass.getuser()
-    hashes = ''.join(f'      - {hashlib.sha256(values[key].encode()).hexdigest()}\n' for key in TOKENS)
+    sha = lambda key: hashlib.sha256(values[key].encode()).hexdigest()
+    hashes = ''.join(f'      - {sha(key)}\n' for key in TOKENS if key != 'PHEI_BROKER_TOKEN')
     config = f'''# Written by scripts/phei-config.py from .env; rerun it after changing tokens.
 listen: 0.0.0.0:7777
-public_url: http://phei:7777
+public_url: {values.get('PHEI_PUBLIC_URL') or 'http://phei:7777'}
 secret: "{values['PHEI_SECRET']}"
 plugin_dir: /usr/lib/phei/plugins
 state_file: /var/lib/phei/phei.db
 
+# Team leaders start sessions on their team's agents through the broker.
+spawner:
+  url: http://session-broker:8790/hook/spawn
+  token_env: {SPAWN_TOKEN}
+
 users:
   - id: "{user}"
-    # The session-broker's token and one per agent (PHEI_TOKEN_1..5).
+    # One token per agent (PHEI_TOKEN_1..5, PHEI_TOKEN_LOCAL_1): they may read teams.
     token_sha256:
-{hashes}    routes:
-      - driver: inbox
+{hashes}    # The session-broker's token: the web UI acting for the user, the only
+    # one that may make and change teams.
+    admin_sha256:
+      - {sha("PHEI_BROKER_TOKEN")}
 '''
+    if 'addresses' in channels:
+        config += '    addresses:\n' + indented(channels['addresses'], 4)
+    config += '    routes:\n' + (indented(channels['routes'], 4) if 'routes' in channels else '      - driver: inbox\n')
+    if 'drivers' in channels:
+        config += '\n# From phei/channels.yaml.\ndrivers:\n' + indented(channels['drivers'], 0)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     if not out_path.exists() or out_path.read_text() != config:
         out_path.write_text(config)

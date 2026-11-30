@@ -5,6 +5,8 @@ import { Button } from "@/components/ui/button";
 import { AgentChip, KindBadge, toast, useTick } from "@/components/common";
 import { Markdown, Surface, FootButtons } from "@/components/a2ui";
 import { CodeBlock } from "@/components/code";
+import { currentStep } from "@/lib/sessions";
+import { RenameTitle } from "@/components/rename";
 import { StopButton } from "@/components/stop";
 import { sendAction, DONE } from "@/pages/Panels";
 import { api, SignedOut } from "@/lib/api";
@@ -177,7 +179,7 @@ function Waiting({ item }) {
   );
 }
 
-function Composer({ live, act, onSend }) {
+export function Composer({ live, act, onSend }) {
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -204,15 +206,19 @@ function Composer({ live, act, onSend }) {
         <textarea id="chat-box" ref={box} rows={2} value={text} disabled={outside}
           placeholder={live ? "Write to Claude…" : "Continue the conversation…"}
           onChange={(e) => setText(e.target.value)}
-          onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && !touch) { e.preventDefault(); send(); } }}
+          onKeyDown={(e) => {
+            // Ctrl/Cmd+Enter always sends; plain Enter too, except on phones (a new line there).
+            if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return;
+            if (e.ctrlKey || e.metaKey || !touch) { e.preventDefault(); send(); }
+          }}
           className="min-h-12 flex-1 resize-none border-0 bg-transparent px-1.5 py-1 text-body text-fg outline-none placeholder:text-faint" />
-        <Button variant="primary" size="icon" aria-label={live ? "Send" : "Resume and send"} title={live ? "Send (Enter)" : "Resume and send (Enter)"}
+        <Button variant="primary" size="icon" aria-label={live ? "Send" : "Resume and send"} title={live ? "Send (Enter or Ctrl+Enter)" : "Resume and send (Enter or Ctrl+Enter)"}
           disabled={busy || outside || !text.trim()} onClick={send}>
           {busy ? <LoaderCircle className="animate-spin" /> : <ArrowUp />}
         </Button>
       </div>
       {error ? <p role="alert" className="m-0 flex items-start gap-1.5 text-caption text-danger"><CircleX className="mt-px size-3.5 shrink-0" aria-hidden />{error}</p>
-        : <p className="m-0 text-caption text-faint">{hint}{touch ? "" : " Enter sends, Shift+Enter starts a new line."}</p>}
+        : <p className="m-0 text-caption text-faint">{hint}{touch ? " Ctrl+Enter sends." : " Enter or Ctrl+Enter sends, Shift+Enter starts a new line."}</p>}
     </div>
   );
 }
@@ -239,7 +245,8 @@ export function ChatPage({ agent, session, activity, inbox, onSignedOut }) {
   const act = useMemo(() => agentAct?.sessions?.find((s) => s.sessionId === session), [agentAct, session]);
   const canStop = !!agentAct?.features?.includes("interrupt"); // relays from before Stop cannot
   const live = !!act;
-  const busy = act?.status === "busy" || act?.shells > 0;
+  const onScreen = act?.status === "waiting"; // a question or dialog in its terminal
+  const busy = !onScreen && (act?.status === "busy" || act?.shells > 0);
   const waiting = (inbox || []).filter((it) => it.sessionId === session && it.agent === agent && (it.kind !== "idle" || it.openItems?.length > 0));
   const { entries, loaded, more, error } = useConversation(agent, session, busy || waiting.length ? 2000 : live ? 5000 : 15000, onSignedOut);
   const turns = useMemo(() => turnsOf(entries), [entries]);
@@ -266,7 +273,7 @@ export function ChatPage({ agent, session, activity, inbox, onSignedOut }) {
   const onSend = (text) => api("/api/chat/send", { agent, session, text });
   const state = !live ? { tone: "neutral", word: "Ended" }
     : waiting.some((it) => it.kind === "interrupted") ? { tone: "danger", word: "Interrupted", Icon: Unplug }
-    : waiting.length ? { tone: "warning", word: "Needs you", Icon: Hand }
+    : waiting.length || onScreen ? { tone: "warning", word: "Needs you", Icon: Hand }
     : busy ? { tone: "info", word: "Working", Icon: LoaderCircle } : { tone: "success", word: "Idle" };
 
   return (
@@ -276,7 +283,10 @@ export function ChatPage({ agent, session, activity, inbox, onSignedOut }) {
           <a href={`#/sessions/s/${agent}/${session}`} aria-label="Session details" title="Session details"><ChevronLeft /></a>
         </Button>
         <div className="flex min-w-0 flex-1 flex-col sm:flex-row sm:items-center sm:gap-3">
-          <h1 className="m-0 min-w-0 truncate text-table font-semibold sm:order-2 sm:flex-1 sm:text-section" title={title}>{title}</h1>
+          <h1 className="m-0 flex min-w-0 flex-col text-table font-semibold sm:order-2 sm:flex-1 sm:text-section">
+            <RenameTitle agent={agent} session={session} title={title} />
+            {currentStep(act) && <span className="truncate text-caption font-normal text-muted" title={currentStep(act)}>{currentStep(act)}</span>}
+          </h1>
           <span className="flex min-w-0 items-center gap-2 text-caption sm:order-1">
             <AgentChip agent={agent} />
             {act?.cwd && <span className="truncate text-data text-faint sm:hidden" translate="no">{shortPath(act.cwd)}</span>}

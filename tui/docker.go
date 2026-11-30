@@ -101,7 +101,7 @@ type Snapshot struct {
 	Err      error
 }
 
-var agentRe = regexp.MustCompile(`^claude-\d+$`)
+var agentRe = regexp.MustCompile(`^claude-(local-)?\d+$`)
 
 func (s *Stack) Snapshot(ctx context.Context) Snapshot {
 	raw, err := s.output(ctx, "docker", "compose", "config", "--format", "json")

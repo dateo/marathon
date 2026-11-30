@@ -139,6 +139,219 @@ class ComposeTests(unittest.TestCase):
             self.assertIn(f'instances-{i}', service['profiles'])
 
 
+class LocalAgentComposeTests(unittest.TestCase):
+    """claude-local-1 runs Claude Code on our vLLM through the broker, on a network
+    with no route out; it reaches only the broker and phei (phase 1)."""
+
+    def compose(self):
+        try:
+            import yaml
+        except ImportError:
+            self.skipTest('PyYAML not installed')
+        return yaml.safe_load((ROOT / 'compose.yaml').read_text())
+
+    def local(self):
+        return self.compose()['services']['claude-local-1']
+
+    def test_local_net_is_internal(self):
+        self.assertIs(self.compose()['networks']['local-net']['internal'], True)
+
+    def test_local_agent_only_on_local_net(self):
+        services = self.compose()['services']
+        self.assertEqual(services['claude-local-1']['networks'], ['local-net'])
+        for name in ('session-broker', 'phei'):
+            self.assertEqual(sorted(services[name]['networks']), ['local-net', 'mcp-net'], name)
+        on_local = sorted(n for n, s in services.items() if 'local-net' in (s.get('networks') or []))
+        self.assertEqual(on_local, ['claude-local-1', 'phei', 'session-broker'])
+
+    def test_local_agent_environment(self):
+        env = self.local()['environment']
+        want = {
+            'ANTHROPIC_BASE_URL': 'http://session-broker:8790/llm',
+            'ANTHROPIC_AUTH_TOKEN': '${LLM_TOKEN_LOCAL_1:-}',
+            'CLAUDE_CODE_MAX_OUTPUT_TOKENS': '4096',
+            # "local" is unknown to Claude Code, which then assumes 1M tokens of context.
+            'CLAUDE_CODE_MAX_CONTEXT_TOKENS': '32768',
+            'CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC': '1',
+            'STACK_LOCAL_MODEL': '1',
+            'PHEI_URL': 'http://phei:7777',
+            'PHEI_AGENT': 'claude-local-1',
+            'PHEI_TOKEN': '${PHEI_TOKEN_LOCAL_1:-}',
+        }
+        for key in ('ANTHROPIC_MODEL', 'ANTHROPIC_DEFAULT_HAIKU_MODEL', 'ANTHROPIC_DEFAULT_SONNET_MODEL',
+                    'ANTHROPIC_DEFAULT_OPUS_MODEL', 'CLAUDE_CODE_SUBAGENT_MODEL'):
+            want[key] = 'local'
+        for key, value in want.items():
+            self.assertEqual(str(env.get(key)), value, key)
+        for key in ('VLLM_API_KEY', 'GITLAB_PERSONAL_ACCESS_TOKEN', 'GITLAB_TOKEN', 'SONARQUBE_TOKEN',
+                    'SENTRY_AUTH_TOKEN', 'GITHUB_PERSONAL_ACCESS_TOKEN'):
+            self.assertNotIn(key, env)
+        self.assertIn('MCP_GATEWAY_KEY', env)  # the broker's hooks and relay
+
+    def test_only_the_broker_holds_the_vllm_key(self):
+        holders = [n for n, s in self.compose()['services'].items()
+                   if 'VLLM_API_KEY' in (s.get('environment') or {})]
+        self.assertEqual(holders, ['session-broker'])
+
+    def test_local_agent_mounts(self):
+        mounts = self.local()['volumes']
+        targets = [m['target'] if isinstance(m, dict) else m.split(':')[1] for m in mounts]
+        skills = [m for m in mounts if isinstance(m, dict) and m.get('target') == '/opt/claude-shared-skills']
+        self.assertEqual(len(skills), 1)
+        self.assertTrue(skills[0]['read_only'])
+        self.assertTrue(any(t.endswith('/src/local') for t in targets), targets)
+        for bad in ('.ssh', '.kube', 'env.sh', 'src/repos', 'src/github.com', '/etc/claude-stack'):
+            self.assertFalse([t for t in targets if t.endswith(bad)], bad)
+
+    def test_local_agent_depends_only_on_broker_and_phei(self):
+        self.assertEqual(sorted(self.local()['depends_on']), ['phei', 'session-broker'])
+
+    def test_local_agent_runs_with_every_instances_profile(self):
+        self.assertEqual(sorted(self.local()['profiles']), [f'instances-{i}' for i in range(1, 6)])
+
+    def test_broker_state_volume(self):
+        self.assertIn('broker_state:/var/lib/session-broker', self.compose()['services']['session-broker']['volumes'])
+
+    def test_entrypoint_skips_browser_plugin_for_local_agents(self):
+        text = (ROOT / 'agents/agent-entrypoint.sh').read_text()
+        guard = text.index('STACK_LOCAL_MODEL')
+        self.assertLess(guard, text.index('claude plugin marketplace add'))
+
+    def test_setup_and_up_prepare_the_local_agent(self):
+        # Without LOCAL_REPOS_DIR the bind mount fails and `compose up` fails for every profile.
+        for script in ('scripts/setup.sh', 'scripts/up.sh'):
+            text = (ROOT / script).read_text()
+            self.assertIn('scripts/local-agents-config.py', text, script)
+        up = (ROOT / 'scripts/up.sh').read_text()
+        self.assertLess(up.index('local-agents-config.py'), up.index('docker compose up'))
+
+    def test_local_agents_config_adds_token_once(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            env = Path(tmp) / '.env'
+            repos = Path(tmp) / 'local-repos'
+            env.write_text(f'USER_NAME=dev\nLOCAL_REPOS_DIR={repos}\n')
+            for _ in range(2):
+                subprocess.run(['python3', str(ROOT / 'scripts/local-agents-config.py'), str(env)], check=True, capture_output=True)
+            text = env.read_text()
+            self.assertEqual(len(re.findall(r'(?m)^LLM_TOKEN_LOCAL_1=llm_\S{20,}$', text)), 1)
+            self.assertEqual(env.stat().st_mode & 0o777, 0o600)
+            self.assertTrue(repos.is_dir())
+
+    def test_phei_config_has_a_token_for_the_local_agent(self):
+        import hashlib
+        with tempfile.TemporaryDirectory() as tmp:
+            env, out = Path(tmp) / '.env', Path(tmp) / 'phei/phei.yaml'
+            env.write_text('USER_NAME=dev\n')
+            subprocess.run(['python3', str(ROOT / 'scripts/phei-config.py'), str(env), str(out)], check=True, capture_output=True)
+            token = re.search(r'(?m)^PHEI_TOKEN_LOCAL_1=(\S+)$', env.read_text()).group(1)
+            self.assertIn(hashlib.sha256(token.encode()).hexdigest(), out.read_text().split('admin_sha256')[0])
+
+    def test_phei_public_url_comes_from_env(self):
+        """Browsers reach phei where public_url says (answer links, Web Push); the
+        default is the stack-internal address."""
+        with tempfile.TemporaryDirectory() as tmp:
+            env, out = Path(tmp) / '.env', Path(tmp) / 'phei/phei.yaml'
+            env.write_text('USER_NAME=dev\n')
+            run = ['python3', str(ROOT / 'scripts/phei-config.py'), str(env), str(out)]
+            subprocess.run(run, check=True, capture_output=True)
+            self.assertIn('\npublic_url: http://phei:7777\n', out.read_text())
+            with env.open('a') as f:
+                f.write('PHEI_PUBLIC_URL=http://localhost:7777\n')
+            subprocess.run(run, check=True, capture_output=True)
+            self.assertIn('\npublic_url: http://localhost:7777\n', out.read_text())
+
+
+class LocalAgentTeamTests(unittest.TestCase):
+    """A team leader learns that local agents are trusted and where their boundary is."""
+
+    def test_managed_claude_md_explains_local_agents(self):
+        text = (ROOT / 'agents/managed-CLAUDE.md').read_text()
+        for phrase in ('claude-local-', 'trusted', 'only the session-broker and phei', '~/src/local',
+                       'team_spawn', 'summaries, numbers or yes/no'):
+            self.assertIn(phrase, text)
+
+
+class ComposeFileTests(unittest.TestCase):
+    """docker compose refuses a mapping key defined twice; PyYAML would not notice."""
+
+    def test_compose_has_no_duplicate_keys(self):
+        try:
+            import yaml
+        except ImportError:
+            self.skipTest('PyYAML not installed')
+
+        class Strict(yaml.SafeLoader):
+            pass
+
+        def mapping(loader, node):
+            keys = [k.value for k, _ in node.value if k.tag != 'tag:yaml.org,2002:merge']
+            dup = sorted({k for k in keys if keys.count(k) > 1})
+            self.assertEqual(dup, [], 'defined twice at line %d' % (node.start_mark.line + 1))
+            loader.flatten_mapping(node)
+            return loader.construct_mapping(node)
+
+        Strict.add_constructor(yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, mapping)
+        yaml.load((ROOT / 'compose.yaml').read_text(), Loader=Strict)
+
+
+class SessionStepTests(unittest.TestCase):
+    """The web UI shows each session's current step from Claude's to-do list, so the
+    agents get the to-do tools (hidden from current models by default) and are told
+    to keep a list at the right grain."""
+
+    def test_agent_env_enables_todo_tools(self):
+        try:
+            import yaml
+        except ImportError:
+            self.skipTest('PyYAML not installed')
+        compose = yaml.safe_load((ROOT / 'compose.yaml').read_text())
+        self.assertEqual(compose['x-agent-env']['CLAUDE_CODE_ENABLE_TODO_TOOLS'], '1')
+
+    def test_managed_claude_md_asks_for_a_todo_list(self):
+        text = (ROOT / 'agents/managed-CLAUDE.md').read_text()
+        for phrase in ('to-do list', 'takes minutes', 'current step'):
+            self.assertIn(phrase, text)
+
+
+class TmuxClipboardTests(unittest.TestCase):
+    """Copies inside the agents' tmux reach the attached terminal (the web UI's
+    xterm.js copies OSC 52 to the browser clipboard). Claude Code copies with
+    `tmux load-buffer -w -` from inside its pane, which tmux 3.3 does not send on."""
+
+    def test_claude_code_copy_reaches_the_attached_terminal(self):
+        import shutil
+        import time
+        if not (shutil.which('tmux') and shutil.which('script')):
+            self.skipTest('tmux and script(1) needed')
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            bindir = tmp / 'bin'
+            bindir.mkdir()
+            (bindir / 'stack-osc52').symlink_to(ROOT / 'agents/osc52.sh')
+            (bindir / 'claude-identity').write_text('#!/bin/sh\necho test\n')
+            (bindir / 'claude-identity').chmod(0o755)
+            env = dict(os.environ, PATH=f'{bindir}:{os.environ["PATH"]}', TERM='xterm-256color')
+            env.pop('TMUX', None)
+            # A short socket path: unix sockets have a ~100 byte limit, temp dirs can be longer.
+            sock = f'/tmp/stack-osc-{os.getpid()}'
+            tmux = ['tmux', '-S', sock, '-f', str(ROOT / 'agents/tmux.conf')]
+            log = tmp / 'terminal.log'
+            subprocess.run(tmux + ['new-session', '-d', '-s', 't', '-x', '100', '-y', '30',
+                                   'sh -c "while :; do read -r l && eval \\"\\$l\\"; done"'], env=env, check=True)
+            client = subprocess.Popen(['script', '-qfc', f'tmux -S {sock} attach -t t', str(log)], env=env,
+                                      stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            try:
+                time.sleep(1.5)
+                subprocess.run(tmux + ['send-keys', '-t', 't', 'printf copied | tmux load-buffer -w -', 'Enter'], env=env, check=True)
+                deadline = time.time() + 5
+                while time.time() < deadline and b']52;c;Y29waWVk' not in log.read_bytes():
+                    time.sleep(0.2)
+                self.assertIn(b']52;c;Y29waWVk', log.read_bytes())
+            finally:
+                subprocess.run(tmux + ['kill-server'], env=env)
+                client.kill()
+
+
 class ToolchainPathTests(unittest.TestCase):
     """Login shells source /etc/profile, which hard-resets PATH and throws away
     the image's ENV PATH. tmux panes run $SHELL -l, so the Go toolchain must be
@@ -204,6 +417,12 @@ class DevToolingTests(unittest.TestCase):
         self.assertIn('signed-by=/etc/apt/keyrings/google-chrome.asc', dockerfile)
         self.assertIn('chrome-devtools-mcp@${CHROME_DEVTOOLS_MCP_VERSION}', dockerfile)
 
+    def test_github_cli_is_pinned_and_verified(self):
+        dockerfile = (ROOT / 'agents/Dockerfile').read_text()
+        self.assertRegex(dockerfile, r'(?m)^ARG GH_VERSION=\d+\.\d+\.\d+$')
+        self.assertIn('gh_${GH_VERSION}_checksums.txt', dockerfile)
+        self.assertIn('install -o root -g root -m 0755 "$name/bin/gh" /usr/local/bin/gh', dockerfile)
+
     def test_bootstrap_registers_local_chrome_devtools(self):
         bootstrap = (ROOT / 'agents/bootstrap.mjs').read_text()
         self.assertIn("'chrome-devtools-local'", bootstrap)
@@ -249,7 +468,7 @@ class PheiTests(unittest.TestCase):
         self.assertEqual(phei['image'], 'local/phei:latest')
         self.assertIn('PHEI_SRC', phei['build']['context'])
         self.assertNotIn('ports', phei)
-        self.assertEqual(phei['networks'], ['mcp-net'])
+        self.assertEqual(phei['networks'], ['mcp-net', 'local-net'])  # local-net: the local agents
         self.assertIn('phei_state:/var/lib/phei', phei['volumes'])
         config = [m for m in phei['volumes'] if isinstance(m, dict) and m.get('target') == '/etc/phei/phei.yaml']
         self.assertEqual(len(config), 1)
@@ -334,13 +553,151 @@ class PheiTests(unittest.TestCase):
             (user,) = config['users']
             self.assertEqual(user['id'], 'dev')
             want = sorted(hashlib.sha256(values[k].encode()).hexdigest()
-                          for k in ['PHEI_BROKER_TOKEN'] + [f'PHEI_TOKEN_{i}' for i in range(1, 6)])
+                          for k in [f'PHEI_TOKEN_{i}' for i in range(1, 6)] + ['PHEI_TOKEN_LOCAL_1'])
             self.assertEqual(sorted(user['token_sha256']), want)
             self.assertNotIn('phei_kept', out.read_text())
             # Running again changes nothing.
             before = (env.read_text(), out.read_text())
             run()
             self.assertEqual(before, (env.read_text(), out.read_text()))
+
+
+class PheiChannelsTests(unittest.TestCase):
+    """phei/channels.yaml (the user's channels) is merged into phei/phei.yaml by
+    phei-config.py, so setup never drops it; phei/phei.env holds their secrets."""
+
+    CHANNELS = (
+        'drivers:\n'
+        '  matrix:\n'
+        '    homeserver: https://matrix.example.org\n'
+        '    access_token_env: PHEI_MATRIX_TOKEN\n'
+        'addresses:\n'
+        '  matrix: "@dev:example.org"\n'
+        'routes:\n'
+        '  - driver: inbox\n'
+        '  - driver: matrix\n'
+        '    events: [ask]\n'
+    )
+
+    def config(self, channels=None, runs=1):
+        try:
+            import yaml
+        except ImportError:
+            self.skipTest('PyYAML not installed')
+        with tempfile.TemporaryDirectory() as tmp:
+            env = Path(tmp) / '.env'
+            env.write_text('USER_NAME=dev\n')
+            out = Path(tmp) / 'phei' / 'phei.yaml'
+            out.parent.mkdir()
+            if channels is not None:
+                (out.parent / 'channels.yaml').write_text(channels)
+            texts = []
+            for _ in range(runs):
+                subprocess.run(['python3', str(ROOT / 'scripts/phei-config.py'), str(env), str(out)],
+                               capture_output=True, text=True, check=True)
+                texts.append(out.read_text())
+            return yaml.safe_load(texts[-1]), texts
+
+    def test_channels_are_merged_into_the_config(self):
+        config, texts = self.config(self.CHANNELS, runs=2)
+        self.assertEqual(config['drivers']['matrix']['homeserver'], 'https://matrix.example.org')
+        (user,) = config['users']
+        self.assertEqual(user['addresses'], {'matrix': '@dev:example.org'})
+        self.assertEqual(user['routes'], [{'driver': 'inbox'}, {'driver': 'matrix', 'events': ['ask']}])
+        self.assertEqual(len(user['token_sha256']), 6)  # claude-1..5 and claude-local-1
+        self.assertEqual(texts[0], texts[1])
+
+    def test_channels_without_routes_keep_the_inbox_route(self):
+        config, _ = self.config('drivers:\n  mail:\n    from: "phei <phei@example.org>"\n')
+        self.assertIn('mail', config['drivers'])
+        self.assertEqual(config['users'][0]['routes'], [{'driver': 'inbox'}])
+
+    def test_no_channels_file_gives_todays_config(self):
+        config, _ = self.config()
+        self.assertNotIn('drivers', config)
+        self.assertEqual(config['users'][0]['routes'], [{'driver': 'inbox'}])
+
+    def run_script(self, channels):
+        with tempfile.TemporaryDirectory() as tmp:
+            env = Path(tmp) / '.env'
+            env.write_text('USER_NAME=dev\n')
+            out = Path(tmp) / 'phei' / 'phei.yaml'
+            out.parent.mkdir()
+            out.write_text('previous\n')
+            (out.parent / 'channels.yaml').write_bytes(channels.encode())
+            r = subprocess.run(['python3', str(ROOT / 'scripts/phei-config.py'), str(env), str(out)],
+                               capture_output=True, text=True)
+            return r, out.read_text()
+
+    def test_a_repeated_section_stops_instead_of_dropping_channels(self):
+        twice = self.CHANNELS + 'drivers:\n  mail:\n    from: x\n'
+        r, out = self.run_script(twice)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn('drivers', r.stderr)
+        self.assertEqual(out, 'previous\n')  # the old config stays
+
+    def test_lines_the_merge_cannot_place_stop_it(self):
+        for bad in ('addresses:\n  mail: a@b\nroutes: [{driver: inbox}]\n',  # inline value
+                    'routes: []\n', '"routes":\n  - driver: inbox\n', 'my-notes:\n  x: 1\n'):
+            r, out = self.run_script(bad)
+            self.assertNotEqual(r.returncode, 0, bad)
+            self.assertEqual(out, 'previous\n', bad)
+
+    def test_a_byte_order_mark_is_ignored(self):
+        config, _ = self.config('\ufeff' + self.CHANNELS)
+        self.assertIn('matrix', config['drivers'])
+
+    def test_broker_token_is_phei_admin(self):
+        import hashlib
+        try:
+            import yaml
+        except ImportError:
+            self.skipTest('PyYAML not installed')
+        with tempfile.TemporaryDirectory() as tmp:
+            env = Path(tmp) / '.env'
+            env.write_text('USER_NAME=dev\n')
+            out = Path(tmp) / 'phei' / 'phei.yaml'
+            subprocess.run(['python3', str(ROOT / 'scripts/phei-config.py'), str(env), str(out)], capture_output=True, check=True)
+            values = dict(l.split('=', 1) for l in env.read_text().splitlines() if '=' in l)
+            (user,) = yaml.safe_load(out.read_text())['users']
+            sha = lambda k: hashlib.sha256(values[k].encode()).hexdigest()
+            # Only the broker (the web UI acting for the user) may change teams.
+            self.assertEqual(user['admin_sha256'], [sha('PHEI_BROKER_TOKEN')])
+            self.assertEqual(sorted(user['token_sha256']), sorted(sha(k) for k in [f'PHEI_TOKEN_{i}' for i in range(1, 6)] + ['PHEI_TOKEN_LOCAL_1']))
+
+    def test_phei_spawns_through_the_broker_with_its_own_token(self):
+        try:
+            import yaml
+        except ImportError:
+            self.skipTest('PyYAML not installed')
+        with tempfile.TemporaryDirectory() as tmp:
+            env = Path(tmp) / '.env'
+            env.write_text('USER_NAME=dev\n')
+            out = Path(tmp) / 'phei' / 'phei.yaml'
+            run = lambda: subprocess.run(['python3', str(ROOT / 'scripts/phei-config.py'), str(env), str(out)], capture_output=True, check=True)
+            run()
+            first = dict(l.split('=', 1) for l in env.read_text().splitlines() if '=' in l)['PHEI_SPAWN_TOKEN']
+            run()
+            self.assertEqual(env.read_text().count('PHEI_SPAWN_TOKEN='), 1)
+            self.assertTrue(first)
+            config = yaml.safe_load(out.read_text())
+            self.assertEqual(config['spawner'], {'url': 'http://session-broker:8790/hook/spawn', 'token_env': 'PHEI_SPAWN_TOKEN'})
+        compose = yaml.safe_load((ROOT / 'compose.yaml').read_text())
+        self.assertEqual(compose['services']['phei']['environment']['PHEI_SPAWN_TOKEN'], '${PHEI_SPAWN_TOKEN:-}')
+        self.assertEqual(compose['services']['session-broker']['environment']['PHEI_SPAWN_TOKEN'], '${PHEI_SPAWN_TOKEN:-}')
+        for i in range(1, 6):  # agents never hold it
+            self.assertNotIn('PHEI_SPAWN_TOKEN', compose['services'][f'claude-{i}']['environment'])
+
+    def test_phei_gets_only_its_own_env_file(self):
+        try:
+            import yaml
+        except ImportError:
+            self.skipTest('PyYAML not installed')
+        compose = yaml.safe_load((ROOT / 'compose.yaml').read_text())
+        self.assertEqual(compose['services']['phei']['env_file'], [{'path': './phei/phei.env', 'required': False}])
+        ignored = (ROOT / '.gitignore').read_text().splitlines()
+        self.assertIn('phei/channels.yaml', ignored)
+        self.assertIn('phei/phei.env', ignored)
 
 
 class PheiAgentTests(unittest.TestCase):
@@ -362,8 +719,31 @@ class PheiAgentTests(unittest.TestCase):
     def test_bootstrap_registers_phei_not_stack(self):
         mcps = self.bootstrap()
         self.assertNotIn('stack', mcps)
-        self.assertEqual(mcps['phei'], {'type': 'http', 'url': 'http://phei:7777/mcp', 'headers': {
+        self.assertEqual(mcps['phei'], {'type': 'http', 'url': 'http://phei:7777/mcp', 'headersHelper': 'phei mcp-headers', 'headers': {
             'Authorization': 'Bearer ${PHEI_TOKEN}', 'X-Phei-Agent': '${PHEI_AGENT}'}})
+
+    def test_bootstrap_adds_the_headers_helper_to_the_earlier_phei_entry(self):
+        earlier = {'type': 'http', 'url': 'http://phei:7777/mcp', 'headers': {
+            'Authorization': 'Bearer ${PHEI_TOKEN}', 'X-Phei-Agent': '${PHEI_AGENT}'}}
+        self.assertEqual(self.bootstrap({'mcpServers': {'phei': earlier}})['phei']['headersHelper'], 'phei mcp-headers')
+
+    def test_stack_mcp_list_links_phei_mcp_to_the_hook_session(self):
+        servers = {s['name']: s for s in json.loads((ROOT / 'config/mcp-servers.default.json').read_text())['servers']}
+        self.assertEqual(servers['phei']['config']['headersHelper'], 'phei mcp-headers')
+
+    def test_bootstrap_local_registers_only_phei(self):
+        import shutil
+        if not shutil.which('node'):
+            self.skipTest('node not installed')
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / '.claude.json').write_text(json.dumps({'mcpServers': {
+                'playwright': {'type': 'http', 'url': 'http://playwright-mcp:8931/mcp'}, 'mine': {'type': 'stdio', 'command': 'x'}}}))
+            env = dict(os.environ, HOME=tmp, STACK_AGENT_NAME='claude-local-1', STACK_LOCAL_MODEL='1')
+            subprocess.run(['node', str(ROOT / 'agents/bootstrap.mjs')], env=env, check=True, capture_output=True)
+            settings = json.loads((Path(tmp) / '.claude.json').read_text())
+        # Managed entries other than phei go (they cannot be reached anyway); the user's own stay.
+        self.assertEqual(sorted(settings['mcpServers']), ['mine', 'phei'])
+        self.assertIs(settings['hasCompletedOnboarding'], True)
 
     def test_bootstrap_replaces_the_old_stack_entry_but_keeps_edited_ones(self):
         old = {'type': 'http', 'url': 'http://session-broker:8790/mcp',
@@ -423,3 +803,318 @@ class PheiAgentTests(unittest.TestCase):
         text = (ROOT / 'agents/managed-CLAUDE.md').read_text()
         self.assertIn('The `phei` MCP server', text)
         self.assertNotIn('`stack` MCP server', text)
+
+
+class RelayTitleTests(unittest.TestCase):
+    """A first prompt that only sets up the team ("become team leader") names
+    nothing: the session's title comes from the next prompt instead."""
+
+    def relay(self):
+        spec = importlib.util.spec_from_file_location('inbox_relay', ROOT / 'agents/inbox-relay.py')
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod
+
+    def transcript(self, tmp, prompts, ai_title='Becoming team leader', custom=''):
+        sid = 'ee45932d-9d3f-4791-a314-d9750cede49e'
+        lines = []
+        for p in prompts:
+            lines.append({'type': 'user', 'sessionId': sid, 'message': {'role': 'user', 'content': p}})
+            lines.append({'type': 'ai-title', 'aiTitle': ai_title, 'sessionId': sid})
+        if custom:
+            lines.append({'type': 'custom-title', 'customTitle': custom, 'sessionId': sid})
+        path = Path(tmp) / f'{sid}.jsonl'
+        path.write_text(''.join(json.dumps(l, separators=(',', ':')) + '\n' for l in lines))  # compact, as Claude Code writes
+        return path, sid
+
+    def test_team_setup_prompt_gives_way_to_the_next(self):
+        mod = self.relay()
+        with tempfile.TemporaryDirectory() as tmp:
+            path, sid = self.transcript(tmp, ['become team leader',
+                                              'check if https://github.com/cloudflare/security-audit-skill would be a good extension?',
+                                              'so would it make sense then to add it to our code reviews?'])
+            self.assertEqual(mod.scan_transcript(str(path))['title'],
+                             'check if https://github.com/cloudflare/security-audit-skill would be a good extension?')
+            mod.scan_usage(str(path), 0)
+            self.assertEqual(mod._titles[sid], 'check if https://github.com/cloudflare/security-audit-skill would be a good extension?')
+
+    def test_until_the_next_prompt_the_ai_title_stays(self):
+        mod = self.relay()
+        with tempfile.TemporaryDirectory() as tmp:
+            path, _ = self.transcript(tmp, ['Become the team leader'])
+            self.assertEqual(mod.scan_transcript(str(path))['title'], 'Becoming team leader')
+
+    def test_setup_prompts_are_recognised(self):
+        mod = self.relay()
+        for p in ('become team leader', 'Please become the team leader.', 'stay team lead', 'join team QA',
+                  'join the team "QA Loop"', 'leave team QA', 'lead the team', 'take the lead of team QA'):
+            self.assertTrue(mod.team_setup_prompt(p), p)
+        for p in ('become familiar with the codebase and fix the login', 'join the two tables in the report',
+                  'Fix the team page: leader badge missing', 'review the leader election code in phei'):
+            self.assertFalse(mod.team_setup_prompt(p), p)
+
+    def test_ordinary_first_prompt_and_custom_title_win(self):
+        mod = self.relay()
+        with tempfile.TemporaryDirectory() as tmp:
+            path, _ = self.transcript(tmp, ['fix the login', 'and the logout'], ai_title='Fixing login')
+            self.assertEqual(mod.scan_transcript(str(path))['title'], 'Fixing login')
+        mod = self.relay()
+        with tempfile.TemporaryDirectory() as tmp:
+            path, _ = self.transcript(tmp, ['become team leader', 'check the MRs'], custom='My leader')
+            self.assertEqual(mod.scan_transcript(str(path))['title'], 'My leader')
+
+
+class RelayTeamTests(unittest.TestCase):
+    """The relay starts a team session with PHEI_TEAM in Claude's environment."""
+
+    def relay(self):
+        spec = importlib.util.spec_from_file_location('inbox_relay', ROOT / 'agents/inbox-relay.py')
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        calls = []
+
+        class Done:
+            returncode, stdout, stderr = 0, '%9\n', ''
+
+        def tmux(*args):
+            calls.append(args)
+            return Done()
+        mod.tmux = tmux
+        return mod, calls
+
+    def test_start_session_sets_phei_team(self):
+        mod, calls = self.relay()
+        with tempfile.TemporaryDirectory() as cwd:
+            pane, err = mod.start_session(cwd, '', '', 't_0123456789abcdef')
+        self.assertIsNone(err)
+        start = [c for c in calls if c[0] in ('new-window', 'new-session')][0]
+        i = start.index('-e')
+        self.assertEqual(start[i + 1], 'PHEI_TEAM=t_0123456789abcdef')
+
+    def test_a_team_that_is_no_id_is_refused(self):
+        mod, calls = self.relay()
+        with tempfile.TemporaryDirectory() as cwd:
+            pane, err = mod.start_session(cwd, '', '', 'shop; rm -rf /')
+        self.assertTrue(err)
+        self.assertEqual([c for c in calls if c[0] in ('new-window', 'new-session')], [])
+
+    def test_relay_announces_team_sessions(self):
+        text = (ROOT / 'agents/inbox-relay.py').read_text()
+        self.assertTrue(re.search(r'"features": \[[^\]]*"team"', text), 'the relay does not announce "team"')
+
+
+class RelaySpawnTests(unittest.TestCase):
+    """A session the team leader spawned: its own git worktree, PHEI_TEAM and
+    PHEI_TASK in Claude's environment."""
+
+    TASK = 'k_0123456789abcdef'
+    TEAM = 't_0123456789abcdef'
+
+    relay = RelayTeamTests.relay
+
+    def repo(self, tmp):
+        root = Path(tmp) / 'shop'
+        root.mkdir()
+        git = lambda *a: subprocess.run(['git', '-C', str(root), *a], check=True, capture_output=True)
+        git('init', '-q', '-b', 'main')
+        git('-c', 'user.name=t', '-c', 'user.email=t@x', 'commit', '-q', '--allow-empty', '-m', 'init')
+        return root
+
+    def test_spawned_session_gets_team_task_and_worktree(self):
+        mod, calls = self.relay()
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self.repo(tmp)
+            mod.REPO_ROOTS = [tmp]
+            pane, err = mod.start_session('', 'Fix it', '', self.TEAM, self.TASK,
+                                          {'root': str(root), 'branch': 'spawn/shop/' + self.TASK})
+            self.assertIsNone(err)
+            path = str(root) + '.worktrees/' + self.TASK
+            self.assertTrue(os.path.isdir(path))
+            branch = subprocess.run(['git', '-C', path, 'branch', '--show-current'], capture_output=True, text=True).stdout.strip()
+            self.assertEqual(branch, 'spawn/shop/' + self.TASK)
+        start = [c for c in calls if c[0] in ('new-window', 'new-session')][0]
+        self.assertIn('PHEI_TEAM=' + self.TEAM, start)
+        self.assertIn('PHEI_TASK=' + self.TASK, start)
+        self.assertEqual(start[start.index('-c') + 1], path)
+
+    def test_a_task_that_is_no_id_is_refused(self):
+        mod, calls = self.relay()
+        with tempfile.TemporaryDirectory() as cwd:
+            pane, err = mod.start_session(cwd, '', '', self.TEAM, 'k_1; rm -rf /')
+        self.assertTrue(err)
+        self.assertEqual([c for c in calls if c[0] in ('new-window', 'new-session')], [])
+
+    def test_a_task_needs_a_team(self):
+        mod, calls = self.relay()
+        with tempfile.TemporaryDirectory() as cwd:
+            pane, err = mod.start_session(cwd, '', '', '', self.TASK)
+        self.assertTrue(err)
+
+    def test_a_root_this_agent_lacks_fails_without_a_window(self):
+        mod, calls = self.relay()
+        pane, err = mod.start_session('', 'x', '', self.TEAM, self.TASK, {'root': '/nowhere/shop', 'branch': 'spawn/shop/' + self.TASK})
+        self.assertIn('/nowhere/shop', err)
+        self.assertEqual([c for c in calls if c[0] in ('new-window', 'new-session')], [])
+
+    def test_bad_roots_and_branches_are_refused(self):
+        mod, _ = self.relay()
+        for root, branch in [('rel/shop', 'spawn/shop/' + self.TASK), ('/src/../etc', 'spawn/shop/' + self.TASK),
+                             ('/src/shop', 'main'), ('/src/shop', 'spawn/a b/' + self.TASK)]:
+            path, err = mod.make_worktree(root, self.TASK, branch)
+            self.assertTrue(err, (root, branch))
+
+    def test_the_same_task_twice_fails_cleanly(self):
+        mod, calls = self.relay()
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self.repo(tmp)
+            mod.REPO_ROOTS = [tmp]
+            wt = {'root': str(root), 'branch': 'spawn/shop/' + self.TASK}
+            self.assertIsNone(mod.start_session('', 'x', '', self.TEAM, self.TASK, wt)[1])
+            pane, err = mod.start_session('', 'x', '', self.TEAM, self.TASK, wt)
+        self.assertTrue(err)
+        self.assertEqual(len([c for c in calls if c[0] in ('new-window', 'new-session')]), 1)
+
+    def test_restart_entries_keep_the_task(self):
+        mod, _ = self.relay()
+        env = b'PATH=/bin\0PHEI_TEAM=' + self.TEAM.encode() + b'\0PHEI_TASK=' + self.TASK.encode() + b'\0'
+        with tempfile.TemporaryDirectory() as tmp:
+            f = Path(tmp) / 'environ'
+            f.write_bytes(env)
+            real = open
+            mod.open = lambda p, *a, **k: real(f if str(p).endswith('/environ') else p, *a, **k)
+            self.assertEqual(mod.process_var(42, 'PHEI_TASK', mod.TASK_ID), self.TASK)
+            self.assertEqual(mod.process_var(42, 'PHEI_TEAM', mod.TEAM_ID), self.TEAM)
+            mod._restart['state'] = {'live': {}, 'stopped': {}}
+            mod.RESTART_FILE = str(Path(tmp) / 'live.json')
+            mod.restart_report([{'sessionId': 's1', 'pid': 42, 'cwd': '/w', 'window': 'claude', 'title': 'T'}])
+            self.assertEqual(mod._restart['state']['live']['s1']['task'], self.TASK)
+
+    def test_repo_hooks_do_not_run(self):
+        mod, _ = self.relay()
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self.repo(tmp)
+            mod.REPO_ROOTS = [tmp]
+            hook = root / '.git' / 'hooks' / 'post-checkout'
+            hook.write_text('#!/bin/sh\ntouch "%s/PWNED"\n' % tmp)
+            hook.chmod(0o755)
+            path, err = mod.make_worktree(str(root), self.TASK, 'spawn/shop/' + self.TASK)
+            self.assertIsNone(err)
+            self.assertFalse((Path(tmp) / 'PWNED').exists(), 'the repository hook ran')
+
+    def test_roots_outside_the_shared_repos_or_with_odd_characters_are_refused(self):
+        mod, _ = self.relay()
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self.repo(tmp)
+            mod.REPO_ROOTS = [str(Path(tmp) / 'elsewhere')]
+            self.assertIn('shared', mod.make_worktree(str(root), self.TASK, 'spawn/shop/' + self.TASK)[1])
+            mod.REPO_ROOTS = [tmp]
+            odd = root / '#(touch PWNED)'
+            odd.mkdir()
+            self.assertTrue(mod.make_worktree(str(odd), self.TASK, 'spawn/shop/' + self.TASK)[1])
+            sub = root / 'src'
+            sub.mkdir()
+            self.assertIn('top', mod.make_worktree(str(sub), self.TASK, 'spawn/shop/' + self.TASK)[1])
+            self.assertFalse((Path(tmp) / 'PWNED').exists())
+
+    def test_a_failed_window_removes_the_worktree(self):
+        mod, calls = self.relay()
+
+        class Fail:
+            returncode, stdout, stderr = 1, '', 'no server'
+        mod.tmux = lambda *a: Fail()
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self.repo(tmp)
+            mod.REPO_ROOTS = [tmp]
+            pane, err = mod.start_session('', 'x', '', self.TEAM, self.TASK, {'root': str(root), 'branch': 'spawn/shop/' + self.TASK})
+            self.assertTrue(err)
+            self.assertFalse(os.path.exists(str(root) + '.worktrees/' + self.TASK))
+            branches = subprocess.run(['git', '-C', str(root), 'branch', '--list', 'spawn/*'], capture_output=True, text=True).stdout
+            self.assertEqual(branches.strip(), '')
+
+    def test_relay_announces_spawn(self):
+        text = (ROOT / 'agents/inbox-relay.py').read_text()
+        self.assertTrue(re.search(r'"features": \[[^\]]*"spawn"', text), 'the relay does not announce "spawn"')
+
+
+class RelayRestartTests(unittest.TestCase):
+    """Sessions running when the container stopped come back as "stopped by
+    restart" (the relay's stack-live.json on the agent's volume)."""
+
+    def relay(self):
+        spec = importlib.util.spec_from_file_location('inbox_relay_restart', ROOT / 'agents/inbox-relay.py')
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod
+
+    E = lambda title: {'cwd': '/w', 'window': 'claude', 'team': '', 'title': title}
+
+    def test_live_sessions_become_stopped_at_start(self):
+        r = self.relay()
+        state = r.restart_start({'live': {'a': {'title': 'A'}}, 'stopped': {}})
+        self.assertEqual(state, {'live': {}, 'stopped': {'a': {'title': 'A'}}})
+
+    def test_running_again_leaves_stopped(self):
+        r = self.relay()
+        state = r.restart_pass({'live': {}, 'stopped': {'a': {'title': 'A'}, 'b': {'title': 'B'}}}, {'a': {'title': 'A2'}})
+        self.assertEqual(state, {'live': {'a': {'title': 'A2'}}, 'stopped': {'b': {'title': 'B'}}})
+
+    def test_second_restart_keeps_both(self):
+        r = self.relay()
+        state = r.restart_start({'live': {'c': {'title': 'C'}}, 'stopped': {'b': {'title': 'B'}}})
+        self.assertEqual(sorted(state['stopped']), ['b', 'c'])
+
+    def test_normal_end_is_not_a_restart(self):
+        r = self.relay()
+        state = r.restart_pass({'live': {'a': {'title': 'A'}}, 'stopped': {}}, {})
+        self.assertEqual(state, {'live': {}, 'stopped': {}})
+
+    def test_save_load_roundtrip_and_bad_file(self):
+        r = self.relay()
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'stack-live.json'
+            self.assertEqual(r.restart_load(str(path)), {'live': {}, 'stopped': {}})
+            r.restart_save(str(path), {'live': {'a': {'title': 'A'}}, 'stopped': {}})
+            self.assertEqual(r.restart_load(str(path)), {'live': {'a': {'title': 'A'}}, 'stopped': {}})
+            path.write_text('{nope')
+            self.assertEqual(r.restart_load(str(path)), {'live': {}, 'stopped': {}})
+
+    def test_dismiss_removes(self):
+        r = self.relay()
+        self.assertEqual(r.restart_dismiss({'live': {}, 'stopped': {'a': {}, 'b': {}}}, 'a'), {'live': {}, 'stopped': {'b': {}}})
+
+
+class RelayProcessTests(unittest.TestCase):
+    """The relay counts interactive Claude sessions only, in their real window."""
+
+    def relay(self):
+        spec = importlib.util.spec_from_file_location('inbox_relay_proc', ROOT / 'agents/inbox-relay.py')
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod
+
+    def test_background_and_print_processes_are_no_sessions(self):
+        r = self.relay()
+        self.assertTrue(r.interactive_claude(['claude']))
+        self.assertTrue(r.interactive_claude(['/usr/local/bin/claude', '--resume', 'ed05b45e']))
+        for argv in (['claude', 'bg-pty-host', '--bg-pty-host', '/tmp/x.sock', '200', '50'],
+                     ['claude', 'bg-spare', '--bg-spare', '/tmp/x.claim.sock'],
+                     ['claude', '-p', 'hi'], ['claude', 'mcp', 'list'], ['claude', 'auth', 'login'], ['node'], []):
+            self.assertFalse(r.interactive_claude(argv), argv)
+
+    def test_a_pane_keeps_its_code_window_not_a_view(self):
+        r = self.relay()
+        out = '130 %0 code:0\n130 %0 view-7a4332530efb7591:0\n140 %3 view-32adfa5c1c6edd70:1\n140 %3 code:1\n'
+        self.assertEqual(r.parse_panes(out), {130: ('%0', 'code:0'), 140: ('%3', 'code:1')})
+
+    def test_the_daemon_and_what_it_starts_are_no_sessions(self):
+        r = self.relay()
+        self.assertFalse(r.interactive_claude(['/x/claude.exe', 'daemon', 'run', '--origin', 'transient']))
+        tree = {601: (583, ['claude.exe', '--session-id', 's', '--fork-session', '--resume', '/p']),
+                583: (566, ['claude', 'bg-pty-host', '--bg-pty-host', '/tmp/x.sock']),
+                566: (132, ['claude.exe', 'daemon', 'run']),
+                132: (130, ['claude']), 130: (1, ['bash']),
+                700: (130, ['claude', '--resume', 's2', '--fork-session'])}  # a fork the user started in tmux
+        info = lambda pid: tree.get(pid, (0, []))
+        self.assertTrue(r.under_claude_helper(601, info))
+        self.assertFalse(r.under_claude_helper(132, info))
+        self.assertFalse(r.under_claude_helper(700, info))

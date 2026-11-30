@@ -22,6 +22,7 @@ import (
 	"net/http"
 	"os"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -31,7 +32,9 @@ import (
 type Config struct {
 	HookAddr, UIAddr   string
 	HookToken, UIToken string
-	QuestionWait       time.Duration
+	// SpawnToken is phei's for /hook/spawn (PHEI_SPAWN_TOKEN); agents don't hold it.
+	SpawnToken   string
+	QuestionWait time.Duration
 }
 
 func env(k, def string) string {
@@ -45,10 +48,11 @@ func main() {
 	health := flag.Bool("health", false, "check the UI listener and exit (for the container healthcheck)")
 	flag.Parse()
 	cfg := Config{
-		HookAddr:  env("BROKER_HOOK_ADDR", ":8790"),
-		UIAddr:    env("BROKER_UI_ADDR", ":8791"),
-		HookToken: os.Getenv("BROKER_HOOK_TOKEN"),
-		UIToken:   os.Getenv("BROKER_UI_TOKEN"),
+		HookAddr:   env("BROKER_HOOK_ADDR", ":8790"),
+		UIAddr:     env("BROKER_UI_ADDR", ":8791"),
+		HookToken:  os.Getenv("BROKER_HOOK_TOKEN"),
+		SpawnToken: os.Getenv("PHEI_SPAWN_TOKEN"),
+		UIToken:    os.Getenv("BROKER_UI_TOKEN"),
 	}
 	wait, _ := strconv.Atoi(env("BROKER_QUESTION_WAIT", "300"))
 	cfg.QuestionWait = time.Duration(wait) * time.Second
@@ -92,6 +96,11 @@ func main() {
 	b.push = newPusher(apnsConfigFromEnv(), stateDir)
 	b.store.onAdd = b.push.itemAdded
 	go b.push.run()
+	llmState := "" // the local model choice; with no state dir it lasts until a restart
+	if stateDir != "" {
+		llmState = stateDir + "/llm.json"
+	}
+	b.llm = newLLMGateway(os.Getenv("VLLM_URL"), os.Getenv("VLLM_API_KEY"), llmState, os.Environ())
 	go b.store.Janitor()
 	b.phei = newPheiSource(os.Getenv("PHEI_URL"), os.Getenv("PHEI_TOKEN"))
 	go b.runPhei()
@@ -120,6 +129,7 @@ type Broker struct {
 	mcp      mcpStore     // MCP status reports of the agents (mcpadmin.go)
 	oidc     *oidcAuth    // OIDC sign-in for the web UI, nil when off (oidc.go)
 	push     *pusher      // APNs notifications for new items (push.go)
+	llm      *llmGateway  // the local agents' model gateway (llm.go); nil: off
 }
 
 func bearer(r *http.Request, token string) bool {
@@ -159,6 +169,12 @@ func (b *Broker) hookMux() http.Handler {
 	mux.HandleFunc("POST /relay/activity", auth(b.handleRelayActivity))
 	mux.HandleFunc("POST /relay/usage", auth(b.handleRelayUsage))
 	mux.HandleFunc("POST /relay/mcp", auth(b.handleRelayMCP))
+	// phei starting a team leader's spawned session: its own token, not the hook token.
+	mux.HandleFunc("POST /hook/spawn", b.handleSpawn)
+	// The local agents' model gateway: their own tokens, not the hook token (llm.go).
+	mux.HandleFunc("POST /llm/v1/messages", b.handleLLM)
+	mux.HandleFunc("POST /llm/v1/messages/count_tokens", b.handleLLM)
+	mux.HandleFunc("/llm/", func(w http.ResponseWriter, _ *http.Request) { fail(w, http.StatusNotFound, "not a gateway path") })
 	// The stack's MCP server for the agents (ask_user, notify_*), see mcp.go.
 	mcpH := b.mcpHandler()
 	mux.Handle("/mcp", auth(mcpH.ServeHTTP))
@@ -497,12 +513,20 @@ func (b *Broker) uiMux() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/inbox", b.authUI(b.handleInbox))
 	mux.HandleFunc("POST /api/action", b.authUI(b.handleAction))
+	mux.HandleFunc("GET /api/phei/channels", b.authUI(b.handlePheiChannels))
+	mux.HandleFunc("POST /api/restarted/resume", b.authUI(b.handleRestarted))
+	mux.HandleFunc("POST /api/restarted/dismiss", b.authUI(b.handleRestarted))
+	for _, route := range []string{"GET /api/phei/teams", "POST /api/phei/teams", "PATCH /api/phei/teams/{team}", "DELETE /api/phei/teams/{team}",
+		"POST /api/phei/teams/{team}/members", "DELETE /api/phei/teams/{team}/members/{session}"} {
+		mux.HandleFunc(route, b.authUI(b.handlePheiTeams))
+	}
 	mux.HandleFunc("GET /api/session", b.authUI(b.handleSession))
 	mux.HandleFunc("GET /api/new-session", b.authUI(b.handleNewSessionSurface))
 	mux.HandleFunc("GET /api/activity", b.authUI(b.handleActivity))
 	mux.HandleFunc("GET /api/chat", b.authUI(b.handleChat))
 	mux.HandleFunc("POST /api/chat/send", b.authUI(b.handleChatSend))
 	mux.HandleFunc("POST /api/chat/interrupt", b.authUI(b.handleChatInterrupt))
+	mux.HandleFunc("POST /api/session/rename", b.authUI(b.handleSessionRename))
 	mux.HandleFunc("GET /api/mcp", b.authUI(b.handleMCP))
 	mux.HandleFunc("POST /api/mcp/save", b.authUI(b.handleMCPSave))
 	mux.HandleFunc("POST /api/mcp/check", b.authUI(b.handleMCPCheck))
@@ -512,6 +536,8 @@ func (b *Broker) uiMux() http.Handler {
 	mux.HandleFunc("POST /api/push/unregister", b.authUI(b.handlePushUnregister))
 	mux.HandleFunc("GET /api/push/status", b.authUI(b.handlePushStatus))
 	mux.HandleFunc("POST /api/push/test", b.authUI(b.handlePushTest))
+	mux.HandleFunc("GET /api/llm/models", b.authUI(b.handleLLMModels))
+	mux.HandleFunc("PUT /api/llm/model", b.authUI(b.handleLLMSelect))
 	mux.HandleFunc("GET /api/containers", b.authUI(b.handleContainers))
 	mux.HandleFunc("GET /api/containers/job", b.authUI(b.handleContainerJob))
 	mux.HandleFunc("POST /api/containers/action", b.authUI(b.handleContainerAction))
@@ -789,7 +815,56 @@ const newSessionSurface = "new-session"
 
 func (b *Broker) handleNewSessionSurface(w http.ResponseWriter, r *http.Request) {
 	agents := b.store.Agents()
-	writeJSON(w, http.StatusOK, map[string]any{"agents": agents, "a2ui": NewSessionSurface(agents)})
+	// The form starts on one agent (?agent=, else the first): only its earlier
+	// sessions can be continued there.
+	chosen := r.URL.Query().Get("agent")
+	if !slices.Contains(agents, chosen) && len(agents) > 0 {
+		chosen = agents[0]
+	}
+	var past []pastSession
+	if chosen != "" {
+		past = b.pastSessions([]string{chosen}, 10)
+	}
+	var teams []pheiTeam
+	if chosen != "" {
+		teams, _ = b.pheiTeamsOf(r.Context(), chosen) // phei away: the form just has no team field
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"agents": agents, "agent": chosen, "a2ui": NewSessionSurface(agents, past, chosen, teams)})
+}
+
+// pastSessions are the n most recent finished sessions of the given agents, as
+// the host worker last reported them (the Sessions page's list).
+func (b *Broker) pastSessions(agents []string, n int) []pastSession {
+	b.host.mu.Lock()
+	raw := b.host.sessions
+	b.host.mu.Unlock()
+	var rep struct {
+		Sessions []struct {
+			Agent, ID, Title, FirstPrompt, Cwd string
+			LastActivity                       int64
+			Live                               json.RawMessage
+		}
+	}
+	if len(raw) == 0 || json.Unmarshal(raw, &rep) != nil {
+		return nil
+	}
+	var out []pastSession
+	for _, s := range rep.Sessions {
+		running := len(s.Live) > 0 && string(s.Live) != "null"
+		if running || !sessionIDRe.MatchString(s.ID) || !slices.Contains(agents, s.Agent) {
+			continue
+		}
+		title := s.Title
+		if title == "" {
+			title = s.FirstPrompt
+		}
+		out = append(out, pastSession{Agent: s.Agent, ID: s.ID, Title: title, Cwd: s.Cwd, Last: time.Unix(s.LastActivity, 0)})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Last.After(out[j].Last) })
+	if len(out) > n {
+		out = out[:n]
+	}
+	return out
 }
 
 func (b *Broker) handleStartSession(w http.ResponseWriter, r *http.Request, name string, ctx map[string]any) {
@@ -817,7 +892,44 @@ func (b *Broker) handleStartSession(w http.ResponseWriter, r *http.Request, name
 	}
 	cwd, _ := ctx["folder"].(string)
 	prompt, _ := ctx["prompt"].(string)
-	d := &Delivery{ID: newID(), Kind: "start", Agent: agent, Cwd: strings.TrimSpace(cwd),
+	// Continuing an earlier session: its agent and its own folder.
+	resume := ""
+	if list := strList(ctx["resume"]); len(list) > 0 && list[0] != "" {
+		a, id, _ := strings.Cut(list[0], "/")
+		if !agentRe.MatchString(a) || !sessionIDRe.MatchString(id) {
+			fail(w, http.StatusBadRequest, "choose an earlier session from the list")
+			return
+		}
+		agent, resume, cwd = a, id, ""
+	}
+	// A team session: the team must list the agent, and the agent's relay must
+	// pass PHEI_TEAM on (relays from before teams do not).
+	team := ""
+	if list := strList(ctx["team"]); len(list) > 0 && list[0] != "" {
+		team = list[0]
+		teams, err := b.pheiTeamsOf(r.Context(), agent)
+		if err != nil {
+			fail(w, http.StatusBadGateway, pheiErr(err))
+			return
+		}
+		if !teamIDRe.MatchString(team) || !slices.ContainsFunc(teams, func(t pheiTeam) bool { return t.ID == team }) {
+			fail(w, http.StatusBadRequest, "this team does not include "+agent+" (any more); reload the form")
+			return
+		}
+		if !b.relayHas(agent, "team") {
+			msg := agent + " cannot start team sessions yet: recreate the agent once (its relay is older than teams)"
+			if !b.relayReported(agent) {
+				msg = "no report from " + agent + "'s relay yet: wait a few seconds and try again"
+			}
+			fail(w, http.StatusConflict, msg)
+			return
+		}
+	}
+	if resume != "" && !b.store.RelayConnected(agent) {
+		fail(w, http.StatusConflict, "no stack-inbox-relay is running in "+agent+", so its session cannot be continued from here")
+		return
+	}
+	d := &Delivery{ID: newID(), Kind: "start", Agent: agent, Cwd: strings.TrimSpace(cwd), Session: resume, Team: team,
 		Text: strings.TrimSpace(prompt), result: make(chan DeliveryResult, 1)}
 	b.store.Enqueue(d)
 	log.Printf("%s: new session requested", agent)

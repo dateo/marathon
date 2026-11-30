@@ -49,6 +49,58 @@ def stat(pid):
     return int(rest[1]), rest[19]  # ppid, starttime
 
 
+def interactive_claude(argv):
+    """True for an interactive Claude Code session's command line: not -p
+    runs, subcommands (mcp, auth, ...) or Claude Code's background processes
+    (bg-pty-host, bg-spare: pre-started helpers that register like sessions)."""
+    if not argv or os.path.basename(argv[0]) not in ("claude", "claude.exe"):
+        return False
+    rest = argv[1:]
+    if any(a in ("-p", "--print", "--version", "-v") or a.startswith("--bg-") for a in rest):
+        return False
+    return not (rest and (rest[0].startswith("bg-") or rest[0] in ("plugin", "mcp", "auth", "config", "update", "doctor", "daemon")))
+
+
+def under_claude_helper(pid, info):
+    """True if pid runs below a Claude Code helper (its daemon, a bg-* process):
+    a background session in the daemon's own terminal, not one in tmux, even
+    though its ancestry reaches a tmux pane. info(pid) -> (ppid, argv)."""
+    seen = set()
+    ppid, _ = info(pid)
+    while ppid > 1 and ppid not in seen:
+        seen.add(ppid)
+        nxt, argv = info(ppid)
+        if argv and os.path.basename(argv[0]) in ("claude", "claude.exe") and not interactive_claude(argv):
+            return True
+        ppid = nxt
+    return False
+
+
+def proc_argv(pid):
+    """(ppid, argv) of a process, (0, []) when it is gone."""
+    try:
+        with open("/proc/%d/cmdline" % pid, "rb") as f:
+            argv = [a.decode(errors="replace") for a in f.read().split(b"\0") if a]
+        return proc_info(pid)[0], argv
+    except (OSError, ValueError, IndexError):
+        return 0, []
+
+
+def parse_panes(out):
+    """tmux list-panes -a output (pane_pid pane_id session:window) as pid ->
+    (pane, window). A pane shows once per session of its group; the web
+    terminal's view-* sessions are views of code, so code's name wins."""
+    panes = {}
+    for line in out.splitlines():
+        parts = line.split()
+        if len(parts) != 3 or not parts[0].isdigit() or parts[2].startswith("view-"):
+            continue
+        pid = int(parts[0])
+        if pid not in panes or parts[2].startswith("code:"):
+            panes[pid] = (parts[1], parts[2])
+    return panes
+
+
 def alive_claudes():
     """'pid:starttime' of every running interactive Claude process."""
     out = []
@@ -56,10 +108,9 @@ def alive_claudes():
         if not d.isdigit():
             continue
         try:
-            exe = os.path.basename(os.readlink("/proc/%s/exe" % d))
             with open("/proc/%s/cmdline" % d, "rb") as f:
-                argv0 = os.path.basename(f.read().split(b"\0")[0].decode(errors="replace"))
-            if exe in ("claude", "claude.exe") or argv0 == "claude":
+                argv = [a.decode(errors="replace") for a in f.read().split(b"\0") if a]
+            if interactive_claude(argv):
                 out.append("%s:%s" % (d, stat(int(d))[1]))
         except (OSError, ValueError, IndexError):
             continue
@@ -200,9 +251,58 @@ def inject(pane, text, proc=""):
     return None if r.returncode == 0 else (r.stderr.strip() or "tmux send-keys failed")
 
 
-def start_session(cwd, prompt, resume=""):
+TEAM_ID = re.compile(r"^t_[0-9a-f]{16}$")
+TASK_ID = re.compile(r"^k_[0-9a-f]{16}$")
+SPAWN_BRANCH = re.compile(r"^spawn/[A-Za-z0-9._-]{1,64}/k_[0-9a-f]{16}$")
+
+
+# Spawned sessions work only in the shared repositories (the same path in every
+# agent), and a folder name tmux won't read as a format (#(...) runs commands).
+REPO_ROOTS = [p for p in os.environ.get("STACK_REPO_ROOTS", "").split(":") if p] or [
+    os.path.join(os.path.expanduser("~"), "src", "repos"),
+    os.path.join(os.path.expanduser("~"), "src", "github.com")]
+SAFE_PATH = re.compile(r"^/[A-Za-z0-9._@+/-]+$")
+GIT_SAFE = ["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false"]  # no repository code runs
+
+
+def make_worktree(root, task, branch):
+    """A new git worktree of root for a spawned task, beside it on its own branch:
+    <root>.worktrees/<task> on spawn/<team>/<task>. Returns (path, error)."""
+    if not TASK_ID.match(task or "") or not SPAWN_BRANCH.match(branch or ""):
+        return None, "invalid task or branch"
+    if not SAFE_PATH.match(root or "") or ".." in root.split("/"):
+        return None, "invalid repository folder %s" % root
+    root = os.path.normpath(root)
+    if not any(root.startswith(os.path.normpath(r) + "/") for r in REPO_ROOTS):
+        return None, "%s is not in the shared repositories (%s)" % (root, ", ".join(REPO_ROOTS))
+    if not os.path.isdir(root):
+        return None, "the repository %s does not exist in this agent" % root
+    git = lambda *a, **k: subprocess.run(["git", *GIT_SAFE, "-C", root, *a], capture_output=True, text=True, **k)
+    top = git("rev-parse", "--show-toplevel")
+    if top.returncode != 0 or os.path.normpath(top.stdout.strip()) != root:
+        return None, "%s is not the top folder of a git repository" % root
+    path = root + ".worktrees/" + task
+    try:
+        # Below the broker's 30 s for a delivery: a late success would start an orphan.
+        r = git("worktree", "add", path, "-b", branch, timeout=20)
+    except subprocess.TimeoutExpired:
+        drop_worktree(root, path, branch)
+        return None, "git worktree add took too long"
+    if r.returncode != 0:
+        return None, "git worktree add failed: " + (r.stderr.strip() or r.stdout.strip())
+    return path, None
+
+
+def drop_worktree(root, path, branch):
+    """Removes a worktree whose session could not start, and its branch."""
+    subprocess.run(["git", *GIT_SAFE, "-C", root, "worktree", "remove", "--force", path], capture_output=True)
+    subprocess.run(["git", *GIT_SAFE, "-C", root, "branch", "-D", branch], capture_output=True)
+
+
+def start_session(cwd, prompt, resume="", team="", task="", worktree=None):
     """New Claude session in a new window of the "code" tmux session; returns (pane, error).
-    With resume (a session ID) it continues that conversation, in its own folder."""
+    With resume (a session ID) it continues that conversation, in its own folder. A
+    spawned session (task, for team) works in a new worktree ({root, branch})."""
     if resume:
         if not UUID.match(resume):
             return None, "invalid session id"
@@ -210,6 +310,16 @@ def start_session(cwd, prompt, resume=""):
         if not path:
             return None, "this agent has no session %s" % resume
         cwd = cwd or transcript_cwd(path)
+    if team and not TEAM_ID.match(team):
+        return None, "invalid team id"
+    if task and (not TASK_ID.match(task) or not team):
+        return None, "invalid task id, or a task without a team"
+    made = None
+    if worktree and not resume:
+        cwd, err = make_worktree(worktree.get("root", ""), task, worktree.get("branch", ""))
+        if err:
+            return None, err
+        made = (os.path.normpath(worktree["root"]), cwd, worktree["branch"])
     cwd = cwd or os.getcwd()
     if not os.path.isdir(cwd):
         return None, "the folder %s does not exist in this agent" % cwd
@@ -223,11 +333,18 @@ def start_session(cwd, prompt, resume=""):
         q = shlex.quote(pfile)
         cmd = "p=$(cat %s); rm -f %s; claude%s -- \"$p\"; exec bash -l" % (q, q, " --resume " + resume if resume else "")
     fmt = "#{pane_id}"
+    # A team session: phei's hooks join PHEI_TEAM from Claude's environment,
+    # and a spawned one takes PHEI_TASK.
+    env = ["-e", "PHEI_TEAM=" + team] if team else []
+    if task:
+        env += ["-e", "PHEI_TASK=" + task]
     if tmux("has-session", "-t", "code").returncode == 0:
-        r = tmux("new-window", "-d", "-P", "-F", fmt, "-t", "code:", "-c", cwd, "-n", "claude", cmd)
+        r = tmux("new-window", "-d", "-P", "-F", fmt, "-t", "code:", "-c", cwd, "-n", "claude", *env, cmd)
     else:
-        r = tmux("new-session", "-d", "-P", "-F", fmt, "-s", "code", "-c", cwd, "-n", "claude", cmd)
+        r = tmux("new-session", "-d", "-P", "-F", fmt, "-s", "code", "-c", cwd, "-n", "claude", *env, cmd)
     if r.returncode != 0:
+        if made:
+            drop_worktree(*made)
         return None, r.stderr.strip() or "tmux could not start the window"
     return r.stdout.strip(), None
 
@@ -278,6 +395,85 @@ def stopped_tasks(text):
     return out
 
 
+# A first prompt that only sets the session up in a team ("become team leader",
+# "join team QA") makes a useless title ("Becoming team leader"), and Claude
+# Code never renames a session: the next prompt names it instead.
+TEAM_SETUP_RE = re.compile(
+    r"^(please\s+)?(become|be|stay|remain|act as)\s+(the\s+)?(team\s+)?lead(er)?\b"
+    r"|^(please\s+)?(lead|take the lead of|take the lead in)\s+(the\s+)?team\b"
+    r"|^(please\s+)?(join|leave)\s+(the\s+)?team\b", re.I)
+
+
+def team_setup_prompt(text):
+    return len(text) <= 80 and bool(TEAM_SETUP_RE.match(text.strip()))
+
+
+def session_title(t):
+    """t: {custom, ai, setup, next}. A title set by hand wins; after a team-setup
+    first prompt, the next prompt; else Claude Code's own title."""
+    if t.get("custom"):
+        return t["custom"]
+    if t.get("setup") and t.get("next"):
+        return t["next"]
+    return t.get("ai", "")
+
+
+def note_prompt(t, text):
+    """Records a person's prompt for session_title."""
+    text = " ".join(text.split())
+    if "first" not in t:
+        t["first"], t["setup"] = text, team_setup_prompt(text)
+    elif t.get("setup") and not t.get("next"):
+        t["next"] = text[:160]
+
+
+SENTENCE_END = re.compile(r"(?<=[.!?])\s")
+TASK_CREATED = re.compile(r"Task #(\S+) created successfully")
+
+
+def step_of_tool(s, name, inp, tid=""):
+    """The session's current step from its to-do list (TodoWrite, or TaskCreate
+    and TaskUpdate) or its latest progress report, until notify_end. Claude Code
+    numbers tasks itself (the list may be shared): a TaskCreate waits for the id
+    its result names (task_created)."""
+    if name == "TodoWrite":
+        now = next((t for t in inp.get("todos") or [] if isinstance(t, dict) and t.get("status") == "in_progress"), None)
+        s["step"] = (now.get("activeForm") or now.get("content") or "") if now else ""
+    elif name == "TaskCreate":
+        if len(s["created"]) > 50:
+            s["created"].pop(next(iter(s["created"])))
+        s["created"][tid] = inp.get("activeForm") or inp.get("subject") or ""
+    elif name == "TaskUpdate":
+        tid = str(inp.get("taskId", ""))
+        if inp.get("activeForm") or inp.get("subject"):
+            s["tasks"][tid] = inp.get("activeForm") or inp["subject"]
+        if inp.get("status") == "in_progress":
+            s["step"], s["task"] = s["tasks"].get(tid, ""), tid
+        elif inp.get("status") in ("completed", "deleted") and s.get("task") == tid:
+            s["step"], s["task"] = "", ""
+    elif name.endswith("__notify_progress"):
+        msg = " ".join(str(inp.get("message") or "").split())
+        s["step"] = SENTENCE_END.split(msg, 1)[0][:100]
+    elif name.endswith("__notify_end"):
+        s["step"] = ""
+
+
+def task_created(s, line):
+    """Names the tasks whose TaskCreate results arrived in this transcript line."""
+    try:
+        blocks = (json.loads(line).get("message") or {}).get("content") or []
+    except (ValueError, AttributeError):
+        return
+    for b in blocks:
+        if isinstance(b, dict) and b.get("tool_use_id") in s["created"]:
+            label = s["created"].pop(b["tool_use_id"])
+            m = TASK_CREATED.search(_text_of(b.get("content")))
+            if m and not b.get("is_error"):
+                if len(s["tasks"]) > 200:
+                    s["tasks"].pop(next(iter(s["tasks"])))
+                s["tasks"][m.group(1)] = label
+
+
 def scan_transcript(path):
     try:
         size = os.path.getsize(path)
@@ -286,7 +482,7 @@ def scan_transcript(path):
     s = _scan.get(path)
     if s is None or size < s["off"]:
         s = {"off": 0, "title": "", "prompt": "", "tool": None, "text": "", "last": "", "model": "", "context": 0,
-             "bg": {}, "stopped": []}
+             "bg": {}, "stopped": [], "titles": {}, "step": "", "tasks": {}, "created": {}}
         _scan[path] = s
     if size == s["off"]:
         return s
@@ -300,13 +496,20 @@ def scan_transcript(path):
         if '"custom-title"' in line or '"ai-title"' in line:
             try:
                 d = json.loads(line)
-                s["title"] = d.get("customTitle") or s["title"] if d.get("type") == "custom-title" else (d.get("aiTitle") or s["title"])
+                t = s["titles"]
+                if d.get("type") == "custom-title":
+                    t["custom"] = d.get("customTitle") or ""  # empty: back to Claude Code's own
+                elif d.get("aiTitle"):
+                    t["ai"] = d["aiTitle"]
+                s["title"] = session_title(t)
             except ValueError:
                 pass
             continue
         if '"type":"user"' in line:
             if '"tool_use_id"' in line:
                 s["last"] = "tool_result"
+                if s["created"]:
+                    task_created(s, line)
                 if "Command running in background" in line:
                     try:
                         for b in (json.loads(line).get("message") or {}).get("content") or []:
@@ -332,8 +535,11 @@ def scan_transcript(path):
                 continue
             if text and not text.startswith("<"):
                 s["stopped"] = []  # a new prompt: whatever was interrupted is the person's call now
+                s["step"] = ""
                 s["last"] = "user"
                 s["prompt"] = s["prompt"] or " ".join(text.split())[:160]
+                note_prompt(s["titles"], text)
+                s["title"] = session_title(s["titles"])
             continue
         if '"type":"assistant"' in line:
             try:
@@ -358,6 +564,7 @@ def scan_transcript(path):
                         if len(s["bg"]) > 200:
                             s["bg"].pop(next(iter(s["bg"])))
                         s["bg"][block.get("id", "")] = {"description": tool_detail("Bash", inp)}
+                    step_of_tool(s, block.get("name", ""), inp, block.get("id", ""))
                     s["tool"] = {"name": block.get("name", ""), "detail": tool_detail(block.get("name", ""), block.get("input"))}
                     s["last"] = "assistant_tool"
                 elif block.get("type") == "text" and block.get("text", "").strip():
@@ -384,6 +591,19 @@ def identity():
     return _identity["data"]
 
 
+def status_of(reg, scan, mtime):
+    """(status, waitingFor) of a session: Claude Code's registry says busy, idle or
+    waiting (a question, permission or other dialog on screen, waitingFor says
+    which); an older Claude Code without it is judged by its transcript."""
+    status = reg.get("status") or ""
+    if status == "waiting":
+        return status, reg.get("waitingFor") or ""
+    if status not in ("busy", "idle"):
+        recent = time.time() - mtime < 120
+        status = "busy" if scan and recent and scan["last"] in ("user", "tool_result", "assistant_tool") else "idle"
+    return status, ""
+
+
 def collect_activity():
     registry = {}
     for f in glob.glob(os.path.join(CLAUDE_DIR, "sessions", "*.json")):
@@ -393,13 +613,8 @@ def collect_activity():
             registry[int(d["pid"])] = d
         except (OSError, ValueError, KeyError, TypeError):
             continue
-    panes = {}
     r = tmux("list-panes", "-a", "-F", "#{pane_pid} #{pane_id} #{session_name}:#{window_index}")
-    if r.returncode == 0:
-        for line in r.stdout.splitlines():
-            parts = line.split()
-            if len(parts) == 3 and parts[0].isdigit():
-                panes[int(parts[0])] = (parts[1], parts[2])
+    panes = parse_panes(r.stdout) if r.returncode == 0 else {}
     # Background Bash commands (run_in_background) are Claude's child shells started
     # from its shell snapshot; an idle session with some left continues on its own.
     shells = {}
@@ -422,13 +637,9 @@ def collect_activity():
             continue
         pid = int(d)
         try:
-            exe = os.path.basename(os.readlink("/proc/%d/exe" % pid))
             with open("/proc/%d/cmdline" % pid, "rb") as f:
                 argv = [a.decode(errors="replace") for a in f.read().split(b"\0") if a]
-            if not argv or not (exe in ("claude", "claude.exe") or os.path.basename(argv[0]) == "claude"):
-                continue
-            if any(a in ("-p", "--print", "--version", "-v") for a in argv[1:]) or \
-                    (len(argv) > 1 and argv[1] in ("plugin", "mcp", "auth", "config", "update", "doctor")):
+            if not interactive_claude(argv) or under_claude_helper(pid, proc_argv):
                 continue
             cwd = os.readlink("/proc/%d/cwd" % pid)
             _, start = proc_info(pid)
@@ -458,14 +669,12 @@ def collect_activity():
                 break
             if p <= 1:
                 break
-        status = reg.get("status") or ""
-        if status not in ("busy", "idle"):
-            recent = time.time() - mtime < 120
-            status = "busy" if scan and recent and scan["last"] in ("user", "tool_result", "assistant_tool") else "idle"
+        status, waiting_for = status_of(reg, scan, mtime)
         sessions.append({
             "sessionId": sid, "pid": pid, "pane": pane, "window": window, "cwd": cwd,
             "title": (scan or {}).get("title") or "", "prompt": (scan or {}).get("prompt") or "",
-            "status": status, "since": int(mtime), "started": started,
+            "status": status, "waitingFor": waiting_for, "step": (scan or {}).get("step") or "",
+            "since": int(mtime), "started": started,
             "tool": (scan or {}).get("tool"), "text": (scan or {}).get("text") or "",
             "model": (scan or {}).get("model") or "", "context": (scan or {}).get("context") or 0,
             "new": not path, "shells": shells.get(pid, 0), "proc": "%d:%s" % (pid, start),
@@ -475,7 +684,85 @@ def collect_activity():
         })
     # features: deliveries beyond replies that this relay understands (an older
     # relay would take an unknown kind for a reply).
-    return {"agent": AGENT, "identity": identity(), "sessions": sessions, "features": ["interrupt", "mcp", "dialog"]}
+    return {"agent": AGENT, "identity": identity(), "sessions": sessions, "restarted": restart_report(sessions),
+            "features": ["interrupt", "mcp", "dialog", "team", "restarted", "spawn", "rename"]}
+
+
+# ---- sessions stopped by a restart ---------------------------------------------------------
+# stack-live.json (on the agent's volume): the sessions running now ("live")
+# and those a container restart stopped ("stopped"). The relay only starts
+# with its container, so at start "live" becomes "stopped"; the web UI offers
+# to resume them. A session that ends while the relay runs leaves "live" (a
+# normal end); one running again leaves "stopped".
+
+RESTART_FILE = os.path.join(os.path.expanduser("~"), ".claude", "stack-live.json")
+_restart = {"state": {"live": {}, "stopped": {}}, "lock": threading.Lock()}
+
+
+def restart_load(path):
+    try:
+        with open(path) as f:
+            d = json.load(f)
+        return {"live": dict(d.get("live") or {}), "stopped": dict(d.get("stopped") or {})}
+    except (OSError, ValueError, AttributeError, TypeError):
+        return {"live": {}, "stopped": {}}
+
+
+def restart_save(path, state):
+    tmp = path + ".tmp"
+    try:
+        with open(tmp, "w") as f:
+            json.dump(state, f)
+        os.replace(tmp, path)
+    except OSError:
+        pass
+
+
+def restart_start(state):
+    stopped = dict(state.get("stopped") or {})
+    stopped.update(state.get("live") or {})
+    return {"live": {}, "stopped": stopped}
+
+
+def restart_pass(state, live):
+    stopped = {sid: e for sid, e in (state.get("stopped") or {}).items() if sid not in live}
+    return {"live": dict(live), "stopped": stopped}
+
+
+def restart_dismiss(state, sid):
+    stopped = dict(state.get("stopped") or {})
+    stopped.pop(sid, None)
+    return {"live": dict(state.get("live") or {}), "stopped": stopped}
+
+
+def process_var(pid, key, pattern):
+    """A variable of a Claude process's environment (PHEI_TEAM of a team session,
+    PHEI_TASK of a spawned one) when it matches pattern, or ""."""
+    prefix = key.encode() + b"="
+    try:
+        with open("/proc/%d/environ" % pid, "rb") as f:
+            for kv in f.read().split(b"\0"):
+                if kv.startswith(prefix):
+                    v = kv[len(prefix):].decode(errors="replace")
+                    return v if pattern.match(v) else ""
+    except OSError:
+        pass
+    return ""
+
+
+def restart_report(sessions):
+    """Records this pass's live sessions; returns the stopped ones for the broker."""
+    var = lambda s, key, pattern: process_var(s["pid"], key, pattern) if s.get("pid") else ""
+    live = {s["sessionId"]: {"cwd": s.get("cwd") or "", "window": s.get("window") or "",
+                             "team": var(s, "PHEI_TEAM", TEAM_ID), "task": var(s, "PHEI_TASK", TASK_ID),
+                             "title": s.get("title") or ""}
+            for s in sessions if s.get("sessionId")}
+    with _restart["lock"]:
+        state = restart_pass(_restart["state"], live)
+        if state != _restart["state"]:
+            _restart["state"] = state
+            restart_save(RESTART_FILE, state)
+        return [dict(e, sessionId=sid) for sid, e in sorted(state["stopped"].items())]
 
 
 def report_activity():
@@ -497,6 +784,22 @@ def report_activity():
 def transcript_path(sid):
     hits = glob.glob(os.path.join(CLAUDE_DIR, "projects", "*", sid + ".jsonl"))
     return max(hits, key=os.path.getmtime) if hits else None
+
+
+def rename_session(sid, name):
+    """Names a session from the web UI: appends the record /rename writes, so
+    Claude Code's own lists show the name too. An empty name goes back to
+    Claude Code's own title."""
+    path = transcript_path(sid) if UUID.match(sid or "") else None
+    if not path:
+        return "no transcript for this session"
+    rec = {"type": "custom-title", "customTitle": " ".join(name.split())[:200], "sessionId": sid}
+    try:
+        with open(path, "a") as f:
+            f.write(json.dumps(rec, ensure_ascii=False, separators=(",", ":")) + "\n")
+    except OSError as e:
+        return "could not write the transcript: %s" % e
+    return None
 
 
 def transcript_cwd(path):
@@ -640,7 +943,7 @@ LIMITS_EVERY = 300
 _usage = {}      # transcript path -> {"off", "msgs": {key: row}}
 _titles = {}     # session id -> title
 _cwds = {}       # session id -> working folder
-_custom = set()  # sessions the user named (/rename): their title wins
+_title_parts = {}  # session id -> {custom, ai, first, setup, next} for session_title
 _limits = {"at": 0, "data": {}}
 
 
@@ -678,11 +981,27 @@ def scan_usage(path, cutoff):
             except ValueError:
                 continue
             sid = d.get("sessionId")
-            if sid and d.get("type") == "custom-title" and d.get("customTitle"):
-                _titles[sid] = d["customTitle"]
-                _custom.add(sid)
-            elif sid and d.get("aiTitle") and sid not in _custom:
-                _titles[sid] = d["aiTitle"]
+            if sid:
+                t = _title_parts.setdefault(sid, {})
+                if d.get("type") == "custom-title":
+                    t["custom"] = d.get("customTitle") or ""  # empty: back to Claude Code's own
+                elif d.get("aiTitle"):
+                    t["ai"] = d["aiTitle"]
+                _titles[sid] = session_title(t)
+            continue
+        if '"type":"user"' in line and '"tool_use_id"' not in line:
+            try:
+                d = json.loads(line)
+            except ValueError:
+                continue
+            c = (d.get("message") or {}).get("content")
+            text = c if isinstance(c, str) else next((x.get("text", "") for x in c or [] if isinstance(x, dict) and x.get("type") == "text"), "")
+            sid = d.get("sessionId")
+            if sid and text and not text.startswith("<") and not d.get("isMeta") and not d.get("isSidechain"):
+                t = _title_parts.setdefault(sid, {})
+                note_prompt(t, text)
+                if session_title(t):
+                    _titles[sid] = session_title(t)
             continue
         if '"usage"' not in line:
             continue
@@ -962,6 +1281,9 @@ def mcp_loop():
 
 
 def main():
+    with _restart["lock"]:
+        _restart["state"] = restart_start(restart_load(RESTART_FILE))
+        restart_save(RESTART_FILE, _restart["state"])
     threading.Thread(target=report_activity, daemon=True).start()
     threading.Thread(target=report_usage, daemon=True).start()
     threading.Thread(target=mcp_loop, daemon=True).start()
@@ -974,7 +1296,13 @@ def main():
                 continue
             pane, data = d.get("pane", ""), None
             if d.get("kind") == "start":
-                pane, err = start_session(d.get("cwd", ""), d.get("text", ""), d.get("session", ""))
+                pane, err = start_session(d.get("cwd", ""), d.get("text", ""), d.get("session", ""), d.get("team", ""),
+                                          d.get("task", ""), d.get("worktree") or None)
+            elif d.get("kind") == "dismiss_restarted":
+                with _restart["lock"]:
+                    _restart["state"] = restart_dismiss(_restart["state"], d.get("session", ""))
+                    restart_save(RESTART_FILE, _restart["state"])
+                err = None
             elif d.get("kind") == "mcp_check":
                 _mcp["event"].set()
                 err = None
@@ -984,6 +1312,8 @@ def main():
                 err = select_option(pane, d.get("proc", ""), d.get("text", ""))
             elif d.get("kind") == "interrupt":
                 err = interrupt(pane, d.get("proc", ""))
+            elif d.get("kind") == "rename":
+                err = rename_session(d.get("session", ""), d.get("text", ""))
             elif d.get("kind") == "transcript":
                 try:
                     data, err = conversation(d.get("session", ""), int(d.get("cursor") or 0))

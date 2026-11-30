@@ -201,13 +201,26 @@ func securityHeaders(h http.Handler) http.Handler {
 		if r.URL.Path == "/terminal.html" {
 			// xterm.js draws with <style> elements and has no nonce option: this page
 			// alone allows inline styles. Scripts stay 'self' (no inline script).
-			w.Header().Set("Content-Security-Policy", strings.Replace(csp, "style-src 'self'", "style-src 'self' 'unsafe-inline'", 1))
+			w.Header().Set("Content-Security-Policy", strings.Replace(csp, "style-src "+styleSrc, "style-src 'self' 'unsafe-inline'", 1))
 		}
 		h.ServeHTTP(w, r)
 	})
 }
 
-const csp = "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; " +
+// styleSrc allows the app's own stylesheets and, by hash only, the inline
+// styles BoopFace (the Agents page's faces) puts in its shadow DOM: its shell,
+// an empty block and its eye mask attribute ('unsafe-hashes' lets a hash match
+// a style attribute). The face's colour is an SVG fill, which the CSP allows.
+// Any other inline style stays blocked. webui's agentface.csp.test.jsx
+// recomputes these from the installed boopface.
+var styleSrc = strings.Join([]string{
+	"'self'", "'unsafe-hashes'",
+	"'sha256-8Ju48lfMIhB/Zk8KmcqvGSuoBEUPiD6uQ6s1By62jOo='", // the face's shell
+	"'sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU='", // an empty block
+	"'sha256-SgZQWsfLqFIbXUavZS4pxgi9Pr0JFuIh5pAp0LdrHPU='", // style="mask-type:luminance"
+}, " ")
+
+var csp = "default-src 'self'; img-src 'self' data:; style-src " + styleSrc + "; script-src 'self'; " +
 	"font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 
 func setSecurityHeaders(w http.ResponseWriter) {

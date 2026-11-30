@@ -1,0 +1,131 @@
+import { describe, it, expect, afterEach, vi } from "vitest";
+import { render, screen, fireEvent, cleanup, waitFor, within } from "@testing-library/react";
+
+// Teams: standing teams (by agent) the user makes, edits and deletes through
+// phei; teams agents formed themselves are shown read-only.
+
+const calls = [];
+let teams;
+let fail = null;
+vi.mock("@/lib/api", () => ({
+  SignedOut: class extends Error {},
+  api: vi.fn(async (path, body, method) => {
+    calls.push({ path, body, method: method || (body === undefined ? "GET" : "POST") });
+    if (fail) throw new Error(fail);
+    if (path === "/api/phei/teams" && body === undefined && !method) return teams;
+    if (method === "PATCH" && body?.name === "taken") throw new Error("invalid answer: you already have a team called taken");
+    return {};
+  }),
+}));
+
+const { TeamsPage } = await import("@/pages/Teams");
+
+const activity = { agents: [{ agent: "claude-1" }, { agent: "claude-2" }, { agent: "claude-3" }] };
+
+// jsdom has no <dialog> modal API: open and close it plainly.
+HTMLDialogElement.prototype.showModal ||= function showModal() { this.open = true; };
+HTMLDialogElement.prototype.close ||= function close() { this.open = false; };
+
+afterEach(() => { cleanup(); calls.length = 0; fail = null; });
+
+const shop = { team: { id: "t_0123456789abcdef", name: "shop", agents: ["claude-2", "claude-3"], leaderAgent: "claude-3",
+  members: [{ sessionId: "cc-a", agent: "claude-3", role: "leader" }, { sessionId: "cc-b", agent: "claude-2", role: "member" }] } };
+const adhoc = { team: { id: "t_1111111111111111", name: "adhoc", members: [{ sessionId: "cc-c", agent: "claude-1", role: "leader" }] } };
+
+describe("TeamsPage", () => {
+  it("offers a local agent as member and as leader of a new team", async () => {
+    teams = [];
+    render(<TeamsPage activity={{ agents: [{ agent: "claude-1" }, { agent: "claude-local-1", local: true }] }} onSignedOut={() => {}} />);
+    fireEvent.click(await screen.findByRole("button", { name: "New team" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "claude-local-1" }));
+    expect(screen.getByRole("radio", { name: "claude-local-1" })).toBeTruthy();
+  });
+
+  it("lists standing teams with agents, chosen leader and members; agent-formed teams read-only", async () => {
+    teams = [shop, adhoc];
+    render(<TeamsPage activity={activity} onSignedOut={() => {}} />);
+    const card = (await screen.findByText("shop")).closest("[data-team]");
+    expect(within(card).getByText(/Leader: claude-3/)).toBeTruthy();
+    expect(within(card).getAllByText("claude-2").length).toBeGreaterThan(0);
+    expect(within(card).getByRole("button", { name: "Edit" })).toBeTruthy();
+    const other = screen.getByText("adhoc").closest("[data-team]");
+    expect(within(other).queryByRole("button", { name: "Edit" })).toBeNull();
+    expect(within(other).getByText(/formed by its agents/)).toBeTruthy();
+  });
+
+  it("creates a team from the stack's agents", async () => {
+    teams = [];
+    render(<TeamsPage activity={activity} onSignedOut={() => {}} />);
+    fireEvent.click(await screen.findByRole("button", { name: "New team" }));
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "docs" } });
+    fireEvent.click(screen.getByRole("checkbox", { name: "claude-1" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "claude-3" }));
+    fireEvent.click(screen.getByRole("radio", { name: "claude-3" }));
+    fireEvent.click(screen.getByRole("button", { name: "Create team" }));
+    await waitFor(() => expect(calls.find((c) => c.method === "POST")).toBeTruthy());
+    expect(calls.find((c) => c.method === "POST")).toEqual({ path: "/api/phei/teams", method: "POST",
+      body: { name: "docs", agents: ["claude-1", "claude-3"], leaderAgent: "claude-3" } });
+  });
+
+  it("edits only what changed and shows phei's message", async () => {
+    teams = [shop];
+    render(<TeamsPage activity={activity} onSignedOut={() => {}} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Edit" }));
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "taken" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText(/already have a team called taken/)).toBeTruthy();
+    expect(calls.find((c) => c.method === "PATCH")).toEqual({ path: "/api/phei/teams/t_0123456789abcdef", method: "PATCH", body: { name: "taken" } });
+  });
+
+  it("deletes after confirming", async () => {
+    teams = [shop];
+    render(<TeamsPage activity={activity} onSignedOut={() => {}} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Delete" }));
+    expect(calls.find((c) => c.method === "DELETE")).toBeUndefined();
+    fireEvent.click(screen.getByRole("button", { name: "Delete team" }));
+    await waitFor(() => expect(calls.find((c) => c.method === "DELETE")?.path).toBe("/api/phei/teams/t_0123456789abcdef"));
+  });
+
+  it("explains when phei is unreachable", async () => {
+    fail = "phei: connection refused";
+    render(<TeamsPage activity={activity} onSignedOut={() => {}} />);
+    expect(await screen.findByText(/phei: connection refused/)).toBeTruthy();
+    expect(screen.queryByText(/No teams/)).toBeNull();
+  });
+  it("shows what each team session does and the open tasks, and refreshes", async () => {
+    const spy = vi.spyOn(globalThis, "setInterval");
+    teams = [{ ...shop,
+      peers: [{ sessionId: "cc-a", agent: "claude-3", role: "leader", label: "claude-3", info: { state: "working" }, run: { title: "Port the API" } }],
+      tasks: [{ status: "open" }, { status: "assigned" }, { status: "done" }] }];
+    render(<TeamsPage activity={activity} onSignedOut={() => {}} />);
+    const card = (await screen.findByText("shop")).closest("[data-team]");
+    expect(within(card).getByText(/Port the API/)).toBeTruthy();
+    expect(within(card).getByText("working")).toBeTruthy();
+    expect(within(card).getByText(/2 open tasks/)).toBeTruthy();
+    expect(spy.mock.calls.some((c) => c[1] === 10000)).toBe(true);
+    spy.mockRestore();
+  });
+
+  it("sets how the leader may start sessions", async () => {
+    teams = [{ team: { ...shop.team, spawn: { mode: "ask", max: 3 } } }];
+    render(<TeamsPage activity={activity} onSignedOut={() => {}} />);
+    const card = (await screen.findByText("shop")).closest("[data-team]");
+    expect(within(card).getByText(/The leader starts sessions: after you allow each, at most 3 at a time/)).toBeTruthy();
+    fireEvent.click(within(card).getByRole("button", { name: "Edit" }));
+    expect(screen.getByRole("radio", { name: "Ask me first" }).checked).toBe(true);
+    fireEvent.click(screen.getByRole("radio", { name: "Without asking" }));
+    fireEvent.change(screen.getByLabelText("At most at a time"), { target: { value: "5" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(calls.find((c) => c.method === "PATCH")).toBeTruthy());
+    expect(calls.find((c) => c.method === "PATCH").body).toEqual({ spawn: { mode: "free", max: 5 } });
+  });
+
+  it("marks sessions the leader spawned, with their task", async () => {
+    teams = [{ ...shop, tasks: [{ id: "k_1", title: "Fix the tests", spawnAgent: "claude-2", assignee: "cc-b", status: "assigned" }] }];
+    render(<TeamsPage activity={activity} onSignedOut={() => {}} />);
+    const card = (await screen.findByText("shop")).closest("[data-team]");
+    const row = within(card).getByText("member").closest("li");
+    expect(row.textContent).toContain("spawned");
+    expect(row.textContent).toContain("Fix the tests");
+  });
+});

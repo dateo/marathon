@@ -3,10 +3,12 @@ import { X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
 // dateo SideSheet: docked to the right below the top bar, no scrim, the list
-// stays usable; full screen below 900px. Focus moves to its title on open.
-export function SidePanel({ title, head, onClose, children, foot }) {
+// stays usable; full screen below 900px, 560px up to 1400px, then 40% of the
+// screen up to 960px. Focus moves to its title on open and when it shows another
+// item; a title that is an element (new on every render) names the item by titleKey.
+export function SidePanel({ title, titleKey = title, head, onClose, children, foot }) {
   const titleRef = useRef(null);
-  useEffect(() => { titleRef.current?.focus(); }, [title]);
+  useEffect(() => { titleRef.current?.focus(); }, [titleKey]);
   useEffect(() => {
     const onKey = (e) => { if (e.key === "Escape") onClose(); };
     window.addEventListener("keydown", onKey);
@@ -14,7 +16,7 @@ export function SidePanel({ title, head, onClose, children, foot }) {
   }, [onClose]);
   return (
     <aside aria-labelledby="panel-title"
-      className="fixed inset-x-0 bottom-0 top-[52px] z-20 flex flex-col overscroll-contain border-l border-line bg-surface shadow-lg min-[900px]:left-auto min-[900px]:w-[560px]">
+      className="fixed inset-x-0 bottom-0 top-[52px] z-20 flex flex-col overscroll-contain border-l border-line bg-surface shadow-lg min-[900px]:left-auto min-[900px]:w-[clamp(560px,40vw,960px)]">
       <div className="flex flex-col gap-2 border-b border-line px-5 pb-4 pt-4">
         <div className="flex items-center justify-between gap-2">
           <div className="flex min-w-0 flex-wrap items-center gap-2">{head}</div>

@@ -23,13 +23,15 @@ type termReq struct {
 	ID    string `json:"id"`
 	Agent string `json:"agent"`
 	Pane  string `json:"pane"`
+	Mode  string `json:"mode"` // "login": claude auth login, as the Setup tab runs it
 	Cols  int    `json:"cols"`
 	Rows  int    `json:"rows"`
 }
 
 var (
-	termAgentRe = regexp.MustCompile(`^claude-\d+$`)
+	termAgentRe = regexp.MustCompile(`^claude-(local-)?\d+$`)
 	termPaneRe  = regexp.MustCompile(`^%\d+$`)
+	termViewRe  = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`) // the view id reaches tmux as a session name
 )
 
 func (w *hostWorker) termLoop(ctx context.Context) {
@@ -56,9 +58,31 @@ func (w *hostWorker) termLoop(ctx context.Context) {
 }
 
 // serveTerm runs one terminal until either side ends it.
-func (w *hostWorker) serveTerm(ctx context.Context, c *brokerClient, req termReq) {
-	// Only agents of this stack, only a pane id: nothing from the request reaches a shell.
+// termCommand is the docker command line for a terminal: its own tmux view
+// (viewScript, optionally at one pane), or in login mode claude auth login. Only agents of this stack and
+// a pane id: nothing from the request reaches a shell.
+func termCommand(req termReq) ([]string, bool) {
 	if !termAgentRe.MatchString(req.Agent) || (req.Pane != "" && !termPaneRe.MatchString(req.Pane)) {
+		return nil, false
+	}
+	switch {
+	case req.Mode == "login" && req.Pane == "":
+		return []string{"compose", "exec", req.Agent, "claude", "auth", "login"}, true
+	case req.Mode != "":
+		return nil, false
+	case !termViewRe.MatchString(req.ID):
+		return nil, false
+	}
+	args := []string{"compose", "exec", req.Agent, "bash", "-c", viewScript, "view", req.ID}
+	if req.Pane != "" {
+		args = append(args, req.Pane)
+	}
+	return args, true
+}
+
+func (w *hostWorker) serveTerm(ctx context.Context, c *brokerClient, req termReq) {
+	args, ok := termCommand(req)
+	if !ok {
 		return
 	}
 	ctx, cancel := context.WithCancel(ctx)
@@ -72,11 +96,7 @@ func (w *hostWorker) serveTerm(ctx context.Context, c *brokerClient, req termReq
 	defer conn.CloseNow()
 	conn.SetReadLimit(1 << 20)
 
-	script, args := attachScript, []string{"attach"}
-	if req.Pane != "" {
-		script, args = gotoPaneScript, []string{"goto", req.Pane}
-	}
-	cmd := exec.CommandContext(ctx, "docker", append([]string{"compose", "exec", req.Agent, "bash", "-c", script}, args...)...)
+	cmd := exec.CommandContext(ctx, "docker", args...)
 	cmd.Dir = w.root
 	cmd.Env = append(os.Environ(), "TERM=xterm-256color")
 	f, err := pty.StartWithSize(cmd, &pty.Winsize{Rows: uint16(max(req.Rows, 5)), Cols: uint16(max(req.Cols, 20))})

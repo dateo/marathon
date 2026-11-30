@@ -16,6 +16,8 @@ import (
 	"log"
 	"net/http"
 	"net/url"
+	"regexp"
+	"slices"
 	"strings"
 	"time"
 )
@@ -188,4 +190,104 @@ func (b *Broker) answerPhei(e *entry, value any, via string) error {
 	b.store.Remove(e.ID)
 	log.Printf("%s: phei question answered via %s", e.Agent, via)
 	return nil
+}
+
+// handlePheiChannels is the Channels page: the channels phei runs (with what
+// each can do) and the user's question mode.
+func (b *Broker) handlePheiChannels(w http.ResponseWriter, r *http.Request) {
+	if !b.phei.on() {
+		fail(w, http.StatusServiceUnavailable, "phei is not configured for the broker (PHEI_URL, PHEI_TOKEN)")
+		return
+	}
+	var channels []map[string]any
+	var me struct {
+		QuestionMode string `json:"question_mode"`
+	}
+	if err := b.phei.do(r.Context(), http.MethodGet, "/api/drivers", nil, nil, &channels); err != nil {
+		fail(w, http.StatusBadGateway, pheiErr(err))
+		return
+	}
+	if err := b.phei.do(r.Context(), http.MethodGet, "/api/me", nil, nil, &me); err != nil {
+		fail(w, http.StatusBadGateway, pheiErr(err))
+		return
+	}
+	if channels == nil {
+		channels = []map[string]any{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"channels": channels, "questionMode": me.QuestionMode})
+}
+
+// pheiErr names phei in an error that does not already.
+func pheiErr(err error) string {
+	if msg := err.Error(); strings.HasPrefix(msg, "phei:") {
+		return msg
+	}
+	return "phei: " + err.Error()
+}
+
+// handlePheiTeams forwards the Teams page's calls to phei's team API
+// (/api/phei/teams… → /api/teams…) with the broker's token, phei's admin
+// token in the stack: phei's status and body come back as they are.
+func (b *Broker) handlePheiTeams(w http.ResponseWriter, r *http.Request) {
+	if !b.phei.on() {
+		fail(w, http.StatusServiceUnavailable, "phei is not configured for the broker (PHEI_URL, PHEI_TOKEN)")
+		return
+	}
+	body, _ := io.ReadAll(io.LimitReader(r.Body, 64<<10))
+	path := "/api" + strings.TrimPrefix(r.URL.EscapedPath(), "/api/phei")
+	req, err := http.NewRequestWithContext(r.Context(), r.Method, b.phei.url+path, bytes.NewReader(body))
+	if err != nil {
+		fail(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	req.Header.Set("Authorization", "Bearer "+b.phei.token)
+	if len(body) > 0 {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	resp, err := b.phei.client.Do(req)
+	if err != nil {
+		fail(w, http.StatusBadGateway, pheiErr(err))
+		return
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusUnauthorized {
+		// phei does not know the broker's token: not the user's sign-in.
+		fail(w, http.StatusBadGateway, "phei: it does not accept the broker's token; run ./scripts/phei-config.py and recreate phei")
+		return
+	}
+	if ct := resp.Header.Get("Content-Type"); ct != "" {
+		w.Header().Set("Content-Type", ct)
+	}
+	w.WriteHeader(resp.StatusCode)
+	_, _ = io.Copy(w, io.LimitReader(resp.Body, 4<<20))
+}
+
+// pheiTeam is the part of a phei team New session needs.
+type pheiTeam struct {
+	ID     string   `json:"id"`
+	Name   string   `json:"name"`
+	Agents []string `json:"agents"`
+}
+
+var teamIDRe = regexp.MustCompile(`^t_[0-9a-f]{16}$`)
+
+// pheiTeamsOf are the standing teams that list agent (none when phei is
+// off; with an error when it is away).
+func (b *Broker) pheiTeamsOf(ctx context.Context, agent string) ([]pheiTeam, error) {
+	if !b.phei.on() {
+		return nil, nil
+	}
+	var views []struct {
+		Team pheiTeam `json:"team"`
+	}
+	if err := b.phei.do(ctx, http.MethodGet, "/api/teams", nil, nil, &views); err != nil {
+		return nil, err
+	}
+	var out []pheiTeam
+	for _, v := range views {
+		if slices.Contains(v.Team.Agents, agent) {
+			out = append(out, v.Team)
+		}
+	}
+	return out, nil
 }

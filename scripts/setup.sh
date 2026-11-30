@@ -80,6 +80,7 @@ p.chmod(0o600)
 PYSETUP
 # phei's link secret and tokens into .env, and its config from them.
 python3 scripts/phei-config.py
+python3 scripts/local-agents-config.py
 printf 'Set real service credentials in .env and verify SHARED_REPOS_DIR exists before starting.\n'
 
 # Warn about bind-mount sources that do not exist on this host.

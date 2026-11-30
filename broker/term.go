@@ -24,6 +24,7 @@ type termRequest struct {
 	ID     string `json:"id"`
 	Agent  string `json:"agent"`
 	Pane   string `json:"pane,omitempty"`
+	Mode   string `json:"mode,omitempty"` // "login": claude auth login instead of tmux
 	Cols   int    `json:"cols"`
 	Rows   int    `json:"rows"`
 	worker chan *websocket.Conn
@@ -55,9 +56,13 @@ func (t *termStore) waitChan() chan struct{} {
 // handleTerm is the browser's end.
 func (b *Broker) handleTerm(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	agent, pane := q.Get("agent"), q.Get("pane")
+	agent, pane, mode := q.Get("agent"), q.Get("pane"), q.Get("mode")
 	if !agentRe.MatchString(agent) || (pane != "" && !paneRe.MatchString(pane)) {
 		fail(w, http.StatusBadRequest, "agent (and pane like %3) required")
+		return
+	}
+	if (mode != "" && mode != "login") || (mode == "login" && pane != "") {
+		fail(w, http.StatusBadRequest, "mode is login (without a pane) or empty")
 		return
 	}
 	b.host.mu.Lock()
@@ -78,7 +83,7 @@ func (b *Broker) handleTerm(w http.ResponseWriter, r *http.Request) {
 	defer browser.CloseNow()
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
-	req := &termRequest{ID: newID(), Agent: agent, Pane: pane, Cols: min(max(cols, 20), 500), Rows: min(max(rows, 5), 200),
+	req := &termRequest{ID: newID(), Agent: agent, Pane: pane, Mode: mode, Cols: min(max(cols, 20), 500), Rows: min(max(rows, 5), 200),
 		worker: make(chan *websocket.Conn, 1), ctx: ctx}
 	b.term.mu.Lock()
 	if b.term.byID == nil {

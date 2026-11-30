@@ -1,4 +1,4 @@
-import { useMemo, useReducer, useRef } from "react";
+import { createContext, useContext, useMemo, useReducer, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Textarea } from "@/components/ui/input";
 import { RadioGroup, RadioItem, CheckItem } from "@/components/ui/choice";
@@ -35,9 +35,15 @@ export { Markdown };
 
 // children({ body, buttons }) places the surface: body in the inspector,
 // buttons (with their resolved context) in its footer.
-export function Surface({ id, messages, children }) {
+// onChange(path, value) reports a choice the user made (e.g. to reload a form).
+// Ctrl/Cmd+Enter in a long text field presses the primary button: FootButtons
+// puts its action in this ref.
+const Submit = createContext(null);
+
+export function Surface({ id, messages, children, onChange }) {
   const create = (messages || []).map((m) => m.createSurface).find(Boolean);
   const model = useRef(null);
+  const submit = useRef(null);
   if (model.current === null || model.current.__id !== id) {
     model.current = structuredClone(create?.dataModel || {});
     Object.defineProperty(model.current, "__id", { value: id });
@@ -65,7 +71,10 @@ export function Surface({ id, messages, children }) {
         const placeholder = c.placeholder == null ? undefined : String(resolve(c.placeholder, model.current) ?? "");
         const props = { id: fid, name: cid, placeholder, defaultValue: (path && get(model.current, path)) || "",
           onChange: (e) => path && set(model.current, path, e.target.value) };
-        const input = c.variant === "longText" ? <Textarea {...props} />
+        const onKeyDown = (e) => {
+          if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !e.nativeEvent.isComposing && submit.current) { e.preventDefault(); submit.current(); }
+        };
+        const input = c.variant === "longText" ? <Textarea {...props} onKeyDown={onKeyDown} />
           : c.variant === "number" ? <Input {...props} type="text" inputMode="decimal" />
           : <Input {...props} type={c.variant === "obscured" ? "password" : "text"} />;
         return <Field key={cid} label={c.label} htmlFor={fid}>{input}</Field>;
@@ -73,7 +82,7 @@ export function Surface({ id, messages, children }) {
       case "ChoicePicker": {
         const path = isBound(c.value) ? pathOf(c.value) : null;
         const current = (path && get(model.current, path)) || [];
-        const store = (v) => { if (path) { set(model.current, path, v); redraw(); } };
+        const store = (v) => { if (path) { set(model.current, path, v); redraw(); onChange?.(path, v); } };
         if (c.displayStyle === "chips") {
           // Options as chips (Basic Catalog displayStyle "chips"): one tap answers.
           const multi = c.variant === "multipleSelection";
@@ -113,16 +122,19 @@ export function Surface({ id, messages, children }) {
   // Primary action first, as the inspector footer lays it out.
   const buttons = foot.sort((a, b) => (b.variant === "primary") - (a.variant === "primary"));
   const label = (b) => comps.get(b.child)?.text ?? b.id;
-  return children({
+  return <Submit.Provider value={submit}>{children({
     body: <div className="flex flex-col gap-4">{body}</div>,
     buttons: buttons.map((b) => ({
       id: b.id, label: label(b), primary: b.variant === "primary", borderless: b.variant === "borderless", event: b.action?.event,
       context: () => resolve(b.action?.event?.context || {}, model.current),
     })),
-  });
+  })}</Submit.Provider>;
 }
 
 export function FootButtons({ buttons, busy, onAct }) {
+  const submit = useContext(Submit);
+  const primary = buttons.find((b) => b.primary);
+  if (submit) submit.current = primary && !busy ? () => onAct(primary) : null;
   return buttons.map((b) => (
     <Button key={b.id} variant={b.primary ? "primary" : b.borderless ? "ghost" : "default"} disabled={!!busy} onClick={() => onAct(b)}>
       {busy === b.id ? "Sending…" : b.label}

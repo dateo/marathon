@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
@@ -472,5 +473,266 @@ func TestStopWithBackgroundShells(t *testing.T) {
 		map[string]any{"hook_event_name": "Stop", "session_id": "s6", "last_assistant_message": "Done."}, hdr)
 	if it := h.waitItems(t, 1)[0]; it.Background != 0 {
 		t.Fatalf("background %d", it.Background)
+	}
+}
+
+// TestResumeFromNewSession: New session also offers the connected agents'
+// earlier sessions (from the host worker's report), newest first; picking one
+// resumes it on its own agent, in its own folder.
+func TestResumeFromNewSession(t *testing.T) {
+	h := newHarness(t)
+	h.b.store.mu.Lock()
+	h.b.store.relaySeen["claude-2"] = time.Now()
+	h.b.store.relaySeen["claude-3"] = time.Now()
+	h.b.store.mu.Unlock()
+	const old, older = "ed05b45e-cc31-43cc-969b-72055bac7d71", "0a1b2c3d-cc31-43cc-969b-72055bac7d71"
+	now := time.Now().Unix()
+	report, _ := json.Marshal(map[string]any{"sessions": []map[string]any{
+		{"agent": "claude-3", "id": older, "title": "", "firstPrompt": "Fix the login", "cwd": "/w/shop", "lastActivity": now - 86400},
+		{"agent": "claude-3", "id": old, "title": "Design spec freeze", "cwd": "/w/plugin", "lastActivity": now - 7200},
+		{"agent": "claude-2", "id": "11111111-cc31-43cc-969b-72055bac7d71", "title": "running", "live": map[string]any{"pid": 7}},
+		{"agent": "claude-2", "id": "", "title": "no id yet"},
+		{"agent": "claude-1", "id": "22222222-cc31-43cc-969b-72055bac7d71", "title": "agent without relay"},
+		{"agent": "claude-2", "id": "33333333-cc31-43cc-969b-72055bac7d71", "title": "claude-2's own", "lastActivity": now - 60},
+	}})
+	h.b.host.mu.Lock()
+	h.b.host.sessions = report
+	h.b.host.mu.Unlock()
+
+	// Only the sessions of the agent the form starts on (here claude-3).
+	req, _ := http.NewRequest(http.MethodGet, h.ui.URL+"/api/new-session?agent=claude-3", nil)
+	req.Header.Set("Authorization", "Bearer ui")
+	resp, _ := http.DefaultClient.Do(req)
+	var surf struct {
+		A2UI []struct {
+			CreateSurface struct {
+				Components []map[string]any `json:"components"`
+			} `json:"createSurface"`
+		} `json:"a2ui"`
+	}
+	_ = json.NewDecoder(resp.Body).Decode(&surf)
+	resp.Body.Close()
+	var picker map[string]any
+	for _, c := range surf.A2UI[0].CreateSurface.Components {
+		if c["id"] == "resume" {
+			picker = c
+		}
+	}
+	opts, _ := picker["options"].([]any)
+	var values, labels []string
+	for _, o := range opts {
+		m := o.(map[string]any)
+		values, labels = append(values, m["value"].(string)), append(labels, m["label"].(string))
+	}
+	if strings.Join(values, ",") != ",claude-3/"+old+",claude-3/"+older ||
+		!strings.Contains(labels[1], "Design spec freeze") || !strings.Contains(labels[1], "plugin") ||
+		!strings.Contains(labels[2], "Fix the login") {
+		t.Fatalf("resume options %v %v", values, labels)
+	}
+
+	// Without an agent, the form preselects the first agent and lists its sessions only.
+	req, _ = http.NewRequest(http.MethodGet, h.ui.URL+"/api/new-session", nil)
+	req.Header.Set("Authorization", "Bearer ui")
+	resp, _ = http.DefaultClient.Do(req)
+	var first struct {
+		A2UI []struct {
+			CreateSurface struct {
+				Components []map[string]any `json:"components"`
+				DataModel  map[string]any   `json:"dataModel"`
+			} `json:"createSurface"`
+		} `json:"a2ui"`
+	}
+	_ = json.NewDecoder(resp.Body).Decode(&first)
+	resp.Body.Close()
+	var firstValues []string
+	for _, c := range first.A2UI[0].CreateSurface.Components {
+		if c["id"] == "resume" {
+			for _, o := range c["options"].([]any) {
+				firstValues = append(firstValues, o.(map[string]any)["value"].(string))
+			}
+		}
+	}
+	if fmt.Sprint(first.A2UI[0].CreateSurface.DataModel["agent"]) != "[claude-2]" ||
+		strings.Join(firstValues, ",") != ",claude-2/33333333-cc31-43cc-969b-72055bac7d71" {
+		t.Fatalf("first agent: %v %v", first.A2UI[0].CreateSurface.DataModel["agent"], firstValues)
+	}
+
+	start := action(newSessionSurface, "start_session", map[string]any{
+		"agent": []any{"claude-2"}, "folder": "/ignored", "prompt": "Go on", "resume": []any{"claude-3/" + old}})
+	done := make(chan map[string]any)
+	go func() { _, out := h.post(context.Background(), h.ui.URL, "/api/action", "ui", start, nil); done <- out }()
+	req, _ = http.NewRequest(http.MethodGet, h.hook.URL+"/relay/next?agent=claude-3", nil)
+	req.Header.Set("Authorization", "Bearer hook")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil || resp.StatusCode != 200 {
+		t.Fatalf("relay next: %v %v", err, resp)
+	}
+	var d Delivery
+	_ = json.NewDecoder(resp.Body).Decode(&d)
+	resp.Body.Close()
+	if d.Kind != "start" || d.Agent != "claude-3" || d.Session != old || d.Cwd != "" || d.Text != "Go on" {
+		t.Fatalf("delivery %+v", d)
+	}
+	h.post(context.Background(), h.hook.URL, "/relay/done", "hook", map[string]any{"id": d.ID, "ok": true, "pane": "%7"}, nil)
+	if out := <-done; out["agent"] != "claude-3" || out["ok"] != true {
+		t.Fatalf("start result %v", out)
+	}
+
+	bad := action(newSessionSurface, "start_session", map[string]any{"agent": []any{"claude-2"}, "resume": []any{"claude-3/not-a-session"}})
+	if resp, _ := h.post(context.Background(), h.ui.URL, "/api/action", "ui", bad, nil); resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("bad resume: %d", resp.StatusCode)
+	}
+}
+
+// TestNewSessionTeams: New session offers the teams of the chosen agent and
+// starts a team session through the relay; a team the agent is not in, or a
+// relay that cannot start team sessions, is refused.
+func TestNewSessionTeams(t *testing.T) {
+	h := newHarness(t)
+	const shop, docs = "t_0123456789abcdef", "t_fedcba9876543210"
+	fake := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, []map[string]any{
+			{"team": map[string]any{"id": shop, "name": "shop", "agents": []string{"claude-2", "claude-3"}}},
+			{"team": map[string]any{"id": docs, "name": "docs", "agents": []string{"claude-3"}}},
+			{"team": map[string]any{"id": "t_1111111111111111", "name": "adhoc"}}, // formed by agents: not offered
+		})
+	}))
+	t.Cleanup(fake.Close)
+	h.b.phei = newPheiSource(fake.URL, "phei-admin")
+	relay := func(features ...string) {
+		h.post(context.Background(), h.hook.URL, "/relay/activity", "hook", map[string]any{"agent": "claude-2", "sessions": []any{}, "features": features}, map[string]string{"X-Agent": "claude-2"})
+	}
+	relay("interrupt")
+	h.b.store.mu.Lock()
+	h.b.store.relaySeen["claude-2"] = time.Now() // its relay polls the broker
+	h.b.store.mu.Unlock()
+
+	req, _ := http.NewRequest(http.MethodGet, h.ui.URL+"/api/new-session?agent=claude-2", nil)
+	req.Header.Set("Authorization", "Bearer ui")
+	resp, _ := http.DefaultClient.Do(req)
+	var surf struct {
+		A2UI []struct {
+			CreateSurface struct {
+				Components []map[string]any `json:"components"`
+			} `json:"createSurface"`
+		} `json:"a2ui"`
+	}
+	_ = json.NewDecoder(resp.Body).Decode(&surf)
+	resp.Body.Close()
+	var values []string
+	for _, c := range surf.A2UI[0].CreateSurface.Components {
+		if c["id"] == "team" {
+			for _, o := range c["options"].([]any) {
+				values = append(values, o.(map[string]any)["value"].(string))
+			}
+		}
+	}
+	if strings.Join(values, ",") != ","+shop {
+		t.Fatalf("team options for claude-2: %v", values)
+	}
+
+	start := func(team string) (*http.Response, map[string]any) {
+		return h.post(context.Background(), h.ui.URL, "/api/action", "ui",
+			action(newSessionSurface, "start_session", map[string]any{"agent": []any{"claude-2"}, "team": []any{team}}), nil)
+	}
+	if resp, out := start(shop); resp.StatusCode != http.StatusConflict || !strings.Contains(fmt.Sprint(out["error"]), "recreate") {
+		t.Fatalf("old relay: %d %v", resp.StatusCode, out)
+	}
+	// No report from the agent's relay yet (e.g. just after a broker restart):
+	// not the advice to recreate it.
+	h.b.activity.mu.Lock()
+	saved := h.b.activity.agents
+	h.b.activity.agents = nil
+	h.b.activity.mu.Unlock()
+	if resp, out := start(shop); resp.StatusCode != http.StatusConflict || strings.Contains(fmt.Sprint(out["error"]), "recreate") || !strings.Contains(fmt.Sprint(out["error"]), "no report") {
+		t.Fatalf("no relay report yet: %d %v", resp.StatusCode, out)
+	}
+	h.b.activity.mu.Lock()
+	h.b.activity.agents = saved
+	h.b.activity.mu.Unlock()
+	relay("interrupt", "team")
+	if resp, _ := start(docs); resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("a team claude-2 is not in: %d", resp.StatusCode)
+	}
+	done := make(chan map[string]any)
+	go func() { _, out := start(shop); done <- out }()
+	req, _ = http.NewRequest(http.MethodGet, h.hook.URL+"/relay/next?agent=claude-2", nil)
+	req.Header.Set("Authorization", "Bearer hook")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil || resp.StatusCode != 200 {
+		t.Fatalf("relay next: %v %v", err, resp)
+	}
+	var d Delivery
+	_ = json.NewDecoder(resp.Body).Decode(&d)
+	resp.Body.Close()
+	if d.Kind != "start" || d.Team != shop {
+		t.Fatalf("delivery %+v", d)
+	}
+	h.post(context.Background(), h.hook.URL, "/relay/done", "hook", map[string]any{"id": d.ID, "ok": true, "pane": "%9"}, nil)
+	<-done
+
+	// phei away at Start: say so, not "the team does not include the agent".
+	fake.Close()
+	if resp, out := start(shop); resp.StatusCode != http.StatusBadGateway || !strings.HasPrefix(fmt.Sprint(out["error"]), "phei:") {
+		t.Fatalf("phei away at start: %d %v", resp.StatusCode, out)
+	}
+}
+
+// TestRestartedSessions: sessions a container restart stopped reach the web
+// UI; Resume starts the session again (with its team), × forgets it.
+func TestRestartedSessions(t *testing.T) {
+	h := newHarness(t)
+	const sid = "ed05b45e-cc31-43cc-969b-72055bac7d71"
+	h.post(context.Background(), h.hook.URL, "/relay/activity", "hook", map[string]any{"agent": "claude-2", "sessions": []any{},
+		"features":  []string{"restarted"},
+		"restarted": []map[string]any{{"sessionId": sid, "cwd": "/w/shop", "window": "claude", "team": "t_0123456789abcdef", "title": "Port the API"}}}, nil)
+	h.b.store.mu.Lock()
+	h.b.store.relaySeen["claude-2"] = time.Now()
+	h.b.store.mu.Unlock()
+
+	req, _ := http.NewRequest(http.MethodGet, h.ui.URL+"/api/activity", nil)
+	req.Header.Set("Authorization", "Bearer ui")
+	resp, _ := http.DefaultClient.Do(req)
+	var act struct {
+		Agents []struct {
+			Agent     string
+			Restarted []RestartedSession
+		}
+	}
+	_ = json.NewDecoder(resp.Body).Decode(&act)
+	resp.Body.Close()
+	if len(act.Agents) != 1 || len(act.Agents[0].Restarted) != 1 || act.Agents[0].Restarted[0].Title != "Port the API" {
+		t.Fatalf("activity: %+v", act)
+	}
+
+	next := func() Delivery {
+		req, _ := http.NewRequest(http.MethodGet, h.hook.URL+"/relay/next?agent=claude-2", nil)
+		req.Header.Set("Authorization", "Bearer hook")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil || resp.StatusCode != 200 {
+			t.Fatalf("relay next: %v %v", err, resp)
+		}
+		defer resp.Body.Close()
+		var d Delivery
+		_ = json.NewDecoder(resp.Body).Decode(&d)
+		return d
+	}
+	for _, c := range []struct{ path, kind string }{{"/api/restarted/resume", "start"}, {"/api/restarted/dismiss", "dismiss_restarted"}} {
+		done := make(chan *http.Response)
+		go func() {
+			resp, _ := h.post(context.Background(), h.ui.URL, c.path, "ui", map[string]any{"agent": "claude-2", "session": sid}, nil)
+			done <- resp
+		}()
+		d := next()
+		if d.Kind != c.kind || d.Session != sid || (c.kind == "start" && d.Team != "t_0123456789abcdef") {
+			t.Fatalf("%s: delivery %+v", c.path, d)
+		}
+		h.post(context.Background(), h.hook.URL, "/relay/done", "hook", map[string]any{"id": d.ID, "ok": true, "pane": "%3"}, nil)
+		if resp := <-done; resp == nil || resp.StatusCode != http.StatusOK {
+			t.Fatalf("%s: %v", c.path, resp)
+		}
+	}
+	if resp, _ := h.post(context.Background(), h.ui.URL, "/api/restarted/resume", "ui", map[string]any{"agent": "claude-2", "session": "11111111-cc31-43cc-969b-72055bac7d71"}, nil); resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("unknown session: %d", resp.StatusCode)
 	}
 }

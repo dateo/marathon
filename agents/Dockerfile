@@ -11,6 +11,7 @@ ARG CLAUDE_CODE_VERSION=latest
 ARG KUBECTL_VERSION=v1.32.0
 ARG HELM_VERSION=v4.3.2
 ARG GOLANGCI_LINT_VERSION=2.15.0
+ARG GH_VERSION=2.106.0
 ARG CHROME_DEVTOOLS_MCP_VERSION=1.14.0
 
 ENV DEBIAN_FRONTEND=noninteractive \
@@ -119,6 +120,21 @@ RUN set -eux; \
     rm -rf "$name.tar.gz" "$name"; \
     golangci-lint version
 
+# GitHub CLI (pull requests, issues, Actions), verified against the release
+# checksums file. It signs in with GH_TOKEN or GITHUB_TOKEN, or gh auth login.
+RUN set -eux; \
+    arch="$(dpkg --print-architecture)"; \
+    name="gh_${GH_VERSION}_linux_${arch}"; \
+    base="https://github.com/cli/cli/releases/download/v${GH_VERSION}"; \
+    cd /tmp; \
+    curl -fsSL -o "$name.tar.gz" "${base}/$name.tar.gz"; \
+    curl -fsSL "${base}/gh_${GH_VERSION}_checksums.txt" \
+      | grep "  $name.tar.gz\$" | sha256sum -c -; \
+    tar -xzf "$name.tar.gz" "$name/bin/gh"; \
+    install -o root -g root -m 0755 "$name/bin/gh" /usr/local/bin/gh; \
+    rm -rf "$name.tar.gz" "$name"; \
+    gh --version
+
 # Google Chrome stable plus a local chrome-devtools-mcp. Unlike the shared
 # chrome-devtools-mcp service, this browser runs inside the agent and can reach
 # dev servers on the agent's localhost. Chrome ships for amd64 only.
@@ -138,6 +154,7 @@ RUN npm install -g "chrome-devtools-mcp@${CHROME_DEVTOOLS_MCP_VERSION}"
 
 # Existing stack configuration
 COPY agents/tmux.conf /etc/tmux.conf
+COPY agents/osc52.sh /usr/local/bin/stack-osc52
 COPY agents/claude-identity.py /usr/local/bin/claude-identity
 COPY agents/sync-skills.sh /usr/local/bin/sync-claude-skills
 COPY agents/bootstrap.mjs /opt/claude-stack/bootstrap.mjs
