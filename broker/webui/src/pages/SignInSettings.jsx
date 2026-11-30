@@ -111,7 +111,7 @@ export function SignInSettingsPage({ onSignedOut }) {
   };
 
   const s = data?.settings;
-  const worker = data?.hostWorker;
+  const worker = data?.hostWorker && !data?.workerOutdated;
   const busy = !!saving;
   const noList = !`${form.allowRoles}${form.allowGroups}${form.allowEmails}`.trim();
 
@@ -130,7 +130,8 @@ export function SignInSettingsPage({ onSignedOut }) {
       </header>
 
       {failure && <ErrorLine>{failure}</ErrorLine>}
-      {data && !worker && <ErrorLine>No host worker is connected, so the settings cannot be saved from here. Keep stackctl open on the host, or run <code className="text-data">make serve-install</code>.</ErrorLine>}
+      {data?.workerOutdated && <ErrorLine>The host worker (stackctl on the host) is older than the broker and cannot save these settings. Rebuild it with <code className="text-data">make tui-build</code>, then restart it: <code className="text-data">systemctl --user restart stackctl-serve</code>, or quit and start stackctl again.</ErrorLine>}
+      {data && !data.hostWorker && <ErrorLine>No host worker is connected, so the settings cannot be saved from here. Keep stackctl open on the host, or run <code className="text-data">make serve-install</code>.</ErrorLine>}
 
       <form onSubmit={submit} className="flex flex-col gap-4" noValidate>
         <Card className="min-w-0">
@@ -206,7 +207,7 @@ export function SignInSettingsPage({ onSignedOut }) {
         </Card>
 
         <div className="flex flex-wrap items-center gap-2">
-          <Button type="submit" variant="primary" disabled={busy || !worker || noList || !form.issuer || !form.clientId} title={!worker ? "No host worker is connected" : undefined}>
+          <Button type="submit" variant="primary" disabled={busy || !worker || noList || !form.issuer || !form.clientId} title={!data?.hostWorker ? "No host worker is connected" : data?.workerOutdated ? "The host worker is too old: rebuild and restart stackctl" : undefined}>
             {saving === "save" ? <LoaderCircle className="animate-spin" /> : <KeyRound />}Save and restart the broker
           </Button>
           {data?.active && (

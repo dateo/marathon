@@ -79,6 +79,14 @@ func TestSetOIDCEnvTouchesOnlyOIDCKeys(t *testing.T) {
 	}
 }
 
+func TestWorkerReportsItsOperations(t *testing.T) {
+	r := newHostWorker(t.TempDir(), "serve", nil).buildReport()
+	raw, _ := json.Marshal(r)
+	if !strings.Contains(string(raw), `"ops":["mcp_save","oidc_save"]`) {
+		t.Fatalf("report %s", raw)
+	}
+}
+
 func TestWorkerSavesOIDC(t *testing.T) {
 	dir := t.TempDir()
 	os.WriteFile(filepath.Join(dir, ".env"), []byte("BROKER_TOKEN=abc\nBROKER_OIDC_CLIENT_SECRET=old\n"), 0o600)

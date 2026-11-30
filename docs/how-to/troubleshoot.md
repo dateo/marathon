@@ -69,6 +69,7 @@ account labels and skills. The tables below go from what you see to what to do.
 | A server shows "Not applied yet" for long | The relay could not run `claude mcp add-json`; the reason is shown as "could not apply everything" | Fix the entry; check `/tmp/stack-inbox-relay.log` in the agent |
 | `github` shows Failed | `GITHUB_PERSONAL_ACCESS_TOKEN` is empty; the `github-mcp` container waits (its log says so) | Set the token in `.env`, then `docker compose up -d github-mcp` |
 | A new session sits at "Accessing workspace" or another question | A startup question on Claude Code's screen | Answer it in the inbox (Startup question); the trust question is answered Yes after 30 seconds. Older relays do not report it: rebuild the agent image |
+| Sign-in page: "The host worker … is older than the broker", or a job fails with `unknown operation "oidc_save"` | The running stackctl (TUI or `stackctl serve`) was built before the broker | `make tui-build`, then `systemctl --user restart stackctl-serve` or restart the TUI |
 | A fixed MCP server still fails in a running session | Sessions connect to their MCP servers when they start | `/mcp` in Claude reconnects; a newly registered server needs a new or resumed session |
 
 # Why does the Containers page show nothing?

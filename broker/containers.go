@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -336,6 +337,23 @@ func (h *hostStore) queue(j *hostJob) (*hostJob, error) {
 	h.signal()
 	return j, nil
 }
+
+// workerSupports says whether the connected host worker runs op. Workers list
+// their operations in the report since oidc_save; an older stackctl does not
+// know it and would fail the job with "unknown operation". mu held.
+func (h *hostStore) workerSupports(op string) bool {
+	var rep struct {
+		Ops []string `json:"ops"`
+	}
+	if json.Unmarshal(h.report, &rep) != nil {
+		return false
+	}
+	return slices.Contains(rep.Ops, op)
+}
+
+// outdatedWorker is what the user does about a host worker that is too old.
+const outdatedWorker = "The host worker (stackctl on the host) is older than the broker and cannot save these settings. " +
+	"Rebuild it with make tui-build, then restart it: systemctl --user restart stackctl-serve, or quit and start stackctl again"
 
 func reportHasService(raw json.RawMessage, name string) bool {
 	var rep struct {

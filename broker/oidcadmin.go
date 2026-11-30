@@ -43,6 +43,7 @@ func (b *Broker) handleOIDCSettings(w http.ResponseWriter, r *http.Request) {
 	if r.TLS != nil {
 		scheme = "https"
 	}
+	connected, supported := b.hostWorkerState()
 	writeJSON(w, http.StatusOK, map[string]any{
 		"settings": oidcSettings{
 			Issuer:       normalizeIssuer(os.Getenv("BROKER_OIDC_ISSUER")),
@@ -57,15 +58,17 @@ func (b *Broker) handleOIDCSettings(w http.ResponseWriter, r *http.Request) {
 		},
 		"active":            b.oidc != nil,
 		"suggestedRedirect": scheme + "://" + r.Host + "/api/oidc/callback",
-		"hostWorker":        b.hostWorkerConnected(),
+		"hostWorker":        connected,
+		"workerOutdated":    connected && !supported,
 	})
 }
 
-func (b *Broker) hostWorkerConnected() bool {
+// hostWorkerState: whether a worker is connected and runs oidc_save.
+func (b *Broker) hostWorkerState() (connected, supported bool) {
 	b.host.mu.Lock()
 	defer b.host.mu.Unlock()
 	b.host.expire()
-	return b.host.workerConnected()
+	return b.host.workerConnected(), b.host.workerSupports("oidc_save")
 }
 
 var discoverClient = &http.Client{Timeout: 10 * time.Second}
@@ -167,6 +170,10 @@ func (b *Broker) handleOIDCSave(w http.ResponseWriter, r *http.Request) {
 	b.host.expire()
 	if !b.host.workerConnected() {
 		fail(w, http.StatusConflict, "No host worker is connected, so the settings cannot be saved. Start stackctl, or stackctl serve, on the host.")
+		return
+	}
+	if !b.host.workerSupports("oidc_save") {
+		fail(w, http.StatusConflict, outdatedWorker+".")
 		return
 	}
 	j, err := b.host.queue(&hostJob{Action: "oidc_save", Title: hostOps["oidc_save"].title, Data: data})

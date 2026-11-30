@@ -30,7 +30,11 @@ From the shell: `make build` and `make up`.
 | An MCP service or MegaLinter | `u` on the service | No, but tools of that server fail while it restarts. |
 | Agent image (Claude Code, hooks, relay, managed settings) | `u` on an agent, or `make build && make up` | **Yes**: recreating an agent ends its tmux server. Logins and transcripts stay. |
 | `.env` or `compose.yaml` changes | `A`, or `./scripts/up.sh` | Only for containers whose configuration changed. |
-| stackctl itself | `make tui-build` (and `make serve-install` for the service) | No |
+| stackctl itself | `make tui-build`, then restart it: `systemctl --user restart stackctl-serve` for the service, or quit and start the TUI | No |
+
+After `git pull`, rebuild and restart stackctl together with the broker: the host worker runs the
+operations the web UI asks for, and a broker newer than the worker can ask for one it does not
+know. Pages that need a newer worker say so ("The host worker … is older than the broker").
 
 stackctl and the web UI ask before an operation that ends sessions and say how many. After an
 agent update, resume the sessions from the **Sessions** tab or page; a session whose background
