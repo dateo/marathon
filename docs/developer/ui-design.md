@@ -4,7 +4,7 @@ title: "UI design: stackctl and the web UI"
 description: "How stackctl and the web UI apply the dateo Design System: the marathon mark and its rules, tokens, components, wording and accessibility rules."
 tags: [design, dateo, stackctl, web-ui]
 status: stable
-timestamp: "2026-11-30T11:21:00Z"
+timestamp: "2026-11-30T12:06:00Z"
 generated: {by: claude-code/opus-5-5, at: "2026-11-30T11:21:00Z"}
 ---
 
@@ -75,7 +75,7 @@ design system's `tokens.css`. When the design system changes a value, change bot
 | `success`, `warning`, `danger` (+ `-soft`) | state only, always with a word or symbol |
 | `border`, `border-strong` | panel and table rules |
 | `nav-bg`, `nav-fg`, `nav-fg-active` | the frame (TUI title bar, web top bar), dark in both themes |
-| `chart-1` … `chart-8` | agents as categories: `claude-N` is `chart-N`, everywhere (TUI, web, and the tmux status bar, there with `brand-ink` text). A local agent `claude-local-N` takes the same `chart-N` as `claude-N`; its **Local model** badge tells them apart |
+| `chart-1` … `chart-8` | agents as categories: `claude-N` is `chart-N`, everywhere (TUI, web, and the tmux status bar, there with `brand-ink` text). The local-model agents follow the five: `claude-local-1` … `claude-local-3` are `chart-6` … `chart-8` (in the tmux bar `agent-local-N`), so no two agents share a colour |
 
 ## Content
 

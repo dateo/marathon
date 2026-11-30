@@ -5,7 +5,7 @@ description: "Let several agents work together through phei: the Teams page with
 tags: [howto, teams, phei, spawn, worktree, web-ui]
 aliases: [team, team leader, spawn, team_spawn, standing team]
 status: stable
-timestamp: "2026-11-30T11:21:00Z"
+timestamp: "2026-11-30T12:06:00Z"
 generated: {by: claude-code/opus-5-5, at: "2026-11-30T11:21:00Z"}
 sources:
   - broker/webui/src/pages/Teams.jsx
@@ -103,8 +103,17 @@ sequenceDiagram
   sessions themselves: the broker accepts the start only with phei's own token.
 - **When the start fails:** if git times out or tmux cannot open the window, the relay removes
   the new worktree and branch again.
-- **When the session is done:** nothing removes the worktree or the branch. Merge or delete the
-  branch and remove the worktree yourself, for example
+- **When the session is done:** the relay removes the worktree and the branch, but never work.
+  It does so when the session ends, or when you **Forget** it under **Stopped by restart**; a
+  session a restart stopped keeps its worktree for **Resume**.
+  - A worktree with changes or untracked files stays, and so does its branch (`git worktree
+    remove` without `--force`).
+  - A branch that is not merged stays with its commits; only the worktree goes (`git branch -d`).
+  - Nothing is touched while a process still works inside the worktree.
+
+  Each decision is in the agent's relay log:
+  `docker compose exec claude-2 grep "spawn cleanup" /tmp/stack-inbox-relay.log`.
+  What stays is yours to merge or delete, for example
   `git -C <repo> worktree remove <repo>.worktrees/<task>` and `git -C <repo> branch -D spawn/…`.
 
 Local-model agents cannot be spawned onto: they do not see the shared repositories. Start their
