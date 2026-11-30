@@ -24,3 +24,15 @@ services:
     volumes: *extra-mounts
   claude-2:
     volumes: *extra-mounts
+
+  # The APNs key for push notifications to the iOS app, read-only. Set
+  # BROKER_APNS_KEY_FILE=/run/secrets/apns.p8 in .env. The broker runs as uid
+  # 65532: the file must be readable for it (docs/how-to/get-push-notifications-on-iphone.md).
+  # session-broker:
+  #   volumes:
+  #     - type: bind
+  #       source: ${HOME}/.config/marathon/AuthKey_ABC123DEFG.p8
+  #       target: /run/secrets/apns.p8
+  #       read_only: true
+  #       bind:
+  #         create_host_path: false

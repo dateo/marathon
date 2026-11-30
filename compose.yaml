@@ -387,6 +387,18 @@ services:
       # phei's open questions in the inbox (broker/phei.go); empty token: off.
       PHEI_URL: http://phei:7777
       PHEI_TOKEN: ${PHEI_BROKER_TOKEN:-}
+      # Push notifications to the iOS app through APNs (broker/push.go); empty: off.
+      # BROKER_APNS_KEY_FILE is the path of the .p8 key *inside* the container:
+      # mount it read-only in compose.override.yaml (see
+      # compose.override.example.yaml and docs/how-to/get-push-notifications-on-iphone.md).
+      BROKER_APNS_KEY_FILE: ${BROKER_APNS_KEY_FILE:-}
+      BROKER_APNS_KEY_ID: ${BROKER_APNS_KEY_ID:-}
+      BROKER_APNS_TEAM_ID: ${BROKER_APNS_TEAM_ID:-}
+      BROKER_APNS_TOPIC: ${BROKER_APNS_TOPIC:-}
+      # What the broker keeps across restarts (registered push devices).
+      BROKER_STATE_DIR: /var/lib/session-broker
+    volumes:
+      - broker_state:/var/lib/session-broker
     ports:
       - "${BROKER_BIND:-127.0.0.1}:${BROKER_PORT:-8791}:8791"
     healthcheck:
@@ -438,3 +450,4 @@ volumes:
   claude_5_state:
 
   phei_state:
+  broker_state:

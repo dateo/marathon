@@ -4,14 +4,15 @@ title: "State and restarts"
 description: "Where the stack keeps its state, what survives a broker redeploy or an agent recreation, and how finished turns, interrupted tasks and MCP sessions are recovered."
 tags: [architecture, state, volumes, restarts, session-broker]
 status: stable
-timestamp: "2026-11-27T18:00:00Z"
-generated: {by: claude-code/opus-5-5, at: "2026-11-27T18:00:00Z"}
+timestamp: "2026-11-30T20:00:00Z"
+generated: {by: claude-code/opus-5-5, at: "2026-11-30T20:00:00Z"}
 sources:
   - compose.yaml
   - broker/restore.go
   - broker/interrupted.go
   - broker/mcprevive.go
   - broker/web.go
+  - broker/push.go
 ---
 
 # State and restarts
@@ -33,6 +34,7 @@ matters.
 | Inbox items (prompts, questions, finished turns) | Broker memory | see below | see below |
 | `ask_user` questions and runs | Broker memory | not affected | **no** |
 | Web sign-in | Cookie signed with `BROKER_TOKEN` (30 days) | not affected | yes; ends when the token changes |
+| Push devices of the iOS app | Broker volume `broker_state` (`/var/lib/session-broker/push-devices.json`) | not affected | yes |
 | Usage and container status | Broker memory, re-sent by relays and the host worker | rebuilt within a minute | rebuilt within a minute |
 
 `make down` and `docker compose down` keep the volumes. `docker compose down -v` deletes every
@@ -87,3 +89,4 @@ keeps them in a bbolt file) is the next step in
 3. `broker/interrupted.go`: interrupted items.
 4. `broker/mcprevive.go`: MCP session revival.
 5. `broker/web.go`: `sessionValue`, cookie lifetime.
+6. `broker/push.go`: the push devices file in `BROKER_STATE_DIR`.

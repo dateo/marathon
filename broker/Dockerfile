@@ -17,9 +17,12 @@ RUN go mod download
 COPY broker/*.go ./
 COPY --from=web /src/broker/web ./web
 RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /session-broker .
+# BROKER_STATE_DIR, owned by nonroot so a new named volume mounted there is too.
+RUN mkdir -p /rootfs/var/lib/session-broker && chmod 0700 /rootfs/var/lib/session-broker
 
 FROM gcr.io/distroless/static-debian12:nonroot
 COPY --from=build /session-broker /session-broker
+COPY --from=build --chown=65532:65532 /rootfs/var/lib/ /var/lib/
 USER nonroot
 EXPOSE 8790 8791
 ENTRYPOINT ["/session-broker"]
