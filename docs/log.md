@@ -2,6 +2,8 @@
 
 ## 2026-11-30
 
+* **Fix**: The sequence diagram in [Sign in with OIDC](how-to/sign-in-with-oidc.md) renders on GitHub again (a `;` in a message ended the statement); a test keeps `;` out of Mermaid blocks.
+
 * **Fix**: `scripts/keycloak/test-broker.sh` waits for Keycloak to start (up to two minutes) instead of failing right after `up -d`; [Sign in with OIDC](how-to/sign-in-with-oidc.md) says so.
 
 * **Creation**: [Set up Keycloak for marathon](how-to/set-up-keycloak-for-marathon.md): the Keycloak client click by click, with the client role `inbox-user`, the mappers that put roles and groups into the ID token, role assignment through groups, and checking the ID token.

@@ -33,7 +33,8 @@ sequenceDiagram
   B->>S: callback with the state cookie
   S->>P: code + PKCE verifier + client secret
   P-->>S: ID token
-  S->>S: verify signature, iss, aud, exp, nonce; allowed e-mail, group or role?
+  S->>S: verify signature, iss, aud, exp and nonce
+  S->>S: allowed e-mail, group or role?
   S-->>B: session cookie, 303 to /
 ```
 
