@@ -3,6 +3,7 @@
 ## 2026-11-30
 
 * **Creation**: [Sign in with OIDC](how-to/sign-in-with-oidc.md): the web UI can sign people in through an OpenID Connect provider such as Keycloak (`BROKER_OIDC_*`, Authorization Code flow with PKCE, allow lists for verified e-mail addresses and groups, `BROKER_OIDC_ONLY`), with a local Keycloak in `scripts/keycloak/` to try it.
+* **Update**: [Use the web UI from your phone](how-to/use-the-web-ui-from-your-phone.md) explains signing in with SSO instead of the token.
 * **Update**: [Security model](architecture/security.md) describes the OIDC sign-in and its session cookie; [How do I run a test broker?](developer/test-broker.md) points to the Keycloak test broker.
 
 ## 2026-11-28
