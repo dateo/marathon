@@ -70,7 +70,9 @@ Run `GITHUB_TOKEN=… scripts/github-settings.sh` with a token that may administ
 right after the repository is made public (rulesets on private repositories, private vulnerability
 reporting and secret scanning need a paid plan otherwise). It:
 
-1. sets the description, homepage and topics from `.github/about.json` and makes sure issues are on;
+1. sets the description, homepage and topics from `.github/about.json`, makes sure issues are on,
+   and turns on "Automatically delete head branches", so a pull request's branch is deleted when
+   it is merged (it can be restored from the pull request);
 2. creates or updates the ruleset `main` from `.github/rulesets/main.json` (pull requests only,
    CI check `test` required, no deletion, no force push);
 3. turns on private vulnerability reporting, which SECURITY.md points to;
