@@ -47,7 +47,8 @@ type harness struct {
 }
 
 func newHarness(t *testing.T) *harness {
-	b := &Broker{cfg: Config{HookToken: "hook", UIToken: "ui", QuestionWait: 5 * time.Second}, store: NewStore()}
+	b := &Broker{cfg: Config{HookToken: "hook", UIToken: "ui", QuestionWait: 5 * time.Second}, store: NewStore(),
+		push: newPusher(apnsConfig{}, "")}
 	h := &harness{b: b, hook: httptest.NewServer(b.hookMux()), ui: httptest.NewServer(b.uiMux())}
 	t.Cleanup(func() { h.hook.Close(); h.ui.Close() })
 	return h

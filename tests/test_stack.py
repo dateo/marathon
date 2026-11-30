@@ -285,6 +285,22 @@ class PheiTests(unittest.TestCase):
             if name != 'session-broker':
                 self.assertNotIn('BROKER_OIDC_CLIENT_SECRET', str(service.get('environment', {})), name)
 
+    def test_apns_settings_reach_only_the_broker_and_default_to_off(self):
+        compose = self.compose()
+        broker = compose['services']['session-broker']
+        keys = ['BROKER_APNS_KEY_FILE', 'BROKER_APNS_KEY_ID', 'BROKER_APNS_TEAM_ID', 'BROKER_APNS_TOPIC']
+        example = (ROOT / '.env.example').read_text()
+        for key in keys:
+            self.assertEqual(broker['environment'][key], f'${{{key}:-}}', key)
+            self.assertIn(f'\n{key}=', example)
+        for name, service in compose['services'].items():
+            if name != 'session-broker':
+                self.assertNotIn('BROKER_APNS', str(service.get('environment', {})), name)
+        # Registered devices survive a redeploy in the broker's own volume.
+        self.assertEqual(broker['environment']['BROKER_STATE_DIR'], '/var/lib/session-broker')
+        self.assertIn('broker_state:/var/lib/session-broker', broker['volumes'])
+        self.assertIn('broker_state', compose['volumes'])
+
     def test_agent_image_carries_the_phei_binary(self):
         compose = self.compose()
         contexts = compose['x-agent']['build']['additional_contexts']

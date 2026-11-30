@@ -85,6 +85,13 @@ func main() {
 	if len(allow) > 0 {
 		log.Printf("web inbox: this machine and %s only", os.Getenv("BROKER_ALLOW"))
 	}
+	stateDir := os.Getenv("BROKER_STATE_DIR")
+	if stateDir == "" {
+		log.Print("BROKER_STATE_DIR is empty: registered push devices are kept in memory only")
+	}
+	b.push = newPusher(apnsConfigFromEnv(), stateDir)
+	b.store.onAdd = b.push.itemAdded
+	go b.push.run()
 	go b.store.Janitor()
 	b.phei = newPheiSource(os.Getenv("PHEI_URL"), os.Getenv("PHEI_TOKEN"))
 	go b.runPhei()
@@ -112,6 +119,7 @@ type Broker struct {
 	phei     *pheiSource  // phei's questions in the inbox (phei.go)
 	mcp      mcpStore     // MCP status reports of the agents (mcpadmin.go)
 	oidc     *oidcAuth    // OIDC sign-in for the web UI, nil when off (oidc.go)
+	push     *pusher      // APNs notifications for new items (push.go)
 }
 
 func bearer(r *http.Request, token string) bool {
@@ -500,6 +508,10 @@ func (b *Broker) uiMux() http.Handler {
 	mux.HandleFunc("POST /api/mcp/check", b.authUI(b.handleMCPCheck))
 	mux.HandleFunc("POST /api/mcp/remove", b.authUI(b.handleMCPRemove))
 	mux.HandleFunc("GET /api/usage", b.authUI(b.handleUsage))
+	mux.HandleFunc("POST /api/push/register", b.authUI(b.handlePushRegister))
+	mux.HandleFunc("POST /api/push/unregister", b.authUI(b.handlePushUnregister))
+	mux.HandleFunc("GET /api/push/status", b.authUI(b.handlePushStatus))
+	mux.HandleFunc("POST /api/push/test", b.authUI(b.handlePushTest))
 	mux.HandleFunc("GET /api/containers", b.authUI(b.handleContainers))
 	mux.HandleFunc("GET /api/containers/job", b.authUI(b.handleContainerJob))
 	mux.HandleFunc("POST /api/containers/action", b.authUI(b.handleContainerAction))

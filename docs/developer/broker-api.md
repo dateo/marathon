@@ -15,6 +15,7 @@ sources:
   - broker/containers.go
   - broker/term.go
   - broker/usage.go
+  - broker/push.go
 ---
 
 # session-broker HTTP API
@@ -74,6 +75,38 @@ they do not, since browsers never send an `Authorization` header by themselves.
 | `POST /api/containers/action` | Queue an operation: `check`, `update`, `restart`, `logs`, `update_all`, `apply`, `session_resume`, `session_delete` (`mcp_save` and `oidc_save` go through `/api/mcp/save` and `/api/oidc/save`). |
 | `GET /api/containers/job` | Output and result of the current or last operation. |
 | `GET /api/term?agent=&pane=&cols=&rows=` | WebSocket: the agent's tmux through the host worker. |
+| `POST /api/push/register`, `/unregister`, `GET /api/push/status`, `POST /api/push/test` | Push notifications for the iOS app, see below. |
+
+A native client such as the iOS app sends `Authorization: Bearer <BROKER_TOKEN>` and needs no
+`Origin` or cookie: a valid Bearer token skips the browser checks (JSON and same-origin), which
+only guard cookie sessions. The access list (`BROKER_ALLOW`) applies to it like to a browser.
+
+# Which endpoints serve the iOS app?
+
+They need the same access as the rest of `/api` (Bearer `BROKER_TOKEN` or the sign-in cookie).
+They work with push off; then devices are stored but nothing is sent. Setup:
+[Get push notifications on your iPhone](../how-to/get-push-notifications-on-iphone.md).
+
+| Method and path | Body | Answer |
+|---|---|---|
+| `POST /api/push/register` | `{"token": "<hex device token>", "environment": "development" \| "production", "device": "<device name>", "topic": "<bundle ID>"}` | 204. Stores the device, or replaces the entry with the same token. `token` is hex, 32 to 200 bytes (case-insensitive); `environment` is required; `topic` may be empty (then `BROKER_APNS_TOPIC` is used). 400 with `{"error"}` otherwise. |
+| `POST /api/push/unregister` | `{"token": "…"}` | 204, also for an unknown token. |
+| `GET /api/push/status` | | `{"enabled": bool, "devices": [{"device", "environment", "registered" (RFC 3339), "lastError", "tokenSuffix"}]}`. `enabled`: the APNs key is configured and loaded. Tokens are never returned in full, only their last 8 hex characters. When credentials are set but unusable, `"error"` says why. |
+| `POST /api/push/test` | `{"token": "…"}` or empty (all devices) | `{"results": [{"tokenSuffix", "ok", "status", "reason"}]}`: APNs' HTTP status and reason per device, sent now. 409 when push is off, 404 for an unknown token. |
+
+A push goes out in the background when a new item enters the inbox, not when an item changes
+or goes away. Its payload:
+
+```json
+{"aps": {"alert": {"title": "claude-2 · Permission", "body": "Run the migration"},
+         "sound": "default", "thread-id": "claude-2", "category": "MARATHON_PERMISSION"},
+ "itemId": "4f1c…", "kind": "permission", "agent": "claude-2", "sessionId": "7a1b…"}
+```
+
+Headers: `apns-push-type: alert`, `apns-priority: 10`, `apns-topic` (the device's topic, else
+`BROKER_APNS_TOPIC`), `apns-collapse-id` (the item ID, at most 64 bytes), `apns-expiration`
+(one hour). APNs' 410 `Unregistered` and 400 `BadDeviceToken` or `DeviceTokenNotForTopic`
+remove the device; other errors are kept as its `lastError`.
 
 # Which endpoints serve the host worker?
 
