@@ -370,7 +370,7 @@ func ago(d time.Duration) string {
 // NewSessionSurface is the New session form; with past sessions it also
 // offers to continue one of them (claude --resume) instead.
 // teams are the chosen agent's standing teams in phei: a session can be started for one.
-func NewSessionSurface(agents []string, past []pastSession, chosen string, teams []pheiTeam) []map[string]any {
+func NewSessionSurface(agents []string, past []pastSession, chosen, note string, teams []pheiTeam) []map[string]any {
 	var c comps
 	children := []string{
 		c.add(text("about", "Starts Claude in a new window of the agent's tmux, with the agent's account. Answer it here like any other session.", true)),
@@ -390,7 +390,11 @@ func NewSessionSurface(agents []string, past []pastSession, chosen string, teams
 		data["agent"] = []any{chosen}
 		children = append(children,
 			c.add(map[string]any{"id": "agent", "component": "ChoicePicker", "label": "Agent",
-				"variant": "mutuallyExclusive", "options": opts, "value": path("/agent")}),
+				"variant": "mutuallyExclusive", "options": opts, "value": path("/agent")}))
+		if note != "" { // why this agent: the most usage left before its reset
+			children = append(children, c.add(text("suggestion", note, true)))
+		}
+		children = append(children,
 			c.add(map[string]any{"id": "folder", "component": "TextField",
 				"label": "Folder (optional, default: the agent's working folder)", "value": path("/folder")}),
 			c.add(map[string]any{"id": "prompt", "component": "TextField", "label": "First prompt (optional)",

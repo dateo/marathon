@@ -96,8 +96,8 @@ func sampleItems() map[string]Item {
 func TestSurfacesConformToA2UI(t *testing.T) {
 	schema := a2uiSchema(t, "agent_to_renderer.json")
 	surfaces := map[string][]map[string]any{
-		"new session":          NewSessionSurface([]string{"claude-1", "claude-2"}, []pastSession{{Agent: "claude-2", ID: "ed05b45e-cc31-43cc-969b-72055bac7d71", Title: "Spec", Cwd: "/w/plugin", Last: time.Now()}}, "claude-2", []pheiTeam{{ID: "t_0123456789abcdef", Name: "shop", Agents: []string{"claude-2"}}}),
-		"new session, nothing": NewSessionSurface(nil, nil, "", nil),
+		"new session":          NewSessionSurface([]string{"claude-1", "claude-2"}, []pastSession{{Agent: "claude-2", ID: "ed05b45e-cc31-43cc-969b-72055bac7d71", Title: "Spec", Cwd: "/w/plugin", Last: time.Now()}}, "claude-2", "suggested: most usage left before its reset (80 % of 7 d, resets in 5 d)", []pheiTeam{{ID: "t_0123456789abcdef", Name: "shop", Agents: []string{"claude-2"}}}),
+		"new session, nothing": NewSessionSurface(nil, nil, "", "", nil),
 	}
 	for name, it := range sampleItems() {
 		it := it

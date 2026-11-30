@@ -2,6 +2,8 @@
 
 ## 2026-11-30
 
+* **Update**: New session starts on the agent with the most plan usage left before its reset when no agent is chosen, with a note why ([UI design](developer/ui-design.md), [broker API](developer/broker-api.md)).
+
 * **Update**: Spawned team sessions clean up after themselves: when one ends or is forgotten from the Stopped by restart list, the relay removes its worktree and `spawn/…` branch, but keeps a worktree with changes and a branch that is not merged ([Work in teams](how-to/work-in-teams.md), [agent relay](architecture/agent-relay.md), [state and restarts](architecture/state-and-restarts.md)). Local-model agents have their own colour, `chart-6` … `chart-8` ([UI design](developer/ui-design.md)). The MCP page no longer asks to recreate `claude-local-1`, and `local-agents-config.py` fills in the empty `LLM_TOKEN_LOCAL_1` line ([Run local-model agents](how-to/run-local-model-agents.md), [Manage MCP servers](how-to/manage-mcp-servers.md)).
 
 * **Creation**: [Run an agent on our own model server](how-to/run-local-model-agents.md): `claude-local-1` on your own vLLM through the broker's `/llm` gateway (`VLLM_URL`, `VLLM_API_KEY`, `LLM_TOKEN_LOCAL_1`, `LOCAL_REPOS_DIR`), choosing the model on the Containers page, what the agent can reach on `local-net`, and its errors.

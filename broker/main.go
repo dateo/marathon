@@ -815,11 +815,13 @@ const newSessionSurface = "new-session"
 
 func (b *Broker) handleNewSessionSurface(w http.ResponseWriter, r *http.Request) {
 	agents := b.store.Agents()
-	// The form starts on one agent (?agent=, else the first): only its earlier
-	// sessions can be continued there.
-	chosen := r.URL.Query().Get("agent")
+	// The form starts on one agent (?agent=, else the one with the most plan
+	// usage left before its reset): only its earlier sessions can be continued there.
+	chosen, note := r.URL.Query().Get("agent"), ""
 	if !slices.Contains(agents, chosen) && len(agents) > 0 {
-		chosen = agents[0]
+		b.usage.mu.Lock()
+		chosen, note = suggestAgent(agents, b.usage.agents, time.Now())
+		b.usage.mu.Unlock()
 	}
 	var past []pastSession
 	if chosen != "" {
@@ -829,7 +831,7 @@ func (b *Broker) handleNewSessionSurface(w http.ResponseWriter, r *http.Request)
 	if chosen != "" {
 		teams, _ = b.pheiTeamsOf(r.Context(), chosen) // phei away: the form just has no team field
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"agents": agents, "agent": chosen, "a2ui": NewSessionSurface(agents, past, chosen, teams)})
+	writeJSON(w, http.StatusOK, map[string]any{"agents": agents, "agent": chosen, "a2ui": NewSessionSurface(agents, past, chosen, note, teams)})
 }
 
 // pastSessions are the n most recent finished sessions of the given agents, as

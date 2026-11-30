@@ -174,7 +174,8 @@ a sign-in link and a QR code). Source in `broker/webui/` (React, built by `make 
 - **Containers, Local model**: a card above the services, one radio per model the local model
   server offers (with its context length and an "in use" badge); a stale choice and an
   unreachable server are said in a sentence.
-- **New session**: the broker's A2UI form in the inspector, from any page: the agent, a first
+- **New session**: the broker's A2UI form in the inspector, from any page: the agent (without one
+  in the link, the one with the most plan usage left before its reset, with a short note why), a first
   prompt, "Or continue an earlier session" (that agent's ten most recent sessions that do not
   run) and, when phei has standing teams for the agent, a Team choice. After the start the page
   goes to the new session's terminal window.
