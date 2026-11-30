@@ -4,13 +4,14 @@ title: "Security model"
 description: "Who can reach what in the stack: the two broker listeners and their tokens, the web access list, browser protections, secrets in .env, and the limits of agent isolation."
 tags: [architecture, security, tokens, access, csp]
 status: stable
-timestamp: "2026-11-27T18:00:00Z"
-generated: {by: claude-code/opus-5-5, at: "2026-11-27T18:00:00Z"}
+timestamp: "2026-11-30T12:00:00Z"
+generated: {by: claude-code/opus-5-5, at: "2026-11-30T12:00:00Z"}
 sources:
   - compose.yaml
   - broker/main.go
   - broker/web.go
   - broker/access.go
+  - broker/oidc.go
   - scripts/setup.sh
 ---
 
@@ -38,14 +39,17 @@ flowchart LR
   end
   agents -->|"Bearer MCP_GATEWAY_KEY"| hook
   agents -->|"Bearer MCP_GATEWAY_KEY"| mcps
-  phone -->|"BROKER_ALLOW, then BROKER_TOKEN<br/>(sign-in cookie)"| ui
+  phone -->|"BROKER_ALLOW, then BROKER_TOKEN or OIDC<br/>(sign-in cookie)"| ui
+  idp(["OIDC provider (optional)"])
+  phone -.->|"sign in"| idp
+  ui -.->|"discovery, keys, code exchange"| idp
   stackctl -->|"Bearer BROKER_TOKEN"| ui
 ```
 
 | Listener | Reachable from | Authentication | Serves |
 |---|---|---|---|
 | `:8790` (hook) | `mcp-net` only, never published | `Authorization: Bearer MCP_GATEWAY_KEY` | `/hook`, `/relay/*`, `/mcp` |
-| `:8791` (UI) | `BROKER_BIND:BROKER_PORT` on the host, `127.0.0.1:8791` by default | Access list first, then `BROKER_TOKEN` as Bearer (stackctl, host worker) or a signed session cookie (browser) | Web UI, `/api/*`, `/host/*` |
+| `:8791` (UI) | `BROKER_BIND:BROKER_PORT` on the host, `127.0.0.1:8791` by default | Access list first, then `BROKER_TOKEN` as Bearer (stackctl, host worker) or a signed session cookie (browser, after the token or an OIDC sign-in) | Web UI, `/api/*`, `/host/*` |
 
 The `/host/*` endpoints accept only the Bearer token, so a browser session cannot act as a host
 worker. `MCP_GATEWAY_KEY` also protects the stdio-to-HTTP MCP bridges and MegaLinter.
@@ -65,6 +69,12 @@ Prefer loopback or a VPN interface for `BROKER_BIND`, and list the clients. See
 
 - **Sign-in** exchanges the token for a cookie: `HttpOnly`, `SameSite=Strict`, `Secure` over TLS,
   valid 30 days, signed with `BROKER_TOKEN` (changing the token signs everyone out).
+- **OIDC sign-in** (optional, `BROKER_OIDC_*`) lets people sign in through a provider such as
+  Keycloak instead of knowing the token: Authorization Code flow with PKCE, state and nonce, a
+  verified ID token, and only verified e-mail addresses or groups from the allow lists. Its
+  session cookie names the user, lasts 12 hours by default and ends when the allow lists change.
+  `BROKER_OIDC_ONLY=true` switches the token sign-in off in the browser. See
+  [Sign in with OIDC](../how-to/sign-in-with-oidc.md).
 - **Cross-site requests** are refused: writing API calls need `Content-Type: application/json`
   and a same-origin `Origin` header; the terminal WebSocket checks the origin too.
 - **Content Security Policy**: `default-src 'self'`, scripts and styles only from the broker,
@@ -74,8 +84,8 @@ Prefer loopback or a VPN interface for `BROKER_BIND`, and list the clients. See
 
 # Where are the secrets?
 
-`.env` holds the shared MCP backend tokens (GitLab, Sentry, SonarQube), `MCP_GATEWAY_KEY` and
-`BROKER_TOKEN`. `scripts/setup.sh` creates it with mode 0600 and a random gateway key; stackctl's
+`.env` holds the shared MCP backend tokens (GitLab, Sentry, SonarQube), `MCP_GATEWAY_KEY`,
+`BROKER_TOKEN` and, with OIDC, `BROKER_OIDC_CLIENT_SECRET` (passed to the broker only). `scripts/setup.sh` creates it with mode 0600 and a random gateway key; stackctl's
 Environment tab keeps that mode, masks secrets and can generate new keys. `.env` is ignored by
 Git. The Sentry token goes only to the Sentry MCP container. The GitLab token
 (`GITLAB_PERSONAL_ACCESS_TOKEN`, also as `GITLAB_TOKEN`) and the SonarQube token are in the
@@ -108,4 +118,5 @@ into `.env`. Plan limits are read inside each agent; only percentages leave it.
 1. `compose.yaml`: published ports, environment per service, `no-new-privileges`.
 2. `broker/access.go`: `BROKER_ALLOW` parsing and the local exceptions.
 3. `broker/web.go`: cookie, `sameOrigin`, the CSP and its relaxation for `/terminal.html`.
-4. `broker/main.go`: listeners and `bearerOnly` for `/host/*`.
+4. `broker/oidc.go`: the OIDC flow, ID token checks and allow lists.
+5. `broker/main.go`: listeners and `bearerOnly` for `/host/*`.

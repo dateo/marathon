@@ -187,7 +187,12 @@ export default function App() {
               <i className={`size-2 rounded-full ${connected ? "bg-success" : "bg-danger"}`} />{connected ? "Connected" : "Not connected"}
             </span>
             <Button variant="ghost" className="text-nav-fg hover:bg-nav-hover hover:text-nav-active max-sm:px-2" aria-label="Sign out" title="Sign out"
-              onClick={async () => { await fetch("/api/logout", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" } }); location.reload(); }}>
+              onClick={async () => {
+                const r = await fetch("/api/logout", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" } });
+                // An SSO session also ends at the provider, which sends the browser back here.
+                const out = r.status === 200 ? await r.json().catch(() => null) : null;
+                if (out?.redirect) location.assign(out.redirect); else location.reload();
+              }}>
               <LogOut className="sm:hidden" aria-hidden /><span className="max-sm:hidden">Sign out</span>
             </Button>
           </>

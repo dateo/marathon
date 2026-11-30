@@ -1,5 +1,10 @@
 # Documentation update log
 
+## 2026-11-30
+
+* **Creation**: [Sign in with OIDC](how-to/sign-in-with-oidc.md): the web UI can sign people in through an OpenID Connect provider such as Keycloak (`BROKER_OIDC_*`, Authorization Code flow with PKCE, allow lists for verified e-mail addresses and groups, `BROKER_OIDC_ONLY`), with a local Keycloak in `scripts/keycloak/` to try it.
+* **Update**: [Security model](architecture/security.md) describes the OIDC sign-in and its session cookie; [How do I run a test broker?](developer/test-broker.md) points to the Keycloak test broker.
+
 ## 2026-11-28
 
 * **Fix**: AskUserQuestion and permission prompts reach the inbox again when the stack runs without phei (placeholder build or no `PHEI_TOKEN`); with phei they stay phei's. Option previews (mockups, ASCII art) show in the inbox verbatim, and the chosen one goes back to Claude as an annotation.

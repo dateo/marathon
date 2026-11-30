@@ -1,0 +1,63 @@
+{
+  "realm": "marathon",
+  "enabled": true,
+  "sslRequired": "external",
+  "groups": [{ "name": "marathon-users" }, { "name": "others" }],
+  "clients": [
+    {
+      "clientId": "marathon",
+      "name": "marathon web UI (local test)",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "marathon-local-keycloak-test",
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "redirectUris": ["http://127.0.0.1:18791/api/oidc/callback"],
+      "webOrigins": ["http://127.0.0.1:18791"],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "http://127.0.0.1:18791/"
+      },
+      "protocolMappers": [
+        {
+          "name": "groups",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-group-membership-mapper",
+          "config": {
+            "claim.name": "groups",
+            "full.path": "true",
+            "id.token.claim": "true",
+            "access.token.claim": "false",
+            "userinfo.token.claim": "true"
+          }
+        }
+      ]
+    }
+  ],
+  "users": [
+    {
+      "username": "ada", "email": "ada@example.org", "emailVerified": true,
+      "firstName": "Ada", "lastName": "Allowed", "enabled": true,
+      "credentials": [{ "type": "password", "value": "ada", "temporary": false }]
+    },
+    {
+      "username": "bob", "email": "bob@example.org", "emailVerified": true,
+      "firstName": "Bob", "lastName": "Group", "enabled": true, "groups": ["/marathon-users"],
+      "credentials": [{ "type": "password", "value": "bob", "temporary": false }]
+    },
+    {
+      "username": "eve", "email": "eve@example.org", "emailVerified": true,
+      "firstName": "Eve", "lastName": "Outsider", "enabled": true, "groups": ["/others"],
+      "credentials": [{ "type": "password", "value": "eve", "temporary": false }]
+    },
+    {
+      "username": "mal", "email": "ada@example.net", "emailVerified": false,
+      "firstName": "Mal", "lastName": "Unverified", "enabled": true,
+      "credentials": [{ "type": "password", "value": "mal", "temporary": false }]
+    }
+  ]
+}

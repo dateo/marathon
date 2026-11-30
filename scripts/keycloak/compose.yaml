@@ -1,0 +1,24 @@
+# A throwaway Keycloak for trying OIDC sign-in against a test broker
+# (docs/developer/test-broker.md). Development mode, in-memory database, the
+# realm "marathon" with test users imported at start. Loopback only; never
+# use this for a real stack.
+#
+#   docker compose -f scripts/keycloak/compose.yaml up -d
+#   scripts/keycloak/test-broker.sh
+#   docker compose -f scripts/keycloak/compose.yaml down
+name: marathon-keycloak-test
+
+services:
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.4.0
+    command: ["start-dev", "--import-realm", "--http-port=18180"]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: admin
+    ports:
+      - "127.0.0.1:18180:18180"
+    volumes:
+      - type: bind
+        source: ./marathon-realm.json
+        target: /opt/keycloak/data/import/marathon-realm.json
+        read_only: true

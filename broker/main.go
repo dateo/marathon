@@ -66,6 +66,14 @@ func main() {
 		log.Print("WARNING: BROKER_UI_TOKEN is empty; the inbox API is disabled")
 	}
 	b := &Broker{cfg: cfg, store: NewStore()}
+	b.oidc = newOIDCAuth(oidcConfigFromEnv())
+	if b.oidc != nil {
+		mode := "besides the token"
+		if b.oidc.cfg.Only {
+			mode = "only (token sign-in in the browser is off)"
+		}
+		log.Printf("web inbox: OIDC sign-in through %s, %s", b.oidc.cfg.Issuer, mode)
+	}
 	allow, err := parseAllow(os.Getenv("BROKER_ALLOW"))
 	if err != nil {
 		log.Fatalf("BROKER_ALLOW: %v", err)
@@ -103,6 +111,7 @@ type Broker struct {
 	restore  restoreState // finished turns put back after restarts (restore.go)
 	phei     *pheiSource  // phei's questions in the inbox (phei.go)
 	mcp      mcpStore     // MCP status reports of the agents (mcpadmin.go)
+	oidc     *oidcAuth    // OIDC sign-in for the web UI, nil when off (oidc.go)
 }
 
 func bearer(r *http.Request, token string) bool {
@@ -507,6 +516,8 @@ func (b *Broker) uiMux() http.Handler {
 	mux.HandleFunc("POST /api/login", b.handleLogin)
 	mux.HandleFunc("GET /api/node", b.handleNode) // before sign-in: which stack this is
 	mux.HandleFunc("POST /api/logout", b.handleLogout)
+	mux.HandleFunc("GET /api/oidc/login", b.handleOIDCLogin)
+	mux.HandleFunc("GET /api/oidc/callback", b.handleOIDCCallback)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
 	mux.Handle("GET /", staticHandler())
 	// Unknown API paths answer in JSON, like the rest of the API.
