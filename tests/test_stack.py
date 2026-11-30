@@ -246,6 +246,20 @@ class LocalAgentComposeTests(unittest.TestCase):
             token = re.search(r'(?m)^PHEI_TOKEN_LOCAL_1=(\S+)$', env.read_text()).group(1)
             self.assertIn(hashlib.sha256(token.encode()).hexdigest(), out.read_text().split('admin_sha256')[0])
 
+    def test_phei_public_url_comes_from_env(self):
+        """Browsers reach phei where public_url says (answer links, Web Push); the
+        default is the stack-internal address."""
+        with tempfile.TemporaryDirectory() as tmp:
+            env, out = Path(tmp) / '.env', Path(tmp) / 'phei/phei.yaml'
+            env.write_text('USER_NAME=dev\n')
+            run = ['python3', str(ROOT / 'scripts/phei-config.py'), str(env), str(out)]
+            subprocess.run(run, check=True, capture_output=True)
+            self.assertIn('\npublic_url: http://phei:7777\n', out.read_text())
+            with env.open('a') as f:
+                f.write('PHEI_PUBLIC_URL=http://localhost:7777\n')
+            subprocess.run(run, check=True, capture_output=True)
+            self.assertIn('\npublic_url: http://localhost:7777\n', out.read_text())
+
 
 class LocalAgentTeamTests(unittest.TestCase):
     """A team leader learns that local agents are trusted and where their boundary is."""
