@@ -5,8 +5,8 @@ description: "See every MCP server of the stack with its status in each agent, a
 tags: [howto, mcp, stackctl, web-ui, agents]
 aliases: [mcp server, mcp list, mcp status, plugins]
 status: stable
-timestamp: "2026-11-28T12:00:00Z"
-generated: {by: claude-code/opus-5-5, at: "2026-11-28T12:00:00Z"}
+timestamp: "2026-11-30T11:21:00Z"
+generated: {by: claude-code/opus-5-5, at: "2026-11-30T11:21:00Z"}
 sources:
   - config/mcp-servers.json
   - agents/inbox-relay.py
@@ -14,12 +14,15 @@ sources:
   - tui/mcpconfig.go
   - tui/mcptab.go
   - broker/webui/src/pages/MCP.jsx
+  - agents/bootstrap.mjs
 ---
 
 # How do I manage the MCP servers of the agents?
 
 Open the **MCP** page in the web UI or stackctl's tab **7 MCP**. Both show the stack's MCP list
 with each agent's status per server, and every change applies to all agents within seconds.
+The local-model agent `claude-local-1` is the exception: it never gets the stack list, see
+[What about the local-model agent?](#what-about-the-local-model-agent).
 
 ![MCP page: the stack list with the status in each agent](../images/mcp.png)
 
@@ -138,9 +141,21 @@ The relay and the mount come with the agent image and `compose.yaml`: rebuild an
 agents once (`make build && make up`). Until then the web UI and stackctl show the list, and
 name the agents whose relay cannot report MCP status yet.
 
+# What about the local-model agent?
+
+`claude-local-1` is on a network that reaches only the broker and phei, so the MCP services in
+the list would not answer it anyway. It does not mount `/etc/claude-stack`, and its bootstrap
+registers only `phei` (`STACK_LOCAL_MODEL=1`) and removes the built-in servers. Changes to the
+stack list never reach it.
+
+Because its relay cannot see the list, the MCP page always says "claude-local-1 does not see
+the stack list yet: recreate the agent once (`make up`)." For this agent that is expected:
+recreating it changes nothing. See [Run local-model agents](run-local-model-agents.md).
+
 # Limitations
 
 - A `stdio` server runs its command inside every agent. Anyone who can edit the list can run
   commands there; the web UI already gives that access through its terminal, so keep
   `BROKER_ALLOW` tight.
-- Per-agent exceptions (a stack server switched off for one agent only) are not supported.
+- Per-agent exceptions (a stack server switched off for one agent only) are not supported;
+  only the local-model agents are left out, always.

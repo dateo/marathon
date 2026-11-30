@@ -4,8 +4,8 @@ title: "session-broker HTTP API"
 description: "Every endpoint of the session-broker's two listeners: hook and relay endpoints for the agents, the web and stackctl API, and the host worker endpoints, with authentication and purpose."
 tags: [developer, api, session-broker, reference]
 status: stable
-timestamp: "2026-11-30T20:00:00Z"
-generated: {by: claude-code/opus-5-5, at: "2026-11-30T20:00:00Z"}
+timestamp: "2026-11-30T11:21:00Z"
+generated: {by: claude-code/opus-5-5, at: "2026-11-30T11:21:00Z"}
 sources:
   - broker/main.go
   - broker/web.go
@@ -16,17 +16,23 @@ sources:
   - broker/term.go
   - broker/usage.go
   - broker/push.go
+  - broker/activity.go
+  - broker/phei.go
+  - broker/spawn.go
+  - broker/llm.go
 ---
 
 # session-broker HTTP API
 
 The broker has two listeners. The hook listener (`BROKER_HOOK_ADDR`, default `:8790`) serves the
-agents on `mcp-net`. The UI listener (`BROKER_UI_ADDR`, default `:8791`) serves the web UI,
+agents on `mcp-net` and the local-model agents and phei on `local-net`. The UI listener (`BROKER_UI_ADDR`, default `:8791`) serves the web UI,
 stackctl and the host worker, and is the one published on the host.
 
 # Which endpoints serve the agents?
 
-All need `Authorization: Bearer <BROKER_HOOK_TOKEN>` (in compose: `MCP_GATEWAY_KEY`).
+All need `Authorization: Bearer <BROKER_HOOK_TOKEN>` (in compose: `MCP_GATEWAY_KEY`), except
+`/hook/spawn` (phei's `PHEI_SPAWN_TOKEN`) and `/llm/…` (each local agent's own
+`LLM_TOKEN_LOCAL_<n>`, as Bearer or `X-Api-Key`).
 
 | Method and path | Caller | Does |
 |---|---|---|
@@ -37,6 +43,8 @@ All need `Authorization: Bearer <BROKER_HOOK_TOKEN>` (in compose: `MCP_GATEWAY_K
 | `POST /relay/usage` | relay | Usage report, every minute. |
 | `POST /relay/mcp` | relay | MCP status report: every server with status, detail and source. |
 | `/mcp` | Claude Code | The stack MCP server (streamable HTTP), with `X-Agent`. |
+| `POST /hook/spawn` | phei | A team leader's spawned session: `{agent, team, task, prompt, root}`. Checks the IDs and the folder, that the team lists the agent (asking phei) and that the agent's relay announces `spawn`, then starts the session in a new worktree and waits up to 40 s; answers `{ok, agent, pane}`. 503 without `PHEI_SPAWN_TOKEN`, 409 for an older relay. See [teams](../how-to/work-in-teams.md). |
+| `POST /llm/v1/messages`, `POST /llm/v1/messages/count_tokens` | local agents | The local model gateway: the request goes to `VLLM_URL` with `VLLM_API_KEY`, the chosen model and system-role messages moved into `system`; streamed answers are passed on event by event. 503 without vLLM settings, 502 when vLLM does not answer. Any other `/llm/` path is 404. |
 | `GET /healthz` | Docker | Health check. |
 
 # Which endpoints serve the web UI and stackctl?
@@ -55,8 +63,14 @@ they do not, since browsers never send an `Authorization` header by themselves.
 | `GET /api/session` | 204 if signed in. |
 | `GET /api/inbox?since=&wait=` | Items and a version; with `since` equal to the current version, waits up to `wait` seconds (at most 60) for a change. |
 | `POST /api/action` | An A2UI v1.0 action message `{version, action: {name, surfaceId, sourceComponentId, context}}`; `name` is qualified by the item kind, for example `idle.reply`. |
-| `GET /api/new-session` | The A2UI surface for starting a session; its action goes to `/api/action` with surface `new-session`. |
-| `GET /api/activity` | Every agent's sessions with the inbox state merged in, runs, identity and relay `features`. |
+| `GET /api/new-session?agent=` | The A2UI surface for starting a session on `agent` (default: the first): folder, first prompt, an earlier session of that agent to continue (`claude --resume`), and the agent's standing teams when phei has some. Its action goes to `/api/action` with surface `new-session`; a start with a team needs a relay with `team` (409 otherwise). |
+| `GET /api/activity` | Every agent's sessions with the inbox state merged in (status, `waitingFor`, `step`), runs, identity, relay `features`, the sessions a restart stopped (`restarted`), and `local` plus the local `model` for local-model agents. |
+| `POST /api/restarted/resume`, `POST /api/restarted/dismiss` | `{agent, session}`: resume a session a container restart stopped (in its folder, with its team and task; an interrupted task then continues by itself), or take it off the list. 404 if the session is no longer listed. |
+| `POST /api/session/rename` | `{agent, session, name}`: renames the session through the relay; an empty name goes back to Claude Code's title. 409 for a relay without `rename`. |
+| `GET /api/phei/channels` | phei's running channels and its question mode `{channels, questionMode}`. 503 without phei settings. |
+| `GET`, `POST /api/phei/teams`; `PATCH`, `DELETE /api/phei/teams/{team}`; `POST /api/phei/teams/{team}/members`; `DELETE /api/phei/teams/{team}/members/{session}` | Passed to phei's `/api/teams…` with the broker's phei token, phei's status and body unchanged. phei's 401 becomes 502 "phei: it does not accept the broker's token; …". |
+| `GET /api/llm/models` | The local agents' models: `{configured, models: [{id, maxModelLen}], model, stale, error}`; a vLLM that does not answer is reported in `error` with status 200. |
+| `PUT /api/llm/model` | `{model}`: the model for all local agents, one vLLM lists; kept in `BROKER_STATE_DIR/llm.json`. 204, or 400 for an unlisted model, 503 without vLLM settings. |
 | `GET /api/chat?agent=&session=&cursor=` | A session's conversation from a byte position, read through the relay. |
 | `POST /api/chat/send` | `{agent, session, text}`: typed into the running session, or resumes an ended one. |
 | `POST /api/chat/interrupt` | `{agent, session}`: Esc into the session's pane (Stop). |
@@ -74,7 +88,7 @@ they do not, since browsers never send an `Authorization` header by themselves.
 | `GET /api/containers` | Container status from the host worker. |
 | `POST /api/containers/action` | Queue an operation: `check`, `update`, `restart`, `logs`, `update_all`, `apply`, `session_resume`, `session_delete` (`mcp_save` and `oidc_save` go through `/api/mcp/save` and `/api/oidc/save`). |
 | `GET /api/containers/job` | Output and result of the current or last operation. |
-| `GET /api/term?agent=&pane=&cols=&rows=` | WebSocket: the agent's tmux through the host worker. |
+| `GET /api/term?agent=&pane=&cols=&rows=&mode=` | WebSocket: the agent's tmux through the host worker; `mode=login` (without a pane) runs `claude auth login` in the agent instead. |
 | `POST /api/push/register`, `/unregister`, `GET /api/push/status`, `POST /api/push/test` | Push notifications for the iOS app, see below. |
 
 A native client such as the iOS app sends `Authorization: Bearer <BROKER_TOKEN>` and needs no

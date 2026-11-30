@@ -15,6 +15,7 @@ tmp=$(mktemp -d "${TMPDIR:-/tmp}/marathon-demo.XXXXXX")
 
 hook_addr=127.0.0.1:18790
 ui_addr=127.0.0.1:18791
+fake_addr=127.0.0.1:18792  # demo.py answers here as phei and as vLLM
 hook_token=hooktest
 ui_token=uitest-0123456789abcdef
 
@@ -37,12 +38,13 @@ echo "Building the broker into $tmp"
 (cd "$tmp" && HOME="$tmp" \
   BROKER_HOOK_TOKEN=$hook_token BROKER_UI_TOKEN=$ui_token \
   BROKER_HOOK_ADDR=$hook_addr BROKER_UI_ADDR=$ui_addr \
-  BROKER_ALLOW= BROKER_BIND= PHEI_URL= PHEI_TOKEN= \
+  BROKER_ALLOW= BROKER_BIND= PHEI_URL=http://$fake_addr PHEI_TOKEN=pheitest \
+  VLLM_URL=http://$fake_addr VLLM_API_KEY=vllmtest LLM_TOKEN_LOCAL_1=localtest \
   exec "$tmp/test-broker") >"$tmp/broker.log" 2>&1 &
 broker_pid=$!
 
 python3 "$here/demo.py" --hook "http://$hook_addr" --ui "http://$ui_addr" \
-  --hook-token "$hook_token" --ui-token "$ui_token" &
+  --hook-token "$hook_token" --ui-token "$ui_token" --fake "$fake_addr" &
 demo_pid=$!
 
 echo "Test broker: http://$ui_addr/#token=$ui_token (log: $tmp/broker.log). Ctrl-C stops."

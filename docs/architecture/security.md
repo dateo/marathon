@@ -1,11 +1,11 @@
 ---
 type: Concept
 title: "Security model"
-description: "Who can reach what in the stack: the two broker listeners and their tokens, the web access list, browser protections, secrets in .env, and the limits of agent isolation."
+description: "Who can reach what in the stack: the two broker listeners and their tokens, the web access list, browser protections, secrets in .env, the local-model agent's boundary, and the limits of agent isolation."
 tags: [architecture, security, tokens, access, csp]
 status: stable
-timestamp: "2026-11-30T20:00:00Z"
-generated: {by: claude-code/opus-5-5, at: "2026-11-30T20:00:00Z"}
+timestamp: "2026-11-30T11:21:00Z"
+generated: {by: claude-code/opus-5-5, at: "2026-11-30T11:21:00Z"}
 sources:
   - compose.yaml
   - broker/main.go
@@ -13,7 +13,12 @@ sources:
   - broker/access.go
   - broker/oidc.go
   - broker/oidcapp.go
+  - broker/llm.go
+  - broker/spawn.go
+  - agents/inbox-relay.py
   - scripts/setup.sh
+  - scripts/phei-config.py
+  - scripts/local-agents-config.py
 ---
 
 # Security model
@@ -35,11 +40,20 @@ flowchart LR
       agents["Agents: hook, relay, MCP client"]
       hook[":8790 hook listener"]
       mcps["MCP services, megalinter"]
+      phei["phei"]
+    end
+    subgraph lnet["local-net (internal, no route out)"]
+      local["claude-local-1"]
     end
     ui[":8791 UI listener<br/>published on BROKER_BIND:BROKER_PORT"]
   end
+  vllm(["vLLM (VLLM_URL)"])
   agents -->|"Bearer MCP_GATEWAY_KEY"| hook
   agents -->|"Bearer MCP_GATEWAY_KEY"| mcps
+  local -->|"Bearer LLM_TOKEN_LOCAL_1 on /llm,<br/>MCP_GATEWAY_KEY on /hook, /relay"| hook
+  local -->|"PHEI_TOKEN_LOCAL_1"| phei
+  phei -->|"Bearer PHEI_SPAWN_TOKEN on /hook/spawn"| hook
+  hook -->|"Bearer VLLM_API_KEY"| vllm
   phone -->|"BROKER_ALLOW, then BROKER_TOKEN or OIDC<br/>(sign-in cookie)"| ui
   idp(["OIDC provider (optional)"])
   phone -.->|"sign in"| idp
@@ -49,11 +63,17 @@ flowchart LR
 
 | Listener | Reachable from | Authentication | Serves |
 |---|---|---|---|
-| `:8790` (hook) | `mcp-net` only, never published | `Authorization: Bearer MCP_GATEWAY_KEY` | `/hook`, `/relay/*`, `/mcp` |
+| `:8790` (hook) | `mcp-net` and `local-net`, never published | `Authorization: Bearer MCP_GATEWAY_KEY` | `/hook`, `/relay/*`, `/mcp` |
+| | | `Bearer PHEI_SPAWN_TOKEN` (phei only; agents never get it) | `/hook/spawn`: phei starts a team leader's spawned session |
+| | | Each local agent's own `LLM_TOKEN_LOCAL_<n>` (as Bearer or `X-Api-Key`, compared in constant time) | `/llm/v1/messages`, `/llm/v1/messages/count_tokens`: the gateway to vLLM |
 | `:8791` (UI) | `BROKER_BIND:BROKER_PORT` on the host, `127.0.0.1:8791` by default | Access list first, then `BROKER_TOKEN` as Bearer (stackctl, host worker) or a signed session cookie (browser, after the token or an OIDC sign-in) | Web UI, `/api/*`, `/host/*` |
 
 The `/host/*` endpoints accept only the Bearer token, so a browser session cannot act as a host
 worker. `MCP_GATEWAY_KEY` also protects the stdio-to-HTTP MCP bridges and MegaLinter.
+
+`/hook/spawn` has its own token so that an agent cannot start sessions past phei: phei asks you
+first (or not, as the team says) and keeps the team's limit, and only then calls the broker. With
+an empty `PHEI_SPAWN_TOKEN` spawning is off.
 
 # Who may connect to the web UI?
 
@@ -95,7 +115,10 @@ Prefer loopback or a VPN interface for `BROKER_BIND`, and list the clients. See
 - **Content Security Policy**: `default-src 'self'`, scripts and styles only from the broker,
   `frame-ancestors 'none'`, plus `X-Frame-Options: DENY` and `X-Content-Type-Options: nosniff`.
   Only the terminal page (`/terminal.html`) allows inline styles, because xterm.js draws with
-  `<style>` elements; its scripts stay `'self'`.
+  `<style>` elements; its scripts stay `'self'`. Elsewhere, the three inline styles of the
+  Agents page's BoopFace faces are allowed by their SHA-256 hash (`'unsafe-hashes'`, so the hash
+  also matches a style attribute); any other inline style stays blocked. A test recomputes the
+  hashes from the installed `boopface`, so an update that changes them fails the build.
 
 # Where are the secrets?
 
@@ -104,11 +127,42 @@ Prefer loopback or a VPN interface for `BROKER_BIND`, and list the clients. See
 Environment tab keeps that mode, masks secrets and can generate new keys. `.env` is ignored by
 Git. The Sentry token goes only to the Sentry MCP container. The GitLab token
 (`GITLAB_PERSONAL_ACCESS_TOKEN`, also as `GITLAB_TOKEN`) and the SonarQube token are in the
-agents' environment as well, so tools in the agents' shells can use them.
+agents' environment as well, so tools in the agents' shells can use them; `claude-local-1` gets
+neither.
+
+phei's tokens are in `.env` too, written by `scripts/phei-config.py`: `PHEI_SECRET`, the
+broker's `PHEI_BROKER_TOKEN` (phei's admin token: the only one that may make and change teams),
+one `PHEI_TOKEN_<n>` per agent plus `PHEI_TOKEN_LOCAL_1` (they may read teams), and
+`PHEI_SPAWN_TOKEN` (phei and the broker only). phei's channel secrets are not in `.env`: they
+are in `phei/phei.env`, which only the phei container reads. `phei/phei.yaml`,
+`phei/channels.yaml` and `phei/phei.env` are ignored by Git.
+
+The local model server's key, `VLLM_API_KEY`, goes to the broker only. Each local agent has its
+own gateway token, `LLM_TOKEN_LOCAL_<n>` (written by `scripts/local-agents-config.py`), that is
+good for `/llm` and nothing else.
 
 Claude's own logins are not in `.env` at all: each agent logs in by itself and keeps its
 credentials in its own home volume. Do not put `ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN`
-into `.env`. Plan limits are read inside each agent; only percentages leave it.
+into `.env`. Plan limits are read inside each agent; only percentages leave it. The one
+exception is the local-model agent: `compose.yaml` sets its `ANTHROPIC_BASE_URL` to the
+broker's `/llm` and its `ANTHROPIC_AUTH_TOKEN` to its gateway token, so it never talks to
+Anthropic and needs no login.
+
+# What can a local-model agent reach?
+
+`claude-local-1` is for work on data that must not leave your infrastructure, so it is fenced in
+more tightly than the other agents:
+
+- It is only on `local-net`, an `internal` Docker network with no route out. It reaches the
+  session-broker and phei and nothing else: no internet, no Anthropic, no MCP bridges, no
+  MegaLinter, no browser containers. The broker reaches vLLM for it over `mcp-net`.
+- Its only work folder is `LOCAL_REPOS_DIR` (at `~/src/local`). It does not mount the shared
+  repositories, `~/.ssh`, `~/.kube` or the stack MCP list.
+- It registers only the `phei` MCP server.
+- It holds `MCP_GATEWAY_KEY` like every agent, for its hooks and relay. That key also opens the
+  MCP bridges, but they are not reachable from `local-net`.
+
+See [Run local-model agents](../how-to/run-local-model-agents.md).
 
 # How far does isolation between agents go?
 
@@ -127,6 +181,11 @@ into `.env`. Plan limits are read inside each agent; only percentages leave it.
 - A `stdio` server in the stack MCP list runs its command in every agent. Editing the list
   (stackctl, or the web UI through the host worker) is therefore as powerful as a shell in the
   agents; secrets in the list are written as `${VAR}` and stay in `.env`.
+- A team leader's spawned session starts only in a git worktree of a repository strictly below
+  `STACK_REPO_ROOTS` (from `REPOS_TARGET`), at `<repository>.worktrees/<task>`. The relay runs
+  every git call with the repository's hooks and fsmonitor switched off, so no code from the
+  repository runs, and gives up on `git worktree add` after 20 seconds. The folder name is
+  checked so tmux cannot read it as a command. See [Work in teams](../how-to/work-in-teams.md).
 
 # Citations
 
@@ -135,3 +194,7 @@ into `.env`. Plan limits are read inside each agent; only percentages leave it.
 3. `broker/web.go`: cookie, `sameOrigin`, the CSP and its relaxation for `/terminal.html`.
 4. `broker/oidc.go`: the OIDC flow, ID token checks and allow lists.
 5. `broker/main.go`: listeners and `bearerOnly` for `/host/*`.
+6. `broker/llm.go`: the `/llm` gateway, its per-agent tokens and the vLLM key.
+7. `broker/spawn.go`: `/hook/spawn` and `PHEI_SPAWN_TOKEN`.
+8. `agents/inbox-relay.py`: `make_worktree`, the repository roots and the git safety options.
+9. `scripts/phei-config.py`: phei's tokens and which may change teams.

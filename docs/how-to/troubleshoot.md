@@ -1,16 +1,21 @@
 ---
 type: Troubleshooting
 title: "Troubleshoot the stack"
-description: "Symptom, cause and fix for the problems seen most: the web UI not reachable, replies not delivered, sessions shown in the wrong state, MCP tools failing, and where to find the logs."
-tags: [troubleshooting, logs, inbox, web-ui, mcp]
+description: "Symptom, cause and fix for the problems seen most: the web UI not reachable, replies not delivered, sessions shown in the wrong state, the web terminal and login, teams, local-model agents, MCP tools failing, and where to find the logs."
+tags: [troubleshooting, logs, inbox, web-ui, mcp, teams, local-model]
 aliases: [fehlersuche, debugging, problems]
 status: stable
-timestamp: "2026-11-27T18:00:00Z"
-generated: {by: claude-code/opus-5-5, at: "2026-11-27T18:00:00Z"}
+timestamp: "2026-11-30T11:21:00Z"
+generated: {by: claude-code/opus-5-5, at: "2026-11-30T11:21:00Z"}
 sources:
   - agents/inbox-relay.py
   - broker/main.go
   - broker/access.go
+  - broker/chat.go
+  - broker/spawn.go
+  - broker/phei.go
+  - broker/llm.go
+  - broker/webui/src/lib/clipboard.js
   - scripts/smoke.sh
 ---
 
@@ -53,8 +58,41 @@ account labels and skills. The tables below go from what you see to what to do.
 |---|---|---|
 | "Idle" although Claude said it waits for background shells | Background Bash commands still run | It shows as **Background**; Claude continues when they finish |
 | "Idle" although the last message has a `Still open:` list | The item was lost and not restored yet, or the list is not in the expected form | Wait one report (a few seconds) after a restart. The list needs a heading line such as `Still open:`, `Open points` or `Open questions` (also German: `Noch offen`, `Offene Punkte`), followed by `-`, `*` or `1.` items |
-| **Interrupted** after an update | Background commands died with the old container | **Continue the task**, or dismiss it |
+| **Needs you**, or "Waits for you in the terminal" on the Agents page, with nothing in the inbox | A question, permission prompt or dialog is on the session's screen that the inbox does not carry (Claude Code reports the session as waiting, with the reason underneath) | Open the session's terminal and answer there. This wins over running background shells |
+| A session is listed under **Stopped by restart** | Its container was recreated or restarted while it ran | **Resume** starts it again in its folder, with its team and task; an interrupted task then continues by itself. The X forgets it |
+| **Interrupted** after an update | Background commands died with the old container | Sessions resumed from **Stopped by restart** continue by themselves. Otherwise **Continue the task**, or dismiss it |
 | Open points show a text field instead of buttons | The point names no alternatives | Ask the agent for bracketed options: `[yes \| no]`, `[a \| b \| c]` |
+
+# Why does the web terminal, rename or login not work?
+
+| What you see | Cause | Fix |
+|---|---|---|
+| Renaming says "The relay in claude-N cannot rename sessions yet" | The agent's relay predates renaming | Rebuild the agent image once (Containers, **Update**) |
+| A copy in the web terminal does not reach the clipboard | Over plain HTTP the browser has no clipboard API; the page falls back to a copy that only works right after you clicked or typed | Copy again with a mouse drag or the keyboard in the terminal; on HTTPS or `localhost` the clipboard API is used |
+| **Log in** on the Agents page opens nothing, or the terminal says no host worker is connected | The web login runs `claude auth login` through the host worker | [Run the host worker](run-the-host-worker.md), or log in from stackctl (Accounts, `l`) |
+
+# Why do teams or spawned sessions fail?
+
+| What you see | Cause | Fix |
+|---|---|---|
+| "phei is not configured for the broker (PHEI_URL, PHEI_TOKEN)" on Teams or Channels | The broker has no phei address or token | Run `./scripts/phei-config.py`, then `make up` |
+| "phei: it does not accept the broker's token; run ./scripts/phei-config.py and recreate phei" | phei's config predates the broker's token | `./scripts/phei-config.py && docker compose up -d --force-recreate phei` |
+| "claude-N cannot start team sessions yet: recreate the agent once" (or "cannot start spawned sessions yet") | The agent's relay is older than teams | Recreate the agent once (`make up`, or Containers, **Update**) |
+| A team leader's `team_spawn` fails with "spawning is off: set PHEI_SPAWN_TOKEN" | The spawn token is missing for phei and the broker | Run `./scripts/phei-config.py`, then `make up` |
+| A spawned session fails with "is not in the shared repositories" | The leader asked for a folder outside `REPOS_TARGET`, or for a local agent | Use a repository under the shared repositories; local agents cannot be spawned, start their session from the web UI |
+
+See [Work in teams](work-in-teams.md).
+
+# Why does a local-model agent fail?
+
+| What you see | Cause | Fix |
+|---|---|---|
+| "no local model configured (VLLM_URL, VLLM_API_KEY)" | The broker has no model server address or key | Set both in `.env`, then `make up` |
+| "the local model server did not answer" or "no model from the local model server" | vLLM is down or unreachable from the broker | Check vLLM; the broker log shows its errors. A failure is remembered for 15 seconds |
+| "bad token", or the local agent shows **Not logged in** | `LLM_TOKEN_LOCAL_1` was empty when the broker or the agent started | `./scripts/local-agents-config.py`, then recreate the broker and `claude-local-1` |
+| The local agent has no `phei` tools | `PHEI_TOKEN_LOCAL_1` is missing (installs older than local agents) | `python3 scripts/phei-config.py`, then `make up` |
+
+See [Run local-model agents](run-local-model-agents.md).
 
 # Why do the stack MCP tools fail?
 
@@ -64,7 +102,7 @@ account labels and skills. The tables below go from what you see to what to do.
 | `ask_user` returns no question after a broker restart | Open questions are kept in memory only | Ask again |
 | `stack` missing in `claude mcp list` | The bootstrap did not run or failed. Older agent images could hang forever in the plugin install before the bootstrap (the container log ends at "Registering shared-browser-tools Claude plugin...") | Rebuild the agent image; until then, end the hung `claude plugin marketplace add` process in the agent and the entrypoint continues. The bootstrap prints `[bootstrap] Registered the stack inbox, …` |
 | `playwright: … Needs authentication` | Playwright MCP answers 403 to any Host header but localhost (DNS rebinding protection) | `compose.yaml` passes `--allowed-hosts playwright-mcp:8931,…`; recreate the service with `docker compose up -d --no-deps playwright-mcp` |
-| The MCP page shows an agent as "does not see the stack list yet" | The agent was created before `config/` was mounted | Recreate the agent once (`make up`) |
+| The MCP page shows an agent as "does not see the stack list yet" | The agent was created before `config/` was mounted | Recreate the agent once (`make up`). For `claude-local-1` this is expected: local agents get no stack MCP list |
 | The MCP page names an agent's relay as too old | The agent image predates the MCP list | Rebuild the agent image once |
 | A server shows "Not applied yet" for long | The relay could not run `claude mcp add-json`; the reason is shown as "could not apply everything" | Fix the entry; check `/tmp/stack-inbox-relay.log` in the agent |
 | `github` shows Failed | `GITHUB_PERSONAL_ACCESS_TOKEN` is empty; the `github-mcp` container waits (its log says so) | Set the token in `.env`, then `docker compose up -d github-mcp` |

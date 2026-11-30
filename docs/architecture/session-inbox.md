@@ -4,8 +4,8 @@ title: "The session inbox"
 description: "How permission prompts, questions, finished turns, MCP questions and interrupted sessions travel from Claude Code through the session-broker to stackctl and the web UI, and how answers travel back."
 tags: [architecture, inbox, hooks, a2ui, session-broker]
 status: stable
-timestamp: "2026-11-27T18:00:00Z"
-generated: {by: claude-code/opus-5-5, at: "2026-11-27T18:00:00Z"}
+timestamp: "2026-11-30T11:21:00Z"
+generated: {by: claude-code/opus-5-5, at: "2026-11-30T11:21:00Z"}
 sources:
   - agents/inbox-hook.py
   - agents/managed-settings.json
@@ -30,7 +30,7 @@ stackctl and the web UI show the same items and send answers back.
 | `question` | Hook `PreToolUse` or `PermissionRequest` for `AskUserQuestion` | Pick options or write an answer, or hand it to the terminal | Hook response with `updatedInput.answers` |
 | `idle` | Hook `Stop` (end of a turn), or restored from the transcript | Answer the open points, write a next prompt, or dismiss | The relay types the reply into the session's tmux pane |
 | `ask` | MCP tool `ask_user` | Confirm, choose, write text or fill a form | Typed value through `await_answer` / `ask_user` |
-| `interrupted` | Relay activity report: background commands stopped by a restart | Continue the task, or dismiss | The relay types a "continue" instruction into the pane |
+| `interrupted` | Relay activity report: background commands stopped by a restart | Continue the task, or dismiss; automatic after a Resume under Stopped by restart | The relay types a "continue" instruction into the pane |
 | `dialog` | Relay activity report: a selection list on the screen of a session without a transcript (trust this folder, a project's `.mcp.json` servers) | Pick an option, or answer in the terminal | The relay moves the selection to the option and presses Enter |
 
 Each item has a status: `pending`, `sending` while a reply is on its way, `failed` with the
@@ -113,6 +113,11 @@ before the previous session ended" but starts no turn, so the session would look
 task is unfinished. The relay finds these notifications in the transcript and reports them; the
 broker turns them into an `interrupted` item. **Continue the task** types an instruction that
 names the stopped commands and their output files and asks Claude to pick the task up.
+
+A session resumed with **Resume** under **Stopped by restart** on the Agents page does not wait
+for that click: the person asked for it to go on, so for 10 minutes after the Resume the broker
+dismisses the session's next `interrupted` item and types the same instruction by itself. A
+session resumed any other way keeps the item until someone continues or dismisses it.
 
 # What is a startup question?
 

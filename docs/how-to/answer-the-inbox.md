@@ -5,12 +5,14 @@ description: "Answer permission prompts, questions, finished turns with open poi
 tags: [howto, inbox, open-points, web-ui, stackctl]
 aliases: [approve, freigeben, open points, still open]
 status: stable
-timestamp: "2026-11-27T18:00:00Z"
-generated: {by: claude-code/opus-5-5, at: "2026-11-27T18:00:00Z"}
+timestamp: "2026-11-30T11:21:00Z"
+generated: {by: claude-code/opus-5-5, at: "2026-11-30T11:21:00Z"}
 sources:
   - broker/a2ui.go
   - broker/openpoints.go
   - broker/interrupted.go
+  - broker/webui/src/components/a2ui.jsx
+  - broker/webui/src/pages/Agents.jsx
   - agents/managed-CLAUDE.md
 ---
 
@@ -18,6 +20,9 @@ sources:
 
 Open the **Inbox** (web UI or stackctl tab 4), pick a request and answer it there. The terminal
 keeps working at the same time: whichever answer comes first wins.
+
+In the web UI, Ctrl+Enter (Cmd+Enter on a Mac) in a text field, such as **Next prompt** or a
+written answer, presses the request's main button, for example **Send to Claude**.
 
 # How do I answer a permission prompt?
 
@@ -67,13 +72,27 @@ The turn ended while Bash commands still run in the background. Claude continues
 they finish; a prompt sent now starts right away. The request disappears when the session uses a
 tool again.
 
+# What does "Waits for you in the terminal" mean?
+
+Claude Code reports a question, permission prompt or dialog on the session's screen that the
+inbox has no request for, for example because the broker restarted while it waited and Claude
+then asked in the terminal. The Agents page says **Waits for you in the
+terminal** with Claude Code's reason below it, the Sessions page and the conversation say
+**Needs you**. This wins over **Background**: the session waits for you even while background
+commands run. Open its terminal and answer there.
+
 # How do I continue an interrupted session?
 
 **Interrupted** means a background command was stopped because the session's Claude process
-ended, typically when the agent container was recreated. Claude does not pick that up by
-itself. **Continue the task** types an instruction that names the stopped commands and their
-output files and asks Claude to check partial results, re-run what is needed and continue; add
-your own instruction in the field if you like. **Dismiss** hides it.
+ended, typically when the agent container was recreated. **Continue the task** types an
+instruction that names the stopped commands and their output files and asks Claude to check
+partial results, re-run what is needed and continue; add your own instruction in the field if
+you like. **Dismiss** hides it.
+
+A session you resume with **Resume** under **Stopped by restart** on the Agents page continues
+its task by itself: the inbox sends **Continue the task** for you. Resumed any other way, Claude
+does not pick the task up by itself and the request waits for your click. See
+[State and restarts](../architecture/state-and-restarts.md#what-happens-when-an-agent-container-is-recreated).
 
 # How do I answer a question Claude Code asks before a session starts?
 

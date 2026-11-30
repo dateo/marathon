@@ -4,8 +4,8 @@ title: "What to adopt from phei"
 description: "What the session-broker took from phei, what to take next and what to leave out, ranked by value."
 tags: [phei, mcp, session-broker]
 status: stable
-timestamp: "2026-11-28T10:00:00Z"
-generated: {by: claude-code/opus-5-5, at: "2026-11-28T10:00:00Z"}
+timestamp: "2026-11-30T11:21:00Z"
+generated: {by: claude-code/opus-5-5, at: "2026-11-30T11:21:00Z"}
 ---
 
 # What to adopt from phei
@@ -23,6 +23,14 @@ then at `64b8bd6` (agent teams) and `4ae8e40` (leader chosen by the user), 28 No
 stack's web UI stays the only UI. phei's inbox, channels and teams appear in it, and teams
 can be built and given a leader from the UI. See "Plan: phei behind the stack web UI". The
 "Adopt next" list below predates that decision; the plan supersedes points 1 to 4.
+
+**Status (2026-11-30):** phei runs in the stack (`phei` service, config from
+`scripts/phei-config.py`), the agents use its MCP server and hooks, and its open questions
+show in the stack inbox. The web UI has a **Teams** page and a **Channels** page, and a team
+leader can start sessions on its team's agents (spawning). The user docs are
+[How do agents work in teams?](../how-to/work-in-teams.md) and
+[How do I choose how phei reaches me?](../how-to/set-up-phei-channels.md). Where the plan
+below and the result differ, the plan carries an *Implemented:* note.
 
 ## Adopted
 
@@ -241,8 +249,8 @@ talks only to the broker; the broker talks to phei. One owner per item, so the r
 | AskUserQuestion | broker hook (PreToolUse) | phei hook, after the upstream change below; until then the broker's hook |
 | Finished turns, runs, progress | broker hooks, restored from transcripts | phei hooks and runs |
 | Stop | Esc into the pane | Esc into the pane **and** phei `stop`, so the next tool call is also turned away |
-| Teams, tasks, pressure | none | phei, edited from the stack UI |
-| Channels (Teams, Matrix, mail, …) | none | phei drivers |
+| Teams, tasks, pressure | none | phei, edited from the stack UI. *Implemented: teams and tasks on the Teams page; pressure not shown* |
+| Channels (Teams, Matrix, mail, …) | none | phei drivers. *Implemented: shown on the Channels page* |
 | Terminals, chat, containers, host worker | broker | broker (unchanged) |
 
 ### Compose
@@ -250,12 +258,17 @@ talks only to the broker; the broker talks to phei. One owner per item, so the r
 - A `phei` service built from phei's Dockerfile (distroless, `phei serve`, port 7777),
   on the internal network only, with no published port. State on a named volume at
   `/var/lib/phei`; config at `/etc/phei/phei.yaml` from the repo, secrets from `.env`.
+  *Implemented:* `phei/phei.yaml` is written by `scripts/phei-config.py` from `.env` and the
+  user's `phei/channels.yaml`; channel secrets come from `phei/phei.env` (phei's `env_file`),
+  not `.env`. phei is on `mcp-net` and `local-net`.
 - One phei user (the stack has one person) with one token per agent container, named after
   the agent, so revocation and "who answered" work per agent. The broker gets its own token
   for the UI.
 - The broker proxies phei's signed answer links (`/q/{id}`, `/api/link/{id}`) on its UI
   listener, and phei's `public_url` points there, so a link from Teams or Matrix opens
-  without exposing phei itself.
+  without exposing phei itself. *Not implemented:* the broker proxies no links; `public_url`
+  comes from `PHEI_PUBLIC_URL` (default `http://phei:7777`), and making phei reachable at it is
+  left to the person.
 - Agent images get the `phei` binary and the plugin (or its hooks in
   `managed-settings.json`); `bootstrap.mjs` registers phei's MCP server. The broker's own
   PermissionRequest, Stop and UserPromptSubmit hooks go; PostToolUse stays as long as the
@@ -270,7 +283,9 @@ talks only to the broker; the broker talks to phei. One owner per item, so the r
 - **Agents page**: runs from phei, plus pressure (limited, compactions, load) and the
   team, next to the terminal and container controls the broker already has.
 - **Channels**: which drivers run (`GET /api/drivers`), the question mode (away or at the
-  desk, `PUT /api/settings`), and later routes.
+  desk, `PUT /api/settings`), and later routes. *Implemented read-only:* the page shows the
+  running drivers and the question mode (`GET /api/me`) and how to add a driver in
+  `phei/channels.yaml`; it changes nothing.
 - **Teams page** (below).
 
 ### Teams in the UI
@@ -279,8 +294,12 @@ Teams are defined **by agent** (claude-1 to claude-5, workers by name), not by C
 session, so a team survives `/clear`, restarts and redeploys. On the page:
 
 - create a team (name, optional repository), add and remove agents, delete it;
+  *Implemented:* name, agents and leader; on edit also how the leader starts sessions (ask
+  first or not, at most N at a time); no repository field. Sessions join through New session's
+  **Team** choice or the session rail;
 - **choose the leader**: the person picks one and phei pins it (`POST
-  /api/teams/{team}/leader`, available since `843a67f`). Agents can't move a pinned lead.
+  /api/teams/{team}/leader`, available since `843a67f`; *implemented* as the team's
+  `leaderAgent` in `POST` and `PATCH /api/teams…`). Agents can't move a pinned lead.
   When the chosen agent's session ends, phei elects as usual and the page shows "acting
   leader" next to the chosen agent; with standing teams (upstream 4) the chosen agent takes
   the lead back with its next session;
@@ -289,6 +308,10 @@ session, so a team survives `/clear`, restarts and redeploys. On the page:
 - the team's tasks (open, taken, done, failed) and the questions held for the leader, which
   the person can still answer first;
 - phei's proposals to join for the same repository show up here to accept or decline.
+
+*Implemented so far:* role, phei state and title per member, open tasks as a count, and the
+spawned task of a member. Notes, prompts, stop, held questions and join proposals are not in the
+UI yet.
 
 ### Upstream changes in phei
 
@@ -311,7 +334,10 @@ Needed before the stack can switch, roughly in this order:
    `DELETE /api/teams/{id}/members/{agent}`, `DELETE /api/teams/{id}`, and the team in
    `GET /api/events`. *Leader: done in `843a67f`* (`POST /api/teams/{team}/leader`, pinned,
    by session id); with standing teams it should also take an agent name and keep the pin
-   across that agent's sessions.
+   across that agent's sessions. *As used now:* `POST /api/teams` (name, agents,
+   leaderAgent), `PATCH /api/teams/{id}` (name, agents, leaderAgent, spawn), `DELETE
+   /api/teams/{id}`, and members by Claude session (`POST /api/teams/{id}/members` with
+   `session_id: cc-…`, `DELETE …/members/cc-…`).
 6. **Tell agents about changes the human made**: a `from_human` message to members when
    they join or leave. *Getting or losing the lead: done in `843a67f`.*
 
@@ -321,9 +347,12 @@ Needed before the stack can switch, roughly in this order:
    hooks; phei only receives MCP calls. Nothing races, nothing is lost.
 2. Upstream 1 to 3, then switch the hooks: phei's in, the broker's PermissionRequest, Stop
    and UserPromptSubmit out; retire `broker/mcp.go`'s question and run tools.
-3. Upstream 4 to 6, then the Teams page.
+3. Upstream 4 to 6, then the Teams page. *Done*, and beyond the plan: a team leader starts
+   sessions on the team's agents through phei's `team_spawn` and the broker's `/hook/spawn`,
+   each in its own git worktree (see [How do agents work in teams?](../how-to/work-in-teams.md)).
 4. Channels page and routes; workers as optional compose services (phei's worker image,
-   one per team, with only the repository they may change mounted).
+   one per team, with only the repository they may change mounted). *Channels page done
+   (read-only); routes are edited in `phei/channels.yaml`; workers not started.*
 
 ### Open questions
 
@@ -331,7 +360,8 @@ Needed before the stack can switch, roughly in this order:
   owner per event, so no race, but two sources in the inbox)?
 - Where do team definitions live while upstream 4 and 5 are missing: in the broker, applied
   by setting `$PHEI_TEAM` per agent at session start (leader by start order only), or not
-  at all until phei has them?
+  at all until phei has them? *Answered:* standing teams live in phei; the relay sets
+  `PHEI_TEAM` for a session started for a team.
 - Workers in compose: which repositories may they change, and with which permissions,
   given they run with `bypassPermissions`?
 - stackctl: does it read phei's inbox through the broker (no change for it) or phei
