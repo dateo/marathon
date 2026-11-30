@@ -272,6 +272,10 @@ func Validate(root, key, value string) string {
 		if _, err := parseAllowList(value); err != nil {
 			return err.Error()
 		}
+	case key == "BROKER_OIDC_ISSUER" && value != "":
+		if p := checkURL(normalizeIssuer(value)); p != "" {
+			return p
+		}
 	case key == "MCP_GATEWAY_KEY":
 		if len(value) < 32 {
 			return "too short (press g to generate)"

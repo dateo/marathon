@@ -3,9 +3,11 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -72,7 +74,7 @@ type hostAction struct {
 	Action  string          `json:"action"`
 	Service string          `json:"service"`
 	Session string          `json:"session,omitempty"` // session operations: the session ID on Service
-	Data    json.RawMessage `json:"data,omitempty"`    // mcp_save: {servers, hash}
+	Data    json.RawMessage `json:"data,omitempty"`    // mcp_save: {servers, hash}; oidc_save: {set}
 }
 
 // webSession is a Sessions-tab row with its agent, as the web page gets it.
@@ -443,6 +445,25 @@ func (w *hostWorker) run(ctx context.Context, c *brokerClient, a hostAction) {
 		return
 	}
 
+	if a.Action == "oidc_save" {
+		post(jobUpdate{State: "running"})
+		msg, err := w.saveOIDC(a.Data)
+		if err != nil {
+			post(jobUpdate{State: "failed", Error: err.Error()})
+			return
+		}
+		// Report first: recreating the broker ends this job's connection.
+		post(jobUpdate{State: "done", Lines: []string{msg, "Recreating the session-broker so the settings apply; the page reconnects in a few seconds."}})
+		rctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+		defer cancel()
+		c := exec.CommandContext(rctx, "docker", "compose", "up", "-d", "--no-deps", "session-broker")
+		c.Dir = w.root
+		if out, err := c.CombinedOutput(); err != nil {
+			w.logf("oidc_save: recreating the session-broker failed: %v: %s", err, strings.TrimSpace(string(out)))
+		}
+		return
+	}
+
 	if strings.HasPrefix(a.Action, "session_") {
 		post(jobUpdate{State: "running"})
 		msg, err := w.sessionOp(ctx, a)
@@ -547,4 +568,29 @@ func (w *hostWorker) steps(a hostAction) ([]Step, error) {
 		return applySteps(claudeEnv(w.envValue("CLAUDE_CODE_VERSION"))), nil
 	}
 	return nil, fmt.Errorf("unknown operation %q", a.Action)
+}
+
+// saveOIDC writes the web UI's OIDC settings (operation oidc_save) into .env:
+// BROKER_OIDC_* keys only (setOIDCEnv), everything else in .env stays.
+func (w *hostWorker) saveOIDC(data json.RawMessage) (string, error) {
+	var req struct {
+		Set map[string]string `json:"set"`
+	}
+	if err := json.Unmarshal(data, &req); err != nil || len(req.Set) == 0 {
+		return "", errors.New("the operation carried no settings")
+	}
+	env := w.env()
+	if env == nil {
+		return "", errors.New("there is no .env; run the setup guide first")
+	}
+	if err := setOIDCEnv(env, req.Set); err != nil {
+		return "", err
+	}
+	if err := env.Save(); err != nil {
+		return "", fmt.Errorf("saving .env: %w", err)
+	}
+	if req.Set["BROKER_OIDC_ISSUER"] == "" {
+		return "OIDC sign-in switched off in .env.", nil
+	}
+	return "Saved the OIDC sign-in settings to .env.", nil
 }

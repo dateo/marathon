@@ -23,6 +23,7 @@ type wizardValues struct {
 	SonarURL, SonarToken                          string
 	GoRoot, GoPath, GoCache, SSH, Kube, GitConfig string
 	BrokerBind, BrokerPort, BrokerAllow           string
+	OIDC                                          oidcValues
 	Write                                         bool
 }
 
@@ -87,7 +88,17 @@ func newWizard(root string, env *EnvFile, width int) *wizard {
 		BrokerBind:  get("BROKER_BIND", "127.0.0.1"),
 		BrokerPort:  get("BROKER_PORT", "8791"),
 		BrokerAllow: get("BROKER_ALLOW", ""),
-		Write:       true,
+		OIDC: oidcValues{
+			Source:      get("BROKER_OIDC_ISSUER", ""),
+			ClientID:    get("BROKER_OIDC_CLIENT_ID", ""),
+			HasSecret:   get("BROKER_OIDC_CLIENT_SECRET", "") != "",
+			RedirectURL: get("BROKER_OIDC_REDIRECT_URL", ""),
+			AllowRoles:  get("BROKER_OIDC_ALLOW_ROLES", ""),
+			AllowGroups: get("BROKER_OIDC_ALLOW_GROUPS", ""),
+			AllowEmails: get("BROKER_OIDC_ALLOW_EMAILS", ""),
+			Only:        get("BROKER_OIDC_ONLY", "false") == "true",
+		},
+		Write: true,
 	}
 	binds := bindChoices()
 	if !slices.ContainsFunc(binds, func(c bindChoice) bool { return c.addr == v.BrokerBind }) {
@@ -217,6 +228,8 @@ func newWizard(root string, env *EnvFile, width int) *wizard {
 			huh.NewNote().Title("Who reaches the web inbox").
 				DescriptionFunc(func() string { return accessSummary(binds, v) }, v),
 		).Title("Web inbox access"),
+		oidcProviderGroup(root, v),
+		oidcClientGroup(v),
 		huh.NewGroup(
 			huh.NewNote().Title("Host paths").
 				Description("Bind-mounted into every agent. Detected from `go env` and your home."),
@@ -336,6 +349,9 @@ func (w *wizard) apply(root string) error {
 	}
 	for k, val := range set {
 		env.Set(k, strings.TrimSpace(val))
+	}
+	if err := setOIDCEnv(env, v.OIDC.envValues(v)); err != nil {
+		return err
 	}
 	if key, _ := env.Get("MCP_GATEWAY_KEY"); Validate(root, "MCP_GATEWAY_KEY", key) != "" {
 		env.Set("MCP_GATEWAY_KEY", randomHex(32))

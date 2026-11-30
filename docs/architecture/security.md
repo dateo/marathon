@@ -76,6 +76,12 @@ Prefer loopback or a VPN interface for `BROKER_BIND`, and list the clients. See
   session cookie names the user, lasts 12 hours by default and ends when the allow lists change.
   `BROKER_OIDC_ONLY=true` switches the token sign-in off in the browser. See
   [Sign in with OIDC](../how-to/sign-in-with-oidc.md).
+- **Changing the sign-in from the web UI** (page Sign-in) is as powerful as editing the MCP list:
+  whoever is signed in can change who may sign in. The broker checks the settings and that it
+  can reach the provider; the host worker writes only `BROKER_OIDC_*` keys into `.env`, refuses
+  line breaks and `$`, and recreates the broker. The client secret is write-only: the page never
+  gets it back, and the broker hands it to the worker once without keeping a copy. If a change
+  locks you out, stackctl still signs in with `BROKER_TOKEN` and can switch OIDC off in Setup.
 - **Cross-site requests** are refused: writing API calls need `Content-Type: application/json`
   and a same-origin `Origin` header; the terminal WebSocket checks the origin too.
 - **Content Security Policy**: `default-src 'self'`, scripts and styles only from the broker,

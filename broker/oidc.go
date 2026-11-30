@@ -61,7 +61,7 @@ func splitList(s string) []string {
 // configured or is misconfigured (with a log line saying why).
 func oidcConfigFromEnv() *oidcConfig {
 	c := &oidcConfig{
-		Issuer:       strings.TrimSpace(os.Getenv("BROKER_OIDC_ISSUER")),
+		Issuer:       normalizeIssuer(os.Getenv("BROKER_OIDC_ISSUER")), // a Well-Known URL works too
 		ClientID:     strings.TrimSpace(os.Getenv("BROKER_OIDC_CLIENT_ID")),
 		ClientSecret: strings.TrimSpace(os.Getenv("BROKER_OIDC_CLIENT_SECRET")),
 		RedirectURL:  strings.TrimSpace(os.Getenv("BROKER_OIDC_REDIRECT_URL")),

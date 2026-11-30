@@ -44,6 +44,8 @@ var hostOps = map[string]struct {
 	"session_delete": {"Delete “%s” on %s", true},
 	// MCP page: the new stack MCP list travels in the job's data (mcpadmin.go).
 	"mcp_save": {"Save the MCP server list", false},
+	// Settings page: the OIDC settings travel in the job's data (oidcadmin.go).
+	"oidc_save": {"Save the sign-in settings (OIDC)", false},
 }
 
 var sessionIDRe = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
@@ -155,9 +157,13 @@ func (b *Broker) handleHostNext(w http.ResponseWriter, r *http.Request) {
 		for _, j := range b.host.jobs {
 			if j.State == "queued" {
 				j.State, j.Started = "running", time.Now()
+				data := j.Data
+				if j.Action == "oidc_save" {
+					j.Data = nil // it holds the client secret: hand it over once, keep nothing
+				}
 				b.host.signal()
 				b.host.mu.Unlock()
-				writeJSON(w, http.StatusOK, map[string]any{"id": j.ID, "action": j.Action, "service": j.Service, "session": j.Session, "data": j.Data})
+				writeJSON(w, http.StatusOK, map[string]any{"id": j.ID, "action": j.Action, "service": j.Service, "session": j.Session, "data": data})
 				return
 			}
 		}
@@ -303,8 +309,8 @@ func (b *Broker) handleContainerAction(w http.ResponseWriter, r *http.Request) {
 	if !strings.HasPrefix(req.Action, "session_") {
 		req.Session = ""
 	}
-	if req.Action == "mcp_save" {
-		fail(w, http.StatusBadRequest, "use /api/mcp/save")
+	if req.Action == "mcp_save" || req.Action == "oidc_save" {
+		fail(w, http.StatusBadRequest, "use /api/mcp/save or /api/oidc/save")
 		return
 	}
 	j, err := b.host.queue(&hostJob{Action: req.Action, Service: req.Service, Session: req.Session, Title: title})

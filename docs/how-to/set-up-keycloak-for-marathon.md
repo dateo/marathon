@@ -5,8 +5,8 @@ description: "Click-by-click setup of a Keycloak client for the web UI's OIDC si
 tags: [howto, keycloak, oidc, sso, roles, security]
 aliases: [keycloak client, keycloak roles, client role, sso setup]
 status: stable
-timestamp: "2026-11-30T15:00:00Z"
-generated: {by: claude-code/opus-5-5, at: "2026-11-30T15:00:00Z"}
+timestamp: "2026-11-30T18:00:00Z"
+generated: {by: claude-code/opus-5-5, at: "2026-11-30T18:00:00Z"}
 sources:
   - broker/oidc.go
   - scripts/keycloak/marathon-realm.json
@@ -137,7 +137,14 @@ differ between versions). Passkeys (WebAuthn) are another option.
 
 ## 8. Configure the broker
 
-In `.env` (stackctl, Environment tab):
+Copy the Well-Known URL: **Realm settings**, tab **General**, **Endpoints**, link **OpenID
+Endpoint Configuration** (`https://keycloak.example/realms/marathon/.well-known/openid-configuration`).
+Then, in the web UI, page **Sign-in**: paste it, **Import**, enter client ID `marathon`, the
+secret from step 3 and the role `inbox-user`, and **Save and restart the broker**. The same
+import is in stackctl, **Setup**, configuration guide, step **Web inbox sign-in (OIDC)**. Only
+the issuer is taken from the document; client ID and secret are always typed in.
+
+Or by hand in `.env` (stackctl, Environment tab):
 
 ```bash
 BROKER_OIDC_ISSUER=https://keycloak.example/realms/marathon
@@ -148,8 +155,9 @@ BROKER_OIDC_ALLOW_ROLES=inbox-user
 # optional: BROKER_OIDC_ONLY=true   (no more token sign-in in the browser)
 ```
 
-`docker compose up -d session-broker`, then open the web UI and choose **Sign in with SSO**. The
-other settings are in [Sign in with OIDC](sign-in-with-oidc.md#which-settings-are-there).
+then `docker compose up -d session-broker`. Open the web UI and choose **Sign in with SSO**. The
+other settings are in [Sign in with OIDC](sign-in-with-oidc.md#which-settings-are-there), the
+import in [What does the import take from the provider?](sign-in-with-oidc.md#what-does-the-import-take-from-the-provider).
 
 # How do I check what the broker sees?
 

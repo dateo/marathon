@@ -9,6 +9,7 @@ import { LoginPage } from "@/pages/Login";
 import { UsagePage } from "@/pages/Usage";
 import { ContainersPage } from "@/pages/Containers";
 import { MCPPage } from "@/pages/MCP";
+import { SignInSettingsPage } from "@/pages/SignInSettings";
 import { SessionsPage } from "@/pages/Sessions";
 import { ChatPage } from "@/pages/Chat";
 import { termLink } from "@/lib/format";
@@ -21,12 +22,12 @@ import { api, signIn, sleep, SignedOut } from "@/lib/api";
 
 // Routes live in the URL (Interface rules): #/agents, #/agents/new?agent=…,
 // #/inbox, #/inbox/r/<id>, #/inbox/new, #/usage?range=7d&metric=cost,
-// #/containers, #/containers/job/<id>, #/sessions?q=&agent=&live=1&sort=usage,
+// #/containers, #/containers/job/<id>, #/signin, #/sessions?q=&agent=&live=1&sort=usage,
 // #/sessions/s/<agent>/<id>, #/chat/<agent>/<session id>, #/terminal/<agent>?pane=%3&back=….
 function parseRoute(hash) {
   const [path, query = ""] = hash.replace(/^#/, "").split("?");
   const parts = path.split("/").filter(Boolean);
-  const page = ["inbox", "usage", "containers", "mcp", "sessions", "chat", "terminal"].includes(parts[0]) ? parts[0] : "agents";
+  const page = ["inbox", "usage", "containers", "mcp", "signin", "sessions", "chat", "terminal"].includes(parts[0]) ? parts[0] : "agents";
   const q = new URLSearchParams(query);
   let panel = null;
   if (parts[1] === "r" && parts[2]) panel = { type: "item", id: parts[2] };
@@ -127,7 +128,7 @@ export default function App() {
 
   useEffect(() => {
     const n = inbox.items.length;
-    document.title = `${n ? `(${n}) ` : ""}${{ inbox: "Inbox", usage: "Usage", containers: "Containers", mcp: "MCP servers", sessions: "Sessions", chat: "Conversation", terminal: "Terminal" }[route.page] || "Agents"} · marathon`;
+    document.title = `${n ? `(${n}) ` : ""}${{ inbox: "Inbox", usage: "Usage", containers: "Containers", mcp: "MCP servers", signin: "Sign-in", sessions: "Sessions", chat: "Conversation", terminal: "Terminal" }[route.page] || "Agents"} · marathon`;
   }, [inbox.items.length, route.page]);
 
   // Keyboard: ↑ ↓ (or j k) walk the inbox, n starts a session.
@@ -179,7 +180,7 @@ export default function App() {
           <img src="/brand/marathon-wordmark-dark.svg" alt="" width="119" height="22" className="h-[22px] w-auto max-sm:hidden" />
           <img src="/brand/marathon-symbol-small-dark.svg" alt="" width="28" height="28" className="size-7 sm:hidden" />
         </a>
-        {auth.state === "in" && <nav className="flex min-w-0 shrink items-center overflow-x-auto [scrollbar-width:none]" aria-label="Pages">{nav("agents", "Agents")}{nav("sessions", "Sessions")}{nav("inbox", "Inbox", waiting)}{nav("usage", "Usage")}{nav("containers", "Containers")}{nav("mcp", "MCP")}</nav>}
+        {auth.state === "in" && <nav className="flex min-w-0 shrink items-center overflow-x-auto [scrollbar-width:none]" aria-label="Pages">{nav("agents", "Agents")}{nav("sessions", "Sessions")}{nav("inbox", "Inbox", waiting)}{nav("usage", "Usage")}{nav("containers", "Containers")}{nav("mcp", "MCP")}{nav("signin", "Sign-in")}</nav>}
         <span className="flex-1" />
         {auth.state === "in" && (
           <>
@@ -216,6 +217,7 @@ export default function App() {
           {route.page === "chat" && <ChatPage agent={route.chat.agent} session={route.chat.id} activity={activity} inbox={inbox.items} onSignedOut={signedOut} />}
           {route.page === "sessions" && <SessionsPage activity={activity} query={route.query} open={route.panel?.type === "session" ? route.panel : null} onSignedOut={signedOut} />}
           {route.page === "mcp" && <MCPPage onSignedOut={signedOut} />}
+          {route.page === "signin" && <SignInSettingsPage onSignedOut={signedOut} />}
           {route.page === "containers" && <ContainersPage activity={activity} jobId={route.panel?.type === "job" ? route.panel.id : ""} onSignedOut={signedOut} />}
           {route.panel?.type === "item" && inbox.loaded && (
             <ItemPanel item={inbox.items.find((it) => it.id === route.panel.id)} onClose={closePanel} onDone={afterAnswer}
