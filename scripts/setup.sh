@@ -49,7 +49,6 @@ else:
     data = p.read_text()
     # Existing installations keep their values. Only introduce the new knobs.
     defaults = {
-      'COMPOSE_PROFILES': 'instances-2',
       'DOCKER_REGISTRY': 'docker.io',
       'SHARED_REPOS_DIR': str(Path.home() / 'src/gitlab.company.org'),
       'CLAUDE_CODE_VERSION': 'latest',
@@ -78,9 +77,10 @@ else:
 p.write_text(data)
 p.chmod(0o600)
 PYSETUP
-# phei's link secret and tokens into .env, and its config from them.
+# The agent services from AGENT_COUNT and LOCAL_AGENT_COUNT (compose.agents.yaml),
+# then phei's link secret and a token per agent into .env, and its config.
+python3 scripts/agents-config.py
 python3 scripts/phei-config.py
-python3 scripts/local-agents-config.py
 printf 'Set real service credentials in .env and verify SHARED_REPOS_DIR exists before starting.\n'
 
 # Warn about bind-mount sources that do not exist on this host.

@@ -237,9 +237,13 @@ func Validate(root, key, value string) string {
 		if !registryRe.MatchString(value) {
 			return "a registry host, e.g. docker.io"
 		}
+	case key == agentCountKey || key == localAgentCountKey:
+		if n, err := strconv.Atoi(value); err != nil || n < 0 || n > maxAgents || !regexp.MustCompile(`^\d+$`).MatchString(value) {
+			return fmt.Sprintf("must be a number from 0 to %d", maxAgents)
+		}
 	case key == "COMPOSE_PROFILES":
-		if !regexp.MustCompile(`^instances-[1-5]$`).MatchString(value) {
-			return "must be instances-1 … instances-5"
+		if value != "agents" {
+			return "must be agents (scripts/agents-config.py sets it)"
 		}
 	case key == "AGENT_DISPLAY_MODE":
 		switch value {

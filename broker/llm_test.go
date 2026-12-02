@@ -481,3 +481,16 @@ func TestLLMMovesSystemMessages(t *testing.T) {
 		}
 	}
 }
+
+// VLLM_URL as OpenAI clients want it, ending in /v1, is the same server.
+func TestLLMBaseURLIgnoresV1(t *testing.T) {
+	for _, raw := range []string{"http://10.0.0.1:8000", "http://10.0.0.1:8000/", "http://10.0.0.1:8000/v1", "http://10.0.0.1:8000/v1/"} {
+		g := newLLMGateway(raw, "k", "", []string{"LLM_TOKEN_LOCAL_3=tok-3"})
+		if g.url == nil || g.url.String() != "http://10.0.0.1:8000" {
+			t.Errorf("%s: base %v", raw, g.url)
+		}
+		if g.tokens["tok-3"] != "claude-local-3" {
+			t.Errorf("tokens %v", g.tokens)
+		}
+	}
+}

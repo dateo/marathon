@@ -36,7 +36,7 @@ flowchart LR
   end
 
   subgraph net["Compose network mcp-net"]
-    subgraph agent["claude-1 … claude-5"]
+    subgraph agent["claude-1 … claude-N"]
       claude["Claude Code in tmux"]
       hook["stack-inbox-hook"]
       relay["stack-inbox-relay"]
@@ -80,8 +80,8 @@ only those two; the broker talks to vLLM over `mcp-net`.
 
 | Service | Image | Role |
 |---|---|---|
-| `claude-1` … `claude-5` | `local/claude-tmux` (built from `agents/Dockerfile`) | Claude Code in tmux, one login per agent. The profile `instances-N` in `.env` selects how many run. |
-| `claude-local-1` | `local/claude-tmux` | Claude Code on your vLLM through the broker's `/llm` gateway; no Claude login. Only on `local-net`; works in `LOCAL_REPOS_DIR`. Runs with every `instances-N` profile. See [Run local-model agents](../how-to/run-local-model-agents.md). |
+| `claude-1` … `claude-N` | `local/claude-tmux` (built from `agents/Dockerfile`) | Claude Code in tmux, one login per agent. `AGENT_COUNT` in `.env` says how many run; `scripts/agents-config.py` writes them into `compose.agents.yaml` from the template `agent-base`. |
+| `claude-local-1` | `local/claude-tmux` | Claude Code on your vLLM through the broker's `/llm` gateway; no Claude login. Only on `local-net`; works in `LOCAL_REPOS_DIR`. `LOCAL_AGENT_COUNT` says how many run (template `local-agent-base`). See [Run local-model agents](../how-to/run-local-model-agents.md). |
 | `session-broker` | `local/session-broker` (built from `broker/Dockerfile`) | Inbox for permission prompts, questions and finished turns; the stack MCP server; the web UI and its API; the `/llm` gateway to vLLM for the local agents. |
 | `phei` | `local/phei` (built from `PHEI_SRC`, or a placeholder) | Notifies and asks you through its channels, and runs the agents' teams. Config from `phei/phei.yaml`, written by `scripts/phei-config.py`. See [Work in teams](../how-to/work-in-teams.md) and [Set up phei's channels](../how-to/set-up-phei-channels.md). |
 | `gitlab-mcp` | `@zereight/mcp-gitlab`, bridged from stdio to HTTP | GitLab tools for the agents. |
@@ -120,7 +120,7 @@ stack's own scripts:
 
 Each agent keeps its home directory and its `~/.claude` in its own named volumes, so logins,
 history and plugins are per agent. The shared repositories are one bind mount that the agents
-`claude-1` … `claude-5` and MegaLinter use. `claude-local-1` does not see them: its only work
+`claude-1` … `claude-N` and MegaLinter use. `claude-local-1` does not see them: its only work
 folder is `LOCAL_REPOS_DIR`, mounted at `~/src/local`.
 
 # What does stackctl do?

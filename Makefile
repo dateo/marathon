@@ -1,8 +1,9 @@
 SHELL := /bin/bash
-.PHONY: setup build up down ps check agents skills agent-1 agent-2 agent-3 agent-4 agent-5 logs tui tui-build web test serve-install hooks web-if-missing
+.PHONY: setup build up down ps check agents skills logs tui tui-build web test serve-install hooks web-if-missing
 setup:
 	./scripts/setup.sh
 build:
+	python3 scripts/agents-config.py
 	source scripts/common.sh && export_claude_version && check_phei_src && docker compose build
 up:
 	./scripts/up.sh
@@ -14,13 +15,14 @@ agents:
 	./scripts/agents.sh
 skills:
 	./scripts/skills.sh
-agent-1 agent-2 agent-3 agent-4 agent-5:
-	./scripts/agent.sh $(patsubst agent-%,%,$@)
+# make agent-N attaches claude-N (any N up to AGENT_COUNT).
+agent-%:
+	./scripts/agent.sh $*
 logs:
 	docker compose logs --tail=100 --follow
 down:
-	@echo 'Removing ALL instance profiles, preserving named Claude home volumes'
-	docker compose --profile instances-5 down --remove-orphans
+	@echo 'Removing all containers, preserving named Claude home volumes'
+	docker compose down --remove-orphans
 tui-build:
 	cd tui && go build -o ../bin/stackctl .
 tui: tui-build

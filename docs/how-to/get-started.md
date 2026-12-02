@@ -11,7 +11,7 @@ sources:
   - scripts/setup.sh
   - scripts/up.sh
   - scripts/phei-config.py
-  - scripts/local-agents-config.py
+  - scripts/agents-config.py
   - .env.example
   - compose.yaml
   - Makefile
@@ -58,15 +58,16 @@ flowchart LR
    and its first step writes `.env` with a guide. Without stackctl: `./scripts/setup.sh`. Both
    create `.env` from `.env.example` with mode 0600, a random `MCP_GATEWAY_KEY` and
    `BROKER_TOKEN`, your UID and GID, and the host paths found with `go env`. `setup.sh` also
-   runs `scripts/phei-config.py` (phei's tokens and `phei/phei.yaml`) and
-   `scripts/local-agents-config.py` (the local agent's gateway token `LLM_TOKEN_LOCAL_1` and
-   the `LOCAL_REPOS_DIR` folder). Running `setup.sh` again keeps your values and only adds
+   runs `scripts/agents-config.py` (the agent services in `compose.agents.yaml`, the local
+   agents' gateway tokens `LLM_TOKEN_LOCAL_<n>` and the `LOCAL_REPOS_DIR` folder) and
+   `scripts/phei-config.py` (phei's tokens and `phei/phei.yaml`). Running `setup.sh` again keeps your values and only adds
    missing settings.
 2. **Edit `.env`.** The settings that matter first:
 
    | Setting | Meaning |
    |---|---|
-   | `COMPOSE_PROFILES` | How many agents run: `instances-1` … `instances-5` (default `instances-2`). |
+   | `AGENT_COUNT` | How many agents run (`claude-1` … `claude-N`, default 2). Change it later in the web UI or stackctl, see [Manage agents](manage-agents-and-accounts.md). |
+   | `LOCAL_AGENT_COUNT` | How many local-model agents run (`claude-local-1` …, default 1). |
    | `SHARED_REPOS_DIR` | Absolute host path of the repositories all agents share. |
    | `USER_NAME` | User name inside the agents (default `developer`); their home is `/home/USER_NAME`. |
    | `GITLAB_API_URL`, `GITLAB_PERSONAL_ACCESS_TOKEN` | GitLab MCP backend. |

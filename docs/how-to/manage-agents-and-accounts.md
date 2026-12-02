@@ -1,7 +1,7 @@
 ---
 type: Howto
 title: "How do I manage agents and their accounts?"
-description: "Change how many agents run, log each agent in to its own Claude account (in stackctl or the web UI), see which account an agent uses, attach to an agent's tmux, and use the GitHub CLI in an agent."
+description: "Add and remove agents (any number, in stackctl or the web UI), give every agent this machine's extra mounts, log each agent in to its own Claude account (in stackctl or the web UI), see which account an agent uses, attach to an agent's tmux, and use the GitHub CLI in an agent."
 tags: [howto, agents, accounts, login, tmux, github]
 aliases: [anzahl agents, login, account label, gh]
 status: stable
@@ -9,6 +9,7 @@ timestamp: "2026-11-30T11:21:00Z"
 generated: {by: claude-code/opus-5-5, at: "2026-11-30T11:21:00Z"}
 sources:
   - compose.yaml
+  - scripts/agents-config.py
   - scripts/up.sh
   - scripts/agent.sh
   - agents/claude-identity.py
@@ -16,29 +17,61 @@ sources:
   - broker/term.go
   - tui/hostterm.go
   - broker/webui/src/pages/Agents.jsx
+  - broker/webui/src/components/agentcount.jsx
+  - tui/agentcount.go
   - .env.example
 ---
 
 # How do I manage agents and their accounts?
 
-Set the number of agents with `COMPOSE_PROFILES` in `.env` and run `./scripts/up.sh`. Log each
-agent in separately: every agent has its own home volume and its own Claude login.
+Add or remove agents on the web UI's **Containers** page (**Agents** card) or in stackctl's
+Containers tab (`+` and `-`). There is no fixed limit. Log each agent in separately: every agent
+has its own home volume and its own Claude login.
 
 # How do I change the number of agents?
 
-| Agents | `.env` |
-|---|---|
-| 1 | `COMPOSE_PROFILES=instances-1` |
-| 2 (default) | `COMPOSE_PROFILES=instances-2` |
-| 3 | `COMPOSE_PROFILES=instances-3` |
-| 4 | `COMPOSE_PROFILES=instances-4` |
-| 5 | `COMPOSE_PROFILES=instances-5` |
+Two numbers in `.env` say how many agents run:
 
-Then run `./scripts/up.sh` (stackctl: Containers, `A`). Lowering the number removes the extra
-containers but keeps their volumes, so their logins come back when you raise it again.
+| Setting | Agents | Default |
+|---|---|---|
+| `AGENT_COUNT` | `claude-1` … `claude-N`, each with its own Claude login | 2 |
+| `LOCAL_AGENT_COUNT` | `claude-local-1` … `claude-local-M`, on your own model server, see [Run local-model agents](run-local-model-agents.md) | 1 |
 
-The local-model agent `claude-local-1` is not counted: it runs with every `instances-N` profile.
-It needs no Claude login, see [Run local-model agents](run-local-model-agents.md).
+Each can be 0 to 64. Change them in one of three places:
+
+- **Web UI**, **Containers** page, **Agents** card (admins only): **Add** and **Remove**. Each
+  click saves `.env` and applies the configuration at once; the job opens on the right.
+- **stackctl**, Containers tab: `+` adds an agent, `-` removes the last one; `>` and `<` do the
+  same for local-model agents. Removing asks first.
+- **`.env`** by hand, then `make up` (stackctl: Containers, `A`).
+
+Removing always takes the highest number. Its container goes, and its running sessions end; its
+volumes stay, so its login and sessions are back when you add it again.
+
+`make up` runs `scripts/agents-config.py`, which writes the agent services into
+`compose.agents.yaml` (generated, ignored by Git). It also sets `COMPOSE_FILE` in `.env`, so that
+every `docker compose` in the stack folder reads that file, and `COMPOSE_PROFILES=agents`. Leave
+both as they are. An install from before has `COMPOSE_PROFILES=instances-N`; the script turns it
+into `AGENT_COUNT=N` the first time.
+
+# How do I give every agent this machine's own mounts?
+
+Put them in `agent-mounts.yaml` next to `compose.yaml` (ignored by Git; start from
+`agent-mounts.example.yaml`): a YAML list of volume
+entries, as under a service's `volumes:`. `scripts/agents-config.py` copies them into every
+`claude-N`, also the ones you add later, but never into a local-model agent.
+
+```yaml
+- type: bind
+  source: ${HOME}/src/github.com
+  target: /home/${USER_NAME:-developer}/src/github.com
+  bind:
+    create_host_path: false
+```
+
+Then `make up`. Do not list agents by name in `compose.override.yaml`: an agent named there that
+does not run (above `AGENT_COUNT`) makes every `docker compose` fail. The override is still the
+place for the other services, such as the broker's push key.
 
 # How do I log an agent in?
 
@@ -85,7 +118,7 @@ lives in the container: recreating the agent ends it.
 
 # Can several agents work in the same repository?
 
-They share the files, not separate checkouts: the agents `claude-1` … `claude-5` mount
+They share the files, not separate checkouts: the agents `claude-1` … `claude-N` mount
 `SHARED_REPOS_DIR` read and write (the local agent does not, it sees only its own folder). Give
 parallel work separate repositories or separate Git worktrees, and never let two agents run
 mutating Git commands in the same checkout at the same time.

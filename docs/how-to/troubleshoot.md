@@ -89,7 +89,7 @@ See [Work in teams](work-in-teams.md).
 |---|---|---|
 | "no local model configured (VLLM_URL, VLLM_API_KEY)" | The broker has no model server address or key | Set both in `.env`, then `make up` |
 | "the local model server did not answer" or "no model from the local model server" | vLLM is down or unreachable from the broker | Check vLLM; the broker log shows its errors. A failure is remembered for 15 seconds |
-| "bad token", or the local agent shows **Not logged in** | `LLM_TOKEN_LOCAL_1` was empty when the broker or the agent started | `./scripts/local-agents-config.py`, then recreate the broker and `claude-local-1` |
+| "bad token", or the local agent shows **Not logged in** | `LLM_TOKEN_LOCAL_1` was empty when the broker or the agent started | `make up` (it adds the token and recreates the broker and the local agent) |
 | The local agent has no `phei` tools | `PHEI_TOKEN_LOCAL_1` is missing (installs older than local agents) | `python3 scripts/phei-config.py`, then `make up` |
 
 See [Run local-model agents](run-local-model-agents.md).

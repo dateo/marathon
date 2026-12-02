@@ -1,0 +1,21 @@
+# Mounts every agent claude-1 … claude-N needs on this machine only. Copy this
+# file to agent-mounts.yaml (ignored by Git) and adjust it; scripts/agents-config.py
+# (make up) copies the entries into every claude-N, never into a local-model
+# agent. A YAML list of volume entries, as under a service's volumes:.
+
+# A second folder of repositories, next to SHARED_REPOS_DIR.
+- type: bind
+  source: ${HOME}/src/github.com
+  target: /home/${USER_NAME:-developer}/src/github.com
+  bind:
+    create_host_path: false
+# A kubeconfig for one cluster, as ~/.kube/config inside the agents.
+- type: bind
+  source: ${HOST_KUBE_PATH}/my-cluster
+  target: /home/${USER_NAME:-developer}/.kube/config
+  read_only: true
+# A shell profile with your own environment.
+- type: bind
+  source: ${HOME}/env.sh
+  target: /home/${USER_NAME:-developer}/env.sh
+  read_only: true

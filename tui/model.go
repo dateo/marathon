@@ -261,6 +261,35 @@ func (m *model) updateAll() tea.Cmd {
 	return m.jobWithClaude("Update all images and recreate", updateAllSteps, refreshAfter)
 }
 
+// changeAgents adds or removes the last agent (+ and -) or local agent (> and <)
+// in .env and applies the configuration, which writes and starts the agents.
+func (m *model) changeAgents(key string, delta int) tea.Cmd {
+	if m.dirty {
+		m.setFlash("The Env tab has unsaved changes: save (s) or discard (x) them first.", true)
+		return nil
+	}
+	which := agentCountKey
+	if key == ">" || key == "<" {
+		which = localAgentCountKey
+	}
+	env, err := LoadEnv(filepath.Join(m.stack.Root, ".env"))
+	if err != nil {
+		m.setFlash("Reading .env: "+err.Error(), true)
+		return nil
+	}
+	what, err := changeAgentCount(env, which, delta)
+	if err == nil {
+		err = env.Save()
+	}
+	if err != nil {
+		m.setFlash(err.Error(), true)
+		return nil
+	}
+	m.reloadEnv()
+	m.setFlash(what+"; applying the configuration.", false)
+	return m.applyConfig()
+}
+
 func (m *model) applyConfig() tea.Cmd {
 	return m.jobWithClaude("Apply configuration (scripts/up.sh)", applySteps, refreshAfter)
 }
@@ -698,6 +727,21 @@ func (m *model) keyContainers(key string) (tea.Model, tea.Cmd) {
 		}
 	case "A":
 		return m, m.applyConfig()
+	case "+", ">":
+		return m, m.changeAgents(key, 1)
+	case "-", "<":
+		key2, n := agentCountKey, agentCount(m.env, agentCountKey)
+		if key == "<" {
+			key2, n = localAgentCountKey, agentCount(m.env, localAgentCountKey)
+		}
+		if n == 0 {
+			m.setFlash("There is no such agent to remove.", true)
+			return m, nil
+		}
+		m.confirm = &confirmState{
+			prompt: "Remove " + agentName(key2, n) + "? Its login and sessions stay in its volumes. (y/N)",
+			yes:    func(m *model) tea.Cmd { return m.changeAgents(key, -1) },
+		}
 	case "R":
 		if cur != nil {
 			name := cur.Name
@@ -717,7 +761,7 @@ func (m *model) keyContainers(key string) (tea.Model, tea.Cmd) {
 			prompt: "Stop and remove ALL containers? Login volumes are kept. (y/N)",
 			yes: func(m *model) tea.Cmd {
 				return func() tea.Msg {
-					return startJobMsg{title: "Stop stack", steps: []Step{step("docker", "compose", "--profile", "instances-5", "down", "--remove-orphans")}, onDone: refreshAfter}
+					return startJobMsg{title: "Stop stack", steps: []Step{step("docker", "compose", "down", "--remove-orphans")}, onDone: refreshAfter}
 				}
 			},
 		}

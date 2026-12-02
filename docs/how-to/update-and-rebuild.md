@@ -58,14 +58,13 @@ update, this ends its running sessions.
 3. `u` on each agent (or `U`): rebuilds the agent image with that version and recreates the
    agents.
 
-# Why should I use scripts/up.sh after lowering the number of agents?
+# Why should I use scripts/up.sh after changing the number of agents?
 
-`COMPOSE_PROFILES` selects `instances-1` … `instances-5`. When you lower it, plain
-`docker compose up` can leave the higher-numbered agents running; `scripts/up.sh` removes them.
-It never deletes their home volumes, so their logins return when you raise the number again.
-
-The local-model agent `claude-local-1` is in every one of these profiles, so it runs whatever
-the number, see [How do I run agents on our own model server?](run-local-model-agents.md).
+`scripts/up.sh` (also `make up`) first writes the agent services from `AGENT_COUNT` and
+`LOCAL_AGENT_COUNT` into `compose.agents.yaml` and phei's token for each agent. Plain
+`docker compose up` reads the old file. It removes agents above the number, but never their
+volumes, so their logins return when you raise the number again. See
+[How do I manage agents?](manage-agents-and-accounts.md#how-do-i-change-the-number-of-agents)
 
 # What must I never run?
 

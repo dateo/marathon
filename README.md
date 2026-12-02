@@ -131,7 +131,7 @@ full walkthrough is in [Set up the stack](docs/how-to/get-started.md) and
 | Command | Does |
 |---|---|
 | `make tui` | Build and start stackctl |
-| `make up` | Start or reconcile the selected agents (`COMPOSE_PROFILES=instances-N`) |
+| `make up` | Write the agents from `AGENT_COUNT` and `LOCAL_AGENT_COUNT`, then start or reconcile the stack |
 | `make agent-N` | Attach to agent N's tmux (`Ctrl-b d` detaches) |
 | `make ps`, `make logs`, `make check` | Status, logs, smoke check |
 | `make build` | Rebuild the images (recreating agents ends their tmux sessions) |

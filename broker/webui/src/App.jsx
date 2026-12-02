@@ -239,7 +239,7 @@ export default function App() {
           {route.page === "channels" && <ChannelsPage onSignedOut={signedOut} />}
           {route.page === "teams" && <TeamsPage activity={activity} onSignedOut={signedOut} />}
           <AppSwitcher activity={activity} page={route.page} chat={route.chat || null} />
-          {route.page === "containers" && <ContainersPage activity={activity} jobId={route.panel?.type === "job" ? route.panel.id : ""} onSignedOut={signedOut} />}
+          {route.page === "containers" && <ContainersPage activity={activity} admin={!!me?.admin} jobId={route.panel?.type === "job" ? route.panel.id : ""} onSignedOut={signedOut} />}
           {route.panel?.type === "item" && inbox.loaded && (
             <ItemPanel item={inbox.items.find((it) => it.id === route.panel.id)} onClose={closePanel} onDone={afterAnswer}
               onReplied={(id) => answered.current.add(id)} onSignedOut={signedOut} />

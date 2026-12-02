@@ -18,7 +18,7 @@ sources:
   - agents/inbox-relay.py
   - scripts/setup.sh
   - scripts/phei-config.py
-  - scripts/local-agents-config.py
+  - scripts/agents-config.py
 ---
 
 # Security model
@@ -138,7 +138,7 @@ are in `phei/phei.env`, which only the phei container reads. `phei/phei.yaml`,
 `phei/channels.yaml` and `phei/phei.env` are ignored by Git.
 
 The local model server's key, `VLLM_API_KEY`, goes to the broker only. Each local agent has its
-own gateway token, `LLM_TOKEN_LOCAL_<n>` (written by `scripts/local-agents-config.py`), that is
+own gateway token, `LLM_TOKEN_LOCAL_<n>` (written by `scripts/agents-config.py`), that is
 good for `/llm` and nothing else.
 
 Claude's own logins are not in `.env` at all: each agent logs in by itself and keeps its

@@ -13,7 +13,7 @@ generated: {by: claude-code/opus-5-5, at: "2026-11-30T11:21:00Z"}
 | Term | Meaning |
 |---|---|
 | **A2UI** | A JSON format for agent-made user interfaces ([a2ui.org](https://a2ui.org)). The broker describes every inbox item as an A2UI v1.0 surface; the web UI renders it and sends actions back. |
-| **Agent** | One Claude Code container with its own tmux: `claude-1` … `claude-5`, each with its own Claude login, and the local-model agent `claude-local-1`, which needs none. |
+| **Agent** | One Claude Code container with its own tmux: `claude-1` … `claude-N` (`AGENT_COUNT`), each with its own Claude login, and the local-model agents `claude-local-1` … (`LOCAL_AGENT_COUNT`), which need none. |
 | **Background** | A finished turn while Bash commands started with `run_in_background` still run; Claude continues by itself. A question or dialog on the session's screen wins: the session then counts as waiting. |
 | **Channel** | A way phei reaches you: its inbox, Matrix, Rocket.Chat, mail, Teams, Slack, … Internal channels run on your own servers, external clouds do not. Listed on the Channels page. |
 | **Current step** | What a working session does now: its to-do item in progress (`TodoWrite`, `TaskCreate`/`TaskUpdate`) or its latest `notify_progress`. Shown under the session's title. |
@@ -39,8 +39,8 @@ generated: {by: claude-code/opus-5-5, at: "2026-11-30T11:21:00Z"}
 | **Session rail** | The column beside the web UI's Conversation and Terminal listing the running sessions of all agents; with the keyboard switcher (Alt+`, Alt+K, Alt+↑/↓) it switches between sessions. |
 | **session-broker** | The service that holds the inbox, the stack MCP server and the web UI. |
 | **Spawned session** | A session a team leader started for a task (`team_spawn`), in its own git worktree `<repository>.worktrees/<task>` on the branch `spawn/<team>/<task>`. |
-| **Stack MCP list** | `config/mcp-servers.json`: the MCP servers the agents `claude-1` … `claude-5` get (not local agents), applied by the relays; edited on the MCP page or in stackctl's tab 7. |
-| **stack MCP server** | The broker's MCP server, registered in the agents `claude-1` … `claude-5` as `stack`: `ask_user`, `await_answer`, `cancel_question`, `notify_*`. |
+| **Stack MCP list** | `config/mcp-servers.json`: the MCP servers the agents `claude-1` … `claude-N` get (not local agents), applied by the relays; edited on the MCP page or in stackctl's tab 7. |
+| **stack MCP server** | The broker's MCP server, registered in the agents `claude-1` … `claude-N` as `stack`: `ask_user`, `await_answer`, `cancel_question`, `notify_*`. |
 | **stackctl** | The Go terminal UI and host worker in `tui/`, built to `bin/stackctl`. |
 | **Standing team** | A team you made on the Teams page from agents, with an optional leader and a rule for starting sessions. Teams the agents form themselves are read-only. |
 | **Startup question** | A question on Claude Code's own screen before a session starts (trust this folder, a project's `.mcp.json` servers), shown in the inbox as a `dialog` item. |
