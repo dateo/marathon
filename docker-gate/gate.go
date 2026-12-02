@@ -303,14 +303,16 @@ func (g *Gate) ask(w http.ResponseWriter, r *http.Request, agent string, route R
 			g.fail(w, r, agent, code, err.Error())
 			return
 		}
-		r = toID(r, c.Id, "archive")
+		// The root daemon extracts the tar itself. copyUIDGID only changes
+		// the owner: device nodes and security.capability xattrs in the
+		// archive would still land in the host's repository when the copy
+		// goes through a bind or VolumesFrom. The agent has the
+		// repositories mounted, so it copies there directly instead.
 		if g.Policy.inspectedReachesRepo(c) {
-			// The daemon then gives the copied files the container user's
-			// ownership instead of the archive's, which may say root.
-			vals := r.URL.Query()
-			vals.Set("copyUIDGID", "1")
-			r.URL.RawQuery = vals.Encode()
+			g.refuse(w, r, agent, fmt.Sprintf("copying files into container %s is not allowed: it mounts the repositories, which you have mounted too; copy there directly", shown(route.Ref)))
+			return
 		}
+		r = toID(r, c.Id, "archive")
 		if g.approved.hasID(c.Id) {
 			g.proxy.ServeHTTP(w, r)
 			return

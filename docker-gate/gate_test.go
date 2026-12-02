@@ -902,17 +902,28 @@ func TestRootNeverTouchesTheRepos(t *testing.T) {
 		t.Error("the exec was not forwarded to the inspected ID")
 	}
 
-	// File copies into a repo container are owned by its user.
-	for _, uri := range []string{"/containers/web/archive?path=/src&copyUIDGID=0", "/v1.47/containers/box/archive?path=/src"} {
-		if code, resp := send(t, gate, "PUT", uri, "application/x-tar", "tar"); code >= 300 {
-			t.Errorf("PUT %s: %d %s", uri, code, resp)
+	// File copies into a repo container are refused without asking, whatever
+	// the path and copyUIDGID: the root daemon extracts the tar and would
+	// create device nodes and security.capability xattrs in the host's
+	// repository. The agent has the repositories mounted and copies there.
+	for _, uri := range []string{
+		"/containers/web/archive?path=/src&copyUIDGID=0",
+		"/containers/web/archive?path=/tmp&copyUIDGID=1",
+		"/v1.47/containers/box/archive?path=/src",
+		"/containers/" + web[:12] + "/archive?path=/",
+	} {
+		code, resp := send(t, gate, "PUT", uri, "application/x-tar", "tar")
+		if code != http.StatusForbidden || !strings.Contains(resp, "copy there directly") {
+			t.Errorf("PUT %s into a repo container: %d %s", uri, code, resp)
 		}
 	}
-	for path, want := range map[string]string{"/containers/" + web + "/archive": "/src", "/v1.47/containers/" + box + "/archive": "/src"} {
-		q := d.sawQuery("PUT", path)
-		if q == nil || len(q["copyUIDGID"]) != 1 || q.Get("copyUIDGID") != "1" || q.Get("path") != want {
-			t.Errorf("PUT %s reached the upstream with query %v, want copyUIDGID=1 and path %s", path, q, want)
+	for _, id := range []string{web, box} {
+		if d.sawQuery("PUT", "/containers/"+id+"/archive") != nil || d.sawQuery("PUT", "/v1.47/containers/"+id+"/archive") != nil {
+			t.Errorf("a copy into repo container %s reached the upstream", id)
 		}
+	}
+	if d.saw("PUT /containers/web/archive") || d.saw("PUT /v1.47/containers/box/archive") {
+		t.Error("a copy into a repo container reached the upstream by name")
 	}
 	if asker.count() != asked {
 		t.Errorf("exec or copy into approved containers asked: %+v", asker.asked[asked:])
@@ -928,6 +939,7 @@ func TestRootNeverTouchesTheRepos(t *testing.T) {
 		{"POST", "/containers/old/start", ""},
 		{"POST", "/containers/old/restart", ""},
 		{"POST", "/containers/old/exec", `{"Cmd":["id"]}`},
+		{"PUT", "/containers/old/archive?path=/src", "tar"},
 	} {
 		if code, resp := send(t, gate, r.method, r.uri, "application/json", r.body); code != http.StatusForbidden {
 			t.Errorf("%s %s into a legacy repo container: %d %s", r.method, r.uri, code, resp)
