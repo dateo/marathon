@@ -30,7 +30,9 @@ def prompt(text):
     return entry("user", message={"content": text})
 
 
-class RelayStatusTest(unittest.TestCase):
+class RelayCase(unittest.TestCase):
+    """Loads the relay with a temporary home and writes transcripts there."""
+
     @classmethod
     def setUpClass(cls):
         cls.tmp = tempfile.TemporaryDirectory()
@@ -51,6 +53,8 @@ class RelayStatusTest(unittest.TestCase):
         self.relay._scan.pop(str(p), None)
         return str(p)
 
+
+class RelayStatusTest(RelayCase):
     # ---- status -------------------------------------------------------------------------
 
     def test_registry_waiting(self):
@@ -128,3 +132,73 @@ class RelayStatusTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+
+
+class ChatImagesTest(RelayCase):
+    """Screenshots in tool results and pasted pictures reach the chat by reference."""
+
+    def test_images_and_page_of_a_browser_step(self):
+        shot = {"type": "tool_result", "tool_use_id": "t1", "content": [
+            {"type": "text", "text": "### Ran Playwright code\nawait page.screenshot()\n### Page state\n- Page URL: https://example.org/login\n- Page Title: Sign in\n"},
+            {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": PNG}},
+            {"type": "image", "source": {"type": "base64", "media_type": "image/svg+xml", "data": "PHN2Zy8+"}},  # not shown: may carry script
+        ]}
+        lines = [prompt("Look at the login page"),
+                 tool("mcp__playwright__browser_take_screenshot", {}),
+                 entry("user", message={"content": [shot]}),
+                 entry("user", message={"content": [{"type": "text", "text": "this one"},
+                                                    {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": PNG}}]})]
+        self.transcript(*lines)
+        data, err = self.relay.conversation(SID)
+        self.assertIsNone(err)
+        res = [e for e in data["entries"] if e["kind"] == "result"][0]
+        self.assertEqual(res["page"], {"url": "https://example.org/login", "title": "Sign in"})
+        self.assertEqual(len(res["images"]), 1)
+        img = res["images"][0]
+        off = len(lines[0]) + len(lines[1])
+        self.assertEqual(img["ref"], "%d/0/1" % off)
+        self.assertEqual(img["type"], "image/png")
+        mine = [e for e in data["entries"] if e["kind"] == "user"][-1]
+        self.assertEqual(mine["text"], "this one")
+        self.assertEqual(mine["images"][0]["ref"], "%d/1" % (off + len(lines[2])))
+
+        got, err = self.relay.chat_image(SID, img["ref"])
+        self.assertIsNone(err)
+        self.assertEqual(got, {"type": "image/png", "data": PNG})
+        got, err = self.relay.chat_image(SID, mine["images"][0]["ref"])
+        self.assertEqual(got["type"], "image/jpeg")
+
+        # References into the middle of a line, to text, out of range, malformed.
+        for ref in ["%d/0/1" % (off + 1), "%d/0/0" % off, "%d/0/2" % off, "%d/0/9" % off, "999999/0", "../0", "1/2/3/4", ""]:
+            got, err = self.relay.chat_image(SID, ref)
+            self.assertIsNone(got, ref)
+            self.assertTrue(err, ref)
+        self.assertEqual(self.relay.chat_image("not-a-session", "0/0")[1], "invalid session id")
+
+    def test_offsets_hold_from_a_cursor(self):
+        first = prompt("hello")
+        shot = entry("user", message={"content": [{"type": "tool_result", "tool_use_id": "t1", "content": [
+            {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": PNG}}]}]})
+        self.transcript(first, tool("mcp__qemu__vm_screenshot", {"name": "vm"}), shot)
+        _, err = self.relay.conversation(SID)
+        cursor = len(first)
+        data, err = self.relay.conversation(SID, cursor)
+        ref = [e for e in data["entries"] if e["kind"] == "result"][0]["images"][0]["ref"]
+        got, err = self.relay.chat_image(SID, ref)
+        self.assertEqual((got or {}).get("data"), PNG, err)
+
+
+class StepWordsTest(RelayCase):
+    def test_browser_and_vm_steps_in_words(self):
+        t = self.relay.step_title
+        self.assertEqual(t("mcp__playwright__browser_navigate", {"url": "http://claude-2:5173/login"}), "Opened http://claude-2:5173/login")
+        self.assertEqual(t("mcp__playwright__browser_take_screenshot", {}), "Took a screenshot")
+        self.assertEqual(t("mcp__playwright__browser_click", {"element": "Sign in button", "ref": "e3"}), "Clicked Sign in button")
+        self.assertEqual(t("mcp__chrome-devtools__click", {"uid": "1_3"}), "Clicked an element")
+        self.assertEqual(t("mcp__chrome-devtools-local__navigate_page", {"url": "https://example.org"}), "Opened https://example.org")
+        self.assertEqual(t("mcp__qemu__vm_screenshot", {"name": "fw6d"}), "Took a screenshot of the VM fw6d")
+        self.assertEqual(t("mcp__playwright__browser_install", {}), "Used browser install (playwright)")
+        self.assertEqual(t("mcp__gitlab__get_issue", {}), "Used get issue (gitlab)")

@@ -1,9 +1,11 @@
 package main
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"log"
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -52,6 +54,43 @@ func (b *Broker) handleChat(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
 	_, _ = w.Write(res.Data)
+}
+
+// imageRefRe is a reference to an image in a transcript, as the relay lists
+// them: <line offset>/<block>[/<item>].
+var imageRefRe = regexp.MustCompile(`^[0-9]{1,15}/[0-9]{1,4}(/[0-9]{1,4})?$`)
+
+// chatImageTypes are the image types the chat shows; never SVG, which can
+// carry script.
+var chatImageTypes = map[string]bool{"image/png": true, "image/jpeg": true, "image/gif": true, "image/webp": true}
+
+// handleChatImage: GET /api/chat/image?agent=…&session=…&ref=…, one image of a
+// conversation (a tool's screenshot, a pasted picture), read by the relay.
+func (b *Broker) handleChatImage(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	agent, sid, ref := q.Get("agent"), q.Get("session"), q.Get("ref")
+	if !agentRe.MatchString(agent) || !sessionIDRe.MatchString(sid) || !imageRefRe.MatchString(ref) {
+		fail(w, http.StatusBadRequest, "agent, session and ref are required")
+		return
+	}
+	res, ok := b.relayCall(w, r, &Delivery{Kind: "image", Agent: agent, Session: sid, Text: ref}, 20*time.Second)
+	if !ok {
+		return
+	}
+	var img struct{ Type, Data string }
+	raw, err := []byte(nil), json.Unmarshal(res.Data, &img)
+	if err == nil {
+		raw, err = base64.StdEncoding.DecodeString(img.Data)
+	}
+	if err != nil || !chatImageTypes[img.Type] {
+		fail(w, http.StatusBadGateway, "The relay in "+agent+" sent no image. Rebuild the agent image once (Containers, Update).")
+		return
+	}
+	w.Header().Set("Content-Type", img.Type)
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; sandbox")
+	w.Header().Set("Cache-Control", "private, max-age=3600") // a transcript only grows: the line stays
+	_, _ = w.Write(raw)
 }
 
 // liveSession finds a running session in the agents' activity reports.
