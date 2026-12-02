@@ -897,6 +897,36 @@ class DevToolingTests(unittest.TestCase):
         self.assertIn('gh_${GH_VERSION}_checksums.txt', dockerfile)
         self.assertIn('install -o root -g root -m 0755 "$name/bin/gh" /usr/local/bin/gh', dockerfile)
 
+    def test_docker_cli_in_image(self):
+        dockerfile = (ROOT / 'agents/Dockerfile').read_text()
+        self.assertIn('https://download.docker.com/linux/debian', dockerfile)
+        self.assertIn('signed-by=/etc/apt/keyrings/docker.asc', dockerfile)
+        for pkg in ('docker-ce-cli', 'docker-buildx-plugin', 'docker-compose-plugin'):
+            self.assertIn(pkg, dockerfile)
+        block = dockerfile[dockerfile.index('download.docker.com'):]
+        block = block.split('\n\n')[0]
+        self.assertNotRegex(block, r'docker-ce(\s|\\|$)')
+        self.assertNotIn('containerd', block)
+        self.assertTrue(block.rstrip().endswith('docker --version'), block[-80:])
+
+    def test_docker_allowed_in_claude_permissions(self):
+        settings = json.loads((ROOT / 'agents/managed-settings.json').read_text())
+        allow = settings['permissions']['allow']
+        self.assertIn('Bash(docker:*)', allow)
+        self.assertIn('Bash(docker compose:*)', allow)
+        self.assertIn('mcp__marathon__report_turn', allow)
+        self.assertEqual(list(settings['hooks']),
+                         ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PermissionRequest',
+                          'PostToolUse', 'Stop', 'StopFailure', 'PreCompact', 'SessionEnd'])
+
+    def test_agents_told_about_the_gate(self):
+        text = (ROOT / 'agents/managed-CLAUDE.md').read_text()
+        self.assertIn('DOCKER_HOST', text)
+        self.assertIn('timeout: 900000', text)
+        self.assertIn('run_in_background', text)
+        self.assertIn('refused by docker-gate', text)
+        self.assertRegex(text, r"(?i)don't work around|do not work around")
+
     def test_bootstrap_registers_local_chrome_devtools(self):
         bootstrap = (ROOT / 'agents/bootstrap.mjs').read_text()
         self.assertIn("'chrome-devtools-local'", bootstrap)

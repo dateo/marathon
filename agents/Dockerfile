@@ -152,6 +152,23 @@ RUN set -eux; \
     google-chrome --version
 RUN npm install -g "chrome-devtools-mcp@${CHROME_DEVTOOLS_MCP_VERSION}"
 
+# Docker CLI only (no daemon, no containerd), plus buildx and compose. With
+# DOCKER_FOR_AGENTS=on it talks to docker-gate through DOCKER_HOST. Installed from
+# Docker's apt repo, which is signed; the key lands under /etc/apt/keyrings.
+RUN set -eux; \
+    install -d -m 0755 /etc/apt/keyrings; \
+    curl -fsSL -o /etc/apt/keyrings/docker.asc \
+      https://download.docker.com/linux/debian/gpg; \
+    chmod a+r /etc/apt/keyrings/docker.asc; \
+    . /etc/os-release; \
+    echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/debian ${VERSION_CODENAME} stable" \
+      > /etc/apt/sources.list.d/docker.list; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends \
+      docker-ce-cli docker-buildx-plugin docker-compose-plugin; \
+    rm -rf /var/lib/apt/lists/*; \
+    docker --version
+
 # Existing stack configuration
 COPY agents/tmux.conf /etc/tmux.conf
 COPY agents/osc52.sh /usr/local/bin/stack-osc52

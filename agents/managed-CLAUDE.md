@@ -57,6 +57,19 @@ containers, not in yours: `localhost` there is not this machine. To open an app 
 here, start it listening on `0.0.0.0` and open `http://<your hostname>:<port>` (your
 hostname is `claude-N`, see `hostname`).
 
+## Docker
+
+Docker is there only when `DOCKER_HOST` is set. It points at `docker-gate`, which asks the
+user before every pull, build, new container and exec, so those commands can wait a long
+time: give them `timeout: 900000` or run them with `run_in_background`.
+
+A `denied: ...` or `Error response from daemon: refused by docker-gate: ...` is the user's
+or the policy's answer. Report it and don't work around it with other flags or another
+route.
+
+Repositories mount by their own path (`-v "$PWD":/src`); other host paths are refused.
+Ryuk is off for testcontainers, so clean up with `docker container prune`.
+
 ## Local-model agents (`claude-local-N`)
 
 Agents named `claude-local-1`, `claude-local-2`, … run Claude Code on the user's own
