@@ -500,6 +500,64 @@ class ComposeFileTests(unittest.TestCase):
         yaml.load((ROOT / 'compose.yaml').read_text(), Loader=Strict)
 
 
+class EnvFileTests(unittest.TestCase):
+    """setup.sh reads .env as Compose does, never as shell code: .env holds secrets
+    and Compose-style lines (unquoted spaces) that bash would run or split."""
+
+    def read(self, content, **env):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / '.env'
+            path.write_text(content)
+            marker = Path(tmp) / 'ran'
+            script = f'source scripts/common.sh && export_env_file {path} && env -0'
+            base = {k: v for k, v in os.environ.items() if not k.startswith('T_')}
+            out = subprocess.run(['bash', '-c', script], cwd=ROOT, check=True, capture_output=True,
+                                 env={**base, 'HOME': '/home/dev', 'MARK': str(marker), **env}).stdout
+            self.assertFalse(marker.exists(), 'a value was run as a command')
+        pairs = (item.split(b'=', 1) for item in out.split(b'\0') if b'=' in item)
+        return {k.decode(): v.decode() for k, v in pairs if k.startswith(b'T_')}
+
+    def test_values_are_read_as_compose_reads_them(self):
+        got = self.read(
+            '# comment\n'
+            '\n'
+            'T_PLAIN=abc\n'
+            'T_SPACES=openid email profile\n'
+            'T_COMMENT=value # trailing comment\n'
+            'T_DQ="quoted # not a comment"\n'
+            "T_SQ='${HOME} stays literal'\n"
+            'T_HOME=${HOME}/src\n'
+            'T_BARE=$HOME/go\n'
+            'T_CMD=$(touch "$MARK")`touch "$MARK"`\n'
+            'T_CRLF=dos\r\n'
+            'T_EMPTY=\n'
+        )
+        self.assertEqual(got, {
+            'T_PLAIN': 'abc',
+            'T_SPACES': 'openid email profile',
+            'T_COMMENT': 'value',
+            'T_DQ': 'quoted # not a comment',
+            'T_SQ': '${HOME} stays literal',
+            'T_HOME': '/home/dev/src',
+            'T_BARE': '/home/dev/go',
+            'T_CMD': '$(touch "$MARK")`touch "$MARK"`',
+            'T_CRLF': 'dos',
+            'T_EMPTY': '',
+        })
+
+    def test_environment_wins_over_env_file(self):
+        # As in Compose: a variable set in the shell overrides .env.
+        self.assertEqual(self.read('T_X=file\n', T_X='shell'), {'T_X': 'shell'})
+
+    def test_empty_file_exports_nothing(self):
+        self.assertEqual(self.read(''), {})
+
+    def test_setup_reads_env_without_sourcing_it(self):
+        text = (ROOT / 'scripts/setup.sh').read_text()
+        self.assertIn('export_env_file', text)
+        self.assertNotRegex(text, r'(?m)^\s*(\.|source)\s+\S*\.env\b')
+
+
 class SessionStepTests(unittest.TestCase):
     """The web UI shows each session's current step from Claude's to-do list, so the
     agents get the to-do tools (hidden from current models by default) and are told

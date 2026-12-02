@@ -83,10 +83,13 @@ python3 scripts/agents-config.py
 python3 scripts/phei-config.py
 printf 'Set real service credentials in .env and verify SHARED_REPOS_DIR exists before starting.\n'
 
+# The settings as Compose will see them (read, never sourced: see common.sh).
+source scripts/common.sh
+export_env_file .env
+
 # Warn about bind-mount sources that do not exist on this host.
 for var in SHARED_REPOS_DIR HOST_GOROOT HOST_GOPATH HOST_GOCACHE HOST_SSH_PATH HOST_KUBE_PATH HOST_GIT_CONFIG; do
-  path="$(grep -E "^${var}=" .env | tail -n1 | cut -d= -f2- | sed -e 's/^["'\'']//' -e 's/["'\'']$//')"
-  path="${path//\$\{HOME\}/$HOME}"
+  path="${!var:-}"
   if [ -z "$path" ] || [ ! -e "$path" ]; then
     printf 'WARNING: %s=%s does not exist on this host.\n' "$var" "${path:-<unset>}" >&2
   fi
