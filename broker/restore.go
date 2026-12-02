@@ -117,7 +117,7 @@ func (b *Broker) restoreOne(agent string, s SessionActivity, key string) {
 	}
 	base := Item{ID: newID(), Agent: agent, SessionID: s.SessionID, Cwd: s.Cwd, Pane: s.Pane, Proc: s.Proc,
 		Created: time.Unix(s.Since, 0), Status: "pending"}
-	it := idleItem(base, last, s.Shells)
+	it := idleItem(base, last, s.Shells, nil)
 	// Not news: the turn ended before the restart (and was pushed then).
 	b.store.Add(&entry{Item: it, quiet: true})
 	log.Printf("%s: finished turn of %s restored to the inbox (open points: %d)", agent, s.SessionID, len(it.OpenItems))

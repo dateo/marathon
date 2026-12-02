@@ -1,4 +1,7 @@
 {
+  "permissions": {
+    "allow": ["mcp__marathon__report_turn"]
+  },
   "hooks": {
     "SessionStart": [
       {"hooks": [{"type": "command", "command": "phei hook", "timeout": 10}]}

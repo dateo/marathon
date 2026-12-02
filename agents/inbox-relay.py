@@ -1203,6 +1203,10 @@ MCP_FILE = os.environ.get("STACK_MCP_FILE", "/etc/claude-stack/mcp-servers.json"
 # Without a list of its own, an install uses the list marathon ships with.
 MCP_DEFAULT = os.path.join(os.path.dirname(MCP_FILE), "mcp-servers.default.json")
 MCP_APPLIED = os.path.join(CLAUDE_DIR, "stack-mcp-applied.json")
+# Built in, whatever the list says: report_turn at the end of a turn (agents/turn-mcp.py,
+# read by the broker from the PostToolUse hook). An entry of the same name in the list
+# wins, so `"enabled": false` there switches it off.
+MCP_BUILTIN = {"marathon": {"type": "stdio", "command": "stack-turn-mcp"}}
 MCP_CHECK_EVERY = 600
 _mcp = {"mtime": False, "event": threading.Event()}
 
@@ -1248,8 +1252,12 @@ def mcp_sync():
         return None
     except (OSError, ValueError) as e:
         return "cannot read the stack MCP list: %s" % e
-    desired = {s["name"]: _subst(s.get("config") or {}) for s in data.get("servers") or []
-               if isinstance(s, dict) and s.get("name") and s.get("enabled", True)}
+    servers = [s for s in data.get("servers") or [] if isinstance(s, dict) and s.get("name")]
+    desired = {s["name"]: _subst(s.get("config") or {}) for s in servers if s.get("enabled", True)}
+    listed = {s["name"] for s in servers}
+    for name, cfg in MCP_BUILTIN.items():
+        if name not in listed:
+            desired[name] = cfg
     applied, current, errors = _mcp_applied(), _user_mcps(), []
     for name, cfg in desired.items():
         if current.get(name) != cfg:

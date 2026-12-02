@@ -40,7 +40,8 @@ answers within `BROKER_QUESTION_WAIT` seconds (default 300), the terminal asks.
 
 ![A finished turn with three open points: a choice, yes/no and a question](../images/inbox.png)
 
-When Claude ends a turn with a `Still open:` list, every point becomes its own answer:
+When Claude ends a turn with open points (reported through `report_turn`, or as a
+`Still open:` list in its reply), every point becomes its own answer:
 
 - A yes/no question gets **Yes** and **No**.
 - A question that names alternatives ("…, or …?", "A / B") gets one button per alternative.

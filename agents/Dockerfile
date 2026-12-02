@@ -168,6 +168,7 @@ COPY --from=phei /usr/local/bin/phei /usr/local/bin/phei
 # the session-broker service; the relay pastes replies back into tmux.
 COPY agents/inbox-hook.py /usr/local/bin/stack-inbox-hook
 COPY agents/inbox-relay.py /usr/local/bin/stack-inbox-relay
+COPY agents/turn-mcp.py /usr/local/bin/stack-turn-mcp
 COPY agents/managed-settings.json /etc/claude-code/managed-settings.json
 COPY agents/managed-CLAUDE.md /etc/claude-code/CLAUDE.md
 
@@ -177,6 +178,7 @@ RUN chmod +x \
     /usr/local/bin/claude-identity \
     /usr/local/bin/sync-claude-skills \
     /usr/local/bin/stack-inbox-hook \
+    /usr/local/bin/stack-turn-mcp \
     /usr/local/bin/stack-inbox-relay
 
 USER ${USER_NAME}

@@ -24,6 +24,11 @@ with each agent's status per server, and every change applies to all agents with
 The local-model agent `claude-local-1` is the exception: it never gets the stack list, see
 [What about the local-model agent?](#what-about-the-local-model-agent).
 
+Every agent, including local-model agents, also has the built-in server `marathon`
+(`stack-turn-mcp`, stdio inside the agent): its tool `report_turn` reports the end of a turn to
+the inbox. It is not in the list and cannot be removed from inside an agent; an entry named
+`marathon` in the list replaces it, and `"enabled": false` there switches it off.
+
 ![MCP page: the stack list with the status in each agent](../images/mcp.png)
 
 # Where is the list kept?

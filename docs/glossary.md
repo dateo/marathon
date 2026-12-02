@@ -29,7 +29,7 @@ generated: {by: claude-code/opus-5-5, at: "2026-11-30T11:21:00Z"}
 | **`/llm` gateway** | The broker's endpoint (`/llm/v1/messages`) that passes a local agent's requests to vLLM with the vLLM key, which the agent never sees. |
 | **Local-model agent** | `claude-local-1`: Claude Code on your own model server (vLLM) through the broker's `/llm` gateway, on `local-net`, with only its own folder `~/src/local`. Its colour is `chart-6`, after the five agents. |
 | **`local-net`** | The internal Docker network of the local agents: it reaches only the session-broker and phei, nothing outside. |
-| **Open point** | One entry of the `Still open:` list at the end of a turn; shown as Yes/No, a choice, a text field or a comment. |
+| **Open point** | One entry of the `Still open:` list at the end of a turn, or of `report_turn`'s `open_points`; shown as Yes/No, a choice, a text field or a comment. |
 | **Pane** | A tmux pane (`%3`); replies are typed into the pane the session runs in. |
 | **phei** | The companion service that agents reach over MCP and hooks: questions on your channels, teams and tasks. |
 | **Recently used** | The order the session switcher lists sessions in (Alt+`): the current one first, kept per browser. |
