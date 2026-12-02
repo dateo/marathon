@@ -295,6 +295,27 @@ func TestConsoleRead(t *testing.T) {
 	}
 }
 
+// What OVMF printed in a real run: private-mode escapes and a countdown
+// that rewrites its line.
+func TestCleanAsATerminalShowsIt(t *testing.T) {
+	in := "\x1b[=3h\x1b[=3hBdsDxe: loading\r\nPress ESC in 5 seconds.\rPress ESC in 4 seconds.\rPress ESC in 1 seconds.\r\nShell> \x1b[1;33mver\x1b[0m\r\n"
+	if got := clean(in); got != "BdsDxe: loading\nPress ESC in 1 seconds.\nShell> ver\n" {
+		t.Fatalf("clean: %q", got)
+	}
+	if got := clean("50%\r100%\r"); got != "100%" {
+		t.Fatalf("trailing CR: %q", got)
+	}
+	tl := &tail{}
+	tl.Write([]byte("qemu-system-x86_64: -chardev socket,id=ser0,path=/tmp/s,server=on,wait=on: info: QEMU waiting for connection on: disconnected:unix:/tmp/s,server=on\n"))
+	if tl.String() != "" {
+		t.Fatalf("the waiting notice is not an error: %q", tl.String())
+	}
+	tl.Write([]byte("qemu-system-x86_64: Could not open 'x'\n"))
+	if tl.String() != "qemu-system-x86_64: Could not open 'x'" {
+		t.Fatalf("tail: %q", tl.String())
+	}
+}
+
 func TestConsoleKeepsOffsetsWhenDropping(t *testing.T) {
 	c := newConsole()
 	c.Write(make([]byte, consoleKeep))

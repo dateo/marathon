@@ -79,18 +79,34 @@ func (c *console) since(from int64) (string, int64, int64, <-chan struct{}, bool
 	return string(c.buf[from-c.base:]), from, end, c.notify, c.closed
 }
 
-var ansiRe = regexp.MustCompile(`\x1b(\[[0-9;?]*[ -/]*[@-~]|\][^\x07\x1b]*(\x07|\x1b\\)|[()][0-9A-Za-z]|[=>78DEHMc])`)
+var ansiRe = regexp.MustCompile(`\x1b(\[[0-9;?<=>]*[ -/]*[@-~]|\][^\x07\x1b]*(\x07|\x1b\\)|[()][0-9A-Za-z]|[=>78DEHMc])`)
 
-// clean drops terminal escapes and carriage returns: the agent reads text.
+// clean drops terminal escapes and control characters: the agent reads
+// text. A line rewritten with carriage returns (a countdown, a progress bar)
+// keeps only its last version, as a terminal shows it.
 func clean(s string) string {
 	s = ansiRe.ReplaceAllString(s, "")
 	s = strings.ReplaceAll(s, "\r\n", "\n")
-	return strings.Map(func(r rune) rune {
-		if r == '\r' || (r < 0x20 && r != '\n' && r != '\t') {
-			return -1
+	lines := strings.Split(s, "\n")
+	for i, line := range lines {
+		if strings.Contains(line, "\r") {
+			parts := strings.Split(line, "\r")
+			line = ""
+			for j := len(parts) - 1; j >= 0; j-- {
+				if parts[j] != "" {
+					line = parts[j]
+					break
+				}
+			}
 		}
-		return r
-	}, s)
+		lines[i] = strings.Map(func(r rune) rune {
+			if r < 0x20 && r != '\t' {
+				return -1
+			}
+			return r
+		}, line)
+	}
+	return strings.Join(lines, "\n")
 }
 
 // qmp is a QEMU Machine Protocol connection, one command at a time.
@@ -192,10 +208,18 @@ func (t *tail) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
+// String is what QEMU printed, without its notice that it waits for the
+// console (it does, by design, until qemu-mcp connects).
 func (t *tail) String() string {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	return strings.TrimSpace(string(t.buf))
+	var keep []string
+	for _, line := range strings.Split(string(t.buf), "\n") {
+		if !strings.Contains(line, "QEMU waiting for connection on") {
+			keep = append(keep, line)
+		}
+	}
+	return strings.TrimSpace(strings.Join(keep, "\n"))
 }
 
 func (m *machine) running() bool {
