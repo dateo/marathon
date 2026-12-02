@@ -63,7 +63,8 @@ a long timeout or run them in the background.
 | Reads: `ps`, `inspect`, `logs`, `images`, events | Passes |
 | Stop, kill, restart, remove a container; create or remove a network or volume; remove or tag an image; prune | Passes |
 | `docker pull` | Asks: image, tag, agent |
-| `docker build` | Asks once per build. The base-image pulls inside the build are covered. A BuildKit build (the default) shows as "BuildKit build"; the classic builder's question shows the tag and the Dockerfile's `FROM` lines |
+| `docker build` (BuildKit, the default) | Asks. One approval covers the agent's BuildKit connections while one is open and for 10 s after the last closes; builds the agent starts in that time are not asked again. The base-image pulls inside are covered. The question shows no image tag or `FROM` lines: the gate cannot see inside BuildKit's traffic |
+| `docker build` (classic builder) | Asks per build: tag, the Dockerfile's `FROM` lines when readable |
 | `docker run`, `docker create` | Checks the refuse list, then asks: image, command, mounts, published ports, user, agent |
 | Starting a container the gate approved | Passes; any other start asks |
 | `docker exec`, `docker cp` into a container the gate approved | Passes; into any other asks |
