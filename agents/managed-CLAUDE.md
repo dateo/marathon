@@ -50,6 +50,13 @@ than about three steps keep a to-do list: one item per step that takes minutes, 
 one per command, and mark the one you are on as in progress. The stack shows it as the
 session's current step.
 
+## Browser tools
+
+The browsers of the `playwright` and `chrome-devtools` MCP servers run in their own
+containers, not in yours: `localhost` there is not this machine. To open an app you run
+here, start it listening on `0.0.0.0` and open `http://<your hostname>:<port>` (your
+hostname is `claude-N`, see `hostname`).
+
 ## Local-model agents (`claude-local-N`)
 
 Agents named `claude-local-1`, `claude-local-2`, … run Claude Code on the user's own

@@ -349,6 +349,11 @@ services:
       - --browser
       - chromium
       - --no-sandbox
+      # Every MCP session gets its own in-memory profile. Without it all
+      # sessions share one persistent profile, and while one session (another
+      # agent, another Claude session, a reconnect) holds it, every other
+      # fails: "Browser is already in use … use --isolated".
+      - --isolated
       - --port
       - "8931"
       - --host
