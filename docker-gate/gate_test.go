@@ -299,16 +299,21 @@ func TestStartOfApprovedCreatePasses(t *testing.T) {
 		t.Errorf("asked %+v", q)
 	}
 
-	for _, r := range []struct{ method, uri, body string }{
-		{"POST", "/v1.47/containers/web/start", ""},
-		{"POST", "/containers/" + created.Id[:12] + "/exec", `{"Cmd":["ls"]}`},
-		{"PUT", "/containers/web/archive?path=/tmp", "tar"},
+	for _, r := range []struct{ method, uri, body, upstream string }{
+		{"POST", "/v1.47/containers/web/start?x=1", "", "/v1.47/containers/" + created.Id + "/start?x=1"},
+		{"POST", "/containers/" + created.Id[:12] + "/exec", `{"Cmd":["ls"]}`, ""},
+		{"PUT", "/containers/web/archive?path=/tmp", "tar", ""},
 	} {
 		if code, body := send(t, gate, r.method, r.uri, "", r.body); code >= 300 {
 			t.Errorf("%s %s: %d %s", r.method, r.uri, code, body)
 		}
-		if !d.saw(r.method + " " + r.uri) {
-			t.Errorf("%s %s did not reach the upstream", r.method, r.uri)
+		// A start goes to the inspected full ID, not the name.
+		want := r.uri
+		if r.upstream != "" {
+			want = r.upstream
+		}
+		if !d.saw(r.method + " " + want) {
+			t.Errorf("%s %s did not reach the upstream as %s", r.method, r.uri, want)
 		}
 	}
 	if asker.count() != 1 {
@@ -686,5 +691,43 @@ func TestRestartRechecksBinds(t *testing.T) {
 	}
 	if d.saw("POST /containers/web/restart?t=1") {
 		t.Error("the restart reached the upstream")
+	}
+}
+
+func TestStartGoesToTheContainerAskedAbout(t *testing.T) {
+	d, up := newDaemon(t)
+	original := d.add("web")
+	var swapped string
+	asker := &fakeAsker{answer: func(context.Context, Request) (Decision, error) {
+		// While the user decides, the agent renames web away and creates
+		// another container under the name.
+		d.mu.Lock()
+		d.findLocked("web").name = "old"
+		swapped = d.addLocked("web").id
+		d.mu.Unlock()
+		return Decision{Allow: true}, nil
+	}}
+	_, gate := newGate(t, up, asker)
+	code, body := send(t, gate, "POST", "/v1.47/containers/web/start", "", "")
+	if code >= 300 {
+		t.Fatalf("start got %d %s", code, body)
+	}
+	if !d.saw("POST /v1.47/containers/" + original + "/start") {
+		t.Error("the start did not go to the container the user was asked about")
+	}
+	if d.saw("POST /v1.47/containers/web/start") || d.saw("POST /v1.47/containers/"+swapped+"/start") {
+		t.Error("the start reached the container that took the name")
+	}
+}
+
+func TestRestartGoesToTheInspectedID(t *testing.T) {
+	d, up := newDaemon(t)
+	id := d.add("web")
+	_, gate := newGate(t, up, &fakeAsker{})
+	if code, _ := send(t, gate, "POST", "/containers/web/restart?t=3", "", ""); code >= 300 {
+		t.Fatalf("restart got %d", code)
+	}
+	if !d.saw("POST /containers/"+id+"/restart?t=3") || d.saw("POST /containers/web/restart") {
+		t.Error("the restart was not forwarded by full ID")
 	}
 }

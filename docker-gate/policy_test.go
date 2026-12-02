@@ -57,6 +57,8 @@ func TestCreateRefuses(t *testing.T) {
 		{"volume with device", `{"Image":"a","HostConfig":{"Mounts":[{"Type":"volume","Source":"v","Target":"/x","VolumeOptions":{"DriverConfig":{"Name":"local","Options":{"type":"none","device":"/"}}}}]}}`, "Mounts"},
 		{"restart policy with bind", `{"Image":"a","HostConfig":{"Binds":["/home/dev/src/repos/p:/src"],"RestartPolicy":{"Name":"always"}}}`, "RestartPolicy"},
 		{"restart policy with bind mount", `{"Image":"a","HostConfig":{"Mounts":[{"Type":"bind","Source":"/home/dev/src/repos/p","Target":"/src"}],"RestartPolicy":{"Name":"on-failure","MaximumRetryCount":3}}}`, "RestartPolicy"},
+		{"restart policy with volumes-from", `{"Image":"a","HostConfig":{"VolumesFrom":["repo-container"],"RestartPolicy":{"Name":"always"}}}`, "RestartPolicy"},
+		{"restart policy with volumes-from lowercase", `{"Image":"a","hostconfig":{"volumesfrom":["c:ro"],"restartpolicy":{"name":"on-failure"}}}`, "RestartPolicy"},
 		{"volume with o=bind", `{"Image":"a","HostConfig":{"Mounts":[{"Type":"volume","Source":"v","Target":"/x","VolumeOptions":{"DriverConfig":{"Options":{"o":"rbind"}}}}]}}`, "Mounts"},
 		// Docker decodes JSON field names case-insensitively, so must the gate.
 		{"lowercase keys", `{"Image":"a","hostconfig":{"privileged":true}}`, "Privileged"},
@@ -91,6 +93,7 @@ func TestCreateAllows(t *testing.T) {
 		{"writable cgroups off", `{"Image":"a","HostConfig":{"SecurityOpt":["writable-cgroups=false"]}}`},
 		{"restart policy without binds", `{"Image":"a","HostConfig":{"Binds":["data:/data"],"RestartPolicy":{"Name":"unless-stopped"}}}`},
 		{"no restart with bind", `{"Image":"a","HostConfig":{"Binds":["/home/dev/src/repos/p:/src"],"RestartPolicy":{"Name":"no"}}}`},
+		{"no restart with volumes-from", `{"Image":"a","HostConfig":{"VolumesFrom":["repo-container"],"RestartPolicy":{"Name":"no"}}}`},
 		{"harmless security opt", `{"Image":"a","HostConfig":{"SecurityOpt":["no-new-privileges"],"CapDrop":["ALL"],"VolumesFrom":["other"]}}`},
 		{"no host config", `{"Image":"a","Cmd":"echo hi"}`},
 	}

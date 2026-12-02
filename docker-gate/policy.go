@@ -83,6 +83,7 @@ type hostConfig struct {
 	Binds             []string
 	Mounts            []mount
 	PortBindings      map[string][]portBinding
+	VolumesFrom       []string
 	RestartPolicy     struct{ Name string }
 }
 
@@ -183,9 +184,10 @@ func (p Policy) checkCreate(body []byte) (createRequest, error) {
 	}
 	// The daemon restarts such a container on its own, mounting the bind
 	// sources again without the gate's start check: a repo directory swapped
-	// for a symlink after the start would then be mounted.
-	if rp := h.RestartPolicy.Name; rp != "" && rp != "no" && p.bindsRepo(h) {
-		return c, fmt.Errorf("HostConfig.RestartPolicy %s is not allowed with bind mounts", shown(rp))
+	// for a symlink after the start would then be mounted. VolumesFrom
+	// inherits another container's binds, which the gate cannot see here.
+	if rp := h.RestartPolicy.Name; rp != "" && rp != "no" && (p.bindsRepo(h) || len(h.VolumesFrom) > 0) {
+		return c, fmt.Errorf("HostConfig.RestartPolicy %s is not allowed with bind mounts or VolumesFrom", shown(rp))
 	}
 	for _, m := range h.Mounts {
 		switch m.Type {

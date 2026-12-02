@@ -141,10 +141,12 @@ func (g *Gate) pass(w http.ResponseWriter, r *http.Request, agent string, route 
 		}
 		setBody(r, body)
 	case r.Method == http.MethodPost && action == "restart":
-		if _, code, err := g.checkStart(r.Context(), route.Ref); err != nil {
+		c, code, err := g.checkStart(r.Context(), route.Ref)
+		if err != nil {
 			g.fail(w, r, agent, code, err.Error())
 			return
 		}
+		r = toID(r, c.Id, action)
 	case r.Method == http.MethodPost && action == "rename":
 		ref, name := route.Ref, r.URL.Query().Get("name")
 		r = withAfter(r, func(resp *http.Response) error {
@@ -214,13 +216,19 @@ func (g *Gate) ask(w http.ResponseWriter, r *http.Request, agent string, route R
 			g.fail(w, r, agent, code, err.Error())
 			return
 		}
+		// The start goes to the ID that was checked (and asked about), so a
+		// rename while the user decides cannot start another container.
+		r = toID(r, c.Id, "start")
 		if g.approved.hasID(c.Id) {
 			g.proxy.ServeHTTP(w, r)
 			return
 		}
 		q.Summary, q.Detail = "start container "+shown(route.Ref), c.describe()
 		recheck = func() (int, error) {
-			_, code, err := g.checkStart(r.Context(), route.Ref)
+			again, code, err := g.checkStart(r.Context(), c.Id)
+			if err == nil && again.Id != c.Id {
+				return http.StatusForbidden, fmt.Errorf("container %s changed while waiting for the answer", shown(route.Ref))
+			}
 			return code, err
 		}
 	case "exec":
@@ -336,6 +344,18 @@ func describePull(q url.Values) (summary, detail string) {
 		detail = "platform " + shown(platform)
 	}
 	return summary, detail
+}
+
+// toID returns r with its path rewritten to /containers/{id}/{action},
+// keeping the API version prefix and the query, so the daemon acts on the
+// container the gate checked and not on whatever holds the name by then.
+func toID(r *http.Request, id, action string) *http.Request {
+	r = r.WithContext(r.Context())
+	u := *r.URL
+	u.Path = apiVersion.FindString(u.Path) + "/containers/" + id + "/" + action
+	u.RawPath = ""
+	r.URL = &u
+	return r
 }
 
 // withAfter returns r carrying after, run on the daemon's response.

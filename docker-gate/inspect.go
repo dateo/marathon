@@ -6,8 +6,12 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"regexp"
 	"strings"
 )
+
+// fullID matches a container's full ID as the daemon reports it.
+var fullID = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
 // inspected is the part of GET /containers/{id}/json the start check reads.
 type inspected struct {
@@ -61,7 +65,8 @@ func (g *Gate) inspect(ctx context.Context, ref string) (c inspected, code int, 
 	if resp.StatusCode != http.StatusOK {
 		return c, http.StatusForbidden, fmt.Errorf("cannot inspect container %s: daemon answered %d", shown(ref), resp.StatusCode)
 	}
-	if err := json.NewDecoder(io.LimitReader(resp.Body, maxBody)).Decode(&c); err != nil || c.Id == "" {
+	// The ID goes into the path of the forwarded start, so it must be one.
+	if err := json.NewDecoder(io.LimitReader(resp.Body, maxBody)).Decode(&c); err != nil || !fullID.MatchString(c.Id) {
 		return c, http.StatusForbidden, fmt.Errorf("cannot inspect container %s: unreadable answer", shown(ref))
 	}
 	return c, 0, nil
