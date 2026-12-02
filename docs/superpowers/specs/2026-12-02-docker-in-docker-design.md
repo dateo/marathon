@@ -148,7 +148,22 @@ after Task 3):
 **Files in the repos.** When a create bind-mounts a path under
 `DOCKER_BIND_ROOTS` and sets no `User`, the gate sets `User` to
 `HOST_UID:HOST_GID`, so files written into the repos stay the user's. An
-explicit `--user` (root included) is kept and shown in the approval.
+explicit `--user` other than root is kept and shown in the approval.
+
+**Root never touches the repos** (decided with the user after the final
+review: dind is privileged without a user namespace, so root in a container is
+root on the host's repo files, and a setuid file or git hook written there is
+host root). A container that binds below a root, directly or through
+`VolumesFrom`:
+
+- is refused when it names root (`0`, `root`, `0:…`, `root:…`), without asking;
+- runs as `HOST_UID:HOST_GID` when it names no user;
+- always gets `no-new-privileges`, so a setuid file in its image gains nothing;
+- shows `VolumesFrom` in the approval.
+
+Exec into such a container is refused when it names root or a user other than
+the container's own; file copies into it (`PUT …/archive`) are forced to
+`copyUIDGID=1`, so the daemon gives them the container user's ownership.
 
 **testcontainers.** Supported: agents get `TESTCONTAINERS_RYUK_DISABLED=true`
 (Ryuk needs the raw socket, which the refuse list blocks) and
@@ -188,8 +203,8 @@ already behaves on a slow registry.
 - BuildKit builds: ask once per build; base-image pulls inside it are covered.
 - testcontainers is a goal: execs and file copies into approved containers
   pass, prune passes, Ryuk is off.
-- Repo bind mounts without a user run as `HOST_UID:HOST_GID`; explicit users
-  are kept and shown.
+- Repo bind mounts without a user run as `HOST_UID:HOST_GID`; explicit non-root users
+  are kept and shown; root with a repo bind is refused (final review).
 
 ## Calls made by the author (open to correction)
 
