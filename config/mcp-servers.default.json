@@ -84,6 +84,18 @@
       }
     },
     {
+      "name": "qemu",
+      "description": "QEMU VMs for testing Linux images (service qemu-mcp)",
+      "enabled": true,
+      "config": {
+        "type": "http",
+        "url": "http://qemu-mcp:8000/mcp",
+        "headers": {
+          "Authorization": "Bearer ${MCP_GATEWAY_KEY}"
+        }
+      }
+    },
+    {
       "name": "chrome-devtools-local",
       "description": "Chrome DevTools with the Chrome inside each agent",
       "enabled": true,

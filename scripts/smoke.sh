@@ -3,7 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 source scripts/common.sh
 count="$(config_agent_count)"
-for service in gitlab-mcp sentry-mcp sonarqube-mcp playwright-mcp chrome-devtools-mcp megalinter; do
+for service in gitlab-mcp sentry-mcp sonarqube-mcp playwright-mcp chrome-devtools-mcp megalinter qemu-mcp; do
   printf '\n--- %s ---\n' "$service"
   docker compose ps "$service"
 done
