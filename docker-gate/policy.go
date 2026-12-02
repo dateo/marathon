@@ -36,20 +36,21 @@ type Policy struct {
 }
 
 // strSlice is a JSON value Docker accepts as a single string or as an array
-// of strings, as in Cmd, Entrypoint and CapAdd.
+// of strings, as in Cmd, Entrypoint and CapAdd. It decodes in the daemon's
+// order (array first), so null is empty: the CLI sends unset lists as null.
 type strSlice []string
 
 func (s *strSlice) UnmarshalJSON(b []byte) error {
-	var one string
-	if err := json.Unmarshal(b, &one); err == nil {
-		*s = strSlice{one}
+	var many []string
+	if err := json.Unmarshal(b, &many); err == nil {
+		*s = many
 		return nil
 	}
-	var many []string
-	if err := json.Unmarshal(b, &many); err != nil {
+	var one string
+	if err := json.Unmarshal(b, &one); err != nil {
 		return err
 	}
-	*s = many
+	*s = strSlice{one}
 	return nil
 }
 

@@ -96,6 +96,8 @@ func TestCreateAllows(t *testing.T) {
 		{"no restart with volumes-from", `{"Image":"a","HostConfig":{"VolumesFrom":["repo-container"],"RestartPolicy":{"Name":"no"}}}`},
 		{"harmless security opt", `{"Image":"a","HostConfig":{"SecurityOpt":["no-new-privileges"],"CapDrop":["ALL"],"VolumesFrom":["other"]}}`},
 		{"no host config", `{"Image":"a","Cmd":"echo hi"}`},
+		// The Docker CLI (29) sends unset lists as null: no capability is added.
+		{"null cap add", `{"Image":"a","Cmd":null,"Entrypoint":null,"HostConfig":{"CapAdd":null,"CapDrop":null}}`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -460,5 +462,15 @@ func TestCheckBinds(t *testing.T) {
 	}
 	if err := p.CheckBinds(nil, []mount{{Type: "bind", Source: root + "/escape"}}); err == nil {
 		t.Error("CheckBinds allowed a bind mount through a link out of the root")
+	}
+}
+
+// strSlice decodes like the daemon's strslice: null is empty, not [""].
+func TestStrSliceNull(t *testing.T) {
+	for body, want := range map[string]int{`null`: 0, `[]`: 0, `"a"`: 1, `["a","b"]`: 2} {
+		var s strSlice
+		if err := json.Unmarshal([]byte(body), &s); err != nil || len(s) != want {
+			t.Errorf("strSlice(%s) = %q, %v; want %d entries", body, s, err, want)
+		}
 	}
 }
