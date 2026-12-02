@@ -56,9 +56,19 @@ the cookie: signature and expiry, and an OIDC one only while OIDC is on. Writing
 the cookie need `Content-Type: application/json` and a same-origin `Origin`; with either Bearer
 they do not, since browsers never send an `Authorization` header by themselves.
 
+Some endpoints are for **admins** only (marked below; 403 otherwise): whoever holds
+`BROKER_TOKEN` (as Bearer, or signed in with it), and OIDC users in `BROKER_OIDC_ADMIN_EMAILS`
+(verified), `BROKER_OIDC_ADMIN_GROUPS` or `BROKER_OIDC_ADMIN_ROLES`. That is decided at sign-in
+and signed into the session (`<expiry>.<user>.admin.<mac>`); a session from the iOS app's SSO
+sign-in is never an admin's (`broker/admin.go`).
+
 | Method and path | Does |
 |---|---|
 | `POST /api/login`, `POST /api/logout` | Exchange the token for the sign-in cookie, or end it. |
+| `GET /api/me` | `{user, admin}`: who is signed in (`""` for the token) and whether they are an admin. |
+| `GET /api/phone` | Admins: the phone sign-in code as stackctl shows it: `{address, loopback, allow, link, qr}`, `link` being `<address>#token=<BROKER_TOKEN>` and `qr` an SVG of it. The address is the host worker's (`BROKER_BIND`, or the first VPN or LAN address for all interfaces), else the one the page was opened on. `{oidcOnly: true}` with `BROKER_OIDC_ONLY`. |
+| `GET /api/env` | Admins: `.env` as the host worker last reported it: `{env: {path, error, rows: [{key, value, secret, set, missing, problem, description, group, default}]}, hostWorker, workerOutdated}`. A secret's value is never reported, only `set`. |
+| `POST /api/env/save` | Admins: `{set: {KEY: value}}`. Only reported keys, no line breaks or `$`, at most 4,096 characters; an empty secret keeps it, unchanged values are dropped (422 "Nothing changed" if nothing is left). The host worker checks the values as stackctl's Env tab does and writes `.env` (job `env_save`; the broker hands the values over once and keeps none). Containers pick the change up with `apply`. |
 | `GET /api/node` | Public: which stack this is (shown on the sign-in page): `node`, `address`, `client`, and the sign-in methods `sso`, `ssoApp` (the iOS app's SSO sign-in is available) and `tokenSignIn`. |
 | `GET /api/session` | 204 if signed in. |
 | `GET /api/inbox?since=&wait=` | Items and a version; with `since` equal to the current version, waits up to `wait` seconds (at most 60) for a change. |
@@ -76,9 +86,9 @@ they do not, since browsers never send an `Authorization` header by themselves.
 | `POST /api/chat/interrupt` | `{agent, session}`: Esc into the session's pane (Stop). |
 | `GET /api/mcp` | The stack MCP list (from the host worker), every agent's MCP report, and agents whose relay cannot report yet. |
 | `POST /api/mcp/save` | `{servers, hash}`: a new stack MCP list, written by the host worker (job `mcp_save`); refused if the list changed since `hash`. |
-| `GET /api/oidc/settings` | The OIDC settings the broker runs with (`hasSecret` instead of the secret), whether OIDC is on, a suggested redirect URL and whether a host worker is connected. |
-| `POST /api/oidc/discover` | `{source}`: issuer, Well-Known URL or the discovery document itself; returns the checked issuer, endpoints and warnings. Saves nothing. |
-| `POST /api/oidc/save` | The settings (`issuer`, `clientId`, `clientSecret` (empty keeps it), `redirectUrl`, `allowRoles`, `allowGroups`, `allowEmails`, `only`, `sessionHours`) or `{disable: true}`; checked, then written by the host worker (job `oidc_save`), which recreates the broker. |
+| `GET /api/oidc/settings` | Admins: the OIDC settings the broker runs with (`hasSecret` instead of the secret), whether OIDC is on, a suggested redirect URL and whether a host worker is connected. |
+| `POST /api/oidc/discover` | Admins: `{source}`: issuer, Well-Known URL or the discovery document itself; returns the checked issuer, endpoints and warnings. Saves nothing. |
+| `POST /api/oidc/save` | Admins: the settings (`issuer`, `clientId`, `clientSecret` (empty keeps it), `redirectUrl`, `allowRoles`, `allowGroups`, `allowEmails`, `adminRoles`, `adminGroups`, `adminEmails`, `only`, `sessionHours`) or `{disable: true}`; checked, then written by the host worker (job `oidc_save`), which recreates the broker. |
 | `GET /api/oidc/login`, `GET /api/oidc/callback` | Public: the OIDC sign-in flow (browser navigation). `?app=<challenge>` on the login starts [the iOS app's flow](#how-does-the-ios-app-sign-in). |
 | `POST /api/oidc/app-session` | Public, only with OIDC on (else 404): `{code, verifier}` from the iOS app's sign-in; returns `{session, expires, user}`. |
 | `POST /api/mcp/check` | Asks every agent's relay (or `{agent}`) to check its MCP servers now. |
@@ -86,7 +96,7 @@ they do not, since browsers never send an `Authorization` header by themselves.
 | `GET /api/usage?tz=` | Token usage per day, hour, agent, model and session, plan limits and the API-price estimate. |
 | `GET /api/sessions` | Every agent's sessions, as reported by the host worker. |
 | `GET /api/containers` | Container status from the host worker. |
-| `POST /api/containers/action` | Queue an operation: `check`, `update`, `restart`, `logs`, `update_all`, `apply`, `session_resume`, `session_delete` (`session_resume` needs an ended session; `session_delete` takes an ended one or a running one that is not working on a turn, which the host worker ends first; 409 otherwise) (`mcp_save` and `oidc_save` go through `/api/mcp/save` and `/api/oidc/save`). |
+| `POST /api/containers/action` | Queue an operation: `check`, `update`, `restart`, `logs`, `update_all`, `apply`, `session_resume`, `session_delete` (`session_resume` needs an ended session; `session_delete` takes an ended one or a running one that is not working on a turn, which the host worker ends first; 409 otherwise) (`mcp_save`, `oidc_save` and `env_save` go through `/api/mcp/save`, `/api/oidc/save` and `/api/env/save`). |
 | `GET /api/containers/job` | Output and result of the current or last operation. |
 | `GET /api/term?agent=&pane=&cols=&rows=&mode=` | WebSocket: the agent's tmux through the host worker; `mode=login` (without a pane) runs `claude auth login` in the agent instead. |
 | `POST /api/push/register`, `/unregister`, `GET /api/push/status`, `POST /api/push/test` | Push notifications for the iOS app, see below. |

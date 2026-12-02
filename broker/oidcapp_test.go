@@ -124,7 +124,7 @@ func TestOIDCAppSignIn(t *testing.T) {
 	if err != nil || exp.Sub(time.Now()) < 59*time.Minute || exp.Sub(time.Now()) > time.Hour+time.Second {
 		t.Fatalf("expires %q", out.Expires)
 	}
-	if out.Session != h.b.userSessionValue(exp, "ada@example.org") {
+	if out.Session != h.b.userSessionValue(exp, "ada@example.org", false) {
 		t.Fatal("session is not the signed session value")
 	}
 	if s := h.withBearer(t, http.MethodGet, "/api/session", out.Session, "", ""); s != http.StatusNoContent {
@@ -286,15 +286,15 @@ func TestAppCodeStoreCap(t *testing.T) {
 
 func TestSessionBearer(t *testing.T) {
 	h := newOIDCHarness(t, nil)
-	good := h.b.userSessionValue(time.Now().Add(time.Hour), "ada@example.org")
+	good := h.b.userSessionValue(time.Now().Add(time.Hour), "ada@example.org", false)
 	parts := strings.Split(good, ".")
 	tamperedUser := parts[0] + "." + strings.TrimRight(parts[1], "=") + "x." + parts[2]
-	later := h.b.userSessionValue(time.Now().Add(2*time.Hour), "ada@example.org")
+	later := h.b.userSessionValue(time.Now().Add(2*time.Hour), "ada@example.org", false)
 	tamperedExp := strings.Split(later, ".")[0] + "." + parts[1] + "." + parts[2]
 	cases := map[string]string{
 		"tampered user":   tamperedUser,
 		"tampered expiry": tamperedExp,
-		"expired":         h.b.userSessionValue(time.Now().Add(-time.Minute), "ada@example.org"),
+		"expired":         h.b.userSessionValue(time.Now().Add(-time.Minute), "ada@example.org", false),
 		"garbage":         "nope",
 	}
 	for name, v := range cases {

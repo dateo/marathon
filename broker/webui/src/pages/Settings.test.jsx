@@ -1,0 +1,136 @@
+import { describe, it, expect, afterEach, vi } from "vitest";
+import { render, screen, fireEvent, cleanup, within } from "@testing-library/react";
+
+// Settings (admins): the phone sign-in code is shown only on request, and the
+// .env editor sends only what changed, a secret only when typed.
+
+const calls = [];
+let env, phone, job;
+vi.mock("@/lib/api", () => ({
+  SignedOut: class extends Error {},
+  sleep: () => new Promise((r) => setTimeout(r, 1)),
+  api: vi.fn(async (path, body) => {
+    calls.push({ path, body });
+    if (path === "/api/env") return env;
+    if (path === "/api/phone") return phone;
+    if (path === "/api/env/save") return { id: "j1", state: "queued" };
+    if (path === "/api/containers/action") return { id: "j2", state: "queued" };
+    if (path.startsWith("/api/containers/job")) return { job };
+    return {};
+  }),
+}));
+vi.mock("@/lib/clipboard", () => ({ copyText: vi.fn(async () => true) }));
+
+const { SettingsPage, EnvCard, PhoneCard, changes, rowStatus } = await import("@/pages/Settings");
+const { copyText } = await import("@/lib/clipboard");
+
+afterEach(() => { cleanup(); calls.length = 0; });
+
+const rows = [
+  { key: "DOCKER_REGISTRY", value: "docker.io", set: true, description: "Registry for Docker Hub" },
+  { key: "BROKER_TOKEN", secret: true, set: true },
+  { key: "AGENT_DISPLAY_MODE", set: false, missing: true, default: "email" },
+  { key: "COMPOSE_PROFILES", value: "instances-9", set: true, problem: "must be instances-1 … instances-5" },
+];
+
+describe("helpers", () => {
+  it("rowStatus as the Env tab", () => {
+    expect(rowStatus(rows[0])).toEqual({ tone: "success", text: "OK" });
+    expect(rowStatus(rows[2]).text).toBe("Missing (default email)");
+    expect(rowStatus(rows[3])).toEqual({ tone: "danger", text: "Must be instances-1 … instances-5" });
+    expect(rowStatus({ key: "X_TOKEN", secret: true, set: false }).text).toBe("Not set");
+  });
+  it("changes: only what differs; a secret only when typed", () => {
+    expect(changes(rows, { DOCKER_REGISTRY: " docker.io ", BROKER_TOKEN: "", AGENT_DISPLAY_MODE: "email" }))
+      .toEqual({ AGENT_DISPLAY_MODE: "email" });
+    expect(changes(rows, { DOCKER_REGISTRY: "registry.example", BROKER_TOKEN: "n3w" }))
+      .toEqual({ DOCKER_REGISTRY: "registry.example", BROKER_TOKEN: "n3w" });
+  });
+});
+
+describe("EnvCard", () => {
+  it("never shows a secret, saves the changes, then offers Apply", async () => {
+    env = { env: { path: ".env", rows }, hostWorker: true, workerOutdated: false };
+    job = { id: "j1", state: "done" };
+    render(<EnvCard onSignedOut={() => {}} />);
+    const token = await screen.findByLabelText("BROKER_TOKEN");
+    expect(token.type).toBe("password");
+    expect(token.value).toBe("");
+    expect(token.placeholder).toMatch(/set; leave empty/);
+    expect(screen.getByText("Must be instances-1 … instances-5")).toBeTruthy();
+
+    const save = screen.getByRole("button", { name: /^Save/ });
+    expect(save.disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText("DOCKER_REGISTRY"), { target: { value: "registry.example" } });
+    fireEvent.change(token, { target: { value: "n3w" } });
+    expect(screen.getByRole("button", { name: "Save 2 changes" }).disabled).toBe(false);
+    expect(screen.getByRole("button", { name: /Apply/ }).disabled).toBe(true); // save first
+    fireEvent.click(screen.getByRole("button", { name: "Save 2 changes" }));
+    await vi.waitFor(() => expect(calls.filter((c) => c.path === "/api/env").length).toBe(2));
+    expect(calls.find((c) => c.path === "/api/env/save").body).toEqual({ set: { DOCKER_REGISTRY: "registry.example", BROKER_TOKEN: "n3w" } });
+
+    const apply = screen.getByRole("button", { name: /Apply/ });
+    await vi.waitFor(() => expect(apply.disabled).toBe(false));
+    fireEvent.click(apply);
+    await vi.waitFor(() => expect(location.hash).toBe("#/containers/job/j2"));
+    expect(calls.find((c) => c.path === "/api/containers/action").body).toEqual({ action: "apply" });
+  });
+
+  it("filters and shows the worker's failure", async () => {
+    env = { env: { path: ".env", rows }, hostWorker: true };
+    job = { id: "j1", state: "failed", error: "nothing saved: COMPOSE_PROFILES: must be instances-1 … instances-5" };
+    render(<EnvCard onSignedOut={() => {}} />);
+    await screen.findByLabelText("BROKER_TOKEN");
+    fireEvent.change(screen.getByLabelText("Filter .env"), { target: { value: "hub" } });
+    expect(screen.queryByLabelText("BROKER_TOKEN")).toBeNull();
+    fireEvent.change(screen.getByLabelText("DOCKER_REGISTRY"), { target: { value: "x" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save 1 change" }));
+    await screen.findByText(/nothing saved/);
+  });
+
+  it("without a worker nothing can be saved", async () => {
+    env = { env: null, hostWorker: false };
+    render(<EnvCard onSignedOut={() => {}} />);
+    await screen.findByText(/No host worker is connected/);
+  });
+});
+
+describe("PhoneCard", () => {
+  it("shows the code only on request and copies the link", async () => {
+    phone = { address: "http://10.8.0.2:8791/", loopback: false, allow: "10.8.0.11", link: "http://10.8.0.2:8791/#token=t", qr: "<svg/>" };
+    render(<PhoneCard onSignedOut={() => {}} />);
+    await screen.findByText("http://10.8.0.2:8791/");
+    expect(screen.getByText("this machine and 10.8.0.11")).toBeTruthy();
+    expect(screen.queryByRole("img")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /Show the QR code/ }));
+    expect(screen.getByRole("img").getAttribute("src")).toBe("data:image/svg+xml;charset=utf-8,%3Csvg%2F%3E");
+    fireEvent.click(screen.getByRole("button", { name: /Copy sign-in link/ }));
+    await vi.waitFor(() => expect(copyText).toHaveBeenCalledWith("http://10.8.0.2:8791/#token=t"));
+  });
+
+  it("warns on a loopback address and has no code with SSO only", async () => {
+    phone = { address: "http://127.0.0.1:8791/", loopback: true, link: "x", qr: "<svg/>" };
+    render(<PhoneCard onSignedOut={() => {}} />);
+    await screen.findByText(/Only this machine can open this address/);
+    cleanup();
+    phone = { oidcOnly: true };
+    render(<PhoneCard onSignedOut={() => {}} />);
+    await screen.findByText(/SSO only/);
+    expect(screen.queryByRole("button", { name: /Show the QR code/ })).toBeNull();
+  });
+});
+
+describe("SettingsPage", () => {
+  it("is for admins only", () => {
+    render(<SettingsPage admin={false} onSignedOut={() => {}} />);
+    expect(screen.getByText(/This page is for admins/)).toBeTruthy();
+    expect(calls).toEqual([]);
+  });
+  it("loads both cards for an admin", async () => {
+    env = { env: { path: ".env", rows }, hostWorker: true };
+    phone = { oidcOnly: true };
+    const { container } = render(<SettingsPage admin onSignedOut={() => {}} />);
+    await within(container).findByLabelText("BROKER_TOKEN");
+    expect(calls.map((c) => c.path).sort()).toEqual(["/api/env", "/api/phone"]);
+  });
+});

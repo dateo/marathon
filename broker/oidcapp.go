@@ -185,6 +185,6 @@ func (b *Broker) handleOIDCAppSession(w http.ResponseWriter, r *http.Request) {
 	}
 	exp := time.Now().Add(b.oidc.cfg.SessionTTL)
 	log.Printf("web UI: %s signed in through OIDC from the app at %s", who, r.RemoteAddr)
-	writeJSON(w, http.StatusOK, map[string]string{"session": b.userSessionValue(exp, who),
+	writeJSON(w, http.StatusOK, map[string]string{"session": b.userSessionValue(exp, who, false), // the app needs no admin rights
 		"expires": exp.UTC().Format(time.RFC3339), "user": who})
 }

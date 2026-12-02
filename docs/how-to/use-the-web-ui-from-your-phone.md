@@ -22,7 +22,8 @@ sources:
 # How do I use the web UI from my phone?
 
 Publish the broker on an interface your phone can reach (best a VPN such as WireGuard), add
-the phone's address to the access list, then scan the QR code from stackctl (`W`) to sign in.
+the phone's address to the access list, then scan the QR code from stackctl (`W`) or from the web
+UI's **Settings** page to sign in.
 
 # Before you start
 
@@ -40,6 +41,9 @@ the phone's address to the access list, then scan the QR code from stackctl (`W`
 3. stackctl restarts the broker with the new settings.
 4. Press `W` in stackctl. It shows the address (`http://10.8.0.2:8791/`), a sign-in link
    (`c` copies it, `o` opens it here) and a QR code. Scan the QR code with the phone.
+   Already signed in on a computer as an admin? Open **Settings** › **Connect a phone** in the web
+   UI instead: it shows the same address and, after **Show the QR code**, the same code;
+   **Copy sign-in link** copies the link.
 5. The link carries the token once (`#token=…`); the page exchanges it for a sign-in cookie that
    lasts 30 days, and removes the token from the address bar.
 
@@ -76,7 +80,8 @@ not use the stack inbox" instead, the phone's address is not in `BROKER_ALLOW`.
 | **MCP** | The stack's MCP servers with their status in each agent, and servers agents added themselves | Add, edit, switch off, delete for all agents; check now; remove an agent's own server |
 | **Teams** | phei's teams: standing teams you made from agents, with their leader and how the leader may start sessions, and teams the agents formed themselves; each team's sessions and open tasks | Make, edit and delete standing teams, see [Work in teams](work-in-teams.md) |
 | **Channels** | The channels phei reaches you on (inbox, Matrix, mail, …), internal or external cloud, and what each can do | Read how to add another channel; nothing is changed from here |
-| **Sign-in** | How people sign in to the web UI | See [Sign in with OIDC](sign-in-with-oidc.md) |
+| **Sign-in** | How people sign in to the web UI (admins only) | See [Sign in with OIDC](sign-in-with-oidc.md) |
+| **Settings** | Admins only. **Connect a phone**: the address, who may connect and the sign-in QR code (shown on request). **Environment (.env)**: every key of `.env` and `.env.example` with its description and stackctl's check; secrets show only whether they are set | Copy the sign-in link; change values (a secret only by typing a new one), **Save** (the host worker writes `.env`), then **Apply to the containers** (as Containers › Apply) |
 
 The pages are built for touch: inputs use 16-pixel text so the phone does not zoom, buttons are
 large enough to tap, and wide tables scroll sideways instead of squeezing.

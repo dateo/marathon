@@ -36,11 +36,15 @@ func (b *Broker) sessionValue(exp time.Time) string {
 	return e + "." + hex.EncodeToString(mac.Sum(nil))
 }
 
-// userSessionValue is "<expiry unix>.<base64 user>.<hmac>", for an OIDC
-// sign-in (oidc.go). Its MAC also covers the OIDC client and allow lists, so
-// changing them ends these sessions.
-func (b *Broker) userSessionValue(exp time.Time, who string) string {
+// userSessionValue is "<expiry unix>.<base64 user>.<hmac>" for an OIDC
+// sign-in (oidc.go), "<expiry unix>.<base64 user>.admin.<hmac>" for one of an
+// admin (admin.go). Its MAC also covers the OIDC client, allow and admin
+// lists, so changing them ends these sessions.
+func (b *Broker) userSessionValue(exp time.Time, who string, admin bool) string {
 	v := strconv.FormatInt(exp.Unix(), 10) + "." + base64.RawURLEncoding.EncodeToString([]byte(who))
+	if admin {
+		v += ".admin"
+	}
 	return v + "." + b.sign("oidc-session", v+"."+b.oidc.cfg.fingerprint())
 }
 
@@ -48,12 +52,23 @@ func (b *Broker) userSessionValue(exp time.Time, who string) string {
 // Bearer (the iOS app, oidcapp.go). who is the OIDC user, "" for a token
 // session.
 func (b *Broker) sessionUser(r *http.Request) (who string, ok bool) {
+	who, _, ok = b.sessionPrincipal(r)
+	return who, ok
+}
+
+// sessionPrincipal is sessionUser with the admin flag: a token session is an
+// admin's, an OIDC session one if it was marked at sign-in.
+func (b *Broker) sessionPrincipal(r *http.Request) (who string, admin, ok bool) {
 	if c, err := r.Cookie(cookieName); err == nil {
-		if who, ok := b.checkSession(c.Value); ok {
-			return who, true
+		if who, admin, ok := b.checkSessionAdmin(c.Value); ok {
+			return who, admin, true
 		}
 	}
-	return b.sessionBearer(r)
+	v, found := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	if !found || v == "" {
+		return "", false, false
+	}
+	return b.checkSessionAdmin(v)
 }
 
 // sessionBearer checks "Authorization: Bearer <session value>". BROKER_TOKEN
@@ -70,36 +85,42 @@ func (b *Broker) sessionBearer(r *http.Request) (who string, ok bool) {
 // does not count when BROKER_OIDC_ONLY is set, an OIDC session not when OIDC
 // is off.
 func (b *Broker) checkSession(value string) (who string, ok bool) {
+	who, _, ok = b.checkSessionAdmin(value)
+	return who, ok
+}
+
+func (b *Broker) checkSessionAdmin(value string) (who string, admin, ok bool) {
 	if b.cfg.UIToken == "" {
-		return "", false
+		return "", false, false
 	}
 	parts := strings.Split(value, ".")
-	if len(parts) < 2 || len(parts) > 3 {
-		return "", false
+	if len(parts) < 2 || len(parts) > 4 {
+		return "", false, false
 	}
 	exp, err := strconv.ParseInt(parts[0], 10, 64)
 	if err != nil || time.Now().Unix() > exp {
-		return "", false
+		return "", false, false
 	}
 	if len(parts) == 2 {
 		if b.oidc != nil && b.oidc.cfg.Only {
-			return "", false
+			return "", false, false
 		}
 		want := b.sessionValue(time.Unix(exp, 0))
-		return "", subtle.ConstantTimeCompare([]byte(value), []byte(want)) == 1
+		ok := subtle.ConstantTimeCompare([]byte(value), []byte(want)) == 1
+		return "", ok, ok // the token's holder is an admin
 	}
-	if b.oidc == nil {
-		return "", false
+	if b.oidc == nil || (len(parts) == 4 && parts[2] != "admin") {
+		return "", false, false
 	}
-	v := parts[0] + "." + parts[1]
-	if subtle.ConstantTimeCompare([]byte(parts[2]), []byte(b.sign("oidc-session", v+"."+b.oidc.cfg.fingerprint()))) != 1 {
-		return "", false
+	v := strings.Join(parts[:len(parts)-1], ".")
+	if subtle.ConstantTimeCompare([]byte(parts[len(parts)-1]), []byte(b.sign("oidc-session", v+"."+b.oidc.cfg.fingerprint()))) != 1 {
+		return "", false, false
 	}
 	raw, err := base64.RawURLEncoding.DecodeString(parts[1])
 	if err != nil {
-		return "", false
+		return "", false, false
 	}
-	return string(raw), true
+	return string(raw), len(parts) == 4, true
 }
 
 func (b *Broker) validSession(r *http.Request) bool {

@@ -567,9 +567,13 @@ func (b *Broker) uiMux() http.Handler {
 	mux.HandleFunc("GET /api/oidc/login", b.handleOIDCLogin)
 	mux.HandleFunc("GET /api/oidc/callback", b.handleOIDCCallback)
 	mux.HandleFunc("POST /api/oidc/app-session", b.handleOIDCAppSession) // the iOS app's code exchange
-	mux.HandleFunc("GET /api/oidc/settings", b.authUI(b.handleOIDCSettings))
-	mux.HandleFunc("POST /api/oidc/discover", b.authUI(b.handleOIDCDiscover))
-	mux.HandleFunc("POST /api/oidc/save", b.authUI(b.handleOIDCSave))
+	mux.HandleFunc("GET /api/oidc/settings", b.adminUI(b.handleOIDCSettings))
+	mux.HandleFunc("POST /api/oidc/discover", b.adminUI(b.handleOIDCDiscover))
+	mux.HandleFunc("POST /api/oidc/save", b.adminUI(b.handleOIDCSave))
+	mux.HandleFunc("GET /api/me", b.authUI(b.handleMe))
+	mux.HandleFunc("GET /api/phone", b.adminUI(b.handlePhone))
+	mux.HandleFunc("GET /api/env", b.adminUI(b.handleEnv))
+	mux.HandleFunc("POST /api/env/save", b.adminUI(b.handleEnvSave))
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
 	mux.Handle("GET /", staticHandler())
 	// Unknown API paths answer in JSON, like the rest of the API.

@@ -2,7 +2,6 @@ package main
 
 import (
 	"encoding/base64"
-	"net"
 	"os/exec"
 	"strings"
 
@@ -20,19 +19,7 @@ var qrStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("#121823")).Backgrou
 // webAddress is the address a browser uses: BROKER_BIND, or for "all
 // interfaces" the first VPN or LAN address of this machine.
 func (m *model) webAddress() (base string, loopback bool) {
-	host := firstNonEmpty(m.envValue("BROKER_BIND"), "127.0.0.1")
-	if host == "0.0.0.0" || host == "::" {
-		host = "127.0.0.1"
-		for _, c := range bindChoices() {
-			if c.addr != "127.0.0.1" && c.addr != "0.0.0.0" {
-				host = c.addr
-				break
-			}
-		}
-	}
-	ip := net.ParseIP(host)
-	return "http://" + net.JoinHostPort(host, firstNonEmpty(m.envValue("BROKER_PORT"), "8791")) + "/",
-		ip != nil && ip.IsLoopback()
+	return webAddressOf(m.envValue)
 }
 
 func (m *model) signInLink() string {

@@ -48,10 +48,36 @@ type oidcConfig struct {
 	Issuer, ClientID, ClientSecret, RedirectURL string
 	Scopes                                      []string
 	AllowEmails, AllowGroups                    []string
-	AllowRoles, AllowRealmRoles                 []string      // client roles of ClientID; realm roles
-	Only                                        bool          // the browser cannot sign in with the token
-	SessionTTL                                  time.Duration // lifetime of an OIDC session cookie
-	AppRedirect                                 string        // where an app sign-in ends (oidcapp.go); "" = default
+	AllowRoles, AllowRealmRoles                 []string // client roles of ClientID; realm roles
+	// Admins (BROKER_OIDC_ADMIN_*): who of those may sign in may also change the
+	// stack's .env and see the phone sign-in code (admin.go).
+	AdminEmails, AdminGroups    []string
+	AdminRoles, AdminRealmRoles []string
+	Only                        bool          // the browser cannot sign in with the token
+	SessionTTL                  time.Duration // lifetime of an OIDC session cookie
+	AppRedirect                 string        // where an app sign-in ends (oidcapp.go); "" = default
+}
+
+// principalLists reads <prefix>EMAILS, GROUPS and ROLES: e-mail addresses
+// (lower case), groups (without a leading /), client roles and, written
+// "realm:<role>", realm roles.
+func principalLists(prefix string) (emails, groups, roles, realmRoles []string) {
+	for _, e := range splitList(os.Getenv(prefix + "EMAILS")) {
+		emails = append(emails, strings.ToLower(e))
+	}
+	for _, g := range splitList(os.Getenv(prefix + "GROUPS")) {
+		groups = append(groups, strings.TrimPrefix(g, "/"))
+	}
+	for _, r := range splitList(os.Getenv(prefix + "ROLES")) {
+		if realm, ok := strings.CutPrefix(r, "realm:"); ok {
+			if realm != "" {
+				realmRoles = append(realmRoles, realm)
+			}
+		} else {
+			roles = append(roles, r)
+		}
+	}
+	return
 }
 
 func splitList(s string) []string {
@@ -69,21 +95,8 @@ func oidcConfigFromEnv() *oidcConfig {
 		Scopes:       splitList(env("BROKER_OIDC_SCOPES", "openid email profile")),
 		Only:         os.Getenv("BROKER_OIDC_ONLY") == "true",
 	}
-	for _, e := range splitList(os.Getenv("BROKER_OIDC_ALLOW_EMAILS")) {
-		c.AllowEmails = append(c.AllowEmails, strings.ToLower(e))
-	}
-	for _, g := range splitList(os.Getenv("BROKER_OIDC_ALLOW_GROUPS")) {
-		c.AllowGroups = append(c.AllowGroups, strings.TrimPrefix(g, "/"))
-	}
-	for _, r := range splitList(os.Getenv("BROKER_OIDC_ALLOW_ROLES")) {
-		if realm, ok := strings.CutPrefix(r, "realm:"); ok {
-			if realm != "" {
-				c.AllowRealmRoles = append(c.AllowRealmRoles, realm)
-			}
-		} else {
-			c.AllowRoles = append(c.AllowRoles, r)
-		}
-	}
+	c.AllowEmails, c.AllowGroups, c.AllowRoles, c.AllowRealmRoles = principalLists("BROKER_OIDC_ALLOW_")
+	c.AdminEmails, c.AdminGroups, c.AdminRoles, c.AdminRealmRoles = principalLists("BROKER_OIDC_ADMIN_")
 	hours, err := strconv.Atoi(env("BROKER_OIDC_SESSION_HOURS", "12"))
 	if err != nil || hours < 1 || hours > 24*30 {
 		hours = 12
@@ -125,7 +138,8 @@ func (c *oidcConfig) validate() error {
 // from them ends their existing sessions.
 func (c *oidcConfig) fingerprint() string {
 	parts := []string{c.Issuer, c.ClientID}
-	for _, l := range [][]string{c.AllowEmails, c.AllowGroups, c.AllowRoles, c.AllowRealmRoles} {
+	for _, l := range [][]string{c.AllowEmails, c.AllowGroups, c.AllowRoles, c.AllowRealmRoles,
+		c.AdminEmails, c.AdminGroups, c.AdminRoles, c.AdminRealmRoles} {
 		l = slices.Clone(l)
 		sort.Strings(l)
 		parts = append(parts, strings.Join(l, ","))
@@ -218,27 +232,37 @@ func (c *oidcConfig) allowed(cl oidcClaims) (string, bool) {
 	if who == "" {
 		who = cl.Subject
 	}
-	if email != "" && cl.EmailVerified != nil && *cl.EmailVerified && slices.Contains(c.AllowEmails, email) {
-		return who, true
+	return who, c.matches(cl, c.AllowEmails, c.AllowGroups, c.AllowRoles, c.AllowRealmRoles)
+}
+
+// admin: the user is in BROKER_OIDC_ADMIN_EMAILS (verified), _GROUPS or _ROLES.
+func (c *oidcConfig) admin(cl oidcClaims) bool {
+	return c.matches(cl, c.AdminEmails, c.AdminGroups, c.AdminRoles, c.AdminRealmRoles)
+}
+
+func (c *oidcConfig) matches(cl oidcClaims, emails, groups, roles, realmRoles []string) bool {
+	email := strings.ToLower(strings.TrimSpace(cl.Email))
+	if email != "" && cl.EmailVerified != nil && *cl.EmailVerified && slices.Contains(emails, email) {
+		return true
 	}
 	for _, g := range cl.Groups {
-		if slices.Contains(c.AllowGroups, strings.TrimPrefix(g, "/")) {
-			return who, true
+		if slices.Contains(groups, strings.TrimPrefix(g, "/")) {
+			return true
 		}
 	}
 	// Only roles of this client count: a role of the same name on another
 	// client says nothing about this one.
 	for _, r := range cl.ResourceAccess[c.ClientID].Roles {
-		if slices.Contains(c.AllowRoles, r) {
-			return who, true
+		if slices.Contains(roles, r) {
+			return true
 		}
 	}
 	for _, r := range cl.RealmAccess.Roles {
-		if slices.Contains(c.AllowRealmRoles, r) {
-			return who, true
+		if slices.Contains(realmRoles, r) {
+			return true
 		}
 	}
-	return who, false
+	return false
 }
 
 // ---- the state cookie of one sign-in --------------------------------------------
@@ -399,9 +423,10 @@ func (b *Broker) handleOIDCCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	exp := time.Now().Add(b.oidc.cfg.SessionTTL)
-	http.SetCookie(w, &http.Cookie{Name: cookieName, Value: b.userSessionValue(exp, who), Path: "/", Expires: exp,
+	admin := b.oidc.cfg.admin(cl)
+	http.SetCookie(w, &http.Cookie{Name: cookieName, Value: b.userSessionValue(exp, who, admin), Path: "/", Expires: exp,
 		HttpOnly: true, SameSite: http.SameSiteStrictMode, Secure: b.oidc.cfg.secureCookies(r)})
-	log.Printf("web UI: %s signed in through OIDC from %s", who, r.RemoteAddr)
+	log.Printf("web UI: %s signed in through OIDC from %s%s", who, r.RemoteAddr, map[bool]string{true: " (admin)"}[admin])
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
 

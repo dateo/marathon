@@ -20,6 +20,7 @@ import (
 // oidcEnvKeys are the only keys oidc_save may write (checked by the worker too).
 var oidcEnvKeys = []string{"BROKER_OIDC_ISSUER", "BROKER_OIDC_CLIENT_ID", "BROKER_OIDC_CLIENT_SECRET",
 	"BROKER_OIDC_REDIRECT_URL", "BROKER_OIDC_ALLOW_EMAILS", "BROKER_OIDC_ALLOW_GROUPS", "BROKER_OIDC_ALLOW_ROLES",
+	"BROKER_OIDC_ADMIN_EMAILS", "BROKER_OIDC_ADMIN_GROUPS", "BROKER_OIDC_ADMIN_ROLES",
 	"BROKER_OIDC_ONLY", "BROKER_OIDC_SESSION_HOURS"}
 
 type oidcSettings struct {
@@ -31,6 +32,9 @@ type oidcSettings struct {
 	AllowEmails  string `json:"allowEmails"`
 	AllowGroups  string `json:"allowGroups"`
 	AllowRoles   string `json:"allowRoles"`
+	AdminEmails  string `json:"adminEmails"`
+	AdminGroups  string `json:"adminGroups"`
+	AdminRoles   string `json:"adminRoles"`
 	Only         bool   `json:"only"`
 	SessionHours int    `json:"sessionHours"`
 	Disable      bool   `json:"disable,omitempty"` // request: switch OIDC off
@@ -53,6 +57,9 @@ func (b *Broker) handleOIDCSettings(w http.ResponseWriter, r *http.Request) {
 			AllowEmails:  strings.Join(splitList(os.Getenv("BROKER_OIDC_ALLOW_EMAILS")), ", "),
 			AllowGroups:  strings.Join(splitList(os.Getenv("BROKER_OIDC_ALLOW_GROUPS")), ", "),
 			AllowRoles:   strings.Join(splitList(os.Getenv("BROKER_OIDC_ALLOW_ROLES")), ", "),
+			AdminEmails:  strings.Join(splitList(os.Getenv("BROKER_OIDC_ADMIN_EMAILS")), ", "),
+			AdminGroups:  strings.Join(splitList(os.Getenv("BROKER_OIDC_ADMIN_GROUPS")), ", "),
+			AdminRoles:   strings.Join(splitList(os.Getenv("BROKER_OIDC_ADMIN_ROLES")), ", "),
 			Only:         os.Getenv("BROKER_OIDC_ONLY") == "true",
 			SessionHours: hours,
 		},
@@ -137,6 +144,9 @@ func (b *Broker) oidcSaveValues(r *http.Request, s oidcSettings) (map[string]str
 		"BROKER_OIDC_ALLOW_EMAILS":  strings.Join(splitList(s.AllowEmails), ", "),
 		"BROKER_OIDC_ALLOW_GROUPS":  strings.Join(splitList(s.AllowGroups), ", "),
 		"BROKER_OIDC_ALLOW_ROLES":   strings.Join(splitList(s.AllowRoles), ", "),
+		"BROKER_OIDC_ADMIN_EMAILS":  strings.Join(splitList(s.AdminEmails), ", "),
+		"BROKER_OIDC_ADMIN_GROUPS":  strings.Join(splitList(s.AdminGroups), ", "),
+		"BROKER_OIDC_ADMIN_ROLES":   strings.Join(splitList(s.AdminRoles), ", "),
 		"BROKER_OIDC_ONLY":          strconv.FormatBool(s.Only),
 		"BROKER_OIDC_SESSION_HOURS": strconv.Itoa(s.SessionHours),
 	}
