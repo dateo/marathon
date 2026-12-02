@@ -557,6 +557,20 @@ class EnvFileTests(unittest.TestCase):
         self.assertIn('export_env_file', text)
         self.assertNotRegex(text, r'(?m)^\s*(\.|source)\s+\S*\.env\b')
 
+    def test_up_checks_paths_as_compose_resolves_them(self):
+        # SHARED_REPOS_DIR=/home/${USER_NAME}/src: USER_NAME is set in .env, not
+        # in the shell, so up.sh's checks need .env's values exported first.
+        with tempfile.TemporaryDirectory() as tmp:
+            repos = Path(tmp) / 'home' / 'dev' / 'src'
+            repos.mkdir(parents=True)
+            (Path(tmp) / '.env').write_text(f'USER_NAME=dev\nSHARED_REPOS_DIR={tmp}/home/${{USER_NAME}}/src\n')
+            script = (ROOT / 'scripts/up.sh').read_text()
+            head = script[:script.index('# Both host-side bind mounts')]
+            head = head.replace('cd "$(dirname "$0")/.."', f'cd {tmp}').replace('source scripts/common.sh', f'source {ROOT}/scripts/common.sh')
+            env = {k: v for k, v in os.environ.items() if k not in ('USER_NAME', 'SHARED_REPOS_DIR')}
+            run = subprocess.run(['bash', '-c', head], capture_output=True, text=True, env=env)
+            self.assertEqual(run.returncode, 0, run.stderr)
+
 
 class SessionStepTests(unittest.TestCase):
     """The web UI shows each session's current step from Claude's to-do list, so the
