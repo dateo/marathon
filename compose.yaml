@@ -419,6 +419,8 @@ services:
       BROKER_STATE_DIR: /var/lib/session-broker
       # phei's token for /hook/spawn (team leaders starting sessions); empty: off.
       PHEI_SPAWN_TOKEN: ${PHEI_SPAWN_TOKEN:-}
+      # docker-gate's token for /hook/docker (asking before Docker pulls and starts); empty: off.
+      DOCKER_GATE_TOKEN: ${DOCKER_GATE_TOKEN:-}
       # The local agents' model gateway (broker/llm.go): the vLLM key is the
       # broker's alone; each local agent has its own token, LLM_TOKEN_LOCAL_<n>,
       # which compose.agents.yaml adds here.
