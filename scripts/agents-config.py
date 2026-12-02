@@ -22,7 +22,10 @@ one. phei's tokens are scripts/phei-config.py's.
 Mounts that every claude-N needs on this machine only (a second folder of
 repositories, a kubeconfig, …) go in agent-mounts.yaml next to compose.yaml
 (ignored by Git): a YAML list of volume entries, as in a service's volumes:.
-They are copied into each claude-N, never into a local agent.
+They are copied into each claude-N, never into a local agent. The folders
+among them go into qemu-mcp too, so a VM image has the same path there as in
+the agent; with /dev/kvm on this machine, qemu-mcp also gets the device and its
+group (KVM; without it the VMs are emulated).
 
 Idempotent: nothing is written when nothing changes.
 
@@ -42,6 +45,8 @@ MAX_AGENTS = 64
 DEFAULT_AGENTS = 2
 DEFAULT_LOCAL_AGENTS = 1
 HOME = '/home/${USER_NAME:-developer}'
+REPOS_TARGET = '${REPOS_TARGET:-/home/${USER_NAME:-developer}/src/repos}'
+KVM_DEVICE = Path('/dev/kvm')
 
 
 def env_values(data):
@@ -98,7 +103,70 @@ def extra_mounts(root):
     return ''.join('      ' + l[indent:] + '\n' for l in body)
 
 
-def compose_text(agents, local, mounts):
+def expand(text, values):
+    """${VAR} and ${VAR:-default} as Compose expands them, from .env and the
+    environment; None if a variable is unknown and has no default."""
+    def one(m):
+        name, default = m.group(1), m.group(3)
+        value = values.get(name) or os.environ.get(name)
+        if value:
+            return value
+        if default is not None:
+            return expand(default, values) or ''
+        raise KeyError(name)
+    try:
+        return re.sub(r'\$\{([A-Za-z_][A-Za-z0-9_]*)(:?-((?:[^{}]|\{[^{}]*\})*))?\}', one, text)
+    except KeyError:
+        return None
+
+
+def folder_mounts(mounts, values):
+    """The entries of the re-indented agent-mounts whose source is a folder
+    here, with their targets: [(entry text, target)]."""
+    out = []
+    for entry in re.split(r'(?m)^(?=      - )', mounts):
+        if not entry.strip():
+            continue
+        src = re.search(r'(?m)^\s+(?:- )?source:\s*(.+?)\s*$', entry)
+        dst = re.search(r'(?m)^\s+(?:- )?target:\s*(.+?)\s*$', entry)
+        if src and dst:
+            source, target = src.group(1).strip('\'"'), dst.group(1).strip('\'"')
+        else:
+            short = re.match(r'\s+- ["\']?([^:"\']+):([^:"\']+)', entry)
+            if not short:
+                continue
+            source, target = short.group(1), short.group(2)
+        path = expand(source, values)
+        if path and Path(os.path.expanduser(path)).is_dir():
+            out.append((entry, target))
+    return out
+
+
+def qemu_text(mounts, values, kvm=None):
+    """qemu-mcp's additions: the agents' folder mounts (the same paths for VM
+    images) and, with KVM, /dev/kvm and the group that may open it."""
+    folders = folder_mounts(mounts, values) if mounts else []
+    if not folders and kvm is None:
+        return []
+    out = ['  qemu-mcp:']
+    if folders:
+        roots = ':'.join([REPOS_TARGET] + [t for _, t in folders])
+        out += ['    environment:', f'      QEMU_ROOTS: {roots}', '    volumes:']
+        out += [e.rstrip('\n') for e, _ in folders]
+    if kvm is not None:
+        out += ['    devices:', '      - /dev/kvm:/dev/kvm', '    group_add:', f'      - "{kvm}"']
+    return out
+
+
+def kvm_group():
+    """The group of /dev/kvm here, or None without KVM."""
+    try:
+        return KVM_DEVICE.stat().st_gid if KVM_DEVICE.exists() else None
+    except OSError:
+        return None
+
+
+def compose_text(agents, local, mounts, qemu=()):
     out = ['# Written by scripts/agents-config.py from AGENT_COUNT and LOCAL_AGENT_COUNT in .env.',
            '# Do not edit: change the numbers (stackctl, the web UI or .env) and run make up.',
            'services:']
@@ -139,7 +207,8 @@ def compose_text(agents, local, mounts):
         # The broker checks each local agent's gateway token (broker/llm.go).
         out += ['  session-broker:', '    environment:']
         out += [f'      LLM_TOKEN_LOCAL_{i}: ${{LLM_TOKEN_LOCAL_{i}:-}}' for i in range(1, local + 1)]
-    if agents == 0 and local == 0:
+    out += list(qemu)
+    if agents == 0 and local == 0 and not qemu:
         out[-1] = 'services: {}'
     names = [f'claude_{i}_{v}' for i in range(1, agents + 1) for v in ('home', 'state')]
     names += [f'claude_local_{i}_{v}' for i in range(1, local + 1) for v in ('home', 'state')]
@@ -212,7 +281,8 @@ def main(env_path):
     if env_path.exists():
         env_path.chmod(0o600)
 
-    text = compose_text(agents, local, extra_mounts(root))
+    mounts = extra_mounts(root)
+    text = compose_text(agents, local, mounts, qemu_text(mounts, env_values(data), kvm_group()))
     out = root / AGENTS_FILE
     if not out.exists() or out.read_text() != text:
         out.write_text(text)

@@ -47,6 +47,7 @@ flowchart LR
     end
     mcps["MCP services<br/>gitlab, github, sentry, sonarqube,<br/>playwright, chrome-devtools"]
     mega["megalinter"]
+    qemu["qemu-mcp<br/>QEMU VMs, /dev/kvm"]
     phei["phei<br/>teams, channels, questions"]
   end
 
@@ -62,6 +63,7 @@ flowchart LR
   claude -->|"stack MCP tools"| hookport
   claude --> mcps
   claude -->|"megalint"| mega
+  claude -->|"MCP qemu"| qemu
   claude -->|"phei MCP and hooks"| phei
   broker <-->|"teams, channels, questions, spawn"| phei
   local -->|"/llm, hooks, relay"| hookport
@@ -70,6 +72,7 @@ flowchart LR
   stackctl -->|"host worker, Bearer BROKER_TOKEN"| ui
   repos --- agent
   repos --- mega
+  repos --- qemu
   localdir --- local
 ```
 
@@ -91,6 +94,7 @@ only those two; the broker talks to vLLM over `mcp-net`.
 | `playwright-mcp` | Microsoft Playwright MCP, headless Chromium | Browser automation. |
 | `chrome-devtools-mcp` | Google Chrome DevTools MCP, headless Chromium | Browser debugging. |
 | `megalinter` | MegaLinter v10 with a small HTTP wrapper | Linting of the shared repositories, started by `megalint` in an agent. |
+| `qemu-mcp` | QEMU, qemu-img and OVMF with a small Go MCP server (`qemu-mcp/`) | VMs for testing Linux images, with `/dev/kvm` when the host has it. See [Test images in VMs](../how-to/test-images-in-vms.md). |
 
 Every service except `claude-local-1` joins the bridge network `mcp-net` and reaches the
 others by service name. `claude-local-1` is only on `local-net`, an internal network that it

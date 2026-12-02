@@ -42,8 +42,13 @@ def generated_stack(env_text='USER_NAME=dev\n', mounts=None):
             merged['volumes'] = merged.get('volumes', []) + svc.get('volumes', [])
             merged['extends'] = svc['extends']
             services[name] = merged
-        else:
-            services[name] = {**services[name], 'environment': {**services[name]['environment'], **svc['environment']}}
+        else:  # an addition to a service of compose.yaml (session-broker, qemu-mcp)
+            cur = dict(services[name])
+            cur['environment'] = {**cur.get('environment', {}), **(svc.get('environment') or {})}
+            for key in ('volumes', 'devices', 'group_add'):
+                if key in svc:
+                    cur[key] = cur.get(key, []) + svc[key]
+            services[name] = cur
     return {**base, 'services': services, 'volumes': {**(base.get('volumes') or {}), **(generated.get('volumes') or {})}}, env_out
 
 
@@ -247,6 +252,63 @@ class ComposeTests(unittest.TestCase):
             self.assertFalse(extra[0]['bind']['create_host_path'])
         local = [m for m in compose['services']['claude-local-1']['volumes'] if isinstance(m, dict) and m['target'].endswith('/src/github.com')]
         self.assertEqual(local, [])
+
+    def test_qemu_mcp_gets_the_agents_folders_not_their_files(self):
+        try:
+            import yaml  # noqa: F401
+        except ImportError:
+            self.skipTest('PyYAML not installed')
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, 'repos').mkdir()
+            Path(tmp, 'kubeconfig').write_text('secret')
+            mounts = (f'- type: bind\n  source: {tmp}/repos\n  target: /home/${{USER_NAME:-developer}}/src/github.com\n'
+                      f'- type: bind\n  source: ${{KUBE_DIR}}/kubeconfig\n  target: /home/dev/.kube/config\n  read_only: true\n'
+                      f'- {tmp}/missing:/home/dev/missing\n'
+                      f'- ${{NOT_SET}}/x:/home/dev/x\n')
+            compose, _ = generated_stack(f'USER_NAME=dev\nAGENT_COUNT=1\nKUBE_DIR={tmp}\n', mounts)
+        qemu = compose['services']['qemu-mcp']
+        targets = [m['target'] for m in qemu['volumes'] if isinstance(m, dict)]
+        self.assertIn('/home/${USER_NAME:-developer}/src/github.com', targets)
+        self.assertNotIn('/home/dev/.kube/config', targets)
+        self.assertEqual(qemu['environment']['QEMU_ROOTS'],
+                         '${REPOS_TARGET:-/home/${USER_NAME:-developer}/src/repos}:/home/${USER_NAME:-developer}/src/github.com')
+        # Every agent still gets all four.
+        self.assertEqual(len([m for m in compose['services']['claude-1']['volumes'] if isinstance(m, (dict, str)) and 'home/dev/' in str(m)]), 3)
+
+    def test_qemu_mcp_gets_kvm_when_the_host_has_it(self):
+        spec = importlib.util.spec_from_file_location('agents_config', ROOT / 'scripts/agents-config.py')
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        self.assertEqual(mod.qemu_text('', {}, None), [])
+        lines = mod.qemu_text('', {}, 993)
+        self.assertEqual(lines, ['  qemu-mcp:', '    devices:', '      - /dev/kvm:/dev/kvm', '    group_add:', '      - "993"'])
+        self.assertEqual(mod.expand('${A:-${B:-/x}}/y', {}), '/x/y')
+        self.assertIsNone(mod.expand('${UNSET_FOR_SURE_1}/y', {}))
+        with tempfile.TemporaryDirectory() as tmp:
+            dev = Path(tmp) / 'kvm'
+            mod.KVM_DEVICE = dev
+            self.assertIsNone(mod.kvm_group())
+            dev.write_text('')
+            self.assertEqual(mod.kvm_group(), dev.stat().st_gid)
+
+    def test_qemu_mcp_service(self):
+        try:
+            import yaml
+        except ImportError:
+            self.skipTest('PyYAML not installed')
+        compose = yaml.safe_load((ROOT / 'compose.yaml').read_text())
+        qemu = compose['services']['qemu-mcp']
+        self.assertEqual(qemu['user'], '${HOST_UID:-1000}:${HOST_GID:-1000}')
+        self.assertEqual(qemu['networks'], ['mcp-net'])
+        self.assertEqual(qemu['cap_drop'], ['ALL'])
+        self.assertNotIn('ports', qemu)
+        self.assertNotIn('privileged', qemu)
+        self.assertIn('MCP_GATEWAY_KEY', qemu['environment'])
+        self.assertIn('qemu-mcp', compose['services']['agent-base']['depends_on'])
+        self.assertNotIn('qemu-mcp', compose['services']['local-agent-base']['depends_on'])
+        servers = {s['name']: s for s in json.loads((ROOT / 'config/mcp-servers.default.json').read_text())['servers']}
+        self.assertEqual(servers['qemu']['config']['url'], 'http://qemu-mcp:8000/mcp')
+        self.assertEqual(servers['qemu']['config']['headers']['Authorization'], 'Bearer ${MCP_GATEWAY_KEY}')
 
     def test_warns_about_agents_in_the_override_that_do_not_run(self):
         with tempfile.TemporaryDirectory() as tmp:

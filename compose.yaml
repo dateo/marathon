@@ -98,6 +98,7 @@ x-agent: &agent
     - playwright-mcp
     - chrome-devtools-mcp
     - megalinter
+    - qemu-mcp
   security_opt:
     - no-new-privileges:true
   volumes: *shared-mounts
@@ -330,6 +331,40 @@ services:
         bind:
           create_host_path: false
     networks: [mcp-net]
+    security_opt: [no-new-privileges:true]
+
+  # QEMU VMs for the agents, as MCP tools (qemu-mcp/, docs/how-to/test-images-in-vms.md):
+  # an agent boots and tests a Linux image here without QEMU, KVM or privileges of
+  # its own. scripts/agents-config.py adds, in compose.agents.yaml, the folders of
+  # agent-mounts.yaml (so paths are the same as in the agents), /dev/kvm when the
+  # host has it, and the host's kvm group. Without KVM the VMs are emulated (slow).
+  # Forwarded guest ports (QEMU_FORWARD_PORTS) are reachable from the agents as
+  # qemu-mcp:<port>, on mcp-net only.
+  qemu-mcp:
+    build:
+      context: .
+      dockerfile: qemu-mcp/Dockerfile
+      args:
+        DOCKER_REGISTRY: ${DOCKER_REGISTRY:-docker.io}
+    image: local/qemu-mcp:latest
+    restart: unless-stopped
+    init: true
+    user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
+    environment:
+      MCP_GATEWAY_KEY: ${MCP_GATEWAY_KEY:?Set MCP_GATEWAY_KEY}
+      QEMU_ROOTS: ${REPOS_TARGET:-/home/${USER_NAME:-developer}/src/repos}
+      QEMU_MAX_VMS: ${QEMU_MAX_VMS:-2}
+      QEMU_MAX_MEMORY_MB: ${QEMU_MAX_MEMORY_MB:-8192}
+      QEMU_MAX_CPUS: ${QEMU_MAX_CPUS:-4}
+      QEMU_FORWARD_PORTS: ${QEMU_FORWARD_PORTS:-20000-20099}
+    volumes:
+      - type: bind
+        source: ${SHARED_REPOS_DIR:?Set SHARED_REPOS_DIR in .env to an absolute host path}
+        target: ${REPOS_TARGET:-/home/${USER_NAME:-developer}/src/repos}
+        bind:
+          create_host_path: false
+    networks: [mcp-net]
+    cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
 
   # Session inbox: collects permission prompts, questions and idle sessions from

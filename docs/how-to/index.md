@@ -18,4 +18,5 @@ Tasks for running and using the stack, start to finish.
 * [How do I run the host worker?](run-the-host-worker.md) - Keep the web UI's Containers page, session operations and browser terminal working without stackctl open, by running stackctl serve as a systemd user service.
 * [How do I share skills between agents?](share-skills.md) - Give every agent the same read-only Claude skills from a host folder, while each agent keeps its own private skills.
 * [How do I lint the shared repositories with MegaLinter?](run-megalinter.md) - Run a MegaLinter scan of the shared repositories from any agent with the megalint command, and where the report ends up.
+* [How does an agent test an image in a VM?](test-images-in-vms.md) - Let an agent boot and test a Linux image in QEMU through the qemu-mcp service: its tools, how drives, network cards and forwards work, KVM, limits and safety, and what to do when it does not work.
 * [Troubleshoot the stack](troubleshoot.md) - Symptom, cause and fix for the problems seen most: the web UI not reachable, replies not delivered, sessions shown in the wrong state, MCP tools failing, and where to find the logs.
