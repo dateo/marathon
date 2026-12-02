@@ -13,7 +13,9 @@ import (
 	"path"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
+	"unicode"
 )
 
 // Policy holds the rules applied to a container create, an exec and a build
@@ -163,8 +165,7 @@ func (p Policy) checkCreate(body []byte) (createRequest, error) {
 		return c, errors.New("HostConfig.ReadonlyPaths is not allowed")
 	}
 	for _, opt := range h.SecurityOpt {
-		o := strings.ToLower(opt)
-		if strings.Contains(o, "unconfined") || strings.Contains(o, "disable") {
+		if !allowedSecurityOpt(opt) {
 			return c, fmt.Errorf("HostConfig.SecurityOpt %q is not allowed", opt)
 		}
 	}
@@ -191,6 +192,29 @@ func (p Policy) checkCreate(body []byte) (createRequest, error) {
 	return c, nil
 }
 
+// allowedSecurityOpt reports whether a SecurityOpt entry keeps the default
+// confinement. seccomp and apparmor may only name the default profiles: the
+// CLI sends a custom seccomp profile inline as JSON, and one that allows
+// every syscall is as good as unconfined. The daemon accepts "=" and the
+// older ":" as separator.
+func allowedSecurityOpt(opt string) bool {
+	o := strings.ToLower(opt)
+	if strings.Contains(o, "unconfined") || strings.Contains(o, "disable") {
+		return false
+	}
+	key, val, ok := strings.Cut(opt, "=")
+	if !ok {
+		key, val, _ = strings.Cut(opt, ":")
+	}
+	switch strings.ToLower(key) {
+	case "seccomp":
+		return strings.EqualFold(val, "builtin")
+	case "apparmor":
+		return val == "docker-default"
+	}
+	return true
+}
+
 // bindSource returns the source of a Binds entry ("src:dst[:opts]") when it
 // is a bind mount. A source starting with "/" is a path; anything else is a
 // named volume, and an entry without a colon is an anonymous volume.
@@ -208,7 +232,14 @@ func disguisedBind(m mount) bool {
 	if m.VolumeOptions == nil || m.VolumeOptions.DriverConfig == nil {
 		return false
 	}
-	for k, v := range m.VolumeOptions.DriverConfig.Options {
+	return bindLikeOptions(m.VolumeOptions.DriverConfig.Options)
+}
+
+// bindLikeOptions reports whether volume driver options would make the
+// volume a bind mount: a "device" key in any case, or an "o" value that
+// contains "bind". It also applies to the DriverOpts of POST /volumes/create.
+func bindLikeOptions(opts map[string]string) bool {
+	for k, v := range opts {
 		if strings.EqualFold(k, "device") || strings.EqualFold(k, "o") && strings.Contains(strings.ToLower(v), "bind") {
 			return true
 		}
@@ -276,22 +307,22 @@ func underRoots(p string, roots []string) bool {
 
 // describeCreate renders a checked create for the approval prompt.
 func describeCreate(c createRequest, name string) (summary, detail string) {
-	summary = "create container from " + c.Image
+	summary = "create container from " + shown(c.Image)
 	if name != "" {
-		summary = fmt.Sprintf("create container %s from %s", name, c.Image)
+		summary = fmt.Sprintf("create container %s from %s", shown(name), shown(c.Image))
 	}
 	var lines []string
-	command := strings.Join(append(append([]string{}, c.Entrypoint...), c.Cmd...), " ")
+	command := shownJoin(append(append([]string{}, c.Entrypoint...), c.Cmd...), " ")
 	if command == "" {
 		command = "(image default)"
 	}
 	lines = append(lines, "command "+command)
 	if h := c.HostConfig; h != nil {
 		for _, b := range h.Binds {
-			lines = append(lines, "mount "+b)
+			lines = append(lines, "mount "+shown(b))
 		}
 		for _, m := range h.Mounts {
-			lines = append(lines, fmt.Sprintf("mount %s %s:%s", m.Type, m.Source, m.Target))
+			lines = append(lines, fmt.Sprintf("mount %s %s:%s", shown(m.Type), shown(m.Source), shown(m.Target)))
 		}
 		ports := make([]string, 0, len(h.PortBindings))
 		for port := range h.PortBindings {
@@ -300,15 +331,15 @@ func describeCreate(c createRequest, name string) (summary, detail string) {
 		sort.Strings(ports)
 		for _, port := range ports {
 			for _, b := range h.PortBindings[port] {
-				host := b.HostPort
+				host := shown(b.HostPort)
 				if b.HostIP != "" {
-					host = b.HostIP + ":" + host
+					host = shown(b.HostIP) + ":" + host
 				}
-				lines = append(lines, fmt.Sprintf("port %s -> %s", host, port))
+				lines = append(lines, fmt.Sprintf("port %s -> %s", host, shown(port)))
 			}
 		}
 	}
-	user := c.User
+	user := shown(c.User)
 	if user == "" {
 		user = "(image default)"
 	}
@@ -332,9 +363,9 @@ func (p Policy) Exec(body []byte) (summary string, err error) {
 	if e.Privileged {
 		return "", errors.New("exec Privileged is not allowed")
 	}
-	summary = "exec " + strings.Join(e.Cmd, " ")
+	summary = "exec " + shownJoin(e.Cmd, " ")
 	if e.User != "" {
-		summary += " as user " + e.User
+		summary += " as user " + shown(e.User)
 	}
 	return summary, nil
 }
@@ -343,6 +374,9 @@ func (p Policy) Exec(body []byte) (summary string, err error) {
 var fromLine = regexp.MustCompile(`(?i)^\s*FROM\s`)
 
 // Build checks the query of a classic POST /build and describes the build.
+// q must be the daemon's effective form values: the daemon reads build
+// options with r.FormValue, where a form-encoded body wins over the URL
+// query, so the caller guarantees the request carries no form body.
 // buildContext is the context tar, or nil when it was too large to buffer;
 // the FROM lines of its Dockerfile go into detail when it can be read.
 func (p Policy) Build(q url.Values, buildContext []byte) (summary, detail string, err error) {
@@ -351,15 +385,15 @@ func (p Policy) Build(q url.Values, buildContext []byte) (summary, detail string
 	}
 	summary = "build (untagged)"
 	if tags := q["t"]; len(tags) > 0 {
-		summary = "build " + strings.Join(tags, ", ")
+		summary = "build " + shownJoin(tags, ", ")
 	}
 	dockerfile := q.Get("dockerfile")
 	if dockerfile == "" {
 		dockerfile = "Dockerfile"
 	}
-	lines := []string{"dockerfile " + dockerfile}
+	lines := []string{"dockerfile " + shown(dockerfile)}
 	if target := q.Get("target"); target != "" {
-		lines = append(lines, "target "+target)
+		lines = append(lines, "target "+shown(target))
 	}
 	if buildContext == nil {
 		lines = append(lines, "(context too large to read the Dockerfile)")
@@ -395,11 +429,35 @@ func fromLines(buildContext []byte, dockerfile string) []string {
 		sc := bufio.NewScanner(tr)
 		for sc.Scan() {
 			if fromLine.MatchString(sc.Text()) {
-				lines = append(lines, strings.TrimSpace(sc.Text()))
+				lines = append(lines, shown(strings.TrimSpace(sc.Text())))
 			}
 		}
 		return lines
 	}
+}
+
+// shown renders a value for the approval prompt. A value containing control
+// characters, line or paragraph separators or bidi controls is quoted with
+// escapes, so it cannot add lines, move the cursor or reorder text and make
+// the prompt show something other than what runs. Plain values stay as they
+// are.
+func shown(s string) string {
+	for _, r := range s {
+		if unicode.IsControl(r) || r == '\u2028' || r == '\u2029' ||
+			r >= '\u202a' && r <= '\u202e' || r >= '\u2066' && r <= '\u2069' {
+			return strconv.Quote(s)
+		}
+	}
+	return s
+}
+
+// shownJoin joins values with sep after rendering each with shown.
+func shownJoin(values []string, sep string) string {
+	out := make([]string, len(values))
+	for i, v := range values {
+		out[i] = shown(v)
+	}
+	return strings.Join(out, sep)
 }
 
 // errReader is a reader that fails with err, to replay a read error after

@@ -31,6 +31,9 @@ func TestCreateRefuses(t *testing.T) {
 		{"seccomp unconfined", `{"Image":"a","HostConfig":{"SecurityOpt":["seccomp=unconfined"]}}`, "SecurityOpt"},
 		{"apparmor unconfined", `{"Image":"a","HostConfig":{"SecurityOpt":["apparmor=unconfined"]}}`, "SecurityOpt"},
 		{"systempaths unconfined", `{"Image":"a","HostConfig":{"SecurityOpt":["systempaths=unconfined"]}}`, "SecurityOpt"},
+		{"seccomp inline allow-all profile", `{"Image":"a","HostConfig":{"SecurityOpt":["seccomp={\"defaultAction\":\"SCMP_ACT_ALLOW\"}"]}}`, "SecurityOpt"},
+		{"seccomp profile colon form", `{"Image":"a","HostConfig":{"SecurityOpt":["Seccomp:{}"]}}`, "SecurityOpt"},
+		{"apparmor custom profile", `{"Image":"a","HostConfig":{"SecurityOpt":["apparmor=myprofile"]}}`, "SecurityOpt"},
 		{"label disable", `{"Image":"a","HostConfig":{"SecurityOpt":["label=disable"]}}`, "SecurityOpt"},
 		{"masked paths", `{"Image":"a","HostConfig":{"MaskedPaths":[]}}`, "MaskedPaths"},
 		{"readonly paths", `{"Image":"a","HostConfig":{"ReadonlyPaths":[]}}`, "ReadonlyPaths"},
@@ -69,6 +72,7 @@ func TestCreateAllows(t *testing.T) {
 		{"bind under root", `{"Image":"a","HostConfig":{"Binds":["/home/dev/src/repos/p:/src:rw"]}}`},
 		{"bind mount under root", `{"Image":"a","HostConfig":{"Mounts":[{"Type":"bind","Source":"/home/dev/src/repos/p","Target":"/src"}]}}`},
 		{"container modes", `{"Image":"a","HostConfig":{"NetworkMode":"container:abc","PidMode":"container:abc","IpcMode":"container:abc"}}`},
+		{"default security profiles", `{"Image":"a","HostConfig":{"SecurityOpt":["seccomp=builtin","apparmor=docker-default","no-new-privileges"]}}`},
 		{"harmless security opt", `{"Image":"a","HostConfig":{"SecurityOpt":["no-new-privileges"],"CapDrop":["ALL"],"VolumesFrom":["other"]}}`},
 		{"no host config", `{"Image":"a","Cmd":"echo hi"}`},
 	}
@@ -300,5 +304,73 @@ func TestReadContext(t *testing.T) {
 	}
 	if got, _ := io.ReadAll(body); !bytes.Equal(got, small) {
 		t.Errorf("small body replayed %q", got)
+	}
+}
+
+func TestBindLikeOptions(t *testing.T) {
+	tests := []struct {
+		opts map[string]string
+		want bool
+	}{
+		{nil, false},
+		{map[string]string{"type": "tmpfs", "o": "size=100m"}, false},
+		{map[string]string{"device": "/"}, true},
+		{map[string]string{"Device": "/var/run"}, true},
+		{map[string]string{"o": "bind"}, true},
+		{map[string]string{"O": "ro,rbind"}, true},
+		{map[string]string{"o": "addr=10.0.0.1", "type": "nfs"}, false},
+	}
+	for _, tt := range tests {
+		if got := bindLikeOptions(tt.opts); got != tt.want {
+			t.Errorf("bindLikeOptions(%v) = %v, want %v", tt.opts, got, tt.want)
+		}
+	}
+}
+
+func TestApprovalTextEscapesControlCharacters(t *testing.T) {
+	body := `{"Image":"evil\u001b[2K:1","Cmd":["sh","x\nuser 1000:1000"],` +
+		`"HostConfig":{"Binds":["data\u2028:/d"],"PortBindings":{"80/tcp\r":[{"HostPort":"8080"}]}}}`
+	_, summary, detail, err := testPolicy.Create([]byte(body), "n\u202eame")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.ContainsAny(summary+detail, "\x1b\r\u2028\u202e") {
+		t.Errorf("control characters reached the prompt: %q / %q", summary, detail)
+	}
+	if !strings.Contains(summary, `"evil\x1b[2K:1"`) {
+		t.Errorf("summary %q does not show the image escaped", summary)
+	}
+	if !strings.Contains(detail, `command sh "x\nuser 1000:1000"`) {
+		t.Errorf("detail %q does not show the argument quoted on one line", detail)
+	}
+	for _, line := range strings.Split(detail, "\n") {
+		if line == "user 1000:1000" {
+			t.Errorf("an argument forged a user line in %q", detail)
+		}
+	}
+
+	_, summary, _, err = testPolicy.Create([]byte(`{"Image":"postgres:16","Cmd":["postgres"]}`), "db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(summary, `"`) {
+		t.Errorf("plain values got quoted: %q", summary)
+	}
+
+	summary, err = testPolicy.Exec([]byte(`{"Cmd":["sh","a\nb"],"User":"0\u001b"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.ContainsAny(summary, "\n\x1b") {
+		t.Errorf("exec summary %q carries control characters", summary)
+	}
+
+	ctx := tarOf(t, map[string]string{"Dockerfile": "FROM alpine\u001b[1A\n"})
+	summary, detail, err = testPolicy.Build(url.Values{"t": {"a\nb"}, "target": {"x\u2066"}}, ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.ContainsAny(summary, "\n") || strings.ContainsAny(detail, "\x1b\u2066") {
+		t.Errorf("build text carries control characters: %q / %q", summary, detail)
 	}
 }
