@@ -10,8 +10,9 @@ import (
 	"rsc.io/qr"
 )
 
-// The phone sign-in code in the web UI (Settings page, admins only): the
-// sign-in link stackctl shows (Inbox tab, w), its address and its QR code. The
+// The phone sign-in codes in the web UI (Settings and Sign-in pages, admins
+// only): the web UI's address as a QR code, for signing in with SSO on the
+// phone, and the sign-in link stackctl shows (Inbox tab, w) as one. The
 // link carries the inbox token in its fragment, which browsers do not send to
 // the server; the page exchanges it for a session cookie, and the iOS app reads
 // it when it scans the code.
@@ -46,19 +47,27 @@ func (b *Broker) phoneAddress(r *http.Request) webAddress {
 }
 
 func (b *Broker) handlePhone(w http.ResponseWriter, r *http.Request) {
-	if b.oidc != nil && b.oidc.cfg.Only {
-		writeJSON(w, http.StatusOK, map[string]any{"oidcOnly": true})
-		return
-	}
 	a := b.phoneAddress(r)
-	link := a.Address + "#token=" + b.cfg.UIToken
-	svg, err := qrSVG(link)
+	// The address alone: the phone opens the web UI and signs in with SSO.
+	addressQR, err := qrSVG(a.Address)
 	if err != nil {
 		fail(w, http.StatusInternalServerError, "could not draw the QR code: "+err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"address": a.Address, "loopback": a.Loopback, "allow": a.Allow,
-		"link": link, "qr": svg})
+	out := map[string]any{"address": a.Address, "loopback": a.Loopback, "allow": a.Allow,
+		"addressQr": addressQR, "sso": b.oidc != nil}
+	if b.oidc != nil && b.oidc.cfg.Only {
+		out["oidcOnly"] = true // the token no longer signs in a browser
+		writeJSON(w, http.StatusOK, out)
+		return
+	}
+	link := a.Address + "#token=" + b.cfg.UIToken
+	if out["qr"], err = qrSVG(link); err != nil {
+		fail(w, http.StatusInternalServerError, "could not draw the QR code: "+err.Error())
+		return
+	}
+	out["link"] = link
+	writeJSON(w, http.StatusOK, out)
 }
 
 // qrSVG draws text as a QR code (error correction M, as stackctl's) in SVG,

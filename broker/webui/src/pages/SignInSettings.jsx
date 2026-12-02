@@ -8,8 +8,9 @@ import { Field, Input } from "@/components/ui/input";
 import { CheckItem } from "@/components/ui/choice";
 import { ErrorLine, toast } from "@/components/common";
 import { api, SignedOut, sleep } from "@/lib/api";
+import { PhoneCard } from "@/pages/Settings";
 
-// Sign-in settings (OIDC). The provider is imported from its issuer, its
+// Sign-in settings: the phone sign-in code (Settings.jsx), then OIDC. The provider is imported from its issuer, its
 // Well-Known URL or a saved openid-configuration file: the broker reads and
 // checks the document, and only the issuer is kept. Client ID and secret are
 // typed in. Saving goes through the host worker, which writes the BROKER_OIDC_*
@@ -128,6 +129,9 @@ export function SignInSettingsPage({ onSignedOut }) {
         </div>
         {data && <Badge tone={data.active ? "success" : "neutral"}>{data.active ? "OIDC on" : "OIDC off"}</Badge>}
       </header>
+
+      {/* Signing in a phone belongs here too: the same card as on Settings. */}
+      <PhoneCard onSignedOut={onSignedOut} />
 
       {failure && <ErrorLine>{failure}</ErrorLine>}
       {data?.workerOutdated && <ErrorLine>The host worker (stackctl on the host) is older than the broker and cannot save these settings. Rebuild it with <code className="text-data">make tui-build</code>, then restart it: <code className="text-data">systemctl --user restart stackctl-serve</code>, or quit and start stackctl again.</ErrorLine>}
