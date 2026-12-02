@@ -13,6 +13,8 @@ sources:
   - docker-gate/policy.go
   - docker-gate/gate.go
   - docker-gate/agent.go
+  - docker-gate/inspect.go
+  - agents/docker-wrapper.sh
   - broker/docker.go
   - scripts/agents-config.py
   - agents/managed-CLAUDE.md
@@ -54,20 +56,24 @@ agents (`claude-local-N`) get no Docker.
 
 The agents' Bash tool may then wait up to 15 minutes, since an approval can take up to
 `DOCKER_GATE_WAIT` seconds (default 600). Their instructions tell Claude to give Docker commands
-a long timeout or run them in the background.
+a long timeout or run them in the background. Keep `DOCKER_GATE_WAIT` at about 880 or below:
+Claude's Bash tool stops a command after 900 seconds, so a longer wait only lets a foreground
+command die before your answer counts (a command in the background is not cut off).
 
 # What asks, what passes, what is refused?
 
 | Request | What happens |
 |---|---|
 | Reads: `ps`, `inspect`, `logs`, `images`, events | Passes |
-| Stop, kill, restart, remove a container; create or remove a network or volume; remove or tag an image; prune | Passes |
+| Stop, kill, restart, remove a container; create or remove a volume; remove or tag an image; prune | Passes |
+| Create a network (`bridge` driver only), remove one, `docker network connect` and `disconnect` | Passes |
 | `docker pull` | Asks: image, tag, agent |
+| `docker load` | Asks |
 | `docker build` (BuildKit, the default) | Asks. One approval covers the agent's BuildKit connections while one is open and for 10 s after the last closes; builds the agent starts in that time are not asked again. The base-image pulls inside are covered. The question shows no image tag or `FROM` lines: the gate cannot see inside BuildKit's traffic |
 | `docker build` (classic builder) | Asks per build: tag, the Dockerfile's `FROM` lines when readable |
-| `docker run`, `docker create` | Checks the refuse list, then asks: image, command, mounts, published ports, user, agent |
+| `docker run`, `docker create` | Checks the refuse list, then asks: image, command, mounts (read-only ones marked), `--volumes-from`, tmpfs, a read-only root filesystem, security options, published ports, user, agent |
 | Starting a container the gate approved | Passes; any other start asks |
-| `docker exec`, `docker cp` into a container the gate approved | Passes; into any other asks |
+| `docker exec`, `docker cp` into a container the gate approved | Passes; into any other asks. Into a container that mounts a repository, see below |
 | `docker update`, plugins, swarm, secrets, configs, services, anything not listed | Refused |
 
 Refused at once, without asking you:
@@ -81,11 +87,32 @@ Refused at once, without asking you:
 - a volume that is a bind mount under another name (`local` driver with `o=bind` or `device=`),
   at `docker volume create` and in `docker run --mount`;
 - a restart policy (`--restart`) on a container that bind-mounts a repository or uses
-  `--volumes-from`: such a container could restart later, past the gate's check.
+  `--volumes-from`: such a container could restart later, past the gate's check;
+- a network driver other than `bridge` (`macvlan`, `ipvlan` and the like reach your LAN
+  directly);
+- root in a container that mounts a repository, see below.
 
-A container that bind-mounts a repository and names no `--user` runs as your host user
-(`HOST_UID:HOST_GID`), so the files it writes are yours. An explicit `--user`, root too, is kept
-and shown in the question.
+## Root never touches the repositories
+
+`dind` is privileged and has no user namespace: root in one of its containers is root on your
+host's files. A setuid binary or a git hook that root writes into a repository would be host
+root the next time you use it. So a container that bind-mounts a repository, or takes the
+volumes of another container (`--volumes-from`, which counts as mounting one whatever it
+names):
+
+- runs as your host user (`HOST_UID:HOST_GID`) when it names no `--user`, so the files it writes
+  are yours;
+- is refused, without asking, when `--user` is root (`0`, `root`, `0:<group>`, `root:<group>`)
+  or a name: a name can mean uid 0 in the image, which the gate cannot see. Give a number
+  other than 0 (`--user 1000:1000`); a root group alone (`1000:0`) is fine;
+- always runs with `no-new-privileges`, so a setuid file in its image gains nothing;
+- takes `docker exec` only as its own user: `-u 0`, `-u root` and any other user are refused;
+- gets the files of `docker cp` owned by its user (the gate forces `copyUIDGID=1`), not as the
+  archive says.
+
+A container that mounts no repository may still run as root. A repository container from
+before this rule (running as root or without `no-new-privileges`) is not started again and
+takes no exec: remove it and create it anew.
 
 ## What does the agent see?
 
@@ -96,6 +123,8 @@ Each refusal is a `403` in Docker's error format, so the CLI prints it:
 | `denied` or `denied: <your reason>` | You chose Deny |
 | `… is not allowed`, `… is not allowed through docker-gate`, `… outside the allowed roots` | The refuse list, without asking |
 | `not approved in time` | Nobody answered within `DOCKER_GATE_WAIT` seconds; the inbox item is gone |
+| `docker: … only talks to docker-gate` | The agent's `docker` command refused `-H`, `--context`, another builder or `DOCKER_HOST`; see below |
+| `docker: Docker for the agents is off` | The switch is off |
 | `could not ask the user` | The broker was not reachable |
 
 While the gate waits for you, the CLI waits too, as on a slow registry. "Allow always" is not
@@ -145,6 +174,17 @@ After a change to `agent-mounts.yaml`, run `make up`.
   is refused.
 - **Bind sources.** The gate resolves symlinks in every bind source and refuses one that leads
   outside the allowed folders, at create and again right before it forwards the start.
+- **Root never touches the repositories**, as above.
+- **Only docker-gate's daemon.** Claude Code lets the agents run `docker` without asking
+  (`Bash(docker:*)`). The `docker` they run is a wrapper (`/usr/local/bin/docker`) in front of
+  the real CLI: it refuses `-H`/`--host`, `-c`/`--context`, `--config`, `docker context`,
+  `docker buildx create`/`use`, `--builder`, a set `DOCKER_CONTEXT`, `DOCKER_CONFIG` or
+  `BUILDX_BUILDER`, and a `DOCKER_HOST` other than `tcp://docker-gate:2375`. Without it, the
+  rule would let an agent reach any Docker daemon its SSH keys reach (`docker -H ssh://host`)
+  without a question. Calling `/usr/bin/docker` directly is not covered by the rule, so Claude
+  asks you first, as for any other command.
+- **No host networking in builds.** `dind` switches BuildKit's `network-host` entitlement off,
+  so `RUN --network=host` fails.
 
 **The remaining risk, accepted for now:** an agent that swaps a symlink in a repository between
 the gate's last check and the moment `dind` mounts it can still win that race and bind-mount
@@ -153,6 +193,13 @@ such a container can reach the host. You still approved that container in the in
 question showed the harmless path. Only switch Docker on for agents whose work you would trust
 with that. Closing the gap is a follow-up (a rootless `dind`).
 
+Also left, by design:
+
+- Approved containers reach what `dind` reaches through its way out (`dind-egress`): the
+  internet, your LAN and the host's published ports.
+- One approved BuildKit connection that an agent keeps open carries any number of builds for as
+  long as it stays open; the gate cannot see the builds inside it.
+
 The agents share one daemon: they see, and can stop or remove, each other's containers and
 images.
 
@@ -160,7 +207,9 @@ images.
 
 Set `DOCKER_FOR_AGENTS=off` in `.env` and run `make up`. `agents-config.py` takes
 `compose.docker.yaml` out of `COMPOSE_FILE` and the Docker settings out of the agents;
-`dind` and `docker-gate` are removed. The pulled images and build cache stay in the volume
+`dind` and `docker-gate` are removed, and the agents' `docker` says
+`Docker for the agents is off`. Any value other than `on` is off; `agents-config.py` warns
+about one that is neither `on` nor `off`. The pulled images and build cache stay in the volume
 `dind_data` (and the certificates in `dind_certs`) until you remove them:
 
 ```bash
@@ -173,7 +222,8 @@ The volumes carry the compose project's name; `docker volume ls` shows them.
 
 | Symptom | What to do |
 |---|---|
-| `Cannot connect to the Docker daemon` | The switch is off, or the agent was not recreated: run `make up`. `docker compose ps` should show `dind` and `docker-gate`. |
+| `Docker for the agents is off` or `Cannot connect to the Docker daemon` | The switch is off, or the agent was not recreated: run `make up`. `docker compose ps` should show `dind` and `docker-gate`. |
+| `User … is not allowed for a container that mounts the repositories` | Leave `--user` out, or give a number other than 0. |
 | A command hangs | It waits for your answer in the inbox. |
 | `not approved in time` | Answer within `DOCKER_GATE_WAIT` seconds, or raise it in `.env` and run `make up`. |
 | `… outside the allowed roots` | The path is not in the repositories or a folder of `agent-mounts.yaml`, or a symlink leads out of them. |
@@ -187,7 +237,9 @@ The logs: `docker compose logs docker-gate` (every question, answer and refusal)
 
 * `compose.docker.yaml`: the `dind` and `docker-gate` services.
 * `docker-gate/route.go`: which requests pass, ask or are refused.
-* `docker-gate/policy.go`: the refuse list and the bind checks.
+* `docker-gate/policy.go`: the refuse list, the bind checks and the root rule.
+* `docker-gate/inspect.go`: the start check and what makes a container a repository container.
+* `agents/docker-wrapper.sh`: the agents' `docker` command.
 * `docker-gate/gate.go`: asking, the timeout and the refusals.
 * `broker/docker.go`: the inbox item for a Docker question.
 * `scripts/agents-config.py`: the switch, the agents' settings and the folders.

@@ -68,7 +68,7 @@ flowchart LR
 |---|---|---|---|
 | `:8790` (hook) | `mcp-net` and `local-net`, never published | `Authorization: Bearer MCP_GATEWAY_KEY` | `/hook`, `/relay/*`, `/mcp` |
 | | | `Bearer PHEI_SPAWN_TOKEN` (phei only; agents never get it) | `/hook/spawn`: phei starts a team leader's spawned session |
-| | | `Bearer DOCKER_GATE_TOKEN` (docker-gate only, with `DOCKER_FOR_AGENTS=on`; agents never get it) | `/hook/docker`: docker-gate asks before an agent's pull, build, new container or exec |
+| | | `Bearer DOCKER_GATE_TOKEN` (docker-gate only, with `DOCKER_FOR_AGENTS=on`; agents never get it) | `/hook/docker`: docker-gate asks before an agent's pull, load, build, new container, or exec into a container it did not approve |
 | | | Each local agent's own `LLM_TOKEN_LOCAL_<n>` (as Bearer or `X-Api-Key`, compared in constant time) | `/llm/v1/messages`, `/llm/v1/messages/count_tokens`: the gateway to vLLM |
 | `:8791` (UI) | `BROKER_BIND:BROKER_PORT` on the host, `127.0.0.1:8791` by default | Access list first, then `BROKER_TOKEN` as Bearer (stackctl, host worker) or a signed session cookie (browser, after the token or an OIDC sign-in) | Web UI, `/api/*`, `/host/*` |
 

@@ -38,9 +38,10 @@ web:
 # The broker embeds broker/web/ (build output, not in Git): build it once if missing.
 web-if-missing:
 	@[ -f broker/web/index.html ] || $(MAKE) web
-# Tests: broker (incl. A2UI v1.0 schema checks), stackctl, web renderer.
+# Tests: broker (incl. A2UI v1.0 schema checks), docker-gate, stackctl, web renderer.
 test: web-if-missing
 	cd broker && go test ./...
+	cd docker-gate && go test ./...
 	cd tui && go test ./...
 	cd broker/webui && npm test
 # Commit hooks that keep tooling attribution out of commits (also checked in CI).

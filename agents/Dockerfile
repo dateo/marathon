@@ -188,6 +188,9 @@ COPY agents/inbox-relay.py /usr/local/bin/stack-inbox-relay
 COPY agents/turn-mcp.py /usr/local/bin/stack-turn-mcp
 COPY agents/managed-settings.json /etc/claude-code/managed-settings.json
 COPY agents/managed-CLAUDE.md /etc/claude-code/CLAUDE.md
+# The docker command Bash(docker:*) allows: it only talks to docker-gate. It
+# comes before the real CLI (/usr/bin/docker) in PATH.
+COPY agents/docker-wrapper.sh /usr/local/bin/docker
 
 RUN chmod +x \
     /usr/local/bin/agent-entrypoint \
@@ -196,7 +199,8 @@ RUN chmod +x \
     /usr/local/bin/sync-claude-skills \
     /usr/local/bin/stack-inbox-hook \
     /usr/local/bin/stack-turn-mcp \
-    /usr/local/bin/stack-inbox-relay
+    /usr/local/bin/stack-inbox-relay \
+    /usr/local/bin/docker
 
 USER ${USER_NAME}
 WORKDIR "/home/$USER_NAME/src/repos"

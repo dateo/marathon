@@ -66,8 +66,9 @@ from there.
   on a network with no way out, for data that must not leave your infrastructure
   ([Run an agent on our own model server](docs/how-to/run-local-model-agents.md)).
 - **Docker for the agents.** With `DOCKER_FOR_AGENTS=on` the agents run `docker pull`, `run`,
-  `build` and testcontainers on a Docker daemon of the stack's own; each download and new
-  container waits for your approval in the inbox
+  `build` and testcontainers on a Docker daemon of the stack's own, shared by the agents and
+  never with root on the repositories; each download and new container waits for your
+  approval in the inbox
   ([Let the agents use Docker](docs/how-to/let-agents-use-docker.md)).
 
 ### Manage MCP servers

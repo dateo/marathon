@@ -537,6 +537,17 @@ class DockerSwitchTests(unittest.TestCase):
             subprocess.run(['python3', str(ROOT / 'scripts/agents-config.py'), str(env)], check=True, capture_output=True)
         return (Path(tmp) / 'compose.agents.yaml').read_text(), env.read_text()
 
+    def test_unknown_switch_value_warns(self):
+        # Anything but on is off; a typo such as "yes" or "true" must not go
+        # unnoticed.
+        for value, warns in (('yes', True), ('ON ', False), ('off', False), ('', False), ('true', True)):
+            with tempfile.TemporaryDirectory() as tmp:
+                env = Path(tmp) / '.env'
+                env.write_text(f'USER_NAME=dev\nDOCKER_FOR_AGENTS={value}\nLOCAL_REPOS_DIR={tmp}/local\n')
+                r = subprocess.run(['python3', str(ROOT / 'scripts/agents-config.py'), str(env)],
+                                   capture_output=True, text=True, check=True)
+                self.assertEqual('DOCKER_FOR_AGENTS' in r.stderr, warns, f'{value!r}: {r.stderr}')
+
     @staticmethod
     def compose_file(env_text):
         return re.findall(r'(?m)^COMPOSE_FILE=(.*)$', env_text)[-1]
@@ -913,7 +924,8 @@ class DevToolingTests(unittest.TestCase):
         settings = json.loads((ROOT / 'agents/managed-settings.json').read_text())
         allow = settings['permissions']['allow']
         self.assertIn('Bash(docker:*)', allow)
-        self.assertIn('Bash(docker compose:*)', allow)
+        # Bash(docker:*) covers docker compose; the wrapper decides for both.
+        self.assertNotIn('Bash(docker compose:*)', allow)
         self.assertIn('mcp__marathon__report_turn', allow)
         self.assertEqual(list(settings['hooks']),
                          ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PermissionRequest',
@@ -943,6 +955,141 @@ class DevToolingTests(unittest.TestCase):
         compose = yaml.safe_load((ROOT / 'compose.yaml').read_text())
         self.assertIn('shm_size', compose['services']['agent-base'])
 
+class DockerWrapperTests(unittest.TestCase):
+    """Bash(docker:*) auto-allows the docker command, so /usr/local/bin/docker is
+    a wrapper that only lets the real CLI talk to docker-gate: not to a daemon
+    the agent's SSH keys or a context could reach."""
+
+    GATE = 'tcp://docker-gate:2375'
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp = Path(tmp.name)
+        self.fake = self.tmp / 'real-docker'
+        self.fake.write_text('#!/bin/sh\nprintf "real %s\\n" "$*"\n')
+        self.fake.chmod(0o755)
+        text = (ROOT / 'agents/docker-wrapper.sh').read_text()
+        self.assertRegex(text, r'(?m)^real=/usr/bin/docker$')
+        self.wrapper = self.tmp / 'docker'
+        self.wrapper.write_text(re.sub(r'(?m)^real=/usr/bin/docker$', f'real={self.fake}', text))
+        self.wrapper.chmod(0o755)
+
+    def run_wrapper(self, *args, env=None):
+        base = {'PATH': os.environ['PATH'], 'DOCKER_HOST': self.GATE}
+        if env is not None:
+            base = {k: v for k, v in {**base, **env}.items() if v is not None}
+        return subprocess.run([str(self.wrapper), *args], env=base, capture_output=True, text=True)
+
+    def assertRefused(self, *args, env=None, says=None):
+        r = self.run_wrapper(*args, env=env)
+        self.assertNotEqual(r.returncode, 0, f'{args} {env}: {r.stdout}')
+        self.assertNotIn('real ', r.stdout, f'{args} {env} reached the real docker')
+        if says:
+            self.assertIn(says, r.stderr)
+
+    def test_passes_to_the_real_cli(self):
+        for args in (['ps'], ['-D', 'ps'], ['--log-level', 'debug', 'ps'], ['--log-level=warn', 'ps'],
+                     ['compose', 'up', '-d'], ['buildx', 'build', '-t', 'x', '.'], ['buildx', 'ls'],
+                     ['run', '--rm', '-v', '/src:/src', 'alpine', 'id'], ['--version'],
+                     ['exec', 'c', 'sh', '-c', 'echo -H']):
+            r = self.run_wrapper(*args)
+            self.assertEqual(r.returncode, 0, f'{args}: {r.stderr}')
+            self.assertEqual(r.stdout, 'real ' + ' '.join(args) + '\n')
+
+    def test_off_and_foreign_daemons_refused(self):
+        self.assertRefused('ps', env={'DOCKER_HOST': None}, says='Docker for the agents is off')
+        self.assertRefused('ps', env={'DOCKER_HOST': ''}, says='Docker for the agents is off')
+        for host in ('ssh://me@build-host', 'tcp://docker-gate:2376', 'unix:///var/run/docker.sock',
+                     'tcp://docker-gate:2375/'):
+            self.assertRefused('ps', env={'DOCKER_HOST': host}, says='docker-gate')
+
+    def test_global_options_that_pick_a_daemon_refused(self):
+        for args in (['-H', 'ssh://x', 'ps'], ['-Hssh://x', 'ps'], ['-H=ssh://x', 'ps'],
+                     ['--host', 'ssh://x', 'ps'], ['--host=ssh://x', 'ps'], ['-D', '-H', 'ssh://x', 'ps'],
+                     ['-DH', 'ssh://x', 'ps'], ['-c', 'x', 'ps'], ['--context', 'x', 'ps'],
+                     ['--context=x', 'ps'], ['--config', '/tmp/c', 'ps'], ['--config=/tmp/c', 'ps'],
+                     ['--tlsverify', 'ps'], ['--log-level']):
+            self.assertRefused(*args)
+
+    def test_contexts_and_builders_refused(self):
+        for args in (['context', 'ls'], ['context', 'use', 'x'], ['-D', 'context', 'create', 'x'],
+                     ['buildx', 'create', '--name', 'x', 'ssh://x'], ['buildx', 'use', 'x'],
+                     ['buildx', '--builder', 'x', 'build', '.'], ['buildx', 'build', '--builder=x', '.'],
+                     ['build', '--builder', 'x', '.'], ['compose', 'build', '--builder', 'x']):
+            self.assertRefused(*args)
+        for var in ('DOCKER_CONTEXT', 'DOCKER_CONFIG', 'BUILDX_BUILDER'):
+            self.assertRefused('ps', env={var: 'x'}, says=var)
+
+    def test_image_installs_the_wrapper_before_the_real_cli(self):
+        dockerfile = (ROOT / 'agents/Dockerfile').read_text()
+        self.assertRegex(dockerfile, r'(?m)^COPY agents/docker-wrapper\.sh /usr/local/bin/docker$')
+        chmod = dockerfile[dockerfile.index('RUN chmod +x'):].split('\n\n')[0]
+        self.assertRegex(chmod, r'(?m)^\s+/usr/local/bin/docker$')
+        self.assertTrue(os.access(ROOT / 'agents/docker-wrapper.sh', os.X_OK))
+
+
+class DindEntitlementTests(unittest.TestCase):
+    """dockerd's BuildKit allows RUN --network=host by default, which would run
+    build steps in dind's own network namespace: dind's entrypoint switches the
+    network-host entitlement off in /etc/docker/daemon.json."""
+
+    def setUp(self):
+        try:
+            import yaml
+        except ImportError:
+            self.skipTest('PyYAML not installed')
+        compose = yaml.safe_load((ROOT / 'compose.docker.yaml').read_text())
+        script = compose['services']['dind']['entrypoint'][2].replace('$$', '$')
+        start = script.index('daemon_json=/etc/docker/daemon.json')
+        end = script.index('eval "$(sed')
+        self.block = script[start:end]
+
+    def run_block(self, content=None):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'etc-docker' / 'daemon.json'
+            if content is not None:
+                path.parent.mkdir()
+                path.write_text(content)
+            block = self.block.replace('/etc/docker', str(path.parent))
+            r = subprocess.run(['sh', '-euc', block], capture_output=True, text=True)
+            return r, (path.read_text() if path.exists() else None)
+
+    def test_written_when_missing_or_empty(self):
+        for content in (None, '', '{}\n', '  { }  '):
+            r, out = self.run_block(content)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertEqual(json.loads(out), {'builder': {'entitlements': {'network-host': False}}}, content)
+
+    def test_merged_into_an_existing_file(self):
+        r, out = self.run_block('{\n  "registry-mirrors": ["https://mirror.example"]\n}\n')
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(json.loads(out), {'builder': {'entitlements': {'network-host': False}},
+                                           'registry-mirrors': ['https://mirror.example']})
+        # Run again (a container restart): unchanged.
+        r2, out2 = self.run_block(out)
+        self.assertEqual((r2.returncode, out2), (0, out))
+
+    def test_refuses_what_it_cannot_merge(self):
+        for content in ('{"builder":{"gc":{"enabled":true}}}',
+                        '{"builder":{"entitlements":{"network-host":true}}}',
+                        '["not an object"]'):
+            r, out = self.run_block(content)
+            self.assertNotEqual(r.returncode, 0, content)
+            self.assertEqual(out, content)
+
+
+class DockerGateCITests(unittest.TestCase):
+    def test_ci_and_make_test_run_docker_gate(self):
+        ci = (ROOT / '.github/workflows/ci.yml').read_text()
+        step = ci[ci.index('- name: docker-gate'):].split('\n\n')[0]
+        self.assertIn('working-directory: docker-gate', step)
+        for cmd in ('go build ./...', 'go vet ./...', 'go test -count=1 ./...'):
+            self.assertIn(cmd, step)
+        test_target = re.search(r'(?ms)^test:.*?(?=^\S|\Z)', (ROOT / 'Makefile').read_text()).group(0)
+        self.assertIn('cd docker-gate && go test ./...', test_target)
+
+
 class DocsTests(unittest.TestCase):
     def test_mermaid_blocks_have_no_semicolons(self):
         # Mermaid ends a statement at ';', so one inside a label or message breaks
@@ -961,8 +1108,15 @@ class DocsTests(unittest.TestCase):
         self.assertTrue(how_to.is_file())
         text = how_to.read_text()
         for needle in ('DOCKER_FOR_AGENTS=on', 'make up', 'docker volume rm', 'testcontainers',
-                       '/stack-ca.d/', 'agent-mounts.yaml', 'not approved in time'):
+                       '/stack-ca.d/', 'agent-mounts.yaml', 'not approved in time',
+                       # The final review: the Bash limit, the root rule, the wrapper, what is left.
+                       '880', 'Root never touches the repositories', 'copyUIDGID=1', 'no-new-privileges',
+                       '/usr/local/bin/docker', 'Docker for the agents is off', 'dind-egress',
+                       'docker load', 'docker network connect', 'network-host'):
             self.assertIn(needle, text)
+        self.assertIn('one daemon they all share', (ROOT / '.env.example').read_text())
+        for path in ('docs/log.md', 'docs/architecture/security.md'):
+            self.assertNotRegex((ROOT / path).read_text(), r'new container,? (and|or) exec\b(?! into a container it did not approve)', path)
         self.assertIn('](docs/how-to/let-agents-use-docker.md)', (ROOT / 'README.md').read_text())
         self.assertIn('](let-agents-use-docker.md)', (ROOT / 'docs/how-to/index.md').read_text())
         self.assertIn('](how-to/let-agents-use-docker.md)', (ROOT / 'docs/log.md').read_text())

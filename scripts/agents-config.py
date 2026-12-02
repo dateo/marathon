@@ -315,7 +315,11 @@ def main(env_path):
         data = set_key(data, 'LOCAL_AGENT_COUNT', str(local), ['Number of local-model agents (claude-local-1 … claude-local-M).'])
     if values.get('COMPOSE_PROFILES', '').strip() != PROFILE:
         data = set_key(data, 'COMPOSE_PROFILES', PROFILE, ['The profile of the generated agent services (scripts/agents-config.py).'])
-    docker = values.get('DOCKER_FOR_AGENTS', '').strip().lower() == 'on'
+    switch = values.get('DOCKER_FOR_AGENTS', '').strip().lower()
+    docker = switch == 'on'
+    if switch not in ('', 'on', 'off'):
+        print(f'warning: DOCKER_FOR_AGENTS={values["DOCKER_FOR_AGENTS"].strip()} is neither on nor off; '
+              'Docker for the agents stays off.', file=sys.stderr)
     files = compose_files(values.get('COMPOSE_FILE', ''), root, docker)
     if values.get('COMPOSE_FILE', '') != files:
         data = set_key(data, 'COMPOSE_FILE', files, ['Compose reads the generated agents too (scripts/agents-config.py).'])
