@@ -87,6 +87,7 @@ sign-in is never an admin's (`broker/admin.go`).
 | `PUT /api/llm/server` | Admins. `{id?, name, type, url, key?, keepKey?}`: adds a server (no id; the id is made from the name) or changes one; `type` is `vllm`, `ollama` or `openai`; an empty `key` with `keepKey` keeps the saved key. `{id}`. The server from `.env` (`vllm`) is refused. |
 | `DELETE /api/llm/server?id=…` | Admins. Removes a server added in the web UI; choices of it are dropped. 204. |
 | `GET /api/chat?agent=&session=&cursor=` | A session's conversation from a byte position, read through the relay. |
+| `GET /api/chat/image?agent=&session=&ref=` | One picture of a conversation (a tool's screenshot, a pasted picture), read through the relay; `ref` is the picture's reference from `/api/chat` (`images[].ref`). png, jpeg, gif or webp only, sent with `nosniff` and a sandbox CSP; 400 for a bad reference, 502 when the relay sends no picture (an agent image from before pictures). |
 | `POST /api/chat/send` | `{agent, session, text}`: typed into the running session, or resumes an ended one. |
 | `POST /api/chat/interrupt` | `{agent, session}`: Esc into the session's pane (Stop). |
 | `GET /api/mcp` | The stack MCP list (from the host worker), every agent's MCP report, and agents whose relay cannot report yet. |

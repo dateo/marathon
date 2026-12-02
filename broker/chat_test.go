@@ -221,3 +221,56 @@ func TestSessionRename(t *testing.T) {
 		t.Fatalf("activity %+v", s)
 	}
 }
+
+// TestChatImage: one image of a conversation comes from the relay by its
+// reference, with its own type and no way to run as a page; anything but a
+// raster image is refused.
+func TestChatImage(t *testing.T) {
+	h := newHarness(t)
+	sid := "0b9c1f6e-1111-4222-8333-444455556666"
+	get := func(path string) (*http.Response, string) {
+		req, _ := http.NewRequest(http.MethodGet, h.ui.URL+path, nil)
+		req.Header.Set("Authorization", "Bearer ui")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		b, _ := io.ReadAll(resp.Body)
+		return resp, string(b)
+	}
+	for _, bad := range []string{"", "&ref=../x", "&ref=1/2/3/4", "&ref=12"} {
+		if resp, _ := get("/api/chat/image?agent=claude-1&session=" + sid + bad); resp.StatusCode != http.StatusBadRequest {
+			t.Fatalf("%q: %d", bad, resp.StatusCode)
+		}
+	}
+	h.b.store.mu.Lock()
+	h.b.store.relaySeen["claude-1"] = time.Now()
+	h.b.store.mu.Unlock()
+
+	seen := fakeRelay(t, h, "claude-1", func(map[string]any) map[string]any {
+		return map[string]any{"ok": true, "data": map[string]any{"type": "image/png", "data": "iVBORw0KGgo="}}
+	})
+	resp, body := get("/api/chat/image?agent=claude-1&session=" + sid + "&ref=1234/0/1")
+	if resp.StatusCode != 200 || resp.Header.Get("Content-Type") != "image/png" || body != "\x89PNG\r\n\x1a\n" {
+		t.Fatalf("image: %d %q %q", resp.StatusCode, resp.Header.Get("Content-Type"), body)
+	}
+	if !strings.Contains(resp.Header.Get("Content-Security-Policy"), "sandbox") || resp.Header.Get("X-Content-Type-Options") != "nosniff" ||
+		!strings.HasPrefix(resp.Header.Get("Cache-Control"), "private") {
+		t.Fatalf("headers: %v", resp.Header)
+	}
+	if d := <-seen; d["kind"] != "image" || d["session"] != sid || d["text"] != "1234/0/1" {
+		t.Fatalf("delivery %v", d)
+	}
+
+	fakeRelay(t, h, "claude-1", func(map[string]any) map[string]any {
+		return map[string]any{"ok": true, "data": map[string]any{"type": "image/svg+xml", "data": "PHN2Zz4="}}
+	})
+	if resp, _ := get("/api/chat/image?agent=claude-1&session=" + sid + "&ref=1/0"); resp.StatusCode != http.StatusBadGateway {
+		t.Fatalf("svg: %d", resp.StatusCode)
+	}
+	fakeRelay(t, h, "claude-1", func(map[string]any) map[string]any { return map[string]any{"ok": false, "error": "no image there"} })
+	if resp, body := get("/api/chat/image?agent=claude-1&session=" + sid + "&ref=1/0"); resp.StatusCode != http.StatusBadGateway || !strings.Contains(body, "No image there") {
+		t.Fatalf("relay error: %d %s", resp.StatusCode, body)
+	}
+}

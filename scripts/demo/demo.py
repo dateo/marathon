@@ -17,6 +17,7 @@ real stack: it uses the test broker's tokens and ports (see start.sh).
 """
 
 import argparse
+import base64
 import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -27,6 +28,8 @@ import time
 import urllib.error
 import urllib.request
 import uuid
+import zlib
+import struct
 
 # ---- connection --------------------------------------------------------------------------
 
@@ -171,7 +174,7 @@ SESSIONS = [
     dict(agent="claude-4", n=0, pane="%1", win="code:1", cwd="shop-web", title="", status="idle",
          model="", context=0, ago=20, prompts=0, dialog=True),
     dict(agent="claude-4", n=42, pane="%2", win="code:2", cwd="shop-web", title="Checkout accessibility audit", status="busy",
-         tool=("Bash", "Run the accessibility checks on /checkout"), model=OPUS, context=102_000, ago=12, prompts=10,
+         tool=("mcp__playwright__browser_click", "Place order"), model=OPUS, context=102_000, ago=12, prompts=10,
          step="Label the address form fields"),
     dict(agent="claude-4", n=43, pane="%3", win="code:3", cwd="shop-api", title="Search index rebuild", status="idle",
          done=SEARCH_DONE, model=HAIKU, context=24_000, ago=1500, prompts=3, quiet=True),
@@ -210,9 +213,63 @@ def headers_of(s):
 
 # ---- conversations (Chat page) -----------------------------------------------------------------
 
+def png(width, height, rects):
+    """A PNG of filled rectangles ((x, y, w, h, (r, g, b)), later ones on top) on white."""
+    rows = [bytearray(b"\xff" * (width * 3)) for _ in range(height)]
+    for x, y, w, h, (r, g, b) in rects:
+        for yy in range(max(0, y), min(height, y + h)):
+            rows[yy][max(0, x) * 3:min(width, x + w) * 3] = bytes((r, g, b)) * (min(width, x + w) - max(0, x))
+    raw = b"".join(b"\x00" + bytes(row) for row in rows)
+    chunk = lambda kind, data: struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF)
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(raw, 9)) + chunk(b"IEND", b""))
+
+
+def checkout_shot(fixed):
+    """A made-up screenshot of the shop's checkout form: before the fix its
+    fields have no labels (outlined red), after it they do."""
+    ink, line, red, blue, bar = (31, 41, 55), (209, 213, 219), (220, 38, 38), (37, 99, 235), (243, 244, 246)
+    rects = [(0, 0, 800, 48, ink), (24, 16, 120, 16, (255, 255, 255)), (40, 80, 260, 22, ink), (40, 112, 380, 10, line)]
+    for i in range(3):
+        y = 150 + i * 78
+        if fixed:
+            rects.append((40, y, 140 + i * 20, 12, (75, 85, 99)))
+        edge = line if fixed else red
+        rects += [(40, y + 20, 420, 40, edge), (42, y + 22, 416, 36, (255, 255, 255)), (52, y + 34, 160, 10, bar)]
+    rects += [(40, 400, 180, 44, blue), (78, 417, 104, 10, (255, 255, 255)), (520, 80, 240, 300, bar), (540, 104, 160, 12, ink)]
+    rects += [(540, 140 + i * 36, 200, 10, line) for i in range(5)]
+    return base64.b64encode(png(800, 480, rects)).decode()
+
+
+IMAGES = {}  # demo image reference -> (type, base64), made on first use
+
+
+def demo_image(ref):
+    if not IMAGES:
+        IMAGES["42/4/1"] = ("image/png", checkout_shot(False))
+        IMAGES["42/9/1"] = ("image/png", checkout_shot(True))
+    kind, data = IMAGES.get(ref, (None, None))
+    return {"type": kind, "data": data} if data else None
+
+
 def steps_for(s):
-    """Tool calls of a session's last turn: (name, input, result text)."""
+    """Tool calls of a session's last turn: (name, input, result text[, more of the result])."""
     repo = s["cwd"].rsplit("/", 1)[-1]
+    if s["n"] == 42:
+        url = "http://claude-4:5173/checkout"
+        page = {"page": {"url": url, "title": "Checkout · Shop"}}
+        state = "### Page state\n- Page URL: %s\n- Page Title: Checkout · Shop" % url
+        return [
+            ("mcp__playwright__browser_navigate", {"url": url}, state, page),
+            ("mcp__playwright__browser_take_screenshot", {}, "Took the viewport screenshot.\n" + state,
+             {**page, "images": [{"ref": "42/4/1", "type": "image/png", "bytes": 9000}]}),
+            ("Edit", {"file_path": s["cwd"] + "/src/checkout/AddressForm.tsx", "old_string": "<input name=\"street\"",
+                      "new_string": "<label htmlFor=\"street\">Street</label>\n<input id=\"street\" name=\"street\""}, "ok"),
+            ("mcp__playwright__browser_navigate", {"url": url}, state, page),
+            ("mcp__playwright__browser_take_screenshot", {}, "Took the viewport screenshot.\n" + state,
+             {**page, "images": [{"ref": "42/9/1", "type": "image/png", "bytes": 9000}]}),
+            ("mcp__playwright__browser_click", {"element": "Place order button", "ref": "e52"}, None),
+        ]
     if s["n"] == 12:
         return [
             ("Read", {"file_path": s["cwd"] + "/orders/handler.go"}, "212 lines"),
@@ -267,13 +324,18 @@ def conversation(s):
                     "usage": {"in": 18_400, "out": 410},
                     "text": "The tests run with `make test` (unit) and `make test-integration` (needs the local database from `compose.yaml`)."})
     entries.append({"id": "u-%s-1" % s["id"], "kind": "user", "ts": ts(t), "text": prompt_of(s)})
-    for i, (name, inp, result) in enumerate(steps_for(s)):
+    for i, step in enumerate(steps_for(s)):
+        name, inp, result = step[:3]
+        extra = step[3] if len(step) > 3 else {}
         tid = "toolu_demo_%s_%d" % (s["n"], i)
         title = {"Read": "Read " + inp.get("file_path", "").rsplit("/", 1)[-1],
                  "Edit": "Edited " + inp.get("file_path", "").rsplit("/", 1)[-1],
                  "Grep": "Searched the code for " + inp.get("pattern", ""),
                  "Glob": "Listed files " + inp.get("pattern", ""),
                  "Bash": inp.get("description") or "Ran a command"}.get(name, "Used " + name)
+        if name.startswith("mcp__"):  # as the relay words it (step_title)
+            title = {"browser_navigate": "Opened " + inp.get("url", ""), "browser_take_screenshot": "Took a screenshot",
+                     "browser_click": "Clicked " + inp.get("element", "")}.get(name.split("__")[-1], "Used " + name)
         e = {"id": tid, "kind": "tool", "ts": ts(t - 30 * (i + 1)), "name": name, "title": title,
              "detail": json.dumps(inp, ensure_ascii=False)}
         if i == 0:
@@ -281,7 +343,7 @@ def conversation(s):
         entries.append(e)
         if result is not None:
             entries.append({"id": "r-%s" % tid, "kind": "result", "ts": ts(t - 30 * (i + 1) + 5), "tool": tid,
-                            "error": False, "text": result, "lines": result.count("\n") + 1})
+                            "error": False, "text": result, "lines": result.count("\n") + 1, **extra})
     if s.get("done"):
         entries.append({"id": "a-%s-9" % s["id"], "kind": "text", "ts": ts(s["ago"]), "model": s.get("model") or OPUS,
                         "usage": {"in": 96_000, "out": 2_400}, "text": s["done"]})
@@ -527,6 +589,11 @@ def relay_loop(agent):
             data = None
             if d.get("kind") == "transcript":
                 data = transcript(d.get("session", ""), int(d.get("cursor") or 0))
+            elif d.get("kind") == "image":
+                data = demo_image(d.get("text", ""))
+                if data is None:
+                    hook_post("/relay/done", {"id": d.get("id"), "ok": False, "error": "no image there", "pane": "", "data": None})
+                    continue
             elif d.get("kind") == "mcp_check":
                 STATE["checked"][agent] = int(time.time())
                 hook_post("/relay/mcp", mcp_report(agent))

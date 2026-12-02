@@ -32,6 +32,7 @@ The relay long-polls `GET /relay/next` (25 seconds) and answers each delivery wi
 | `reply` | Pastes text into a tmux pane (bracketed paste, then Enter) | Inbox replies, chat messages, "Continue the task" |
 | `start` | Opens a new tmux window with `claude` (optionally `--resume <id>` and a first prompt). With a team it sets `PHEI_TEAM` in Claude's environment, with a task `PHEI_TASK`; with a worktree it first creates a git worktree for the session | New session, resume, Resume after a restart, chat to an ended session, a team leader's spawned session |
 | `transcript` | Reads a session's transcript from a byte position on, as chat entries | Conversation view, restoring finished turns |
+| `image` | Reads one picture of a session's transcript (a tool's screenshot, a pasted picture) by its reference, png, jpeg, gif or webp only | Pictures in the conversation view |
 | `interrupt` | Sends Esc to a pane | Stop button |
 | `select` | Moves the selection of a startup question to an option and confirms it | Startup questions in the inbox |
 | `mcp_check` | Checks this agent's MCP servers now (`claude mcp list`) | Check now on the MCP page |

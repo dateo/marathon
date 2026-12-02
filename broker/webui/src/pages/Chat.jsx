@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { AgentChip, KindBadge, toast, useTick } from "@/components/common";
 import { Markdown, Surface, FootButtons } from "@/components/a2ui";
 import { CodeBlock } from "@/components/code";
+import { BrowserBar, browserState, ChatImages } from "@/components/chatmedia";
 import { currentStep } from "@/lib/sessions";
 import { RenameTitle } from "@/components/rename";
 import { StopButton } from "@/components/stop";
@@ -14,7 +15,8 @@ import { absFmt, chatHash, compact, rel, shortPath, termLink } from "@/lib/forma
 
 // One session's conversation (dateo ConversationThread.Page): your messages as
 // brand bubbles on the right, Claude's answers as documents across the width,
-// its tool steps as collapsible trace lines in words, requests that wait for you
+// its tool steps as collapsible trace lines in words (their screenshots shown
+// below them), a bar while it uses a browser, requests that wait for you
 // inline, and a composer that writes into the session (its tmux pane while it
 // runs; resuming it when it has ended). Route: #/chat/<agent>/<session id>?from=<page>.
 
@@ -77,7 +79,7 @@ function StepIcon({ step }) {
 
 // Trace: one collapsed line naming the steps in words; open, one line per step,
 // the tool's name and arguments as its details in data mono.
-function Steps({ steps, live }) {
+function Steps({ steps, live, agent, session }) {
   const running = steps.some((s) => !s.result);
   const [open, setOpen] = useState(false);
   const [detail, setDetail] = useState(null);
@@ -85,6 +87,7 @@ function Steps({ steps, live }) {
   const names = steps.map((s) => s.title);
   const summary = names.length > 3 ? `${names.slice(0, 2).join(" · ")} · ${names.length - 2} more steps` : names.join(" · ");
   const id = `steps-${steps[0].id}`;
+  const images = steps.flatMap((s) => (s.result?.images || []).map((img) => ({ ...img, caption: s.title })));
   return (
     <div className="flex flex-col gap-1">
       <button type="button" aria-expanded={open || (live && running)} aria-controls={id} onClick={() => setOpen((o) => !o)}
@@ -111,15 +114,16 @@ function Steps({ steps, live }) {
           ))}
         </ul>
       )}
+      {images.length > 0 && <div className="ml-5.5 mt-1"><ChatImages agent={agent} session={session} images={images} /></div>}
     </div>
   );
 }
 
-function AnswerTurn({ turn, live }) {
+function AnswerTurn({ turn, live, agent, session }) {
   const [details, setDetails] = useState(false);
   return (
     <div className="flex flex-col gap-3">
-      {turn.parts.map((p) => p.kind === "steps" ? <Steps key={p.id} steps={p.steps} live={live} /> : <div key={p.id} className="text-body"><Markdown text={p.text} /></div>)}
+      {turn.parts.map((p) => p.kind === "steps" ? <Steps key={p.id} steps={p.steps} live={live} agent={agent} session={session} /> : <div key={p.id} className="text-body"><Markdown text={p.text} /></div>)}
       {(turn.model || turn.tokens.out > 0) && (
         <div>
           <button type="button" aria-expanded={details} onClick={() => setDetails((d) => !d)}
@@ -138,11 +142,14 @@ function AnswerTurn({ turn, live }) {
   );
 }
 
-function UserTurn({ e }) {
+function UserTurn({ e, agent, session }) {
   return (
-    <div className="flex justify-end" data-anchor>
-      <div className="max-w-[min(85%,44rem)] whitespace-pre-wrap break-words rounded-lg rounded-br-sm bg-brand px-3 py-2 text-body text-brand-ink"
-        title={e.ts ? absFmt.format(new Date(e.ts)) : undefined}>{e.text}</div>
+    <div className="flex flex-col items-end gap-1.5" data-anchor>
+      {e.text && (
+        <div className="max-w-[min(85%,44rem)] whitespace-pre-wrap break-words rounded-lg rounded-br-sm bg-brand px-3 py-2 text-body text-brand-ink"
+          title={e.ts ? absFmt.format(new Date(e.ts)) : undefined}>{e.text}</div>
+      )}
+      {e.images?.length > 0 && <div className="max-w-[min(85%,44rem)]"><ChatImages agent={agent} session={session} images={e.images} label="Your picture" /></div>}
     </div>
   );
 }
@@ -250,6 +257,7 @@ export function ChatPage({ agent, session, from, activity, inbox, onSignedOut })
   const waiting = (inbox || []).filter((it) => it.sessionId === session && it.agent === agent && (it.kind !== "idle" || it.openItems?.length > 0));
   const { entries, loaded, more, error } = useConversation(agent, session, busy || waiting.length ? 2000 : live ? 5000 : 15000, onSignedOut);
   const turns = useMemo(() => turnsOf(entries), [entries]);
+  const browser = useMemo(() => browserState(entries), [entries]);
   const title = act?.title || act?.prompt || entries.find((e) => e.kind === "user")?.text?.split("\n")[0] || "Conversation";
 
   // Scroll: open at the last question; follow new text only while at the end.
@@ -303,6 +311,8 @@ export function ChatPage({ agent, session, from, activity, inbox, onSignedOut })
         {act?.cwd && <span className="basis-full truncate text-data text-faint max-sm:hidden" translate="no">{shortPath(act.cwd)}</span>}
       </header>
 
+      <BrowserBar agent={agent} session={session} state={browser} live={live} />
+
       <div className="relative min-h-0 flex-1">
         <div ref={scroller} onScroll={onScroll} tabIndex={0} role="region" aria-label="Conversation" className="h-full overflow-y-auto px-3 py-4 sm:px-6">
           <div role="log" aria-live="polite" aria-relevant="additions" aria-busy={busy || undefined} className="flex flex-col gap-5">
@@ -314,9 +324,9 @@ export function ChatPage({ agent, session, from, activity, inbox, onSignedOut })
             )}
             {loaded && !error && entries.length === 0 && <p className="m-0 text-table text-muted">No messages yet. Write the first one below.</p>}
             {more && <Marker text={LIMIT_NOTE} />}
-            {turns.map((t) => t.kind === "user" ? <UserTurn key={t.id} e={t} />
+            {turns.map((t) => t.kind === "user" ? <UserTurn key={t.id} e={t} agent={agent} session={session} />
               : t.kind === "marker" ? <Marker key={t.id} text={t.text} />
-              : <AnswerTurn key={t.id} turn={t} live={live && busy} />)}
+              : <AnswerTurn key={t.id} turn={t} live={live && busy} agent={agent} session={session} />)}
             {live && busy && !waiting.length && (
               <div className="flex items-center gap-2 text-caption text-muted">
                 <LoaderCircle className="size-3.5 shrink-0 animate-spin text-brand" aria-hidden />

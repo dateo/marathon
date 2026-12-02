@@ -752,7 +752,7 @@ def collect_activity():
     # features: deliveries beyond replies that this relay understands (an older
     # relay would take an unknown kind for a reply).
     return {"agent": AGENT, "identity": identity(), "sessions": sessions, "restarted": restart_report(sessions),
-            "features": ["interrupt", "mcp", "dialog", "team", "restarted", "spawn", "rename"]}
+            "features": ["interrupt", "mcp", "dialog", "team", "restarted", "spawn", "rename", "images"]}
 
 
 # ---- sessions stopped by a restart ---------------------------------------------------------
@@ -919,8 +919,36 @@ def step_title(name, inp):
         return "Asked you a question"
     if name.startswith("mcp__"):
         parts = name.split("__")
+        if len(parts) > 2 and (parts[1] in ("playwright", "qemu") or parts[1].startswith("chrome-devtools")):
+            words = browser_step(parts[-1], inp, pick)
+            if words:
+                return words
         return "Used %s (%s)" % (parts[-1].replace("_", " "), parts[1] if len(parts) > 2 else "MCP")
     return "Used " + name
+
+
+def browser_step(tool, inp, pick):
+    """A browser (Playwright, Chrome DevTools) or VM (qemu) step in words, or ""."""
+    tool = tool[len("browser_"):] if tool.startswith("browser_") else tool
+    what = (pick("element", "name") or "an element")[:80]
+    words = {
+        "navigate": "Opened " + pick("url")[:100], "navigate_page": "Opened " + (pick("url")[:100] or "a page"),
+        "new_page": "Opened " + (pick("url")[:100] or "a new page"), "navigate_back": "Went back a page",
+        "take_screenshot": "Took a screenshot", "snapshot": "Read the page", "take_snapshot": "Read the page",
+        "click": "Clicked " + what, "hover": "Pointed at " + what, "type": "Typed into " + what,
+        "fill": "Filled in a field", "fill_form": "Filled in a form", "select_option": "Picked an option in " + what,
+        "press_key": "Pressed " + (pick("key")[:40] or "a key"), "wait_for": "Waited for " + (pick("text")[:60] or "the page"),
+        "evaluate": "Ran a script in the page", "evaluate_script": "Ran a script in the page",
+        "close": "Closed the browser", "close_page": "Closed the page", "resize": "Resized the window",
+        "console_messages": "Read the console", "list_console_messages": "Read the console",
+        "network_requests": "Read the network requests", "list_network_requests": "Read the network requests",
+        "vm_start": "Started the VM " + pick("name")[:40], "vm_stop": "Stopped the VM " + pick("name")[:40],
+        "vm_screenshot": "Took a screenshot of the VM " + pick("name")[:40],
+        "vm_console_read": "Read the console of the VM " + pick("name")[:40],
+        "vm_console_send": "Typed on the console of the VM " + pick("name")[:40],
+        "vm_send_keys": "Pressed keys in the VM " + pick("name")[:40],
+    }.get(tool, "")
+    return words.strip()
 
 
 def _text_of(c):
@@ -932,6 +960,62 @@ def _text_of(c):
 
 
 COMMAND = re.compile(r"<command-name>([^<]*)</command-name>")
+# Images in the conversation (a tool's screenshot, a pasted picture) are listed
+# by reference: "<line offset>/<block>" or "<line offset>/<block>/<item>"; the
+# web UI loads each one on its own (delivery kind "image", chat_image).
+IMAGE_TYPES = ("image/png", "image/jpeg", "image/gif", "image/webp")
+IMAGE_REF = re.compile(r"^(\d{1,15})/(\d{1,4})(?:/(\d{1,4}))?$")
+# Playwright MCP reports the page after each step ("- Page URL: …").
+PAGE_URL = re.compile(r"(?m)^\s*-\s*Page URL:\s*(\S+)")
+PAGE_TITLE = re.compile(r"(?m)^\s*-\s*Page Title:\s*(.*\S)")
+
+
+def _image(c):
+    """The media type of an image content block with base64 data, else None."""
+    src = c.get("source") if isinstance(c, dict) and c.get("type") == "image" else None
+    if isinstance(src, dict) and src.get("type") == "base64" and src.get("media_type") in IMAGE_TYPES and src.get("data"):
+        return src["media_type"]
+    return None
+
+
+def _images(items, prefix):
+    out = []
+    for j, c in enumerate(items if isinstance(items, list) else []):
+        kind = _image(c)
+        if kind:
+            out.append({"ref": "%s/%d" % (prefix, j), "type": kind, "bytes": len(c["source"]["data"]) * 3 // 4})
+    return out
+
+
+def chat_image(sid, ref):
+    """One image of a session's transcript, by the reference conversation() gave."""
+    if not UUID.match(sid or ""):
+        return None, "invalid session id"
+    m = IMAGE_REF.match(ref or "")
+    if not m:
+        return None, "invalid image reference"
+    path = transcript_path(sid)
+    if not path:
+        return None, "no transcript for this session"
+    off, i = int(m.group(1)), int(m.group(2))
+    with open(path, "rb") as f:
+        if off > 0:  # the reference must point at the start of a line
+            f.seek(off - 1)
+            if f.read(1) != b"\n":
+                return None, "no image there"
+        f.seek(off)
+        line = f.readline()
+    try:
+        d = json.loads(line)
+        block = d["message"]["content"][i]
+        if m.group(3) is not None:
+            block = block["content"][int(m.group(3))]
+    except (ValueError, KeyError, IndexError, TypeError):
+        return None, "no image there"
+    kind = _image(block)
+    if not kind:
+        return None, "no image there"
+    return {"type": kind, "data": block["source"]["data"]}, None
 
 
 def conversation(sid, cursor=0, limit=400):
@@ -950,7 +1034,9 @@ def conversation(sid, cursor=0, limit=400):
         data = f.read(size - cursor)
     end = data.rfind(b"\n") + 1
     entries, usage_seen = [], set()
-    for raw in data[:end].splitlines():
+    pos = cursor
+    for raw in data[:end].splitlines(keepends=True):
+        off, pos = pos, pos + len(raw)
         try:
             d = json.loads(raw)
         except ValueError:
@@ -968,16 +1054,29 @@ def conversation(sid, cursor=0, limit=400):
             for i, block in enumerate(content if isinstance(content, list) else []):
                 if isinstance(block, dict) and block.get("type") == "tool_result":
                     out = _text_of(block.get("content")).strip()
-                    entries.append({"id": "%s/%d" % (uid, i), "kind": "result", "ts": ts, "tool": block.get("tool_use_id", ""),
-                                    "error": bool(block.get("is_error")), "text": out[:600], "lines": out.count("\n") + 1 if out else 0})
+                    e = {"id": "%s/%d" % (uid, i), "kind": "result", "ts": ts, "tool": block.get("tool_use_id", ""),
+                         "error": bool(block.get("is_error")), "text": out[:600], "lines": out.count("\n") + 1 if out else 0}
+                    images = _images(block.get("content"), "%d/%d" % (off, i))
+                    if images:
+                        e["images"] = images
+                    url = PAGE_URL.search(out)
+                    if url:
+                        title = PAGE_TITLE.search(out)
+                        e["page"] = {"url": url.group(1)[:2000], "title": title.group(1)[:300] if title else ""}
+                    entries.append(e)
             text = _text_of(content).strip()
-            if not text:
+            pasted = [{"ref": "%d/%d" % (off, i), "type": _image(b), "bytes": len(b["source"]["data"]) * 3 // 4}
+                      for i, b in enumerate(content if isinstance(content, list) else []) if _image(b)]
+            if not text and not pasted:
                 continue
             m = COMMAND.search(text)
             if m:
                 entries.append({"id": uid, "kind": "marker", "ts": ts, "text": "Command " + m.group(1).strip()})
-            elif not text.startswith("<"):
-                entries.append({"id": uid, "kind": "user", "ts": ts, "text": text[:20000]})
+            elif pasted or not text.startswith("<"):
+                e = {"id": uid, "kind": "user", "ts": ts, "text": "" if text.startswith("<") else text[:20000]}
+                if pasted:
+                    e["images"] = pasted
+                entries.append(e)
         elif t == "assistant":
             mid = msg.get("id") or uid
             u = msg.get("usage") if isinstance(msg.get("usage"), dict) else None
@@ -1397,6 +1496,11 @@ def main():
                 err = interrupt(pane, d.get("proc", ""))
             elif d.get("kind") == "rename":
                 err = rename_session(d.get("session", ""), d.get("text", ""))
+            elif d.get("kind") == "image":
+                try:
+                    data, err = chat_image(d.get("session", ""), d.get("text", ""))
+                except OSError as e:
+                    err = "could not read the transcript: %s" % e
             elif d.get("kind") == "transcript":
                 try:
                     data, err = conversation(d.get("session", ""), int(d.get("cursor") or 0))
