@@ -16,7 +16,7 @@ import { api, SignedOut, sleep } from "@/lib/api";
 // keys into .env and recreates the broker (broker/oidcadmin.go). The secret is
 // write-only: the page only learns whether one is set.
 
-const empty = { issuer: "", clientId: "", clientSecret: "", hasSecret: false, redirectUrl: "", allowRoles: "", allowGroups: "", allowEmails: "", only: false, sessionHours: 12 };
+const empty = { issuer: "", clientId: "", clientSecret: "", hasSecret: false, redirectUrl: "", allowRoles: "", allowGroups: "", allowEmails: "", adminRoles: "", adminGroups: "", adminEmails: "", only: false, sessionHours: 12 };
 
 function Endpoint({ label, value }) {
   if (!value) return null;
@@ -203,6 +203,22 @@ export function SignInSettingsPage({ onSignedOut }) {
                 label="SSO only: the browser no longer accepts the inbox token (stackctl keeps it)" />
             </div>
             {noList && form.issuer && <div className="sm:col-span-3"><ErrorLine>Allow at least one role, group or e-mail address; nobody else may sign in.</ErrorLine></div>}
+          </div>
+        </Card>
+
+        <Card className="min-w-0">
+          <CardHeader><CardTitle>Admins</CardTitle><span className="text-caption text-faint">Of those who may sign in; they edit .env and see the phone code</span></CardHeader>
+          <div className="grid gap-3 px-4 pb-4 sm:grid-cols-3">
+            <Field label="Admin roles" htmlFor="oidc-admin-roles" help="Client roles; realm:<name> for realm roles.">
+              <Input id="oidc-admin-roles" value={form.adminRoles} onChange={set("adminRoles")} placeholder="stack-admin" spellCheck={false} />
+            </Field>
+            <Field label="Admin groups" htmlFor="oidc-admin-groups" help="From the groups claim.">
+              <Input id="oidc-admin-groups" value={form.adminGroups} onChange={set("adminGroups")} spellCheck={false} />
+            </Field>
+            <Field label="Admin e-mail addresses" htmlFor="oidc-admin-emails" help="Verified addresses only.">
+              <Input id="oidc-admin-emails" value={form.adminEmails} onChange={set("adminEmails")} spellCheck={false} />
+            </Field>
+            <p className="m-0 text-caption text-faint sm:col-span-3">Whoever signs in with the inbox token is always an admin. Empty: no SSO user is one.</p>
           </div>
         </Card>
 

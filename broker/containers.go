@@ -47,6 +47,8 @@ var hostOps = map[string]struct {
 	"mcp_save": {"Save the MCP server list", false},
 	// Settings page: the OIDC settings travel in the job's data (oidcadmin.go).
 	"oidc_save": {"Save the sign-in settings (OIDC)", false},
+	// Settings page: the changed .env values travel in the job's data (envadmin.go).
+	"env_save": {"Save .env", false},
 }
 
 var sessionIDRe = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
@@ -72,13 +74,17 @@ type hostJob struct {
 func (j *hostJob) active() bool { return j.State == "queued" || j.State == "running" }
 
 type hostStore struct {
-	mu         sync.Mutex
-	report     json.RawMessage
-	reportAt   time.Time
-	polledAt   time.Time
-	mode       string
-	jobs       []*hostJob      // newest last
-	sessions   json.RawMessage // the Sessions tab's list, from the worker
+	mu       sync.Mutex
+	report   json.RawMessage
+	reportAt time.Time
+	polledAt time.Time
+	mode     string
+	jobs     []*hostJob      // newest last
+	sessions json.RawMessage // the Sessions tab's list, from the worker
+	// From the report, kept apart because only admins see them (envadmin.go,
+	// phone.go): .env without its secrets, and the web inbox's address.
+	env        json.RawMessage
+	web        json.RawMessage
 	sessionsAt time.Time
 	wake       chan struct{}
 }
@@ -137,8 +143,18 @@ func (b *Broker) handleHostReport(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, "bad report")
 		return
 	}
+	// .env and the address are for admins only: out of the report everyone sees.
+	var fields map[string]json.RawMessage
+	_ = json.Unmarshal(raw, &fields)
+	env, web := fields["env"], fields["web"]
+	if env != nil || web != nil {
+		delete(fields, "env")
+		delete(fields, "web")
+		raw, _ = json.Marshal(fields)
+	}
 	b.host.mu.Lock()
 	b.host.report, b.host.reportAt = raw, time.Now()
+	b.host.env, b.host.web = env, web
 	b.host.signal()
 	b.host.mu.Unlock()
 	w.WriteHeader(http.StatusNoContent)
@@ -159,8 +175,8 @@ func (b *Broker) handleHostNext(w http.ResponseWriter, r *http.Request) {
 			if j.State == "queued" {
 				j.State, j.Started = "running", time.Now()
 				data := j.Data
-				if j.Action == "oidc_save" {
-					j.Data = nil // it holds the client secret: hand it over once, keep nothing
+				if j.Action == "oidc_save" || j.Action == "env_save" {
+					j.Data = nil // it may hold secrets: hand it over once, keep nothing
 				}
 				b.host.signal()
 				b.host.mu.Unlock()
@@ -314,8 +330,8 @@ func (b *Broker) handleContainerAction(w http.ResponseWriter, r *http.Request) {
 	if !strings.HasPrefix(req.Action, "session_") {
 		req.Session = ""
 	}
-	if req.Action == "mcp_save" || req.Action == "oidc_save" {
-		fail(w, http.StatusBadRequest, "use /api/mcp/save or /api/oidc/save")
+	if req.Action == "mcp_save" || req.Action == "oidc_save" || req.Action == "env_save" {
+		fail(w, http.StatusBadRequest, "use /api/mcp/save, /api/oidc/save or /api/env/save")
 		return
 	}
 	j, err := b.host.queue(&hostJob{Action: req.Action, Service: req.Service, Session: req.Session, Title: title})

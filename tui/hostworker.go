@@ -57,11 +57,15 @@ type hostReport struct {
 	// Ops are the operations with data this worker runs, so a newer broker can
 	// tell an outdated stackctl apart instead of queueing a job it rejects.
 	Ops []string `json:"ops"`
+	// For admins only (the broker keeps them out of what others see): .env
+	// without secret values, and the web inbox's address (envreport.go).
+	Env *hostEnvReport  `json:"env,omitempty"`
+	Web *hostWebAddress `json:"web,omitempty"`
 }
 
 // workerOps: operations added after the first host worker; the broker checks
 // this list before it queues one of them (broker/containers.go, workerSupports).
-var workerOps = []string{"mcp_save", "oidc_save"}
+var workerOps = []string{"mcp_save", "oidc_save", "env_save"}
 
 type hostMCP struct {
 	Path    string      `json:"path"`
@@ -81,7 +85,7 @@ type hostAction struct {
 	Action  string          `json:"action"`
 	Service string          `json:"service"`
 	Session string          `json:"session,omitempty"` // session operations: the session ID on Service
-	Data    json.RawMessage `json:"data,omitempty"`    // mcp_save: {servers, hash}; oidc_save: {set}
+	Data    json.RawMessage `json:"data,omitempty"`    // mcp_save: {servers, hash}; oidc_save, env_save: {set}
 }
 
 // webSession is a Sessions-tab row with its agent, as the web page gets it.
@@ -274,6 +278,14 @@ func (w *hostWorker) buildReport() hostReport {
 	}
 	if err != nil {
 		r.MCP.Error = err.Error()
+	}
+	env := w.env()
+	er := envReport(w.root, env)
+	r.Env = &er
+	if env != nil {
+		get := func(k string) string { v, _ := env.Get(k); return v }
+		addr, loop := webAddressOf(get)
+		r.Web = &hostWebAddress{Address: addr, Loopback: loop, Allow: get("BROKER_ALLOW")}
 	}
 	return r
 }
@@ -471,6 +483,18 @@ func (w *hostWorker) run(ctx context.Context, c *brokerClient, a hostAction) {
 		if out, err := c.CombinedOutput(); err != nil {
 			w.logf("oidc_save: recreating the session-broker failed: %v: %s", err, strings.TrimSpace(string(out)))
 		}
+		return
+	}
+
+	if a.Action == "env_save" {
+		post(jobUpdate{State: "running"})
+		msg, err := saveEnvChange(w.root, w.env(), a.Data)
+		if err != nil {
+			post(jobUpdate{State: "failed", Error: err.Error()})
+			return
+		}
+		post(jobUpdate{State: "done", Lines: []string{msg, "Apply the configuration (Containers page) so the containers pick it up."}})
+		w.poke()
 		return
 	}
 

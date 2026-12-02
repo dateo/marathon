@@ -1,0 +1,216 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Copy, Eye, EyeOff, LoaderCircle, Play, Save, Search, TriangleAlert, Undo2 } from "lucide-react";
+import { Card, CardHeader, CardTitle } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { ErrorLine, toast } from "@/components/common";
+import { api, SignedOut, sleep } from "@/lib/api";
+import { copyText } from "@/lib/clipboard";
+
+// Settings, for admins (broker/admin.go): the phone sign-in code (as stackctl's
+// Inbox tab, w) and the stack's .env (as stackctl's Env tab). The broker cannot
+// read .env: the host worker reports it, secrets only as set or not set, and
+// writes a change (broker/envadmin.go). A saved .env reaches the containers when
+// the configuration is applied.
+
+export function AdminOnly() {
+  return (
+    <main id="main" className="mx-auto w-full max-w-[960px] p-3 sm:p-6">
+      <ErrorLine>This page is for admins. Sign in with the inbox token, or ask an admin to add you to BROKER_OIDC_ADMIN_EMAILS, BROKER_OIDC_ADMIN_GROUPS or BROKER_OIDC_ADMIN_ROLES.</ErrorLine>
+    </main>
+  );
+}
+
+export function PhoneCard({ onSignedOut }) {
+  const [d, setD] = useState(null);
+  const [failure, setFailure] = useState("");
+  const [shown, setShown] = useState(false);
+
+  useEffect(() => {
+    api("/api/phone").then(setD).catch((e) => { if (e instanceof SignedOut) onSignedOut(); else setFailure(e.message); });
+  }, [onSignedOut]);
+
+  const copy = async () => {
+    toast(await copyText(d.link) ? "Sign-in link copied. It contains the inbox token: share it only with your own devices." : "Could not copy the link.");
+  };
+
+  return (
+    <Card className="min-w-0">
+      <CardHeader><CardTitle>Connect a phone</CardTitle><span className="text-caption text-faint">Scan with the camera or the marathon app</span></CardHeader>
+      <div className="flex flex-col gap-3 px-4 pb-4">
+        {failure && <ErrorLine>{failure}</ErrorLine>}
+        {!d && !failure && <p className="m-0 text-table text-muted">Asking the broker…</p>}
+        {d?.oidcOnly && <p className="m-0 text-table text-muted">SSO only (BROKER_OIDC_ONLY): the inbox token no longer signs in a browser, so there is no sign-in code. Phones sign in with SSO.</p>}
+        {d && !d.oidcOnly && (
+          <>
+            <div className="grid grid-cols-[7rem_1fr] gap-x-3 gap-y-1 text-table">
+              <span className="text-muted">Address</span><span className="break-all font-mono text-[12.5px]" translate="no">{d.address}</span>
+              <span className="text-muted">Allowed</span><span>{d.loopback ? "this machine only" : d.allow ? `this machine and ${d.allow}` : "anyone who reaches the address"}</span>
+            </div>
+            {d.loopback && (
+              <p className="m-0 flex items-start gap-1.5 text-table text-warning"><TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
+                Only this machine can open this address. To use a phone, publish the web UI on a VPN interface or your LAN (BROKER_BIND below, or stackctl: Inbox tab, w, b).</p>
+            )}
+            <p className="m-0 text-caption text-faint">The code holds the inbox token. Anyone who sees it can approve commands in your agents.</p>
+            {shown && (
+              <img className="size-64 max-w-full rounded-md border border-line bg-white" alt="QR code with the sign-in link"
+                src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(d.qr)}`} />
+            )}
+            <div className="flex flex-wrap gap-2">
+              <Button type="button" variant={shown ? "ghost" : "primary"} onClick={() => setShown((x) => !x)}>
+                {shown ? <EyeOff /> : <Eye />}{shown ? "Hide the code" : "Show the QR code"}
+              </Button>
+              <Button type="button" variant="ghost" onClick={copy}><Copy />Copy sign-in link</Button>
+            </div>
+          </>
+        )}
+      </div>
+    </Card>
+  );
+}
+
+// rowStatus: what the Env tab shows in its Status column.
+export function rowStatus(row) {
+  if (row.missing) return { tone: "warning", text: row.default ? `Missing (default ${row.default})` : "Missing" };
+  if (row.problem) return { tone: "danger", text: row.problem.charAt(0).toUpperCase() + row.problem.slice(1) };
+  if (row.secret && !row.set) return { tone: "neutral", text: "Not set" };
+  return { tone: "success", text: "OK" };
+}
+
+// changes keeps what differs from the report: a secret only when typed.
+export function changes(rows, edits) {
+  const out = {};
+  for (const r of rows) {
+    if (!(r.key in edits)) continue;
+    const v = edits[r.key].trim();
+    if (r.secret ? v !== "" : r.missing || v !== (r.value || "")) out[r.key] = v;
+  }
+  return out;
+}
+
+export function EnvCard({ onSignedOut }) {
+  const [d, setD] = useState(null);
+  const [failure, setFailure] = useState("");
+  const [edits, setEdits] = useState({});
+  const [filter, setFilter] = useState("");
+  const [busy, setBusy] = useState("");
+  const [saved, setSaved] = useState(false);
+
+  const fail = useCallback((e) => { if (e instanceof SignedOut) onSignedOut(); else setFailure(e.message || "no answer"); }, [onSignedOut]);
+  const load = useCallback(() => api("/api/env").then(setD).catch(fail), [fail]);
+  useEffect(() => { load(); }, [load]);
+
+  const rows = useMemo(() => d?.env?.rows || [], [d]);
+  const shown = useMemo(() => {
+    const q = filter.trim().toLowerCase();
+    return q ? rows.filter((r) => `${r.key} ${r.description || ""}`.toLowerCase().includes(q)) : rows;
+  }, [rows, filter]);
+  const diff = changes(rows, edits);
+  const n = Object.keys(diff).length;
+  const worker = d?.hostWorker && !d?.workerOutdated;
+
+  const save = async () => {
+    setBusy("save"); setFailure("");
+    try {
+      const j = await api("/api/env/save", { set: diff });
+      for (let i = 0; ; i++) {
+        await sleep(700);
+        const { job } = await api(`/api/containers/job?id=${encodeURIComponent(j.id)}`);
+        if (job.state === "failed") throw new Error(job.error || "The host worker could not save .env.");
+        if (job.state === "done") break;
+        if (i > 40) throw new Error("The host worker did not answer; see Containers, Recent operations.");
+      }
+      toast(`Saved ${n === 1 ? "1 value" : `${n} values`} to .env.`);
+      setEdits({}); setSaved(true);
+      await sleep(1500); // the worker reports the new file
+      await load();
+    } catch (e) { fail(e); } finally { setBusy(""); }
+  };
+
+  const apply = async () => {
+    setBusy("apply"); setFailure("");
+    try {
+      const j = await api("/api/containers/action", { action: "apply" });
+      location.hash = `#/containers/job/${j.id}`;
+    } catch (e) { fail(e); setBusy(""); }
+  };
+
+  return (
+    <Card className="min-w-0">
+      <CardHeader><CardTitle>Environment (.env)</CardTitle><span className="text-caption text-faint">As stackctl's Env tab; secrets are write-only</span></CardHeader>
+      <div className="flex flex-col gap-3 px-4 pb-4">
+        {failure && <ErrorLine>{failure}</ErrorLine>}
+        {d?.workerOutdated && <ErrorLine>The host worker (stackctl on the host) is older than the broker and cannot save .env. Rebuild it with <code className="text-data">make tui-build</code>, then restart it.</ErrorLine>}
+        {d && !d.hostWorker && <ErrorLine>No host worker is connected, so .env can be neither read nor saved. Keep stackctl open on the host, or run <code className="text-data">make serve-install</code>.</ErrorLine>}
+        {d?.env?.error && <ErrorLine>{d.env.error.charAt(0).toUpperCase() + d.env.error.slice(1)}.</ErrorLine>}
+        {!d && !failure && <p className="m-0 text-table text-muted">Asking the broker…</p>}
+        {rows.length > 0 && (
+          <>
+            <div className="relative">
+              <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-faint" aria-hidden />
+              <Input className="pl-8" value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Filter keys and descriptions" aria-label="Filter .env" />
+            </div>
+            <ul className="m-0 flex list-none flex-col divide-y divide-line p-0">
+              {shown.map((r) => {
+                const st = rowStatus(r);
+                const id = `env-${r.key}`;
+                const value = r.key in edits ? edits[r.key] : r.secret ? "" : r.value || "";
+                const changed = r.key in diff;
+                return (
+                  <li key={r.key} className="flex flex-col gap-1 py-2.5" data-key={r.key}>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <label htmlFor={id} className="font-mono text-[12.5px] font-semibold" translate="no">{r.key}</label>
+                      <Badge tone={changed ? "info" : st.tone}>{changed ? "Changed" : st.text}</Badge>
+                    </div>
+                    <div className="flex gap-2">
+                      <Input id={id} className="min-w-0 flex-1 font-mono text-[12.5px]" spellCheck={false} translate="no"
+                        type={r.secret ? "password" : "text"} autoComplete={r.secret ? "new-password" : "off"}
+                        value={value} invalid={!!r.problem && !changed}
+                        placeholder={r.secret ? (r.set ? "•••••••• (set; leave empty to keep it)" : "not set") : r.missing ? r.default || "" : ""}
+                        onChange={(e) => setEdits((x) => ({ ...x, [r.key]: e.target.value }))} />
+                      {r.key in edits && (
+                        <Button type="button" variant="ghost" aria-label={`Undo ${r.key}`} title="Undo"
+                          onClick={() => setEdits((x) => { const y = { ...x }; delete y[r.key]; return y; })}><Undo2 /></Button>
+                      )}
+                    </div>
+                    {r.description && <p className="m-0 text-caption text-faint">{r.description}</p>}
+                  </li>
+                );
+              })}
+            </ul>
+            {shown.length === 0 && <p className="m-0 text-table text-muted">No key matches.</p>}
+          </>
+        )}
+        <div className="flex flex-wrap items-center gap-2">
+          <Button type="button" variant="primary" disabled={!worker || n === 0 || !!busy} onClick={save}>
+            {busy === "save" ? <LoaderCircle className="animate-spin" /> : <Save />}{n ? `Save ${n === 1 ? "1 change" : `${n} changes`}` : "Save"}
+          </Button>
+          <Button type="button" variant={saved ? "primary" : "ghost"} disabled={!worker || n > 0 || !!busy} onClick={apply}
+            title="Runs scripts/up.sh: containers whose settings changed are recreated">
+            {busy === "apply" ? <LoaderCircle className="animate-spin" /> : <Play />}Apply to the containers
+          </Button>
+          <span className="text-caption text-faint">Saving writes .env only. Apply recreates the containers whose settings changed; agents end their sessions then. Changing BROKER_BIND, BROKER_ALLOW or BROKER_TOKEN can cut off this page.</span>
+        </div>
+      </div>
+    </Card>
+  );
+}
+
+export function SettingsPage({ admin, onSignedOut }) {
+  if (admin === false) return <AdminOnly />;
+  return (
+    <main id="main" className="mx-auto flex w-full max-w-[960px] flex-col gap-4 p-3 sm:p-6">
+      <header>
+        <h1 className="m-0 text-page-title">Settings</h1>
+        <p className="m-0 text-table text-muted">Connect a phone and change the stack's configuration. For admins only.</p>
+      </header>
+      {admin === undefined ? <p className="m-0 text-table text-muted">Checking your rights…</p> : (
+        <>
+          <PhoneCard onSignedOut={onSignedOut} />
+          <EnvCard onSignedOut={onSignedOut} />
+        </>
+      )}
+    </main>
+  );
+}

@@ -147,6 +147,7 @@ func discoverProvider(ctx context.Context, client *http.Client, source string) (
 // write to .env (the broker's list in broker/oidcadmin.go).
 var oidcEnvKeys = []string{"BROKER_OIDC_ISSUER", "BROKER_OIDC_CLIENT_ID", "BROKER_OIDC_CLIENT_SECRET",
 	"BROKER_OIDC_REDIRECT_URL", "BROKER_OIDC_ALLOW_EMAILS", "BROKER_OIDC_ALLOW_GROUPS", "BROKER_OIDC_ALLOW_ROLES",
+	"BROKER_OIDC_ADMIN_EMAILS", "BROKER_OIDC_ADMIN_GROUPS", "BROKER_OIDC_ADMIN_ROLES",
 	"BROKER_OIDC_ONLY", "BROKER_OIDC_SESSION_HOURS"}
 
 // setOIDCEnv writes OIDC settings into env. It refuses other keys and values
