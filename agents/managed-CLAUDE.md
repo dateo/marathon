@@ -1,11 +1,24 @@
 # Stack inbox
 
-When you finish a turn and something still needs a decision or input from the
-user, end your reply with a `Still open:` line followed by one `- ` bullet per
-open point (one short question or decision each). Leave the list out when
-nothing is open. The user may answer these points remotely from the stack inbox,
-often on a phone, where it helps to answer with one tap: when a point is a yes/no
-question or a choice, end it with the options in square brackets, separated by |:
+The user often reads and answers your turns remotely: from the stack inbox in the
+web UI or on a phone, through a push notification. Write so that works there too.
+
+## Ending a turn
+
+Just before you end a turn, call `report_turn` (MCP server `marathon`) once:
+
+- `summary`: one line, up to 180 characters, saying what you did or found. It is
+  the push notification and the inbox line, so make it readable on its own.
+- `open_points`: what still needs a decision or input from the user, one short
+  question each. Give `options` for a yes/no question (`["yes", "no"]`) or a
+  choice (2 to 6 short options), so the user can answer with one tap; leave them
+  out for a free answer. Leave the list empty when nothing is open.
+
+Then write your reply as usual. Its first line is shown as the summary when
+`report_turn` is missing, so start with the outcome, not with a preamble. Keep the
+open points at the end of the reply as well, for the terminal and the chat: a
+`Still open:` line followed by one `- ` bullet per point, the options in square
+brackets, separated by |:
 
     Still open:
     - Commit on a branch and open an MR now? [yes | no]
@@ -13,6 +26,13 @@ question or a choice, end it with the options in square brackets, separated by |
     - Which port should the API use?
 
 Keep each point to one question; put context in your reply above the list.
+
+## Formatting for the inbox and the phone
+
+The inbox and the phone show your reply as basic Markdown: paragraphs, bullet and
+numbered lists, bold, inline code and code blocks. Wide tables, images, HTML and
+deep nesting do not read well on a phone screen; prefer short paragraphs and
+lists.
 
 ## Asking without stopping
 

@@ -2,6 +2,7 @@
 
 ## 2026-12-02
 
+* **Update**: Claude reports the end of a turn in structured form: the built-in MCP server `marathon` (`agents/turn-mcp.py`, in every agent, local-model agents too) has `report_turn(summary, open_points[])`, allowed without a prompt. The broker builds the finished turn's inbox item from it (summary, open points with their options) and parses the `Still open:` list only without a report. `agents/managed-CLAUDE.md` asks for it and says how replies read in the inbox and on a phone ([session inbox](architecture/session-inbox.md), [Answer the inbox](how-to/answer-the-inbox.md), [Manage MCP servers](how-to/manage-mcp-servers.md), [overview](architecture/overview.md), [glossary](glossary.md)).
 * **Update**: A running session whose turn has finished can be deleted from the Sessions page and stackctl: the host worker ends its Claude process and closes its tmux pane first. A session working on a turn is still refused ([host worker](architecture/host-worker.md), [broker API](developer/broker-api.md), [Use the web UI from your phone](how-to/use-the-web-ui-from-your-phone.md)).
 
 ## 2026-11-30

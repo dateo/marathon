@@ -130,6 +130,7 @@ type Broker struct {
 	oidc     *oidcAuth    // OIDC sign-in for the web UI, nil when off (oidc.go)
 	push     *pusher      // APNs notifications for new items (push.go)
 	llm      *llmGateway  // the local agents' model gateway (llm.go); nil: off
+	turns    turnReports  // report_turn of each session's current turn (turnreport.go)
 }
 
 func bearer(r *http.Request, token string) bool {
@@ -287,6 +288,13 @@ func (b *Broker) handleHook(w http.ResponseWriter, r *http.Request) {
 		// shells finished): an earlier "waiting for your prompt" is out of date.
 		b.store.RemoveSession(base.SessionID, "idle")
 		b.store.SettleInterrupted(base.SessionID)
+		if tool == reportTurnTool {
+			if rep, ok := parseTurnReport(input); ok {
+				b.turns.set(base.SessionID, rep)
+			} else {
+				log.Printf("%s: report_turn with arguments the inbox cannot show; the reply is parsed instead", agent)
+			}
+		}
 		writeJSON(w, http.StatusOK, map[string]any{})
 
 	case "Stop":
@@ -296,16 +304,18 @@ func (b *Broker) handleHook(w http.ResponseWriter, r *http.Request) {
 		b.store.RemoveSession(base.SessionID, "idle")
 		b.store.SettleInterrupted(base.SessionID)
 		bg, _ := strconv.Atoi(r.Header.Get("X-Background-Shells"))
-		b.store.Add(&entry{Item: idleItem(base, str(p, "last_assistant_message"), bg)})
+		b.store.Add(&entry{Item: idleItem(base, str(p, "last_assistant_message"), bg, b.turns.take(base.SessionID))})
 		writeJSON(w, http.StatusOK, map[string]any{})
 
 	case "UserPromptSubmit":
+		b.turns.drop(base.SessionID) // a report from before belongs to the previous turn
 		b.store.Release(base.SessionID, nil)
 		b.store.RemoveSession(base.SessionID, "idle")
 		b.store.SettleInterrupted(base.SessionID)
 		writeJSON(w, http.StatusOK, map[string]any{})
 
 	case "SessionEnd":
+		b.turns.drop(base.SessionID)
 		b.store.Release(base.SessionID, nil)
 		b.store.RemoveSession(base.SessionID)
 		writeJSON(w, http.StatusOK, map[string]any{})
@@ -781,16 +791,26 @@ func (b *Broker) handleAction(w http.ResponseWriter, r *http.Request) {
 }
 
 // idleItem is the inbox item of a finished turn: its last message, the
-// "Still open:" points in it, and background shells that still run.
-func idleItem(base Item, msg string, background int) Item {
+// "Still open:" points in it, and background shells that still run. A
+// report_turn of the turn (rep, may be nil) gives the summary and the open
+// points with their options; the message is then not parsed.
+func idleItem(base Item, msg string, background int, rep *turnReport) Item {
 	it := base
 	it.Kind = "idle"
 	it.Message = msg
-	it.OpenItems = OpenItems(msg)
-	for _, o := range it.OpenItems {
-		it.OpenPoints = append(it.OpenPoints, classifyOpenPoint(o))
+	if rep != nil {
+		it.Summary = rep.Summary
+		for _, p := range rep.Points {
+			it.OpenItems = append(it.OpenItems, p.Text)
+			it.OpenPoints = append(it.OpenPoints, p)
+		}
+	} else {
+		it.OpenItems = OpenItems(msg)
+		for _, o := range it.OpenItems {
+			it.OpenPoints = append(it.OpenPoints, classifyOpenPoint(o))
+		}
+		it.Summary = firstLine(msg)
 	}
-	it.Summary = firstLine(msg)
 	if background > 0 {
 		it.Background = min(background, 99)
 	}

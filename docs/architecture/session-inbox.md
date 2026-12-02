@@ -65,9 +65,19 @@ raw tool input, so the same question never appears twice.
 
 # How does a finished turn become an item?
 
-When a turn ends, the `Stop` hook sends Claude's last message. The broker parses a
-`Still open:` list at its end into **open points** and classifies each one, so the inbox can
-offer the right control:
+When a turn ends, the `Stop` hook sends Claude's last message.
+
+If Claude called **`report_turn`** in that turn (MCP server `marathon`, `agents/turn-mcp.py`,
+built into every agent), the item comes from that call instead: the broker takes the
+arguments from the `PostToolUse` hook (`broker/turnreport.go`). `summary` becomes the
+inbox line and the push text when nothing is open, and each of `open_points` becomes an open
+point: `options` `["yes", "no"]` give `yesno`, other options `choice`, none `text`. The report
+is used once, at the end of its turn; a new prompt drops one that was not used. Arguments the
+inbox cannot show (an empty or multi-line summary, a point without a question, one option)
+are refused by the tool, and the broker then parses the message as below.
+
+Without a report, the broker parses a `Still open:` list at the end of the message into
+**open points** and classifies each one, so the inbox can offer the right control:
 
 | Point looks like | Kind | Control |
 |---|---|---|

@@ -760,7 +760,7 @@ class PheiAgentTests(unittest.TestCase):
         servers = {s['name']: s for s in json.loads((ROOT / 'config/mcp-servers.default.json').read_text())['servers']}
         self.assertEqual(servers['phei']['config']['headersHelper'], 'phei mcp-headers')
 
-    def test_bootstrap_local_registers_only_phei(self):
+    def test_bootstrap_local_registers_only_phei_and_marathon(self):
         import shutil
         if not shutil.which('node'):
             self.skipTest('node not installed')
@@ -771,7 +771,8 @@ class PheiAgentTests(unittest.TestCase):
             subprocess.run(['node', str(ROOT / 'agents/bootstrap.mjs')], env=env, check=True, capture_output=True)
             settings = json.loads((Path(tmp) / '.claude.json').read_text())
         # Managed entries other than phei go (they cannot be reached anyway); the user's own stay.
-        self.assertEqual(sorted(settings['mcpServers']), ['mine', 'phei'])
+        # marathon (report_turn) runs inside the agent, so it needs no network.
+        self.assertEqual(sorted(settings['mcpServers']), ['marathon', 'mine', 'phei'])
         self.assertIs(settings['hasCompletedOnboarding'], True)
 
     def test_bootstrap_replaces_the_old_stack_entry_but_keeps_edited_ones(self):

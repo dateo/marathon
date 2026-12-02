@@ -136,6 +136,17 @@ class SyncTest(unittest.TestCase):
         self.assertEqual(self.relay.mcp_sync(), "")
         self.assertIn("gitlab", self.user())
 
+    def test_builtin_marathon_server(self):
+        """report_turn's server is applied whatever the list says, unless the list names it."""
+        self.write({}, [{"name": "gitlab", "enabled": True, "config": {"type": "http", "url": "http://gitlab-mcp:8000/mcp"}}])
+        self.assertEqual(self.relay.mcp_sync(), "")
+        self.assertEqual(self.user()["marathon"], {"type": "stdio", "command": "stack-turn-mcp"})
+        self.assertIsNotNone(self.relay.mcp_remove("marathon"))  # not the agent's own: it comes with the stack
+
+        dump(self.stack, {"servers": [{"name": "marathon", "enabled": False, "config": {}}]})
+        self.assertEqual(self.relay.mcp_sync(), "")
+        self.assertNotIn("marathon", self.user())                 # switched off in the list
+
     def test_no_list_means_unmanaged(self):
         dump(self.cfg, {"mcpServers": {}})
         self.assertIsNone(self.relay.mcp_sync())

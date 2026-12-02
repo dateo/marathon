@@ -91,9 +91,12 @@ if (local) {
     if (JSON.stringify(mcps[name]) === JSON.stringify(value)) delete mcps[name];
   }
 }
+// marathon: report_turn at the end of a turn (agents/turn-mcp.py, read by the
+// broker from the PostToolUse hook). stdio, so every agent has it, local ones too.
+if (!Object.hasOwn(mcps, 'marathon')) mcps.marathon = { type: 'stdio', command: 'stack-turn-mcp' };
 settings.mcpServers = mcps;
 const temp = `${filename}.tmp-${process.pid}`;
 fs.writeFileSync(temp, `${JSON.stringify(settings, null, 2)}\n`, { mode: 0o600 });
 fs.renameSync(temp, filename);
 fs.chmodSync(filename, 0o600);
-console.log(local ? '[bootstrap] Local-model agent: registered phei only.' : `[bootstrap] Registered phei, GitLab, Sentry, SonarQube, local Chrome DevTools (${installedPlugin ? 'browser plugin' : 'browser MCP fallback'}).`);
+console.log(local ? '[bootstrap] Local-model agent: registered phei and marathon only.' : `[bootstrap] Registered phei, marathon, GitLab, Sentry, SonarQube, local Chrome DevTools (${installedPlugin ? 'browser plugin' : 'browser MCP fallback'}).`);
