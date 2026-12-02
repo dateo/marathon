@@ -10,13 +10,13 @@ import { RenameTitle } from "@/components/rename";
 import { StopButton } from "@/components/stop";
 import { sendAction, DONE } from "@/pages/Panels";
 import { api, SignedOut } from "@/lib/api";
-import { absFmt, compact, rel, shortPath, termLink } from "@/lib/format";
+import { absFmt, chatHash, compact, rel, shortPath, termLink } from "@/lib/format";
 
 // One session's conversation (dateo ConversationThread.Page): your messages as
 // brand bubbles on the right, Claude's answers as documents across the width,
 // its tool steps as collapsible trace lines in words, requests that wait for you
 // inline, and a composer that writes into the session (its tmux pane while it
-// runs; resuming it when it has ended). Route: #/chat/<agent>/<session id>.
+// runs; resuming it when it has ended). Route: #/chat/<agent>/<session id>?from=<page>.
 
 const LIMIT_NOTE = "Earlier messages are not shown here; the terminal has the whole conversation.";
 
@@ -239,7 +239,7 @@ function StepDetail({ step: s }) {
   );
 }
 
-export function ChatPage({ agent, session, activity, inbox, onSignedOut }) {
+export function ChatPage({ agent, session, from, activity, inbox, onSignedOut }) {
   useTick(15000);
   const agentAct = (activity?.agents || []).find((a) => a.agent === agent);
   const act = useMemo(() => agentAct?.sessions?.find((s) => s.sessionId === session), [agentAct, session]);
@@ -280,7 +280,8 @@ export function ChatPage({ agent, session, activity, inbox, onSignedOut }) {
     <main id="main" className="mx-auto flex h-[calc(100dvh-52px)] w-full max-w-[960px] flex-col">
       <header className="flex items-center gap-2 border-b border-line px-2 py-1.5 sm:flex-wrap sm:gap-x-3 sm:gap-y-1 sm:px-6 sm:py-2.5">
         <Button asChild variant="ghost" size="icon" className="shrink-0">
-          <a href={`#/sessions/s/${agent}/${session}`} aria-label="Session details" title="Session details"><ChevronLeft /></a>
+          {/* Back to where the conversation was opened from; without that, its session's details. */}
+          <a href={from || `#/sessions/s/${agent}/${session}`} aria-label={from ? "Back" : "Session details"} title={from ? "Back" : "Session details"}><ChevronLeft /></a>
         </Button>
         <div className="flex min-w-0 flex-1 flex-col sm:flex-row sm:items-center sm:gap-3">
           <h1 className="m-0 flex min-w-0 flex-col text-table font-semibold sm:order-2 sm:flex-1 sm:text-section">
@@ -294,10 +295,10 @@ export function ChatPage({ agent, session, activity, inbox, onSignedOut }) {
         </div>
         <Badge tone={state.tone} className="shrink-0">{state.Icon && <state.Icon className={state.word === "Working" ? "animate-spin" : ""} aria-hidden />}<span className="max-[380px]:sr-only">{state.word}</span></Badge>
         {act?.pane && (
-          <Button asChild size="icon" variant="ghost" className="shrink-0 sm:hidden"><a href={termLink(agent, act.pane, `/#/chat/${agent}/${session}`)} aria-label="Terminal" title="Terminal"><SquareTerminal /></a></Button>
+          <Button asChild size="icon" variant="ghost" className="shrink-0 sm:hidden"><a href={termLink(agent, act.pane, `/${chatHash(agent, session, from)}`)} aria-label="Terminal" title="Terminal"><SquareTerminal /></a></Button>
         )}
         {act?.pane && (
-          <Button asChild size="sm" className="shrink-0 max-sm:hidden"><a href={termLink(agent, act.pane, `/#/chat/${agent}/${session}`)}><SquareTerminal />Terminal</a></Button>
+          <Button asChild size="sm" className="shrink-0 max-sm:hidden"><a href={termLink(agent, act.pane, `/${chatHash(agent, session, from)}`)}><SquareTerminal />Terminal</a></Button>
         )}
         {act?.cwd && <span className="basis-full truncate text-data text-faint max-sm:hidden" translate="no">{shortPath(act.cwd)}</span>}
       </header>

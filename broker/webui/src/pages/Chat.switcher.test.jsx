@@ -19,12 +19,14 @@ describe("ChatRail", () => {
     const { container } = render(<ChatRail activity={activity} agent="claude-2" session="b1" />);
     expect(container.querySelector('[data-session="claude-2/b1"]').getAttribute("aria-current")).toBe("true");
   });
-  it("picking a session navigates to its chat", () => {
+  it("picking a session navigates to its chat, keeping where the conversation was opened from", () => {
+    location.hash = "#/chat/claude-2/b1?from=%23%2Finbox";
     const { container } = render(<ChatRail activity={activity} agent="claude-2" session="b1" />);
     fireEvent.click(container.querySelector('[data-session="claude-1/a1"]'));
-    expect(location.hash).toBe("#/chat/claude-1/a1");
+    expect(location.hash).toBe("#/chat/claude-1/a1?from=%23%2Finbox");
   });
   it("a rail entry's terminal button links to the terminal page for its pane", () => {
+    location.hash = "#/chat/claude-2/b1";
     render(<ChatRail activity={activity} agent="claude-2" session="b1" />);
     fireEvent.click(screen.getByRole("button", { name: "Expand sessions" }));
     const link = screen.getByRole("link", { name: "Fix the login in the terminal" });
@@ -38,7 +40,9 @@ describe("openTarget", () => {
     const noPane = { agent: "claude-1", sessionId: "a2", pane: "" };
     expect(openTarget(withPane, "chat", "#/chat/claude-2/b1")).toEqual({ hash: "#/chat/claude-1/a1" });
     expect(openTarget(withPane, "inbox", "#/inbox")).toEqual({ href: termLink("claude-1", "%4", "/#/inbox") });
-    expect(openTarget(noPane, "inbox", "#/inbox")).toEqual({ hash: "#/chat/claude-1/a2" });
+    expect(openTarget(noPane, "inbox", "#/inbox")).toEqual({ hash: "#/chat/claude-1/a2?from=%23%2Finbox" });
+    // Switching between conversations keeps where the first one was opened from.
+    expect(openTarget(withPane, "chat", "#/chat/claude-2/b1?from=%23%2Fagents")).toEqual({ hash: "#/chat/claude-1/a1?from=%23%2Fagents" });
   });
 });
 

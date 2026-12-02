@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { AgentChip, EmptyState, useTick } from "@/components/common";
 import { StopButton } from "@/components/stop";
 import { AgentFace } from "@/components/agentface";
-import { agentNumber, compact, rel, shortPath, absFmt, plural, termLink } from "@/lib/format";
+import { agentNumber, chatHash, compact, rel, shortPath, absFmt, plural, termLink } from "@/lib/format";
 import { api } from "@/lib/api";
 import { currentStep } from "@/lib/sessions";
 
@@ -93,7 +93,7 @@ function Desk({ agent, s, color, canStop }) {
       <div className="flex min-w-0 flex-col gap-0.5">
         <h4 className="m-0 truncate text-table font-semibold" title={s.title || s.prompt}>
           {s.sessionId
-            ? <a href={`#/chat/${agent}/${s.sessionId}`} className="text-fg no-underline hover:underline pointer-coarse:inline-block pointer-coarse:py-2.5">{s.title || s.prompt || "Untitled session"}</a>
+            ? <a href={chatHash(agent, s.sessionId)} className="text-fg no-underline hover:underline pointer-coarse:inline-block pointer-coarse:py-2.5">{s.title || s.prompt || "Untitled session"}</a>
             : s.title || s.prompt || "Untitled session"}
         </h4>
         {currentStep(s) && <p className="m-0 truncate text-caption text-muted" title={currentStep(s)}>{currentStep(s)}</p>}
@@ -110,7 +110,7 @@ function Desk({ agent, s, color, canStop }) {
           </Button>
         ) : null}
         {canStop && m === "working" && s.sessionId && s.pane && <StopButton agent={agent} session={s.sessionId} />}
-        {s.sessionId && <Button asChild size="sm" variant="ghost"><a href={`#/chat/${agent}/${s.sessionId}`}>Open conversation</a></Button>}
+        {s.sessionId && <Button asChild size="sm" variant="ghost"><a href={chatHash(agent, s.sessionId)}>Open conversation</a></Button>}
       </div>
     </article>
   );

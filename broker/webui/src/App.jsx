@@ -26,8 +26,8 @@ import { api, signIn, sleep, SignedOut } from "@/lib/api";
 // Routes live in the URL (Interface rules): #/agents, #/agents/new?agent=…,
 // #/inbox, #/inbox/r/<id>, #/inbox/new, #/usage?range=7d&metric=cost,
 // #/containers, #/containers/job/<id>, #/signin, #/sessions?q=&agent=&live=1&sort=usage,
-// #/sessions/s/<agent>/<id>, #/chat/<agent>/<session id>, #/terminal/<agent>?pane=%3&back=….
-function parseRoute(hash) {
+// #/sessions/s/<agent>/<id>, #/chat/<agent>/<session id>?from=<page>, #/terminal/<agent>?pane=%3&back=….
+export function parseRoute(hash) {
   const [path, query = ""] = hash.replace(/^#/, "").split("?");
   const parts = path.split("/").filter(Boolean);
   const page = ["inbox", "usage", "containers", "mcp", "signin", "channels", "teams", "sessions", "chat", "terminal"].includes(parts[0]) ? parts[0] : "agents";
@@ -38,7 +38,10 @@ function parseRoute(hash) {
   if (parts[1] === "job" && parts[2]) panel = { type: "job", id: parts[2] };
   if (parts[1] === "s" && parts[2] && parts[3]) panel = { type: "session", agent: parts[2], id: parts[3] };
   if (page === "terminal") return { page, panel: null, query: q, terminal: { agent: parts[1] || "", pane: q.get("pane") || "", back: q.get("back") || "#/agents" } };
-  if (page === "chat") return { page, panel: null, query: q, chat: { agent: parts[1] || "", id: parts[2] || "" } };
+  if (page === "chat") {
+    const from = q.get("from") || "";
+    return { page, panel: null, query: q, chat: { agent: parts[1] || "", id: parts[2] || "", from: from.startsWith("#/") && !from.startsWith("#/chat/") ? from : "" } };
+  }
   return { page, panel, query: q, range: q.get("range") || "", metric: q.get("metric") || "" };
 }
 
@@ -220,7 +223,7 @@ export default function App() {
           {route.page === "inbox" && <InboxPage items={inbox.items} updated={inbox.updated} openId={route.panel?.id} panelOpen={!!route.panel} />}
           {route.page === "usage" && <UsagePage range={route.range} metric={route.metric} onSignedOut={signedOut} />}
           {route.page === "terminal" && <ForwardToTerminal {...route.terminal} />}
-          {route.page === "chat" && <div className="relative pl-[44px]"><ChatRail activity={activity} agent={route.chat.agent} session={route.chat.id} /><ChatPage agent={route.chat.agent} session={route.chat.id} activity={activity} inbox={inbox.items} onSignedOut={signedOut} /></div>}
+          {route.page === "chat" && <div className="relative pl-[44px]"><ChatRail activity={activity} agent={route.chat.agent} session={route.chat.id} /><ChatPage agent={route.chat.agent} session={route.chat.id} from={route.chat.from} activity={activity} inbox={inbox.items} onSignedOut={signedOut} /></div>}
           {route.page === "sessions" && <SessionsPage activity={activity} query={route.query} open={route.panel?.type === "session" ? route.panel : null} onSignedOut={signedOut} />}
           {route.page === "mcp" && <MCPPage onSignedOut={signedOut} />}
           {route.page === "signin" && <SignInSettingsPage onSignedOut={signedOut} />}

@@ -12,6 +12,7 @@ import { AgentChip } from "@/components/common";
 import { SessionRail, Switcher } from "@/components/switcher";
 import { api } from "@/lib/api";
 import { flattenSessions, touchMru } from "@/lib/sessions";
+import { chatHash } from "@/lib/format";
 import { useTeams } from "@/lib/teams";
 
 // An agent's tmux in the browser: the host worker attaches it in a pty (like
@@ -230,7 +231,7 @@ export function TerminalWithSwitcher() {
   }, [p.agent, p.pane, p.back]);
   const pick = useCallback((s) => {
     if (s.pane) go(s.agent, s.pane);
-    else location.href = `/#/chat/${encodeURIComponent(s.agent)}/${encodeURIComponent(s.sessionId)}`;
+    else location.href = `/${chatHash(encodeURIComponent(s.agent), encodeURIComponent(s.sessionId), p.back)}`;
   }, [go]);
 
   useEffect(() => { document.title = `Terminal ${p.agent}${current ? ` · ${current.title}` : ""} · marathon`; }, [p.agent, current?.title]);
