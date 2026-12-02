@@ -25,6 +25,12 @@ import (
 // bind-mount (DOCKER_BIND_ROOTS); User is "UID:GID", set on containers that
 // bind-mount below a root without naming a user of their own.
 //
+// Root never touches the repositories: dind is privileged and has no user
+// namespace, so uid 0 in a container is uid 0 on the host's files, and a
+// setuid binary or a git hook it writes there is host root. A container that
+// reaches below a root therefore never runs as root and always runs with
+// no-new-privileges.
+//
 // Resolve turns a bind source into the real path it names; nil means
 // filepath.EvalSymlinks. The gate has the roots mounted read-only at the same
 // paths as dind, so a symlink inside a repo resolves for the gate the way it
@@ -85,6 +91,8 @@ type hostConfig struct {
 	Mounts            []mount
 	PortBindings      map[string][]portBinding
 	VolumesFrom       []string
+	Tmpfs             map[string]string
+	ReadonlyRootfs    bool
 	RestartPolicy     struct{ Name string }
 }
 
@@ -92,6 +100,7 @@ type mount struct {
 	Type          string
 	Source        string
 	Target        string
+	ReadOnly      bool
 	VolumeOptions *struct {
 		DriverConfig *struct {
 			Options map[string]string
@@ -119,27 +128,92 @@ var hostModes = []struct {
 }
 
 // Create checks a container create body. A non-nil error is a refusal and
-// its text is the reason given to the agent. When the container bind-mounts
-// below a root and names no user, out is the body with User set to p.User;
-// otherwise out is body unchanged. summary and detail describe the container
-// for the approval prompt.
+// its text is the reason given to the agent. When the container reaches below
+// a root (bind mounts or VolumesFrom), out is the body with no-new-privileges
+// added and, when it names no user, User set to p.User; otherwise out is body
+// unchanged. summary and detail describe the container for the approval
+// prompt.
 func (p Policy) Create(body []byte, name string) (out []byte, summary, detail string, err error) {
 	c, err := p.checkCreate(body)
 	if err != nil {
 		return nil, "", "", err
 	}
 	out = body
-	if c.User == "" && p.User != "" && p.bindsRepo(c.HostConfig) {
-		if out, err = setUser(body, p.User); err != nil {
+	if p.reachesRepo(c.HostConfig) {
+		user := ""
+		if c.User == "" {
+			if p.User == "" {
+				return nil, "", "", errors.New("a container that mounts the repositories needs a User, and DOCKER_GATE_USER is not set")
+			}
+			user = p.User
+		}
+		if out, err = hardenRepo(body, user, c.HostConfig.SecurityOpt); err != nil {
 			return nil, "", "", err
 		}
-		// The rewritten body is what the daemon gets, so it is what counts.
+		// The rewritten body is what the daemon gets, so it is what counts:
+		// it is checked again, its user included, which also catches a
+		// DOCKER_GATE_USER that names root.
 		if c, err = p.checkCreate(out); err != nil {
 			return nil, "", "", err
+		}
+		if !hasNoNewPrivileges(c.HostConfig.SecurityOpt) {
+			return nil, "", "", errors.New("docker-gate could not add no-new-privileges")
 		}
 	}
 	summary, detail = describeCreate(c, name)
 	return out, summary, detail, nil
+}
+
+// reachesRepo reports whether a checked create bind-mounts below a root or
+// takes volumes from another container. VolumesFrom is treated as reaching
+// the repositories whatever it names: the gate would have to inspect the
+// named containers, and a container created later under the same name could
+// bring other mounts by the time this one starts.
+func (p Policy) reachesRepo(h *hostConfig) bool {
+	return h != nil && (p.bindsRepo(h) || len(h.VolumesFrom) > 0)
+}
+
+// repoUser refuses a User for a container that reaches the repositories
+// unless it names a user by a number other than 0. A name is refused too:
+// the image's /etc/passwd, which the gate cannot read, may give it uid 0, and
+// an empty user part (":1000") is the image's default user. The group may be
+// anything, root included, as the group alone gives no root.
+func repoUser(user string) error {
+	u, _, _ := strings.Cut(strings.TrimSpace(user), ":")
+	n, err := strconv.ParseUint(u, 10, 32)
+	switch {
+	case strings.EqualFold(u, "root") || err == nil && n == 0:
+		return fmt.Errorf("User %s is root, which is not allowed for a container that mounts the repositories", shown(user))
+	case err != nil:
+		return fmt.Errorf("User %s is not allowed for a container that mounts the repositories: name the user by a number other than 0, or leave it out to run as the host user", shown(user))
+	}
+	return nil
+}
+
+// hasNoNewPrivileges reports whether the daemon, reading opts in order,
+// ends up with no-new-privileges switched on. Later entries win.
+func hasNoNewPrivileges(opts []string) bool {
+	on := false
+	for _, opt := range opts {
+		if key, val, ok := noNewPrivileges(opt); ok {
+			on = key == "no-new-privileges" && (val == "" || val == "true" || val == "1")
+		}
+	}
+	return on
+}
+
+// noNewPrivileges splits a SecurityOpt entry that sets no-new-privileges, in
+// any case and with "=", ":" or no value; ok is false for other entries.
+func noNewPrivileges(opt string) (key, val string, ok bool) {
+	key, val, found := strings.Cut(opt, "=")
+	if !found {
+		key, val, _ = strings.Cut(opt, ":")
+	}
+	key = strings.ToLower(strings.TrimSpace(key))
+	if !strings.EqualFold(key, "no-new-privileges") {
+		return "", "", false
+	}
+	return key, strings.ToLower(strings.TrimSpace(val)), true
 }
 
 // checkCreate decodes a create body and refuses everything that would reach
@@ -187,8 +261,15 @@ func (p Policy) checkCreate(body []byte) (createRequest, error) {
 	// sources again without the gate's start check: a repo directory swapped
 	// for a symlink after the start would then be mounted. VolumesFrom
 	// inherits another container's binds, which the gate cannot see here.
-	if rp := h.RestartPolicy.Name; rp != "" && rp != "no" && (p.bindsRepo(h) || len(h.VolumesFrom) > 0) {
+	if rp := h.RestartPolicy.Name; rp != "" && rp != "no" && p.reachesRepo(h) {
 		return c, fmt.Errorf("HostConfig.RestartPolicy %s is not allowed with bind mounts or VolumesFrom", shown(rp))
+	}
+	// Refused without asking: the user cannot see in a prompt what root in
+	// a privileged dind means for the host's files.
+	if c.User != "" && p.reachesRepo(h) {
+		if err := repoUser(c.User); err != nil {
+			return c, err
+		}
 	}
 	for _, m := range h.Mounts {
 		switch m.Type {
@@ -328,24 +409,65 @@ func (p Policy) bindsRepo(h *hostConfig) bool {
 	return false
 }
 
-// setUser returns body with User set to user. The body is decoded into a
+// hardenRepo returns body with no-new-privileges switched on and, when user
+// is not empty, User set to user. opts is HostConfig.SecurityOpt as the gate
+// decoded it, which is what the daemon would read. The body is decoded into a
 // generic map so that fields the gate does not know survive, with numbers
-// kept verbatim; every case variant of "User" is dropped first because the
-// daemon would read whichever comes last.
-func setUser(body []byte, user string) ([]byte, error) {
+// kept verbatim; every case variant of a replaced key is dropped first
+// because the daemon would read whichever comes last. Two spellings of
+// HostConfig are refused: the daemon's decoder merges them, which a rewrite
+// of one could not reproduce.
+func hardenRepo(body []byte, user string, opts []string) ([]byte, error) {
+	m, err := decodeMap(body)
+	if err != nil {
+		return nil, err
+	}
+	if user != "" {
+		dropKey(m, "User")
+		m["User"] = user
+	}
+	hcKey := ""
+	for k := range m {
+		if strings.EqualFold(k, "HostConfig") {
+			if hcKey != "" {
+				return nil, errors.New("HostConfig is given twice in different spellings")
+			}
+			hcKey = k
+		}
+	}
+	hc, ok := m[hcKey].(map[string]any)
+	if hcKey == "" || !ok {
+		return nil, errors.New("docker-gate could not read HostConfig to add no-new-privileges")
+	}
+	kept := []string{}
+	for _, opt := range opts {
+		if _, _, isNNP := noNewPrivileges(opt); !isNNP {
+			kept = append(kept, opt)
+		}
+	}
+	dropKey(hc, "SecurityOpt")
+	hc["SecurityOpt"] = append(kept, "no-new-privileges:true")
+	return json.Marshal(m)
+}
+
+// decodeMap decodes a JSON object with numbers kept verbatim.
+func decodeMap(body []byte) (map[string]any, error) {
 	dec := json.NewDecoder(bytes.NewReader(body))
 	dec.UseNumber()
 	var m map[string]any
 	if err := dec.Decode(&m); err != nil {
 		return nil, fmt.Errorf("unreadable create body: %v", err)
 	}
+	return m, nil
+}
+
+// dropKey deletes every case variant of key from m.
+func dropKey(m map[string]any, key string) {
 	for k := range m {
-		if strings.EqualFold(k, "User") {
+		if strings.EqualFold(k, key) {
 			delete(m, k)
 		}
 	}
-	m["User"] = user
-	return json.Marshal(m)
 }
 
 // underRoots reports whether path, once cleaned, is one of roots or lies
@@ -384,7 +506,28 @@ func describeCreate(c createRequest, name string) (summary, detail string) {
 			lines = append(lines, "mount "+shown(b))
 		}
 		for _, m := range h.Mounts {
-			lines = append(lines, fmt.Sprintf("mount %s %s:%s", shown(m.Type), shown(m.Source), shown(m.Target)))
+			line := fmt.Sprintf("mount %s %s:%s", shown(m.Type), shown(m.Source), shown(m.Target))
+			if m.ReadOnly {
+				line += " (read-only)"
+			}
+			lines = append(lines, line)
+		}
+		for _, v := range h.VolumesFrom {
+			lines = append(lines, "volumes from "+shown(v))
+		}
+		tmpfs := make([]string, 0, len(h.Tmpfs))
+		for dir := range h.Tmpfs {
+			tmpfs = append(tmpfs, dir)
+		}
+		sort.Strings(tmpfs)
+		for _, dir := range tmpfs {
+			lines = append(lines, strings.TrimSpace("tmpfs "+shown(dir)+" "+shown(h.Tmpfs[dir])))
+		}
+		if h.ReadonlyRootfs {
+			lines = append(lines, "read-only root filesystem")
+		}
+		for _, opt := range h.SecurityOpt {
+			lines = append(lines, "security-opt "+shown(opt))
 		}
 		ports := make([]string, 0, len(h.PortBindings))
 		for port := range h.PortBindings {
@@ -430,6 +573,40 @@ func (p Policy) Exec(body []byte) (summary string, err error) {
 		summary += " as user " + shown(e.User)
 	}
 	return summary, nil
+}
+
+// RepoExec checks an exec create into a container that reaches the
+// repositories, whose own user is containerUser. The exec may only run as
+// that user: an empty User means the container's user, and anything else,
+// root above all, is refused. A container whose own user is root or not a
+// number takes no exec, since it was not created under the rules above
+// (it predates them).
+func (p Policy) RepoExec(body []byte, containerUser string) error {
+	var e execRequest
+	if err := json.Unmarshal(body, &e); err != nil {
+		return fmt.Errorf("unreadable exec body: %v", err)
+	}
+	if e.Privileged {
+		return errors.New("exec Privileged is not allowed")
+	}
+	if err := repoUser(containerUser); err != nil {
+		return fmt.Errorf("exec is not allowed into a container that mounts the repositories and runs as %s", shown(orDefault(containerUser)))
+	}
+	if e.User != "" && e.User != containerUser {
+		if repoUser(e.User) != nil {
+			return fmt.Errorf("exec as user %s is not allowed into a container that mounts the repositories", shown(e.User))
+		}
+		return fmt.Errorf("exec as user %s is not allowed into a container that mounts the repositories: it runs as %s", shown(e.User), shown(containerUser))
+	}
+	return nil
+}
+
+// orDefault names an empty user for a message.
+func orDefault(user string) string {
+	if user == "" {
+		return "the image's default user"
+	}
+	return user
 }
 
 // fromLine matches a Dockerfile FROM instruction.
@@ -509,7 +686,8 @@ func shown(s string) string {
 	}
 	for _, r := range s {
 		if unicode.IsControl(r) || r == '\u2028' || r == '\u2029' ||
-			r >= '\u202a' && r <= '\u202e' || r >= '\u2066' && r <= '\u2069' {
+			r >= '\u202a' && r <= '\u202e' || r >= '\u2066' && r <= '\u2069' ||
+			r == '\u200e' || r == '\u200f' || r == '\u061c' {
 			return strconv.Quote(s)
 		}
 	}

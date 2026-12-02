@@ -75,6 +75,11 @@ func loadConfig(getenv func(string) string) (config, error) {
 // certPath (ca.pem, cert.pem, key.pem).
 func upstreamTransport(u *url.URL, certPath string) (*http.Transport, error) {
 	t := http.DefaultTransport.(*http.Transport).Clone()
+	// dind is dialled directly: a proxy from the environment must not
+	// receive the agents' requests, and the hijacked connections of attach,
+	// exec and BuildKit need HTTP/1.1.
+	t.Proxy = nil
+	t.ForceAttemptHTTP2 = false
 	if u.Scheme != "https" {
 		return t, nil
 	}

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -47,5 +48,19 @@ func TestLoadConfig(t *testing.T) {
 		if _, err := loadConfig(env(over)); err == nil {
 			t.Errorf("%s: loadConfig accepted %v", name, over)
 		}
+	}
+}
+
+// The upstream is dind, reached directly: an HTTP(S)_PROXY in the gate's
+// environment must not take the requests elsewhere, and hijacked connections
+// (attach, exec, BuildKit) need HTTP/1.1, not HTTP/2.
+func TestUpstreamTransport(t *testing.T) {
+	u, _ := url.Parse("http://dind:2375")
+	tr, err := upstreamTransport(u, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tr.Proxy != nil || tr.ForceAttemptHTTP2 {
+		t.Errorf("transport Proxy set %v, ForceAttemptHTTP2 %v", tr.Proxy != nil, tr.ForceAttemptHTTP2)
 	}
 }

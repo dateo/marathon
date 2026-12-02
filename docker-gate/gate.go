@@ -131,7 +131,7 @@ func (g *Gate) agent(r *http.Request) string {
 }
 
 // pass forwards a request that needs no question. A volume create is checked
-// for disguised binds; a restart starts the container again and gets the
+// for disguised binds, a network create for its driver; a restart starts the container again and gets the
 // start's bind check; renames and removals keep the approvals in step.
 func (g *Gate) pass(w http.ResponseWriter, r *http.Request, agent string, route Route) {
 	action := containerAction(r)
@@ -144,6 +144,24 @@ func (g *Gate) pass(w http.ResponseWriter, r *http.Request, agent string, route 
 				err = fmt.Errorf("unreadable volume create body: %v", err)
 			} else if bindLikeOptions(v.DriverOpts) {
 				err = errors.New("volume DriverOpts with device or bind options are not allowed")
+			}
+		}
+		if err != nil {
+			g.refuse(w, r, agent, err.Error())
+			return
+		}
+		setBody(r, body)
+	case r.Method == http.MethodPost && apiPath(r) == "/networks/create":
+		// Only bridge networks stay inside dind: macvlan and ipvlan put
+		// containers on the host's LAN segment, and other drivers are not
+		// needed by anything the agents run.
+		body, err := readBody(r)
+		if err == nil {
+			var n struct{ Driver string }
+			if err = json.Unmarshal(body, &n); err != nil {
+				err = fmt.Errorf("unreadable network create body: %v", err)
+			} else if n.Driver != "" && n.Driver != "bridge" {
+				err = fmt.Errorf("network driver %s is not allowed, only bridge", shown(n.Driver))
 			}
 		}
 		if err != nil {
@@ -196,6 +214,7 @@ func (g *Gate) ask(w http.ResponseWriter, r *http.Request, agent string, route R
 	case "buildkit":
 		if release, ok := g.builds.join(agent); ok {
 			defer release()
+			log.Printf("%s: buildkit connection joins the approved build", agent)
 			g.proxy.ServeHTTP(w, r)
 			return
 		}
@@ -258,14 +277,41 @@ func (g *Gate) ask(w http.ResponseWriter, r *http.Request, agent string, route R
 			g.refuse(w, r, agent, err.Error())
 			return
 		}
+		// The exec goes to the container whose user was checked, by ID, so
+		// a rename cannot point it at another one.
+		c, code, err := g.inspect(r.Context(), route.Ref)
+		if err != nil {
+			g.fail(w, r, agent, code, err.Error())
+			return
+		}
+		if g.Policy.inspectedReachesRepo(c) {
+			if err := g.Policy.RepoExec(body, c.Config.User); err != nil {
+				g.refuse(w, r, agent, err.Error())
+				return
+			}
+		}
 		setBody(r, body)
-		if g.approved.has(route.Ref) {
+		r = toID(r, c.Id, "exec")
+		if g.approved.hasID(c.Id) {
 			g.proxy.ServeHTTP(w, r)
 			return
 		}
 		q.Summary = summary + " in container " + shown(route.Ref)
 	case "archive":
-		if g.approved.has(route.Ref) {
+		c, code, err := g.inspect(r.Context(), route.Ref)
+		if err != nil {
+			g.fail(w, r, agent, code, err.Error())
+			return
+		}
+		r = toID(r, c.Id, "archive")
+		if g.Policy.inspectedReachesRepo(c) {
+			// The daemon then gives the copied files the container user's
+			// ownership instead of the archive's, which may say root.
+			vals := r.URL.Query()
+			vals.Set("copyUIDGID", "1")
+			r.URL.RawQuery = vals.Encode()
+		}
+		if g.approved.hasID(c.Id) {
 			g.proxy.ServeHTTP(w, r)
 			return
 		}

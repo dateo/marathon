@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -32,9 +33,12 @@ type fakeDaemon struct {
 }
 
 type fakeContainer struct {
-	id, name string
-	binds    []string
-	mounts   []mount
+	id, name    string
+	user        string
+	binds       []string
+	mounts      []mount
+	volumesFrom []string
+	securityOpt []string
 }
 
 func newDaemon(t *testing.T) (*fakeDaemon, *httptest.Server) {
@@ -57,11 +61,15 @@ func (d *fakeDaemon) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	segs := strings.Split(strings.Trim(p, "/"), "/")
 	switch {
 	case r.Method == http.MethodPost && p == "/containers/create":
-		var c struct{ HostConfig *hostConfig }
+		var c struct {
+			User       string
+			HostConfig *hostConfig
+		}
 		_ = json.Unmarshal(body, &c)
 		fc := d.addLocked(r.URL.Query().Get("name"))
-		if c.HostConfig != nil {
-			fc.binds, fc.mounts = c.HostConfig.Binds, c.HostConfig.Mounts
+		fc.user = c.User
+		if h := c.HostConfig; h != nil {
+			fc.binds, fc.mounts, fc.volumesFrom, fc.securityOpt = h.Binds, h.Mounts, h.VolumesFrom, h.SecurityOpt
 		}
 		w.WriteHeader(http.StatusCreated)
 		fmt.Fprintf(w, `{"Id":%q,"Warnings":[]}`, fc.id)
@@ -73,8 +81,9 @@ func (d *fakeDaemon) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{
-			"Id": c.id, "Name": "/" + c.name, "Config": map[string]any{"Image": "a"},
-			"HostConfig": map[string]any{"Binds": c.binds, "Mounts": c.mounts},
+			"Id": c.id, "Name": "/" + c.name, "Config": map[string]any{"Image": "a", "User": c.user},
+			"HostConfig": map[string]any{"Binds": c.binds, "Mounts": c.mounts,
+				"VolumesFrom": c.volumesFrom, "SecurityOpt": c.securityOpt},
 		})
 	case r.Method == http.MethodDelete && len(segs) == 2 && segs[0] == "containers":
 		if c := d.findLocked(segs[1]); c != nil {
@@ -301,13 +310,14 @@ func TestStartOfApprovedCreatePasses(t *testing.T) {
 
 	for _, r := range []struct{ method, uri, body, upstream string }{
 		{"POST", "/v1.47/containers/web/start?x=1", "", "/v1.47/containers/" + created.Id + "/start?x=1"},
-		{"POST", "/containers/" + created.Id[:12] + "/exec", `{"Cmd":["ls"]}`, ""},
-		{"PUT", "/containers/web/archive?path=/tmp", "tar", ""},
+		{"POST", "/containers/" + created.Id[:12] + "/exec", `{"Cmd":["ls"]}`, "/containers/" + created.Id + "/exec"},
+		{"PUT", "/containers/web/archive?path=/tmp", "tar", "/containers/" + created.Id + "/archive?path=/tmp"},
 	} {
 		if code, body := send(t, gate, r.method, r.uri, "", r.body); code >= 300 {
 			t.Errorf("%s %s: %d %s", r.method, r.uri, code, body)
 		}
-		// A start goes to the inspected full ID, not the name.
+		// A start, an exec and a copy go to the inspected full ID, not the
+		// name.
 		want := r.uri
 		if r.upstream != "" {
 			want = r.upstream
@@ -800,5 +810,219 @@ func TestBuildKitDenyGrantsNothing(t *testing.T) {
 	}
 	if n := asker.count(); n != 2 {
 		t.Errorf("asked %d times, want 2", n)
+	}
+}
+
+// get returns a copy of the container with the full ID id.
+func (d *fakeDaemon) get(id string) fakeContainer {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if c := d.containers[id]; c != nil {
+		return *c
+	}
+	return fakeContainer{}
+}
+
+// sawQuery returns the query of the first request the daemon received whose
+// "METHOD path" is prefix, or nil.
+func (d *fakeDaemon) sawQuery(method, path string) url.Values {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	for _, s := range d.seen {
+		m, uri, _ := strings.Cut(s, " ")
+		p, q, _ := strings.Cut(uri, "?")
+		if m == method && p == path {
+			v, _ := url.ParseQuery(q)
+			return v
+		}
+	}
+	return nil
+}
+
+// createdID creates a container through the gate and returns its ID.
+func createdID(t *testing.T, gate *httptest.Server, name, body string) string {
+	t.Helper()
+	code, resp := send(t, gate, "POST", "/containers/create?name="+name, "application/json", body)
+	if code != http.StatusCreated {
+		t.Fatalf("create %s: %d %s", name, code, resp)
+	}
+	var created struct{ Id string }
+	if err := json.Unmarshal([]byte(resp), &created); err != nil {
+		t.Fatal(err)
+	}
+	return created.Id
+}
+
+func TestRootNeverTouchesTheRepos(t *testing.T) {
+	root := realRoot(t)
+	proj := filepath.Join(root, "proj")
+	if err := os.Mkdir(proj, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	d, up := newDaemon(t)
+	asker := &fakeAsker{}
+	_, gate := newGate(t, up, asker, root)
+
+	// A create that names root is refused without asking.
+	code, resp := send(t, gate, "POST", "/containers/create", "application/json",
+		`{"Image":"a","User":"root","HostConfig":{"Binds":["`+proj+`:/src"]}}`)
+	if code != http.StatusForbidden || !strings.Contains(resp, "root") || asker.count() != 0 || d.count() != 0 {
+		t.Fatalf("create as root: %d %s, asked %d, upstream saw %d", code, resp, asker.count(), d.count())
+	}
+
+	web := createdID(t, gate, "web", `{"Image":"a","HostConfig":{"Binds":["`+proj+`:/src"]}}`)
+	// The daemon got the host user and no-new-privileges.
+	if c := d.get(web); c.user != "1000:1000" || strings.Join(c.securityOpt, ",") != "no-new-privileges:true" {
+		t.Errorf("repo container created with user %q, SecurityOpt %v", c.user, c.securityOpt)
+	}
+	// So did a container that takes its volumes.
+	box := createdID(t, gate, "box", `{"Image":"a","HostConfig":{"VolumesFrom":["web"]}}`)
+	if c := d.get(box); c.user != "1000:1000" || strings.Join(c.securityOpt, ",") != "no-new-privileges:true" {
+		t.Errorf("VolumesFrom container created with user %q, SecurityOpt %v", c.user, c.securityOpt)
+	}
+	asked := asker.count()
+
+	for _, ref := range []string{"web", "box"} {
+		for _, body := range []string{`{"Cmd":["id"],"User":"0"}`, `{"Cmd":["id"],"User":"root:root"}`, `{"Cmd":["id"],"User":"1001"}`} {
+			code, resp := send(t, gate, "POST", "/containers/"+ref+"/exec", "application/json", body)
+			if code != http.StatusForbidden {
+				t.Errorf("exec %s into %s: %d %s", body, ref, code, resp)
+			}
+		}
+	}
+	if d.saw("POST /containers/web/exec") || d.saw("POST /containers/"+web+"/exec") {
+		t.Error("an exec as another user reached the upstream")
+	}
+	for _, body := range []string{`{"Cmd":["id"]}`, `{"Cmd":["id"],"User":"1000:1000"}`} {
+		if code, resp := send(t, gate, "POST", "/containers/web/exec", "application/json", body); code >= 300 {
+			t.Errorf("exec %s: %d %s", body, code, resp)
+		}
+	}
+	if !d.saw("POST /containers/" + web + "/exec") {
+		t.Error("the exec was not forwarded to the inspected ID")
+	}
+
+	// File copies into a repo container are owned by its user.
+	for _, uri := range []string{"/containers/web/archive?path=/src&copyUIDGID=0", "/v1.47/containers/box/archive?path=/src"} {
+		if code, resp := send(t, gate, "PUT", uri, "application/x-tar", "tar"); code >= 300 {
+			t.Errorf("PUT %s: %d %s", uri, code, resp)
+		}
+	}
+	for path, want := range map[string]string{"/containers/" + web + "/archive": "/src", "/v1.47/containers/" + box + "/archive": "/src"} {
+		q := d.sawQuery("PUT", path)
+		if q == nil || len(q["copyUIDGID"]) != 1 || q.Get("copyUIDGID") != "1" || q.Get("path") != want {
+			t.Errorf("PUT %s reached the upstream with query %v, want copyUIDGID=1 and path %s", path, q, want)
+		}
+	}
+	if asker.count() != asked {
+		t.Errorf("exec or copy into approved containers asked: %+v", asker.asked[asked:])
+	}
+
+	// A repo container that predates these rules (made outside the gate,
+	// running as the image's default user) neither starts nor takes an exec.
+	d.mu.Lock()
+	old := d.addLocked("old")
+	old.binds = []string{proj + ":/src"}
+	d.mu.Unlock()
+	for _, r := range []struct{ method, uri, body string }{
+		{"POST", "/containers/old/start", ""},
+		{"POST", "/containers/old/restart", ""},
+		{"POST", "/containers/old/exec", `{"Cmd":["id"]}`},
+	} {
+		if code, resp := send(t, gate, r.method, r.uri, "application/json", r.body); code != http.StatusForbidden {
+			t.Errorf("%s %s into a legacy repo container: %d %s", r.method, r.uri, code, resp)
+		}
+	}
+	if asker.count() != asked {
+		t.Error("a refused legacy container asked")
+	}
+}
+
+func TestContainersWithoutRepoKeepRootAndAnyExecUser(t *testing.T) {
+	d, up := newDaemon(t)
+	asker := &fakeAsker{}
+	_, gate := newGate(t, up, asker, realRoot(t))
+	id := createdID(t, gate, "plain", `{"Image":"a","User":"0","HostConfig":{"Binds":["data:/data"]}}`)
+	if c := d.get(id); c.user != "0" || len(c.securityOpt) != 0 {
+		t.Errorf("plain container created with user %q, SecurityOpt %v", c.user, c.securityOpt)
+	}
+	if code, resp := send(t, gate, "POST", "/containers/plain/exec", "application/json", `{"Cmd":["id"],"User":"root"}`); code >= 300 {
+		t.Errorf("exec as root into a plain container: %d %s", code, resp)
+	}
+	if code, resp := send(t, gate, "PUT", "/containers/plain/archive?path=/tmp&copyUIDGID=0", "application/x-tar", "tar"); code >= 300 {
+		t.Errorf("archive: %d %s", code, resp)
+	}
+	if q := d.sawQuery("PUT", "/containers/"+id+"/archive"); q.Get("copyUIDGID") != "0" {
+		t.Errorf("archive into a plain container changed its query: %v", q)
+	}
+}
+
+func TestNetworkCreateOnlyBridge(t *testing.T) {
+	d, up := newDaemon(t)
+	asker := &fakeAsker{}
+	_, gate := newGate(t, up, asker)
+	for _, body := range []string{
+		`{"Name":"n","Driver":"macvlan","Options":{"parent":"eth0"}}`,
+		`{"Name":"n","Driver":"ipvlan"}`,
+		`{"Name":"n","Driver":"host"}`,
+		`{"Name":"n","Driver":"overlay"}`,
+		`{"Name":"n","driver":"Bridge"}`,
+		`{"Name":"n","Driver":"bridge","driver":"macvlan"}`,
+		`{"Name":`,
+	} {
+		if code, resp := send(t, gate, "POST", "/networks/create", "application/json", body); code != http.StatusForbidden {
+			t.Errorf("%s: %d %s", body, code, resp)
+		}
+	}
+	if d.count() != 0 {
+		t.Error("a network with another driver reached the upstream")
+	}
+	for _, body := range []string{`{"Name":"n","Driver":"bridge"}`, `{"Name":"n"}`, `{"Name":"n","Driver":""}`} {
+		if code, resp := send(t, gate, "POST", "/v1.47/networks/create", "application/json", body); code >= 300 {
+			t.Errorf("%s: %d %s", body, code, resp)
+		}
+	}
+	d.mu.Lock()
+	got := d.bodies["POST /v1.47/networks/create"]
+	d.mu.Unlock()
+	if got != `{"Name":"n","Driver":""}` {
+		t.Errorf("forwarded body %q", got)
+	}
+	if asker.count() != 0 {
+		t.Error("a network create asked")
+	}
+}
+
+// syncBuffer is a log destination the test reads while the gate writes.
+type syncBuffer struct {
+	mu sync.Mutex
+	b  strings.Builder
+}
+
+func (s *syncBuffer) Write(p []byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.Write(p)
+}
+
+func (s *syncBuffer) String() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.String()
+}
+
+func TestBuildKitJoinIsLogged(t *testing.T) {
+	var buf syncBuffer
+	log.SetOutput(&buf)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	_, gate := newGate(t, echoUpgrade(t), &fakeAsker{})
+	first := grpcConn(t, gate)
+	defer first.Close()
+	if strings.Contains(buf.String(), "joins") {
+		t.Fatalf("the approved connection was logged as a join: %s", buf.String())
+	}
+	grpcConn(t, gate).Close()
+	if !strings.Contains(buf.String(), "claude-2: buildkit connection joins the approved build") {
+		t.Errorf("the joining connection was not logged: %s", buf.String())
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"archive/tar"
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/url"
 	"os"
@@ -176,16 +177,16 @@ func TestCreateSetsUserForRepoBinds(t *testing.T) {
 		t.Errorf("User with lowercase key = %q, want 1000:1000", got)
 	}
 
-	explicit := `{"Image":"a","User":"0","HostConfig":{"Binds":["/home/dev/src/repos/p:/src"]}}`
+	explicit := `{"Image":"a","User":"1001:1001","HostConfig":{"Binds":["/home/dev/src/repos/p:/src"]}}`
 	out, _, detail, err = testPolicy.Create([]byte(explicit), "c")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if string(out) != explicit {
-		t.Errorf("body with explicit user changed: %s", out)
+	if got := userOf(t, out); got != "1001:1001" {
+		t.Errorf("explicit user replaced by %q", got)
 	}
-	if !strings.Contains(detail, "user 0") {
-		t.Errorf("detail %q does not show user 0", detail)
+	if !strings.Contains(detail, "user 1001:1001") {
+		t.Errorf("detail %q does not show user 1001:1001", detail)
 	}
 
 	noRepo := `{"Image":"a","HostConfig":{"Binds":["data:/data"]}}`
@@ -425,7 +426,7 @@ func TestCreateResolvesSymlinks(t *testing.T) {
 	if err := os.Symlink(filepath.Join(root, "proj"), filepath.Join(root, "inside")); err != nil {
 		t.Fatal(err)
 	}
-	p := Policy{Roots: []string{root}} // Resolve nil: filepath.EvalSymlinks
+	p := Policy{Roots: []string{root}, User: "1000:1000"} // Resolve nil: filepath.EvalSymlinks
 	refused := map[string]string{
 		"bind via link out":   `{"Image":"a","HostConfig":{"Binds":["` + root + `/escape:/x"]}}`,
 		"mount via link out":  `{"Image":"a","HostConfig":{"Mounts":[{"Type":"bind","Source":"` + root + `/escape/sub","Target":"/x"}]}}`,
@@ -471,6 +472,193 @@ func TestStrSliceNull(t *testing.T) {
 		var s strSlice
 		if err := json.Unmarshal([]byte(body), &s); err != nil || len(s) != want {
 			t.Errorf("strSlice(%s) = %q, %v; want %d entries", body, s, err, want)
+		}
+	}
+}
+
+// repoHostConfigs are the three ways a create reaches below a root: a Binds
+// entry, a bind Mounts entry and VolumesFrom, which inherits another
+// container's binds the gate cannot see at create.
+var repoHostConfigs = []string{
+	`{"Binds":["/home/dev/src/repos/p:/src"]}`,
+	`{"Mounts":[{"Type":"bind","Source":"/home/dev/src/repos/p","Target":"/src"}]}`,
+	`{"VolumesFrom":["other"]}`,
+}
+
+// decodedCreate decodes a body the way the daemon does, case-insensitively.
+func decodedCreate(t *testing.T, body []byte) createRequest {
+	t.Helper()
+	var c createRequest
+	if err := json.Unmarshal(body, &c); err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
+func TestCreateRefusesRootInRepoContainers(t *testing.T) {
+	for _, user := range []string{
+		"0", "root", "ROOT", " root ", "Root:1000", "0:0", "0:wheel", " 0:0 ", "00", "+0",
+		// No user part means the image's default user, root for most.
+		":1000",
+		// A name may map to uid 0 in the image's /etc/passwd, which the gate
+		// cannot read: only numbers are accepted.
+		"toor", "node:1000",
+	} {
+		for _, hc := range repoHostConfigs {
+			body := fmt.Sprintf(`{"Image":"a","User":%q,"HostConfig":%s}`, user, hc)
+			if _, _, _, err := testPolicy.Create([]byte(body), "c"); err == nil || !strings.Contains(err.Error(), "User") {
+				t.Errorf("Create(%s) = %v, want a refusal naming User", body, err)
+			}
+		}
+	}
+	if _, _, _, err := testPolicy.Create([]byte(`{"Image":"a","User":" Root:1000","HostConfig":{"VolumesFrom":["x"]}}`), "c"); err == nil || !strings.Contains(err.Error(), "is root") {
+		t.Errorf("a root name was not called root: %v", err)
+	}
+	for _, user := range []string{"1000:1000", "1000", "1000:0", "1001:wheel"} {
+		for _, hc := range repoHostConfigs {
+			body := fmt.Sprintf(`{"Image":"a","User":%q,"HostConfig":%s}`, user, hc)
+			out, _, _, err := testPolicy.Create([]byte(body), "c")
+			if err != nil {
+				t.Errorf("Create(%s) refused: %v", body, err)
+				continue
+			}
+			if got := decodedCreate(t, out).User; got != user {
+				t.Errorf("Create(%s) changed the user to %q", body, got)
+			}
+		}
+	}
+	// A container that binds nothing below a root may still run as root,
+	// and its body is forwarded as it came.
+	for _, body := range []string{
+		`{"Image":"a","User":"0"}`,
+		`{"Image":"a","User":"root","HostConfig":{"Binds":["data:/data"]}}`,
+	} {
+		out, _, _, err := testPolicy.Create([]byte(body), "c")
+		if err != nil || string(out) != body {
+			t.Errorf("Create(%s) = %s, %v; want it unchanged", body, out, err)
+		}
+	}
+}
+
+func TestCreateHardensRepoContainers(t *testing.T) {
+	for _, hc := range repoHostConfigs {
+		body := fmt.Sprintf(`{"Image":"a","HostConfig":%s}`, hc)
+		out, _, detail, err := testPolicy.Create([]byte(body), "c")
+		if err != nil {
+			t.Fatalf("Create(%s): %v", body, err)
+		}
+		c := decodedCreate(t, out)
+		if c.User != "1000:1000" {
+			t.Errorf("Create(%s): User = %q, want 1000:1000", body, c.User)
+		}
+		if c.HostConfig == nil || strings.Join(c.HostConfig.SecurityOpt, ",") != "no-new-privileges:true" {
+			t.Errorf("Create(%s): SecurityOpt = %v, want no-new-privileges:true", body, c.HostConfig)
+		}
+		if !strings.Contains(detail, "user 1000:1000") {
+			t.Errorf("detail %q does not show the user", detail)
+		}
+	}
+
+	// A no-new-privileges the client switched off is replaced; other
+	// options stay.
+	body := `{"Image":"a","User":"1000:1000","HostConfig":{"Binds":["/home/dev/src/repos/p:/src"],` +
+		`"SecurityOpt":["no-new-privileges=false","seccomp=builtin","No-New-Privileges:false"]}}`
+	out, _, _, err := testPolicy.Create([]byte(body), "c")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(decodedCreate(t, out).HostConfig.SecurityOpt, ","); got != "seccomp=builtin,no-new-privileges:true" {
+		t.Errorf("SecurityOpt = %s", got)
+	}
+
+	// Lowercase keys are edited in place, not shadowed by a second key.
+	body = `{"Image":"a","hostconfig":{"volumesfrom":["c"],"securityopt":["no-new-privileges=false"]}}`
+	if out, _, _, err = testPolicy.Create([]byte(body), "c"); err != nil {
+		t.Fatal(err)
+	}
+	if got := decodedCreate(t, out).HostConfig.SecurityOpt; strings.Join(got, ",") != "no-new-privileges:true" {
+		t.Errorf("lowercase keys: SecurityOpt = %v in %s", got, out)
+	}
+
+	// Two spellings of HostConfig would be merged by the decoder; the gate
+	// does not try to rewrite such a body.
+	body = `{"Image":"a","HostConfig":{"Binds":["/home/dev/src/repos/p:/src"]},"hostConfig":{"CpuShares":2}}`
+	if _, _, _, err := testPolicy.Create([]byte(body), "c"); err == nil {
+		t.Errorf("Create(%s) with two HostConfig keys was not refused", body)
+	}
+
+	// The gate's own user must not be root, nor missing, for a repo container.
+	for _, user := range []string{"0:0", "root", ""} {
+		p := testPolicy
+		p.User = user
+		if _, _, _, err := p.Create([]byte(`{"Image":"a","HostConfig":{"Binds":["/home/dev/src/repos/p:/src"]}}`), "c"); err == nil {
+			t.Errorf("DOCKER_GATE_USER %q: a repo container without a user was not refused", user)
+		}
+	}
+
+	// A container that binds nothing below a root gets no options added.
+	plain := `{"Image":"a","HostConfig":{"Binds":["data:/data"]}}`
+	if out, _, _, err = testPolicy.Create([]byte(plain), "c"); err != nil || string(out) != plain {
+		t.Errorf("plain create = %s, %v; want it unchanged", out, err)
+	}
+}
+
+func TestCreateDetailShowsVolumesFromTmpfsAndReadOnly(t *testing.T) {
+	body := `{"Image":"a","HostConfig":{"VolumesFrom":["repo-box:ro"],"Tmpfs":{"/run":"rw,size=64m"},` +
+		`"ReadonlyRootfs":true,"Mounts":[{"Type":"bind","Source":"/home/dev/src/repos/p","Target":"/src","ReadOnly":true}]}}`
+	_, _, detail, err := testPolicy.Create([]byte(body), "c")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"volumes from repo-box:ro",
+		"tmpfs /run rw,size=64m",
+		"read-only root filesystem",
+		"mount bind /home/dev/src/repos/p:/src (read-only)",
+		"security-opt no-new-privileges:true",
+	} {
+		if !strings.Contains(detail, want) {
+			t.Errorf("detail %q lacks %q", detail, want)
+		}
+	}
+	_, _, detail, _ = testPolicy.Create([]byte(`{"Image":"a","HostConfig":{"VolumesFrom":["x\u001b[2K"]}}`), "c")
+	if strings.Contains(detail, "\x1b") {
+		t.Errorf("VolumesFrom reached the prompt unescaped: %q", detail)
+	}
+}
+
+func TestRepoExec(t *testing.T) {
+	tests := []struct {
+		body, containerUser string
+		ok                  bool
+	}{
+		{`{"Cmd":["ls"]}`, "1000:1000", true},
+		{`{"Cmd":["ls"],"User":""}`, "1000:1000", true},
+		{`{"Cmd":["ls"],"User":"1000:1000"}`, "1000:1000", true},
+		{`{"Cmd":["ls"],"User":"0"}`, "1000:1000", false},
+		{`{"Cmd":["ls"],"user":"root"}`, "1000:1000", false},
+		{`{"Cmd":["ls"],"User":"0:0"}`, "1000:1000", false},
+		{`{"Cmd":["ls"],"User":"1001"}`, "1000:1000", false},
+		{`{"Cmd":["ls"],"User":"1000"}`, "1000:1000", false},
+		// A container whose own user is root or unknown takes no exec at
+		// all: it was not created through the rules above.
+		{`{"Cmd":["ls"]}`, "", false},
+		{`{"Cmd":["ls"]}`, "0", false},
+		{`{"Cmd":["ls"],"User":"0"}`, "0", false},
+		{`{"Cmd":["ls"],"Privileged":true}`, "1000:1000", false},
+	}
+	for _, tt := range tests {
+		err := testPolicy.RepoExec([]byte(tt.body), tt.containerUser)
+		if (err == nil) != tt.ok {
+			t.Errorf("RepoExec(%s, %q) = %v, want ok=%v", tt.body, tt.containerUser, err, tt.ok)
+		}
+	}
+}
+
+func TestShownQuotesMoreBidiMarks(t *testing.T) {
+	for _, s := range []string{"a\u200eb", "a\u200fb", "a\u061cb"} {
+		if got := shown(s); got == s {
+			t.Errorf("shown(%q) left a bidi mark unquoted", s)
 		}
 	}
 }
