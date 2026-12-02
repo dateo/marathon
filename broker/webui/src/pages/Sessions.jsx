@@ -12,7 +12,7 @@ import { RenameTitle } from "@/components/rename";
 import { SidePanel, Facts } from "@/components/panel";
 import { api, SignedOut } from "@/lib/api";
 import { runHostOp } from "@/lib/hostops";
-import { agentNumber, compact, rel, absFmt, plural, shortPath, termLink } from "@/lib/format";
+import { agentNumber, chatHash, compact, rel, absFmt, plural, shortPath, termLink } from "@/lib/format";
 
 // Sessions: the TUI's Sessions tab for the browser. Every agent's sessions,
 // running and past, with their token use; resume, delete, start new ones. The
@@ -178,7 +178,7 @@ export function SessionsPage({ activity, query, open, onSignedOut }) {
                     const st = stateOf(s, acts.get(`${s.agent}/${sid(s)}`));
                     return (
                       <li key={keyOf(s)} className="border-b border-line">
-                        <a href={s.id ? `#/chat/${s.agent}/${s.id}` : `#/sessions/s/${s.agent}/${sid(s)}`} className="flex flex-col gap-1 px-4 py-3 text-fg no-underline">
+                        <a href={s.id ? chatHash(s.agent, s.id) : `#/sessions/s/${s.agent}/${sid(s)}`} className="flex flex-col gap-1 px-4 py-3 text-fg no-underline">
                           <span className="flex items-center justify-between gap-2"><AgentChip agent={s.agent} /><StateBadge st={st} /></span>
                           <span className="line-clamp-2 font-medium">{labelOf(s)}</span>
                           <span className="text-caption text-faint">{shortPath(s.cwd)} · {rel(new Date(s.lastActivity * 1000))} ago · {compact(s.usage?.output || 0)} out</span>
@@ -292,7 +292,7 @@ function SessionPanel({ s, act, why, busy, op, onDelete, onClose }) {
   return (
     <SidePanel title={s.id ? <RenameTitle agent={s.agent} session={s.id} title={labelOf(s)} /> : labelOf(s)} titleKey={`${s.agent}/${sid(s)}`} head={<><AgentChip agent={s.agent} /><StateBadge st={st} /></>} onClose={onClose}
       foot={<>
-        {s.id && <Button asChild variant="primary"><a href={`#/chat/${s.agent}/${s.id}`}><MessagesSquare />Open conversation</a></Button>}
+        {s.id && <Button asChild variant="primary"><a href={chatHash(s.agent, s.id)}><MessagesSquare />Open conversation</a></Button>}
         {s.live && act?.pane && <Button asChild variant={s.id ? "default" : "primary"}><a href={termLink(s.agent, act.pane, `/#/sessions/s/${s.agent}/${sid(s)}`)}><SquareTerminal />Open tmux</a></Button>}
         <RowOps s={s} act={act} why={why} busy={busy} op={op} onDelete={onDelete} big />
         <Button asChild><a href={`#/sessions/new?agent=${encodeURIComponent(s.agent)}`}><Plus />New session on {s.agent}</a></Button>

@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import { SessionRail, Switcher } from "@/components/switcher";
 import { flattenSessions, touchMru } from "@/lib/sessions";
-import { termLink } from "@/lib/format";
+import { chatHash, termLink } from "@/lib/format";
 import { useTeams } from "@/lib/teams";
 
 // The session switcher in the main app: a rail beside the chat view, and the
@@ -9,7 +9,7 @@ import { useTeams } from "@/lib/teams";
 // from the chat view, else the terminal when the session runs in tmux.
 
 export function openTarget(s, page, hash) {
-  const chat = { hash: `#/chat/${s.agent}/${s.sessionId}` };
+  const chat = { hash: chatHash(s.agent, s.sessionId, hash) };
   if (page === "chat" || !s.pane) return chat;
   return { href: termLink(s.agent, s.pane, `/${hash || "#/agents"}`) };
 }
@@ -22,7 +22,7 @@ function go(t) {
 export function ChatRail({ activity, agent, session }) {
   const sessions = flattenSessions(activity);
   const current = `${agent}/${session}`;
-  const back = `/#/chat/${agent}/${session}`;
+  const back = `/${chatHash(agent, session)}`; // keeps this conversation's from
   const teams = useTeams();
   useEffect(() => {
     const t = setTimeout(() => touchMru(current), 2000);

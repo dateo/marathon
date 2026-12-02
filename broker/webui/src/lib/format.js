@@ -67,6 +67,17 @@ export function untilLong(date) {
   return `${Math.round(m / 1440)}${NBSP}days`;
 }
 
+// A conversation's route, #/chat/<agent>/<session>?from=<page>. from is the page
+// its back arrow returns to: the current one by default. Going from one
+// conversation to another keeps the first one's from, so back still leads to
+// the page the conversations were opened from.
+export function chatHash(agent, session, from = location.hash) {
+  let back = (from || "").replace(/^\//, "");
+  if (back.startsWith("#/chat/")) back = new URLSearchParams(back.split("?")[1] || "").get("from") || "";
+  const path = `#/chat/${agent}/${session}`;
+  return back.startsWith("#/") ? `${path}?${new URLSearchParams({ from: back })}` : path;
+}
+
 // The terminal page (its own document, see terminal-main.jsx).
 // mode "login": the terminal runs claude auth login instead of attaching tmux.
 export function termLink(agent, pane, back, mode) {

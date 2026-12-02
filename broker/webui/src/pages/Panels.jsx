@@ -5,7 +5,7 @@ import { SidePanel, Facts } from "@/components/panel";
 import { Surface, FootButtons } from "@/components/a2ui";
 import { AgentChip, KindBadge, EmptyState, ErrorLine, toast } from "@/components/common";
 import { api, SignedOut } from "@/lib/api";
-import { absFmt, rel, until, untilLong, shortPath } from "@/lib/format";
+import { absFmt, chatHash, rel, until, untilLong, shortPath } from "@/lib/format";
 
 export const DONE = { allow: "Allowed", allow_always: "Allowed, and Claude remembers the rule", deny: "Denied",
   answer: "Answer sent", release: "Question handed to the terminal", reply: "Reply sent", continue: "Sent: continue the task", choose: "Answered", dismiss: "Dismissed" };
@@ -60,7 +60,7 @@ export function ItemPanel({ item, onClose, onDone, onReplied, onSignedOut }) {
             {error && <ErrorLine>{error}</ErrorLine>}
           </>}>
           {item.sessionId && item.agent && (
-            <Button asChild size="sm" className="self-start"><a href={`#/chat/${item.agent}/${item.sessionId}`}><MessagesSquare />Open the conversation</a></Button>
+            <Button asChild size="sm" className="self-start"><a href={chatHash(item.agent, item.sessionId)}><MessagesSquare />Open the conversation</a></Button>
           )}
           <Facts rows={[["Folder", shortPath(item.cwd), true], ["Tmux pane", item.pane, true],
             ["Waiting", `${rel(created)} (since ${absFmt.format(created)})`],

@@ -194,6 +194,12 @@ a sign-in link and a QR code). Source in `broker/webui/` (React, built by `make 
   pinned. Open, it shows titles, current steps, "waiting", terminal links and team actions.
   Keyboard switching on every page (matched by `e.code`, so any layout): Alt+` recent list,
   Alt+K search overlay, Alt+↑/↓ previous and next; the recent order is per browser.
+- **Back from the Conversation**: its route carries the page it was opened from
+  (`#/chat/<agent>/<session>?from=<page>`), and the back arrow returns there: the Agents page,
+  an inbox item, the Sessions list with its filters, the Usage page. Switching to another
+  conversation (rail, switcher, terminal) keeps the first one's `from`; the Terminal's Back
+  returns to the Conversation with it. Without `from` (an old link) the arrow opens the session's
+  details on the Sessions page.
 - **Terminal** (`/terminal.html`): xterm.js on `nav-bg`, the session's title in the header, a key
   bar on touch, links clickable (http and https only), tmux copies to the clipboard with a
   "Copied" badge, the session rail; each view is its own grouped tmux session.
