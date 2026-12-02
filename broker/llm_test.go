@@ -289,7 +289,7 @@ func TestLLMSelectedModelRotatedAway(t *testing.T) {
 	f.models = []string{"a"}
 	f.mu.Unlock()
 	h.b.llm.mu.Lock()
-	h.b.llm.fetched = time.Time{} // the next request lists again
+	h.b.llm.servers[0].fetched = time.Time{} // the next request lists again
 	h.b.llm.mu.Unlock()
 	if m, stale, _ := h.b.llm.Current(context.Background()); m != "a" || !stale {
 		t.Fatalf("rotated away: %q stale=%v", m, stale)
@@ -397,7 +397,7 @@ func TestLLMFailedListingIsCachedBriefly(t *testing.T) {
 	t.Cleanup(down.Close)
 	g := newLLMGateway(down.URL, "vllm-key", "", nil)
 	for range 3 {
-		if _, err := g.Models(context.Background()); err == nil {
+		if _, err := g.Models(context.Background(), g.servers[0]); err == nil {
 			t.Fatal("a failing vLLM listed models")
 		}
 	}
@@ -486,8 +486,8 @@ func TestLLMMovesSystemMessages(t *testing.T) {
 func TestLLMBaseURLIgnoresV1(t *testing.T) {
 	for _, raw := range []string{"http://10.0.0.1:8000", "http://10.0.0.1:8000/", "http://10.0.0.1:8000/v1", "http://10.0.0.1:8000/v1/"} {
 		g := newLLMGateway(raw, "k", "", []string{"LLM_TOKEN_LOCAL_3=tok-3"})
-		if g.url == nil || g.url.String() != "http://10.0.0.1:8000" {
-			t.Errorf("%s: base %v", raw, g.url)
+		if len(g.servers) != 1 || g.servers[0].base.String() != "http://10.0.0.1:8000" {
+			t.Errorf("%s: servers %v", raw, g.servers)
 		}
 		if g.tokens["tok-3"] != "claude-local-3" {
 			t.Errorf("tokens %v", g.tokens)

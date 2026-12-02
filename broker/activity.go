@@ -110,16 +110,22 @@ func (b *Broker) handleActivity(w http.ResponseWriter, r *http.Request) {
 			byProc[it.Proc] = it // a session without an ID yet (startup question)
 		}
 	}
-	// The local agents' model, looked up once and briefly: a dead vLLM must not hold up activity.
-	localModel, anyLocal := "", false
+	// The local agents' models (each may have its own), looked up briefly: a
+	// dead model server must not hold up activity.
+	var locals []string
 	b.activity.mu.Lock()
 	for name := range b.activity.agents {
-		anyLocal = anyLocal || b.llm.IsLocal(name)
+		if b.llm.IsLocal(name) {
+			locals = append(locals, name)
+		}
 	}
 	b.activity.mu.Unlock()
-	if anyLocal && b.llm.configured() {
+	localModel := map[string]string{}
+	if len(locals) > 0 && b.llm.configured() {
 		ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
-		localModel, _, _ = b.llm.Current(ctx)
+		for _, a := range locals {
+			_, localModel[a], _, _ = b.llm.Route(ctx, a)
+		}
 		cancel()
 	}
 	b.activity.mu.Lock()
@@ -138,7 +144,7 @@ func (b *Broker) handleActivity(w http.ResponseWriter, r *http.Request) {
 		row := map[string]any{"agent": act.Agent, "identity": act.Identity, "sessions": sessions, "features": act.Features, "restarted": act.Restarted,
 			"updated": act.Updated, "connected": time.Since(act.Updated) < time.Minute, "runs": b.RunsOf(act.Agent), "local": b.llm.IsLocal(act.Agent)}
 		if row["local"] == true {
-			row["model"] = localModel
+			row["model"] = localModel[act.Agent]
 		}
 		out = append(out, row)
 	}

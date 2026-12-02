@@ -137,7 +137,7 @@ one `PHEI_TOKEN_<n>` per agent plus `PHEI_TOKEN_LOCAL_1` (they may read teams), 
 are in `phei/phei.env`, which only the phei container reads. `phei/phei.yaml`,
 `phei/channels.yaml` and `phei/phei.env` are ignored by Git.
 
-The local model server's key, `VLLM_API_KEY`, goes to the broker only. Each local agent has its
+The model servers' keys go to the broker only: `VLLM_API_KEY` from `.env`, and the keys of servers added in the web UI, which the broker keeps in its state volume (`llm.json`, mode 0600) and never returns to the page. Each local agent has its
 own gateway token, `LLM_TOKEN_LOCAL_<n>` (written by `scripts/agents-config.py`), that is
 good for `/llm` and nothing else.
 
