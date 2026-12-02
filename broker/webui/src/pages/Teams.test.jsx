@@ -18,6 +18,9 @@ vi.mock("@/lib/api", () => ({
   }),
 }));
 
+// The conversation card has its own tests (components/conversation.test.jsx).
+vi.mock("@/components/conversation", () => ({ ConversationCard: () => null }));
+
 const { TeamsPage } = await import("@/pages/Teams");
 
 const activity = { agents: [{ agent: "claude-1" }, { agent: "claude-2" }, { agent: "claude-3" }] };
