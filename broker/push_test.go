@@ -388,8 +388,12 @@ func TestPushOnNewItem(t *testing.T) {
 		t.Errorf("jwt %v %v", jh, jc)
 	}
 	alert := dev.body["aps"].(map[string]any)["alert"].(map[string]any)
-	if alert["title"] != "claude-1 · Turn finished" || alert["body"] != "1 open point: Keep both targets? [both | web only]" {
+	// One open point with options: answered from the notification, the options numbered.
+	if alert["title"] != "claude-1 · Turn finished" || alert["body"] != "Keep both targets?\n1  Both\n2  Web only" {
 		t.Errorf("alert %v", alert)
+	}
+	if aps := dev.body["aps"].(map[string]any); aps["category"] != "MARATHON_IDLE_PICK2" || len(dev.body["quick"].([]any)) != 2 {
+		t.Errorf("quick answers %v %v", aps["category"], dev.body["quick"])
 	}
 	if dev.body["itemId"] != items[0].ID || dev.body["sessionId"] != "s-push" || dev.body["kind"] != "idle" {
 		t.Errorf("body %v", dev.body)

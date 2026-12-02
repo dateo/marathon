@@ -144,6 +144,9 @@ func Surface(it *Item) []map[string]any {
 			open, choice := make([]any, len(it.OpenItems)), make([]any, len(it.OpenItems))
 			for i, raw := range it.OpenItems {
 				p := classifyOpenPoint(raw)
+				if len(it.OpenPoints) == len(it.OpenItems) {
+					p = it.OpenPoints[i] // as classified when the turn ended, report_turn's options included
+				}
 				children = append(children, c.add(text(fmt.Sprintf("q%d", i), fmt.Sprintf("**%d.** %s", i+1, p.Text), false)))
 				if len(p.Options) > 0 {
 					opts := make([]map[string]any, len(p.Options))
