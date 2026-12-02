@@ -119,8 +119,15 @@ func (s *Stack) Sessions(ctx context.Context, snap Snapshot) ([]Session, map[str
 	return all, errs
 }
 
-func (s *Stack) DeleteSession(ctx context.Context, agent, id string) error {
-	out, err := s.output(ctx, "docker", "compose", "exec", "-T", agent, "python3", "-c", sessionsScript, "delete", id)
+// DeleteSession removes a session's transcript and file history. end first
+// ends the session's Claude process when it is running but not working on a
+// turn (sessions.py refuses a busy one).
+func (s *Stack) DeleteSession(ctx context.Context, agent, id string, end bool) error {
+	args := []string{"compose", "exec", "-T", agent, "python3", "-c", sessionsScript, "delete", id}
+	if end {
+		args = append(args, "--end")
+	}
+	out, err := s.output(ctx, "docker", args...)
 	var res struct {
 		OK    bool   `json:"ok"`
 		Error string `json:"error"`

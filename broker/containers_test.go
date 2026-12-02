@@ -110,11 +110,13 @@ type hostAction struct{ ID, Action, Service, Session string }
 func TestSessionOperations(t *testing.T) {
 	h := newHarness(t)
 	ctx := context.Background()
-	idle, live := "0b9c1f6e-1111-4222-8333-444455556666", "0b9c1f6e-1111-4222-8333-444455557777"
+	// idle: not running; waiting: running, its turn finished; busy: running a turn.
+	idle, waiting, busy := "0b9c1f6e-1111-4222-8333-444455556666", "0b9c1f6e-1111-4222-8333-444455557777", "0b9c1f6e-1111-4222-8333-444455558888"
 	h.post(ctx, h.ui.URL, "/host/report", "ui", map[string]any{"services": []map[string]any{{"name": "claude-1", "agent": true}}}, nil)
 	sessions := map[string]any{"sessions": []map[string]any{
 		{"agent": "claude-1", "id": idle, "title": "Fix the login", "live": nil},
-		{"agent": "claude-1", "id": live, "firstPrompt": "Deploy", "live": map[string]any{"pid": 42}},
+		{"agent": "claude-1", "id": waiting, "firstPrompt": "Deploy", "live": map[string]any{"pid": 42, "status": "idle"}},
+		{"agent": "claude-1", "id": busy, "firstPrompt": "Migrate", "live": map[string]any{"pid": 43, "status": "busy"}},
 	}}
 	if resp, _ := h.post(ctx, h.ui.URL, "/host/sessions", "hook", sessions, nil); resp.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("hook token accepted: %d", resp.StatusCode)
@@ -126,7 +128,7 @@ func TestSessionOperations(t *testing.T) {
 		Report struct{ Sessions []map[string]any }
 	}
 	getJSON(t, h.ui.URL+"/api/sessions", "ui", &page)
-	if len(page.Report.Sessions) != 2 {
+	if len(page.Report.Sessions) != 3 {
 		t.Fatalf("sessions page %+v", page)
 	}
 	cases := []struct {
@@ -135,7 +137,8 @@ func TestSessionOperations(t *testing.T) {
 	}{
 		{map[string]string{"action": "session_delete", "service": "claude-1", "session": "x; rm -rf /"}, http.StatusBadRequest},
 		{map[string]string{"action": "session_delete", "service": "claude-2", "session": idle}, http.StatusBadRequest},
-		{map[string]string{"action": "session_delete", "service": "claude-1", "session": live}, http.StatusConflict},
+		{map[string]string{"action": "session_delete", "service": "claude-1", "session": busy}, http.StatusConflict},
+		{map[string]string{"action": "session_resume", "service": "claude-1", "session": waiting}, http.StatusConflict},
 	}
 	for _, c := range cases {
 		if resp, out := h.post(ctx, h.ui.URL, "/api/containers/action", "ui", c.body, nil); resp.StatusCode != c.code {
@@ -150,5 +153,12 @@ func TestSessionOperations(t *testing.T) {
 	getJSON(t, h.ui.URL+"/host/next?wait=1", "ui", &next)
 	if next.Action != "session_resume" || next.Service != "claude-1" || next.Session != idle {
 		t.Fatalf("next %+v", next)
+	}
+	h.post(ctx, h.ui.URL, "/host/job", "ui", map[string]any{"id": next.ID, "state": "done"}, nil)
+
+	// A running session whose turn has finished can be deleted: the worker ends it first.
+	resp, out = h.post(ctx, h.ui.URL, "/api/containers/action", "ui", map[string]string{"action": "session_delete", "service": "claude-1", "session": waiting}, nil)
+	if resp.StatusCode != http.StatusAccepted || out["title"] != "Delete “Deploy” on claude-1" {
+		t.Fatalf("delete waiting: %d %v", resp.StatusCode, out)
 	}
 }

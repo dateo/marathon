@@ -127,20 +127,29 @@ func (m *model) keySessions(key string) (tea.Model, tea.Cmd) {
 		if cur == nil {
 			return m, nil
 		}
-		if cur.Live != nil {
-			m.setFlash("session is running (pid "+strconv.Itoa(cur.Live.Pid)+"): exit it first", true)
+		if cur.Live != nil && cur.Live.Status == "busy" {
+			m.setFlash("session is working on a turn (pid "+strconv.Itoa(cur.Live.Pid)+"): interrupt it or wait until the turn has finished", true)
+			return m, nil
+		}
+		if cur.ID == "" {
+			m.setFlash("session has no transcript yet: exit it in its tmux pane", true)
 			return m, nil
 		}
 		s := *cur
+		live := s.Live != nil
+		ending := ""
+		if live {
+			ending = "Its running Claude (pid " + strconv.Itoa(s.Live.Pid) + ") is ended and its tmux pane closed. "
+		}
 		m.confirm = &confirmState{
-			prompt: fmt.Sprintf("Delete session “%s” on %s? Transcript and file history are removed for good. (y/N)",
-				truncate(s.Label(), 50), s.Agent),
+			prompt: fmt.Sprintf("Delete session “%s” on %s? %sTranscript and file history are removed for good. (y/N)",
+				truncate(s.Label(), 50), s.Agent, ending),
 			yes: func(m *model) tea.Cmd {
 				st := m.stack
 				return func() tea.Msg {
 					ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 					defer cancel()
-					return sessionDeletedMsg{agent: s.Agent, id: s.ID, err: st.DeleteSession(ctx, s.Agent, s.ID)}
+					return sessionDeletedMsg{agent: s.Agent, id: s.ID, err: st.DeleteSession(ctx, s.Agent, s.ID, live)}
 				}
 			},
 		}

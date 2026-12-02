@@ -37,7 +37,8 @@ The operations are a fixed list for services that exist in the stack: `check` (l
 images and a newer Claude Code), `update` (rebuild or pull,
 then recreate every container on that image), `restart`, `logs`, `update_all` and `apply`
 (apply `.env` and compose changes through `scripts/up.sh`), plus the session operations
-`session_resume` and `session_delete`, and `mcp_save`, which validates and writes the
+`session_resume` and `session_delete` (a running session whose turn has finished is ended first:
+its Claude process gets SIGTERM and its tmux pane is closed; one working on a turn is refused), and `mcp_save`, which validates and writes the
 stack MCP list (`config/mcp-servers.json`) that the web UI sends. The status report also carries
 that list, so the web UI can show it. New sessions do not need the worker: the agent's relay
 starts them. An operation that no worker picks up within 30 seconds fails with an
