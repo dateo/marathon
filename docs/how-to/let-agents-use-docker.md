@@ -5,7 +5,7 @@ description: "Give the agents Docker without the host's Docker: switch on DOCKER
 tags: [howto, docker, dind, docker-gate, security, testcontainers]
 aliases: [docker-in-docker, dind, docker-gate, DOCKER_FOR_AGENTS, DOCKER_HOST, testcontainers]
 status: stable
-timestamp: "2026-12-02T22:00:00Z"
+timestamp: "2026-12-02T23:59:00Z"
 generated: {by: claude-code/opus-5-5, at: "2026-12-02T22:00:00Z"}
 sources:
   - compose.docker.yaml
@@ -15,6 +15,8 @@ sources:
   - docker-gate/agent.go
   - docker-gate/inspect.go
   - agents/docker-wrapper.sh
+  - agents/Dockerfile
+  - agents/profile.sh
   - broker/docker.go
   - scripts/agents-config.py
   - agents/managed-CLAUDE.md
@@ -73,7 +75,7 @@ command die before your answer counts (a command in the background is not cut of
 | `docker build` (classic builder) | Asks per build: tag, the Dockerfile's `FROM` lines when readable |
 | `docker run`, `docker create` | Checks the refuse list, then asks: image, command, mounts (read-only ones marked), `--volumes-from`, tmpfs, a read-only root filesystem, security options, published ports, user, agent |
 | Starting a container the gate approved | Passes; any other start asks |
-| `docker exec`, `docker cp` into a container the gate approved | Passes; into any other asks. Into a container that mounts a repository, see below |
+| `docker exec`, `docker cp` into a container the gate approved | Passes; into any other asks. `docker cp` into a container that mounts a repository is refused, exec see below |
 | `docker update`, plugins, swarm, secrets, configs, services, anything not listed | Refused |
 
 Refused at once, without asking you:
@@ -90,7 +92,8 @@ Refused at once, without asking you:
   `--volumes-from`: such a container could restart later, past the gate's check;
 - a network driver other than `bridge` (`macvlan`, `ipvlan` and the like reach your LAN
   directly);
-- root in a container that mounts a repository, see below.
+- root in a container that mounts a repository, see below;
+- `docker cp` into a container that mounts a repository (see below).
 
 ## Root never touches the repositories
 
@@ -107,8 +110,11 @@ names):
   other than 0 (`--user 1000:1000`); a root group alone (`1000:0`) is fine;
 - always runs with `no-new-privileges`, so a setuid file in its image gains nothing;
 - takes `docker exec` only as its own user: `-u 0`, `-u root` and any other user are refused;
-- gets the files of `docker cp` owned by its user (the gate forces `copyUIDGID=1`), not as the
-  archive says.
+- takes no `docker cp` into it, without asking. `dind`'s root daemon unpacks the archive
+  itself, and even with the files owned by your user it would create device nodes and file
+  capabilities (`security.capability`) in your repository. The agent has the repositories
+  mounted, so it copies there directly. `docker cp` out of such a container, and into one that
+  mounts no repository, work as before.
 
 A container that mounts no repository may still run as root. A repository container from
 before this rule (running as root or without `no-new-privileges`) is not started again and
@@ -123,7 +129,9 @@ Each refusal is a `403` in Docker's error format, so the CLI prints it:
 | `denied` or `denied: <your reason>` | You chose Deny |
 | `… is not allowed`, `… is not allowed through docker-gate`, `… outside the allowed roots` | The refuse list, without asking |
 | `not approved in time` | Nobody answered within `DOCKER_GATE_WAIT` seconds; the inbox item is gone |
-| `docker: … only talks to docker-gate` | The agent's `docker` command refused `-H`, `--context`, another builder or `DOCKER_HOST`; see below |
+| `docker: … only talks to docker-gate`, `… builds go to docker-gate's daemon` | The agent's `docker` command refused `-H`, `--context`, another builder or `DOCKER_HOST`; see below |
+| `docker: … writes local files only inside the repositories`, `… starts with a dot` | The agent's `docker` command refused a file it would write (`docker cp`, `-o`, `--cidfile`, …); see below |
+| `copying files into container … is not allowed: it mounts the repositories` | `docker cp` into a repository container; copy into the repository directly |
 | `docker: Docker for the agents is off` | The switch is off |
 | `could not ask the user` | The broker was not reachable |
 
@@ -175,14 +183,42 @@ After a change to `agent-mounts.yaml`, run `make up`.
 - **Bind sources.** The gate resolves symlinks in every bind source and refuses one that leads
   outside the allowed folders, at create and again right before it forwards the start.
 - **Root never touches the repositories**, as above.
-- **Only docker-gate's daemon.** Claude Code lets the agents run `docker` without asking
-  (`Bash(docker:*)`). The `docker` they run is a wrapper (`/usr/local/bin/docker`) in front of
-  the real CLI: it refuses `-H`/`--host`, `-c`/`--context`, `--config`, `docker context`,
-  `docker buildx create`/`use`, `--builder`, a set `DOCKER_CONTEXT`, `DOCKER_CONFIG` or
-  `BUILDX_BUILDER`, and a `DOCKER_HOST` other than `tcp://docker-gate:2375`. Without it, the
-  rule would let an agent reach any Docker daemon its SSH keys reach (`docker -H ssh://host`)
-  without a question. Calling `/usr/bin/docker` directly is not covered by the rule, so Claude
-  asks you first, as for any other command.
+- **Only docker-gate's daemon, and no files outside the repositories.** Claude Code lets the
+  agents run `docker` without asking (`Bash(docker:*)`). The `docker` they run is a wrapper
+  (`/usr/local/bin/docker`, first in `PATH`, so a `docker` in `~/go/bin` does not shadow it) in
+  front of the real CLI. Without it, the rule would let an agent reach any Docker daemon its SSH
+  keys reach (`docker -H ssh://host`), run a CLI plugin it wrote into `~/.docker/cli-plugins`, or
+  have `docker cp` write into `~/.claude`, all without a question. The wrapper:
+  - refuses `-H`/`--host`, `-c`/`--context`, `--config`, `docker context`, a set
+    `DOCKER_CONTEXT`, `DOCKER_CONFIG`, `BUILDX_CONFIG` or `BUILDX_BUILDER`, and a `DOCKER_HOST`
+    other than `tcp://docker-gate:2375`;
+  - points the CLI at a read-only config baked into the image (`/etc/docker-agent`, an empty
+    `config.json`): no plugins, aliases or extra plugin folders of the agent's own, and no
+    `docker login`. The agents pull public images (through `DOCKER_REGISTRY` when set); private
+    registries are not supported. `docker login`, `logout` and `trust` are refused. buildx and
+    compose, which come with the image, work;
+  - builds only on the default builder (`dind` through the gate): `docker buildx` and
+    `docker builder` `install`, `uninstall`, `create`, `use`, `rm`, `stop`, `dial-stdio`,
+    `bake`, `inspect` with a name or `--bootstrap`, and any subcommand other than `build`, `ls`,
+    `du`, `prune`, `version`, `imagetools`, `inspect` and `history` `ls`/`inspect`/`logs`/`rm`
+    are refused; so is `--builder` in `build`, `buildx`, `builder`, `image build` and `compose`.
+    buildx gets a state folder made for each call, so a builder file written there beforehand
+    is never read;
+  - lets the CLI write local files only inside the repositories and the folders of
+    `agent-mounts.yaml` (`DOCKER_BIND_ROOTS`, read from the agent's own environment at start),
+    never below a file or folder whose name starts with a dot (`.git`, `.claude`, `.env`) and
+    never below a dot folder of the agent's home. That covers `docker cp`/`container cp` and
+    `compose cp` out of a container, `-o`/`--output` of `build`, `buildx build` and
+    `image build` (a path, or `dest=` of `type=local`, `tar`, `oci` or `docker`),
+    `--cache-to type=local,dest=`, `save -o`, `export -o`, `compose config -o`,
+    `compose export -o`, `--cidfile`, `--iidfile` and `--metadata-file`. An output that
+    gets a whole folder of files it cannot see (a local build output, `docker cp ctr:/dir/. dest`)
+    must not be the top of a repository or a root: name a subfolder. `-` (stdout) is fine.
+    An option form the wrapper cannot parse (quotes in `-o`, `-xo` with an unknown `-x`,
+    unknown `docker cp` or compose options) is refused.
+
+  Calling `/usr/bin/docker` directly is not covered by the rule, so Claude asks you first, as
+  for any other command.
 - **No host networking in builds.** `dind` switches BuildKit's `network-host` entitlement off,
   so `RUN --network=host` fails.
 
@@ -229,6 +265,8 @@ The volumes carry the compose project's name; `docker volume ls` shows them.
 | `… outside the allowed roots` | The path is not in the repositories or a folder of `agent-mounts.yaml`, or a symlink leads out of them. |
 | `docker-gate only serves the numbered agents` | The request came from somewhere other than a `claude-N` on `docker-net`. |
 | Pulls fail with certificate errors | Mount your CA at `/stack-ca.d/`, see above. |
+| `docker: … writes local files only inside the repositories` or `… starts with a dot` | Write into a repository or a folder of `agent-mounts.yaml`, outside `.git` and other dot folders; for a build output, a subfolder rather than the repository's top. |
+| `docker login is not allowed`, or a pull from a private registry fails | The agents' docker keeps no credentials; use public images or `DOCKER_REGISTRY`. |
 
 The logs: `docker compose logs docker-gate` (every question, answer and refusal) and
 `docker compose logs dind`.
@@ -240,6 +278,8 @@ The logs: `docker compose logs docker-gate` (every question, answer and refusal)
 * `docker-gate/policy.go`: the refuse list, the bind checks and the root rule.
 * `docker-gate/inspect.go`: the start check and what makes a container a repository container.
 * `agents/docker-wrapper.sh`: the agents' `docker` command.
+* `agents/Dockerfile`: the read-only `/etc/docker-agent` config and `/usr/local/bin` first in `PATH`
+  (with `agents/profile.sh` for login shells).
 * `docker-gate/gate.go`: asking, the timeout and the refusals.
 * `broker/docker.go`: the inbox item for a Docker question.
 * `scripts/agents-config.py`: the switch, the agents' settings and the folders.

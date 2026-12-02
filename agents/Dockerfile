@@ -23,7 +23,7 @@ ENV DEBIAN_FRONTEND=noninteractive \
     GOROOT=/opt/host-go \
     GOPATH=/home/${USER_NAME}/go \
     CGO_ENABLED=1 \
-    PATH="/opt/host-go/bin:/home/${USER_NAME}/go/bin:${PATH}"
+    PATH="/usr/local/bin:/opt/host-go/bin:/home/${USER_NAME}/go/bin:${PATH}"
 
 # gcc/libc6-dev/pkg-config/make are the cgo toolchain: the mounted host Go SDK
 # ships no C compiler, so any CGO_ENABLED=1 build (gopacket, go-sqlite3, the
@@ -168,6 +168,15 @@ RUN set -eux; \
       docker-ce-cli docker-buildx-plugin docker-compose-plugin; \
     rm -rf /var/lib/apt/lists/*; \
     docker --version
+
+# The config the agents' docker reads (the wrapper sets DOCKER_CONFIG to it):
+# root-owned and read-only, with no cli-plugins, aliases or credentials, so an
+# agent can neither add a plugin or alias docker would run nor log in anywhere.
+# The system plugins (buildx, compose) in /usr/libexec/docker/cli-plugins load
+# as before.
+RUN install -d -m 0755 /etc/docker-agent && \
+    printf '{}\n' > /etc/docker-agent/config.json && \
+    chmod 0444 /etc/docker-agent/config.json
 
 # Existing stack configuration
 COPY agents/tmux.conf /etc/tmux.conf

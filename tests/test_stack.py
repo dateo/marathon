@@ -616,6 +616,17 @@ class DockerSwitchTests(unittest.TestCase):
         self.assertEqual(roots, self.REPOS + ':/home/dev/src/github.com')
         self.assertIn('/home/dev/src/github.com', [m['target'] for m in services['dind']['volumes'] if isinstance(m, dict)])
 
+    def test_agents_get_the_bind_roots(self):
+        # The docker wrapper lets the CLI write local files only inside these
+        # roots; it reads them from the agent's own (PID 1) environment.
+        for services in (self.mounted_stack()[0]['services'], generated_stack(self.ON)[0]['services']):
+            roots = services['docker-gate']['environment']['DOCKER_BIND_ROOTS']
+            for name in ('claude-1', 'claude-2'):
+                self.assertEqual(services[name]['environment']['DOCKER_BIND_ROOTS'], roots, name)
+            self.assertNotIn('DOCKER_BIND_ROOTS', services['claude-local-1']['environment'])
+        off = generated_stack('USER_NAME=dev\nAGENT_COUNT=1\n')[0]['services']
+        self.assertNotIn('DOCKER_BIND_ROOTS', off['claude-1']['environment'])
+
     def test_gate_sees_the_roots_read_only(self):
         services = self.mounted_stack()[0]['services']
         roots = self.resolve(services['docker-gate']['environment']['DOCKER_BIND_ROOTS']).split(':')
@@ -866,6 +877,20 @@ class ToolchainPathTests(unittest.TestCase):
         self.assertEqual(entries.count('/home/dev/go/bin'), 1)
         self.assertIn('export GOROOT=/opt/host-go', script)
 
+    def test_usr_local_bin_comes_first(self):
+        # /usr/local/bin/docker is the wrapper Bash(docker:*) is meant for; a
+        # docker in a folder the agent can write (~/go/bin) must not shadow it.
+        dockerfile = (ROOT / 'agents/Dockerfile').read_text()
+        path_line = next(l for l in dockerfile.splitlines() if l.strip().startswith('PATH='))
+        self.assertTrue(path_line.strip().startswith('PATH="/usr/local/bin:'), path_line)
+        for start in ('/usr/local/bin:/usr/bin:/bin', '/home/dev/go/bin:/usr/bin:/usr/local/bin:/bin', '/usr/bin:/bin'):
+            probe = f'PATH={start}; HOME=/home/dev GOPATH=/home/dev/go; . {self.PROFILE}; . {self.PROFILE}; echo "$PATH"'
+            entries = subprocess.run(['sh', '-c', probe], capture_output=True, text=True, check=True).stdout.strip().split(':')
+            self.assertEqual(entries[0], '/usr/local/bin', entries)
+            self.assertEqual(entries.count('/usr/local/bin'), 1, entries)
+            self.assertIn('/home/dev/go/bin', entries)
+            self.assertIn('/usr/bin', entries)
+
     def test_entrypoint_does_not_duplicate_path_setup(self):
         entrypoint = (ROOT / 'agents/agent-entrypoint.sh').read_text()
         # The .bashrc block is append-once-guarded, so PATH must not live there:
@@ -958,31 +983,62 @@ class DevToolingTests(unittest.TestCase):
 class DockerWrapperTests(unittest.TestCase):
     """Bash(docker:*) auto-allows the docker command, so /usr/local/bin/docker is
     a wrapper that only lets the real CLI talk to docker-gate: not to a daemon
-    the agent's SSH keys or a context could reach."""
+    the agent's SSH keys or a context could reach, not through a plugin or
+    builder the agent wrote, and not into files outside the repositories."""
 
     GATE = 'tcp://docker-gate:2375'
 
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        self.tmp = Path(tmp.name)
+        self.tmp = Path(tmp.name).resolve()
+        # The fake real CLI echoes its arguments, records the environment the
+        # wrapper gave it and exits 3 on "fail".
+        self.seen = self.tmp / 'seen-env'
         self.fake = self.tmp / 'real-docker'
-        self.fake.write_text('#!/bin/sh\nprintf "real %s\\n" "$*"\n')
+        self.fake.write_text('#!/bin/sh\n'
+                             f'{{ echo "DOCKER_CONFIG=$DOCKER_CONFIG"; echo "BUILDX_CONFIG=$BUILDX_CONFIG"; '
+                             f'echo "BUILDX_BUILDER=$BUILDX_BUILDER"; [ -d "$BUILDX_CONFIG" ] && echo dir; }} >{self.seen}\n'
+                             '[ "$1" = fail ] && exit 3\n'
+                             'printf "real %s\\n" "$*"\n')
         self.fake.chmod(0o755)
+        # The roots and HOME come from PID 1's environment, which the tests fake.
+        self.home = self.tmp / 'home'
+        self.repos = self.tmp / 'repos'
+        self.data = self.tmp / 'data'
+        self.proj = self.repos / 'proj'
+        for d in (self.home / '.docker/cli-plugins', self.home / '.claude', self.proj / '.git/hooks',
+                  self.proj / 'sub', self.data):
+            d.mkdir(parents=True)
+        (self.proj / 'link').symlink_to(self.home / '.docker')
+        self.environ = self.tmp / 'environ'
+        self.set_pid1_env(HOME=self.home, DOCKER_BIND_ROOTS=f'{self.repos}:{self.data}')
         text = (ROOT / 'agents/docker-wrapper.sh').read_text()
         self.assertRegex(text, r'(?m)^real=/usr/bin/docker$')
+        self.assertRegex(text, r'(?m)^environ=/proc/1/environ$')
+        text = re.sub(r'(?m)^real=/usr/bin/docker$', f'real={self.fake}', text)
+        text = re.sub(r'(?m)^environ=/proc/1/environ$', f'environ={self.environ}', text)
         self.wrapper = self.tmp / 'docker'
-        self.wrapper.write_text(re.sub(r'(?m)^real=/usr/bin/docker$', f'real={self.fake}', text))
+        self.wrapper.write_text(text)
         self.wrapper.chmod(0o755)
 
-    def run_wrapper(self, *args, env=None):
-        base = {'PATH': os.environ['PATH'], 'DOCKER_HOST': self.GATE}
+    def set_pid1_env(self, **values):
+        self.environ.write_bytes(b''.join(f'{k}={v}'.encode() + b'\0' for k, v in values.items()))
+
+    def run_wrapper(self, *args, env=None, cwd=None):
+        base = {'PATH': os.environ['PATH'], 'DOCKER_HOST': self.GATE, 'HOME': str(self.home)}
         if env is not None:
             base = {k: v for k, v in {**base, **env}.items() if v is not None}
-        return subprocess.run([str(self.wrapper), *args], env=base, capture_output=True, text=True)
+        return subprocess.run([str(self.wrapper), *args], env=base, capture_output=True, text=True,
+                              cwd=cwd or self.proj)
 
-    def assertRefused(self, *args, env=None, says=None):
-        r = self.run_wrapper(*args, env=env)
+    def assertPasses(self, *args, env=None, cwd=None):
+        r = self.run_wrapper(*args, env=env, cwd=cwd)
+        self.assertEqual(r.returncode, 0, f'{args}: {r.stderr}')
+        self.assertEqual(r.stdout, 'real ' + ' '.join(args) + '\n', args)
+
+    def assertRefused(self, *args, env=None, says=None, cwd=None):
+        r = self.run_wrapper(*args, env=env, cwd=cwd)
         self.assertNotEqual(r.returncode, 0, f'{args} {env}: {r.stdout}')
         self.assertNotIn('real ', r.stdout, f'{args} {env} reached the real docker')
         if says:
@@ -1018,8 +1074,195 @@ class DockerWrapperTests(unittest.TestCase):
                      ['buildx', '--builder', 'x', 'build', '.'], ['buildx', 'build', '--builder=x', '.'],
                      ['build', '--builder', 'x', '.'], ['compose', 'build', '--builder', 'x']):
             self.assertRefused(*args)
-        for var in ('DOCKER_CONTEXT', 'DOCKER_CONFIG', 'BUILDX_BUILDER'):
+        for var in ('DOCKER_CONTEXT', 'DOCKER_CONFIG', 'BUILDX_BUILDER', 'BUILDX_CONFIG'):
             self.assertRefused('ps', env={var: 'x'}, says=var)
+            self.assertRefused('ps', env={var: ''}, says=var)
+
+    def test_pins_config_and_a_fresh_buildx_state(self):
+        # DOCKER_CONFIG is the read-only one baked into the image (no plugins,
+        # aliases or logins of the agent's own); buildx gets the default
+        # builder and a state folder made for this call, where no builder
+        # file written beforehand can wait.
+        r = self.run_wrapper('fail')
+        self.assertEqual(r.returncode, 3, r.stderr)
+        seen = dict(l.split('=', 1) for l in self.seen.read_text().splitlines() if '=' in l)
+        self.assertEqual(seen['DOCKER_CONFIG'], '/etc/docker-agent')
+        self.assertEqual(seen['BUILDX_BUILDER'], 'default')
+        self.assertRegex(seen['BUILDX_CONFIG'], r'^/tmp/docker-agent-buildx\.\w+$')
+        self.assertIn('dir', self.seen.read_text().splitlines())
+        self.assertFalse(Path(seen['BUILDX_CONFIG']).exists(), 'the buildx state outlived the call')
+        self.run_wrapper('ps')
+        again = dict(l.split('=', 1) for l in self.seen.read_text().splitlines() if '=' in l)
+        self.assertNotEqual(again['BUILDX_CONFIG'], seen['BUILDX_CONFIG'])
+
+    def test_builder_commands(self):
+        # docker builder is docker buildx; only builds on the default builder
+        # and commands that only read or prune pass.
+        for cmd in ('buildx', 'builder'):
+            for rest in (['install'], ['uninstall'], ['create', '--name', 'x', 'ssh://h'], ['use', 'x'],
+                         ['rm', 'x'], ['stop'], ['inspect', 'x'], ['inspect', '--bootstrap'], ['dial-stdio'],
+                         ['bake'], ['bake', '-f', 'x.hcl'], ['-D', 'bake'], ['--builder', 'x', 'ls'],
+                         ['--builder=x', 'ls'], ['history', 'export', 'r', '-o', 'x'], ['history', 'import'],
+                         ['history', 'trace'], ['debug', 'build', '.'], ['dap', 'build'], ['--foo', 'ls'],
+                         ['build', '--builder', 'x', '.'], ['build', '--builder=x', '.'], ['frob']):
+                self.assertRefused(cmd, *rest)
+            for rest in (['ls'], ['du'], ['version'], ['prune', '-f'], ['inspect'], ['-D', 'ls'],
+                         ['build', '-t', 'x', '.'], ['b', '.'], ['history', 'ls'], ['history', 'logs', 'r'],
+                         ['imagetools', 'inspect', 'alpine']):
+                self.assertPasses(cmd, *rest)
+
+    def test_builder_flag_only_in_build_commands(self):
+        for args in (['build', '--builder', 'x', '.'], ['image', 'build', '--builder=x', '.'],
+                     ['compose', 'build', '--builder', 'x'], ['compose', 'up', '--build', '--builder=x']):
+            self.assertRefused(*args, says='--builder')
+        for args in (['run', 'img', '--builder'], ['run', '--rm', 'alpine', 'echo', '--builder=x'],
+                     ['exec', 'c', 'echo', '--builder'], ['container', 'run', 'img', '--builder', 'x']):
+            self.assertPasses(*args)
+
+    def test_login_and_trust_refused(self):
+        for args in (['login'], ['login', '-u', 'me', 'registry.example'], ['logout'],
+                     ['trust', 'key', 'generate', 'me'], ['trust', 'inspect', 'alpine']):
+            self.assertRefused(*args)
+
+    def test_file_outputs_outside_the_repos_refused(self):
+        home, proj = self.home, self.proj
+        for args in (
+            # docker cp from a container
+            ['cp', 'c:/etc/hostname', f'{home}/.docker/cli-plugins/docker-x'],
+            ['cp', 'c:/etc/hostname', f'{home}/.claude/x'],
+            ['cp', 'c:/etc/hostname', f'{home}/x'],
+            ['cp', 'c:/etc/hostname', '../../../home/x'],
+            ['cp', 'c:/etc/hostname', '/etc/x'],
+            ['container', 'cp', 'c:/x', f'{home}/.bashrc'],
+            ['cp', '-a', 'c:/x', '.git/hooks/pre-commit'],
+            ['cp', 'c:/x', f'{proj}/.git'],
+            ['cp', 'c:/x', 'sub/.env'],
+            ['cp', '-aL', 'c:/x', f'{home}/.ssh/x'],
+            ['cp', 'c:/x', 'link/cli-plugins/docker-x'],
+            ['cp', 'c:/x', 'link'],
+            ['cp', 'c:/root/.hidden', '.'],
+            ['cp', 'c:/root/.hidden', 'sub'],
+            ['cp', 'c:/x/.', '.'],
+            ['cp', 'c:/x/.', str(self.repos)],
+            ['cp', 'c:/', '.'],
+            ['cp', '-q', 'c:/x/', f'{home}/x'],
+            ['compose', 'cp', '-q', 'svc:/x', 'out'],
+            ['cp', '--frob', 'c:/x', 'out'],
+            ['cp', '-qz', 'c:/x', 'out'],
+            ['compose', 'cp', 'svc:/x', f'{home}/.docker/x'],
+            ['compose', 'cp', '--index', '1', 'svc:/x', f'{home}/x'],
+            ['compose', 'cp', '--index=1', 'svc:/x', '.git/config'],
+            ['compose', '-f', 'c.yml', 'cp', 'svc:/x', f'{home}/x'],
+            # build outputs
+            ['build', '-o', f'type=local,dest={home}/.docker', '.'],
+            ['build', '-o', f'{home}/x', '.'],
+            ['build', f'--output={home}/x', '.'],
+            ['build', '--output', f'type=tar,dest={home}/x.tar', '.'],
+            ['build', f'-o{home}/x', '.'],
+            ['build', f'-o={home}/x', '.'],
+            ['build', '-qo', f'{home}/x', '.'],
+            ['build', f'-qo{home}/x', '.'],
+            ['build', '-Do', f'{home}/x', '.'],
+            ['build', '-xo', 'out', '.'],
+            ['build', '-tfoo', '-o', f'{home}/x', '.'],
+            ['build', '--tag', '-o', f'--output={home}/x', '.'],
+            ['buildx', 'build', '-o', f'type=oci,dest={home}/x.tar', '.'],
+            ['buildx', 'b', '-o', f'type=docker,dest={home}/x.tar', '.'],
+            ['builder', 'build', '-o', f'{home}/x', '.'],
+            ['image', 'build', '-o', f'type=local,DEST={home}/x', '.'],
+            ['build', '-o', f'type=local, dest={home}/x', '.'],
+            ['build', '-o', f'type=local,dest={proj}/out,dest={home}/x', '.'],
+            ['build', '-o', f'type=local,"dest={proj}/out"', '.'],
+            ['build', '-o', 'type=local,dest', '.'],
+            ['build', '-o', '', '.'],
+            ['build', '-o', 'type=local,dest=.', '.'],
+            ['build', '-o', '.', '.'],
+            ['build', '-o', str(self.repos), '.'],
+            ['build', '--cache-to', f'type=local,dest={home}/c', '.'],
+            ['build', '--cache-to', f'type=local,"dest={proj}/c"', '.'],
+            ['build', '--iidfile', f'{home}/.claude/x', '.'],
+            ['build', f'--metadata-file={home}/x', '.'],
+            ['buildx', 'build', '--metadata-file', '.git/x', '.'],
+            ['build', '-o'],
+            # save and export
+            ['save', '-o', f'{home}/x.tar', 'alpine'],
+            ['image', 'save', f'--output={home}/x', 'alpine'],
+            ['save', f'-o{home}/x', 'alpine'],
+            ['export', '-o', f'{home}/x', 'c'],
+            ['container', 'export', '--output', f'{home}/x', 'c'],
+            # cidfiles
+            ['run', '--cidfile', f'{home}/.claude/cid', 'alpine'],
+            ['create', f'--cidfile={home}/x', 'alpine'],
+            ['container', 'run', '--cidfile', f'{home}/x', 'alpine'],
+            ['container', 'create', '--cidfile', '.git/x', 'alpine'],
+            # compose
+            ['compose', 'config', '-o', f'{home}/x'],
+            ['compose', '-f', 'c.yml', 'config', f'--output={home}/x'],
+            ['compose', 'convert', '-qo', f'{home}/x'],
+            ['compose', 'export', '-o', f'{home}/x', 'svc'],
+            ['compose', 'bridge', 'convert'],
+            ['compose', '--frob', 'up'],
+        ):
+            self.assertRefused(*args)
+
+    def test_file_outputs_inside_the_repos_pass(self):
+        proj = self.proj
+        for args in (
+            ['cp', 'c:/etc/hostname', f'{proj}/x'],
+            ['cp', 'c:/etc/hostname', 'x'],
+            ['cp', 'c:/etc/hostname', 'sub'],
+            ['cp', 'c:/etc/hostname', 'sub/'],
+            ['cp', 'c:/x/.', 'sub'],
+            ['cp', 'c:/x/.', 'new'],
+            ['cp', 'c:/x', '-'],
+            ['cp', './file', 'c:/dst'],
+            ['cp', '-', 'c:/dst'],
+            ['cp', '-aL', 'c:/x', 'out'],
+            ['cp', '-q', 'c:/x', 'out'],
+            ['cp', 'c:/', 'sub'],
+            ['cp', '--', 'c:/x', 'out'],
+            ['container', 'cp', 'c:/x', f'{self.data}/x'],
+            ['compose', 'cp', 'svc:/x', 'out'],
+            ['compose', 'cp', '--index', '2', 'svc:/x', 'out'],
+            ['compose', '-f', 'c.yml', '-p', 'p', 'cp', 'svc:/x', 'out'],
+            ['build', '-o', f'type=local,dest={proj}/out', '.'],
+            ['build', '-o', 'out', '.'],
+            ['build', '-o', '-', '.'],
+            ['build', '--output=type=tar,dest=out.tar', '.'],
+            ['build', '-o', 'type=image,name=x', '.'],
+            ['build', '-o', 'type=local,dest=sub', '.'],
+            ['buildx', 'build', '--cache-to', 'type=registry,ref=r', '.'],
+            ['build', '--cache-to', 'r', '.'],
+            ['build', '--cache-to', 'type=local,dest=cache', '.'],
+            ['build', '--iidfile', 'iid', '.'],
+            ['build', '--metadata-file', 'meta.json', '.'],
+            ['build', '-t', 'x', '-o', 'out', '.'],
+            ['image', 'build', '-qo', 'out', '.'],
+            ['build', '-tfoo', '.'],
+            ['save', '-o', 'img.tar', 'alpine'],
+            ['export', '-o', 'c.tar', 'c'],
+            ['run', '--cidfile', 'cid', 'alpine'],
+            ['compose', 'config', '-o', 'out.yml'],
+            ['compose', 'export', '-o', 'x.tar', 'svc'],
+            ['compose', '-f', 'a.yml', '-p', 'p', 'up', '-d'],
+            ['compose', '--project-directory=.', 'ps'],
+        ):
+            self.assertPasses(*args)
+
+    def test_roots_come_from_pid_1_not_the_caller(self):
+        # The caller's environment cannot widen the roots or move HOME.
+        self.assertRefused('cp', 'c:/x', f'{self.home}/x', env={'DOCKER_BIND_ROOTS': '/'})
+        self.assertRefused('cp', 'c:/x', f'{self.home}/x', env={'DOCKER_BIND_ROOTS': str(self.home), 'HOME': '/nowhere'})
+        # Without roots in PID 1's environment no file output passes.
+        self.set_pid1_env(HOME=self.home)
+        self.assertRefused('cp', 'c:/x', f'{self.proj}/x', says='DOCKER_BIND_ROOTS')
+        self.assertPasses('cp', 'c:/x', '-')
+        self.assertPasses('ps')
+        # A root under HOME's dot folders does not open them.
+        self.set_pid1_env(HOME=self.home, DOCKER_BIND_ROOTS=f'{self.home}/.claude')
+        self.assertRefused('cp', 'c:/x', f'{self.home}/.claude/x')
+        self.environ.unlink()
+        self.assertRefused('cp', 'c:/x', f'{self.proj}/x')
 
     def test_image_installs_the_wrapper_before_the_real_cli(self):
         dockerfile = (ROOT / 'agents/Dockerfile').read_text()
@@ -1027,6 +1270,16 @@ class DockerWrapperTests(unittest.TestCase):
         chmod = dockerfile[dockerfile.index('RUN chmod +x'):].split('\n\n')[0]
         self.assertRegex(chmod, r'(?m)^\s+/usr/local/bin/docker$')
         self.assertTrue(os.access(ROOT / 'agents/docker-wrapper.sh', os.X_OK))
+
+    def test_image_has_a_read_only_docker_config(self):
+        dockerfile = (ROOT / 'agents/Dockerfile').read_text()
+        block = next(b for b in dockerfile.split('\n\n') if 'RUN install -d -m 0755 /etc/docker-agent' in b)
+        run = block[block.index('RUN install -d'):]
+        self.assertIn("printf '{}\\n' > /etc/docker-agent/config.json", run)
+        self.assertIn('chmod 0444 /etc/docker-agent/config.json', run)
+        self.assertIn('install -d -m 0755 /etc/docker-agent', run)
+        self.assertNotIn('cli-plugins', run)
+        self.assertRegex((ROOT / 'agents/docker-wrapper.sh').read_text(), r'(?m)^config=/etc/docker-agent$')
 
 
 class DindEntitlementTests(unittest.TestCase):
@@ -1110,7 +1363,11 @@ class DocsTests(unittest.TestCase):
         for needle in ('DOCKER_FOR_AGENTS=on', 'make up', 'docker volume rm', 'testcontainers',
                        '/stack-ca.d/', 'agent-mounts.yaml', 'not approved in time',
                        # The final review: the Bash limit, the root rule, the wrapper, what is left.
-                       '880', 'Root never touches the repositories', 'copyUIDGID=1', 'no-new-privileges',
+                       '880', 'Root never touches the repositories', 'no-new-privileges',
+                       # Fix wave 2: no copies into repo containers, the hardened wrapper.
+                       'security.capability', 'copies there directly', '/etc/docker-agent',
+                       'docker login', 'BUILDX_CONFIG', 'dial-stdio', '--cidfile', 'DOCKER_BIND_ROOTS',
+                       'first in `PATH`',
                        '/usr/local/bin/docker', 'Docker for the agents is off', 'dind-egress',
                        'docker load', 'docker network connect', 'network-host'):
             self.assertIn(needle, text)
@@ -1121,6 +1378,9 @@ class DocsTests(unittest.TestCase):
         self.assertIn('](let-agents-use-docker.md)', (ROOT / 'docs/how-to/index.md').read_text())
         self.assertIn('](how-to/let-agents-use-docker.md)', (ROOT / 'docs/log.md').read_text())
         self.assertIn('docker-gate/', (ROOT / 'SECURITY.md').read_text())
+        managed = (ROOT / 'agents/managed-CLAUDE.md').read_text()
+        for needle in ('docker login', 'copy there directly', 'dot folders'):
+            self.assertIn(needle, managed)
 
 
 if __name__ == '__main__':

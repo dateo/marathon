@@ -63,7 +63,9 @@ Docker is there only when `DOCKER_HOST` is set. It points at `docker-gate`, whic
 user before every pull, build, new container, and exec into a container it did not approve,
 so those commands can wait a long time: give them `timeout: 900000` or run them with
 `run_in_background`. The `docker` command only talks to `docker-gate`: `-H`, `--context`,
-`docker context` and other builders are refused, so don't reach for another daemon.
+`docker context`, other builders, `buildx bake` and `docker login` are refused, so don't
+reach for another daemon or a private registry. Files it writes (`docker cp` out, `-o`,
+`--cidfile`, ...) must go inside the repositories, outside `.git` and other dot folders.
 
 Any `Error response from daemon` from the gate is a 403 naming `denied` or `docker-gate`.
 `denied: ...` is the user's answer and `... is not allowed through docker-gate` is the
@@ -74,7 +76,8 @@ before retrying once.
 
 Repositories mount by their own path (`-v "$PWD":/src`); other host paths are refused.
 A container that mounts them runs as the user's uid (leave `--user` out, or give a number
-other than 0); root, a user name, and `exec -u` with another user are refused there.
+other than 0); root, a user name, and `exec -u` with another user are refused there, and
+so is `docker cp` into it: you have the repositories mounted, so copy there directly.
 Ryuk is off for testcontainers, so clean up with `docker container prune`.
 
 ## Local-model agents (`claude-local-N`)

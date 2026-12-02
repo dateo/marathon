@@ -14,3 +14,20 @@ for d in "$GOROOT/bin" "$GOPATH/bin"; do
 done
 unset d
 export PATH
+
+# /usr/local/bin goes first, ahead of the Go bin folders the agent can write
+# to: /usr/local/bin/docker is the wrapper Bash(docker:*) is meant for, and a
+# docker in ~/go/bin must not shadow it. Empty entries (the current folder)
+# are dropped on the way.
+rest=
+old_ifs=$IFS
+IFS=:
+set -f
+for d in $PATH; do
+  [ -n "$d" ] && [ "$d" != /usr/local/bin ] && rest="$rest:$d"
+done
+set +f
+IFS=$old_ifs
+PATH="/usr/local/bin$rest"
+unset d rest old_ifs
+export PATH
