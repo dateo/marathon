@@ -162,8 +162,19 @@ host root). A container that binds below a root, directly or through
 - shows `VolumesFrom` in the approval.
 
 Exec into such a container is refused when it names root or a user other than
-the container's own; file copies into it (`PUT …/archive`) are forced to
-`copyUIDGID=1`, so the daemon gives them the container user's ownership.
+the container's own. File copies into it (`PUT …/archive`) are refused without
+asking: the root daemon unpacks the tar itself, and `copyUIDGID` would not stop
+device nodes or `security.capability` xattrs (decided with the user after the
+fix-wave re-review; the agent has the repos mounted and copies there).
+
+**The agents' `docker` command** is auto-allowed in Claude's permissions, so
+it is a wrapper (`/usr/local/bin/docker`, first in `PATH`) that keeps the CLI on
+the gate: no other hosts, contexts, configs or builders (`DOCKER_CONFIG` pinned
+to a read-only config, the default builder only), only the buildx/builder
+subcommands that build, read or prune, and local file outputs (`cp` out,
+`build -o`, `save -o`, `--cidfile`, …) only inside the repos, never below a dot
+folder. An argument form it cannot parse is refused. `docker login` and private
+registries are not supported.
 
 **testcontainers.** Supported: agents get `TESTCONTAINERS_RYUK_DISABLED=true`
 (Ryuk needs the raw socket, which the refuse list blocks) and
