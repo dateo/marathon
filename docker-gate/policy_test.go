@@ -6,11 +6,17 @@ import (
 	"encoding/json"
 	"io"
 	"net/url"
+	"os"
+	"path"
+	"path/filepath"
 	"strings"
 	"testing"
 )
 
-var testPolicy = Policy{Roots: []string{"/home/dev/src/repos"}, User: "1000:1000"}
+// testPolicy resolves paths lexically: its root does not exist on the
+// machine running the tests. The symlink tests use a real temp dir.
+var testPolicy = Policy{Roots: []string{"/home/dev/src/repos"}, User: "1000:1000",
+	Resolve: func(p string) (string, error) { return path.Clean(p), nil }}
 
 func TestCreateRefuses(t *testing.T) {
 	tests := []struct {
@@ -35,6 +41,12 @@ func TestCreateRefuses(t *testing.T) {
 		{"seccomp profile colon form", `{"Image":"a","HostConfig":{"SecurityOpt":["Seccomp:{}"]}}`, "SecurityOpt"},
 		{"apparmor custom profile", `{"Image":"a","HostConfig":{"SecurityOpt":["apparmor=myprofile"]}}`, "SecurityOpt"},
 		{"label disable", `{"Image":"a","HostConfig":{"SecurityOpt":["label=disable"]}}`, "SecurityOpt"},
+		{"label type", `{"Image":"a","HostConfig":{"SecurityOpt":["label=type:spc_t"]}}`, "SecurityOpt"},
+		{"label user colon form", `{"Image":"a","HostConfig":{"SecurityOpt":["label:user:root"]}}`, "SecurityOpt"},
+		{"label nested", `{"Image":"a","HostConfig":{"SecurityOpt":["label=nested"]}}`, "SecurityOpt"},
+		{"writable cgroups", `{"Image":"a","HostConfig":{"SecurityOpt":["writable-cgroups=true"]}}`, "SecurityOpt"},
+		{"writable cgroups other spelling", `{"Image":"a","HostConfig":{"SecurityOpt":["Writable-Cgroups=1"]}}`, "SecurityOpt"},
+		{"writable cgroups unparsable", `{"Image":"a","HostConfig":{"SecurityOpt":["writable-cgroups=yes"]}}`, "SecurityOpt"},
 		{"masked paths", `{"Image":"a","HostConfig":{"MaskedPaths":[]}}`, "MaskedPaths"},
 		{"readonly paths", `{"Image":"a","HostConfig":{"ReadonlyPaths":[]}}`, "ReadonlyPaths"},
 		{"docker socket bind", `{"Image":"a","HostConfig":{"Binds":["/var/run/docker.sock:/var/run/docker.sock"]}}`, "Binds"},
@@ -43,6 +55,8 @@ func TestCreateRefuses(t *testing.T) {
 		{"npipe mount", `{"Image":"a","HostConfig":{"Mounts":[{"Type":"npipe","Source":"/home/dev/src/repos/p","Target":"/x"}]}}`, "Mounts"},
 		{"unknown mount type", `{"Image":"a","HostConfig":{"Mounts":[{"Type":"cluster","Source":"x","Target":"/x"}]}}`, "Mounts"},
 		{"volume with device", `{"Image":"a","HostConfig":{"Mounts":[{"Type":"volume","Source":"v","Target":"/x","VolumeOptions":{"DriverConfig":{"Name":"local","Options":{"type":"none","device":"/"}}}}]}}`, "Mounts"},
+		{"restart policy with bind", `{"Image":"a","HostConfig":{"Binds":["/home/dev/src/repos/p:/src"],"RestartPolicy":{"Name":"always"}}}`, "RestartPolicy"},
+		{"restart policy with bind mount", `{"Image":"a","HostConfig":{"Mounts":[{"Type":"bind","Source":"/home/dev/src/repos/p","Target":"/src"}],"RestartPolicy":{"Name":"on-failure","MaximumRetryCount":3}}}`, "RestartPolicy"},
 		{"volume with o=bind", `{"Image":"a","HostConfig":{"Mounts":[{"Type":"volume","Source":"v","Target":"/x","VolumeOptions":{"DriverConfig":{"Options":{"o":"rbind"}}}}]}}`, "Mounts"},
 		// Docker decodes JSON field names case-insensitively, so must the gate.
 		{"lowercase keys", `{"Image":"a","hostconfig":{"privileged":true}}`, "Privileged"},
@@ -73,6 +87,10 @@ func TestCreateAllows(t *testing.T) {
 		{"bind mount under root", `{"Image":"a","HostConfig":{"Mounts":[{"Type":"bind","Source":"/home/dev/src/repos/p","Target":"/src"}]}}`},
 		{"container modes", `{"Image":"a","HostConfig":{"NetworkMode":"container:abc","PidMode":"container:abc","IpcMode":"container:abc"}}`},
 		{"default security profiles", `{"Image":"a","HostConfig":{"SecurityOpt":["seccomp=builtin","apparmor=docker-default","no-new-privileges"]}}`},
+		{"label level", `{"Image":"a","HostConfig":{"SecurityOpt":["label=level:s0:c1"]}}`},
+		{"writable cgroups off", `{"Image":"a","HostConfig":{"SecurityOpt":["writable-cgroups=false"]}}`},
+		{"restart policy without binds", `{"Image":"a","HostConfig":{"Binds":["data:/data"],"RestartPolicy":{"Name":"unless-stopped"}}}`},
+		{"no restart with bind", `{"Image":"a","HostConfig":{"Binds":["/home/dev/src/repos/p:/src"],"RestartPolicy":{"Name":"no"}}}`},
 		{"harmless security opt", `{"Image":"a","HostConfig":{"SecurityOpt":["no-new-privileges"],"CapDrop":["ALL"],"VolumesFrom":["other"]}}`},
 		{"no host config", `{"Image":"a","Cmd":"echo hi"}`},
 	}
@@ -365,6 +383,10 @@ func TestApprovalTextEscapesControlCharacters(t *testing.T) {
 		t.Errorf("exec summary %q carries control characters", summary)
 	}
 
+	if got := shown("ok\xffname"); got != `"ok\xffname"` {
+		t.Errorf("shown of invalid UTF-8 = %s, want it quoted", got)
+	}
+
 	ctx := tarOf(t, map[string]string{"Dockerfile": "FROM alpine\u001b[1A\n"})
 	summary, detail, err = testPolicy.Build(url.Values{"t": {"a\nb"}, "target": {"x\u2066"}}, ctx)
 	if err != nil {
@@ -372,5 +394,68 @@ func TestApprovalTextEscapesControlCharacters(t *testing.T) {
 	}
 	if strings.ContainsAny(summary, "\n") || strings.ContainsAny(detail, "\x1b\u2066") {
 		t.Errorf("build text carries control characters: %q / %q", summary, detail)
+	}
+}
+
+// realRoot returns a temp dir with symlinks resolved, so that the root the
+// policy compares against is the path EvalSymlinks returns.
+func realRoot(t *testing.T) string {
+	t.Helper()
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return root
+}
+
+func TestCreateResolvesSymlinks(t *testing.T) {
+	root := realRoot(t)
+	outside := realRoot(t)
+	if err := os.Mkdir(filepath.Join(root, "proj"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(root, "escape")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(root, "proj"), filepath.Join(root, "inside")); err != nil {
+		t.Fatal(err)
+	}
+	p := Policy{Roots: []string{root}} // Resolve nil: filepath.EvalSymlinks
+	refused := map[string]string{
+		"bind via link out":   `{"Image":"a","HostConfig":{"Binds":["` + root + `/escape:/x"]}}`,
+		"mount via link out":  `{"Image":"a","HostConfig":{"Mounts":[{"Type":"bind","Source":"` + root + `/escape/sub","Target":"/x"}]}}`,
+		"missing bind source": `{"Image":"a","HostConfig":{"Binds":["` + root + `/nope:/x"]}}`,
+	}
+	for name, body := range refused {
+		if _, _, _, err := p.Create([]byte(body), "c"); err == nil {
+			t.Errorf("%s: Create allowed %s", name, body)
+		}
+	}
+	allowed := map[string]string{
+		"plain dir":      `{"Image":"a","HostConfig":{"Binds":["` + root + `/proj:/x"]}}`,
+		"link inside":    `{"Image":"a","HostConfig":{"Binds":["` + root + `/inside:/x"]}}`,
+		"mount the root": `{"Image":"a","HostConfig":{"Mounts":[{"Type":"bind","Source":"` + root + `","Target":"/x"}]}}`,
+	}
+	for name, body := range allowed {
+		if _, _, _, err := p.Create([]byte(body), "c"); err != nil {
+			t.Errorf("%s: Create refused: %v", name, err)
+		}
+	}
+}
+
+func TestCheckBinds(t *testing.T) {
+	root := realRoot(t)
+	if err := os.Symlink("/", filepath.Join(root, "escape")); err != nil {
+		t.Fatal(err)
+	}
+	p := Policy{Roots: []string{root}}
+	if err := p.CheckBinds([]string{root + ":/x", "data:/d"}, []mount{{Type: "volume", Source: "v"}, {Type: "bind", Source: root}}); err != nil {
+		t.Errorf("CheckBinds refused binds of the root: %v", err)
+	}
+	if err := p.CheckBinds([]string{root + "/escape:/x"}, nil); err == nil {
+		t.Error("CheckBinds allowed a bind through a link out of the root")
+	}
+	if err := p.CheckBinds(nil, []mount{{Type: "bind", Source: root + "/escape"}}); err == nil {
+		t.Error("CheckBinds allowed a bind mount through a link out of the root")
 	}
 }

@@ -11,20 +11,28 @@ import (
 	"io"
 	"net/url"
 	"path"
+	"path/filepath"
 	"regexp"
 	"sort"
 	"strconv"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 // Policy holds the rules applied to a container create, an exec and a build
 // before the user is asked. Roots are the absolute paths a container may
 // bind-mount (DOCKER_BIND_ROOTS); User is "UID:GID", set on containers that
 // bind-mount below a root without naming a user of their own.
+//
+// Resolve turns a bind source into the real path it names; nil means
+// filepath.EvalSymlinks. The gate has the roots mounted read-only at the same
+// paths as dind, so a symlink inside a repo resolves for the gate the way it
+// will for the daemon, and a missing path fails to resolve.
 type Policy struct {
-	Roots []string
-	User  string
+	Roots   []string
+	User    string
+	Resolve func(string) (string, error)
 }
 
 // strSlice is a JSON value Docker accepts as a single string or as an array
@@ -75,6 +83,7 @@ type hostConfig struct {
 	Binds             []string
 	Mounts            []mount
 	PortBindings      map[string][]portBinding
+	RestartPolicy     struct{ Name string }
 }
 
 type mount struct {
@@ -169,22 +178,22 @@ func (p Policy) checkCreate(body []byte) (createRequest, error) {
 			return c, fmt.Errorf("HostConfig.SecurityOpt %q is not allowed", opt)
 		}
 	}
-	for _, b := range h.Binds {
-		if src, ok := bindSource(b); ok && !underRoots(src, p.Roots) {
-			return c, fmt.Errorf("HostConfig.Binds source %s is outside the allowed roots", src)
-		}
+	if err := p.CheckBinds(h.Binds, h.Mounts); err != nil {
+		return c, err
+	}
+	// The daemon restarts such a container on its own, mounting the bind
+	// sources again without the gate's start check: a repo directory swapped
+	// for a symlink after the start would then be mounted.
+	if rp := h.RestartPolicy.Name; rp != "" && rp != "no" && p.bindsRepo(h) {
+		return c, fmt.Errorf("HostConfig.RestartPolicy %s is not allowed with bind mounts", shown(rp))
 	}
 	for _, m := range h.Mounts {
 		switch m.Type {
-		case "bind":
-			if !underRoots(m.Source, p.Roots) {
-				return c, fmt.Errorf("HostConfig.Mounts bind source %s is outside the allowed roots", m.Source)
-			}
+		case "bind", "tmpfs":
 		case "volume":
 			if disguisedBind(m) {
 				return c, fmt.Errorf("HostConfig.Mounts volume %s with device or bind options is not allowed", m.Source)
 			}
-		case "tmpfs":
 		default:
 			return c, fmt.Errorf("HostConfig.Mounts type %q is not allowed", m.Type)
 		}
@@ -192,11 +201,56 @@ func (p Policy) checkCreate(body []byte) (createRequest, error) {
 	return c, nil
 }
 
+// CheckBinds refuses bind mounts, in Binds entries and in Mounts of type
+// bind, whose source is not under a root, both as written and after
+// resolving symlinks. It runs at create and again before a start, because a
+// path that was a directory at create can be a symlink by then.
+func (p Policy) CheckBinds(binds []string, mounts []mount) error {
+	for _, b := range binds {
+		if src, ok := bindSource(b); ok {
+			if err := p.checkBindSource(src); err != nil {
+				return fmt.Errorf("HostConfig.Binds source %s", err)
+			}
+		}
+	}
+	for _, m := range mounts {
+		if m.Type == "bind" {
+			if err := p.checkBindSource(m.Source); err != nil {
+				return fmt.Errorf("HostConfig.Mounts bind source %s", err)
+			}
+		}
+	}
+	return nil
+}
+
+// checkBindSource refuses a bind source outside the roots, one that does not
+// resolve (a missing path included) and one whose resolved path leaves the
+// roots. The error text continues "... bind source ".
+func (p Policy) checkBindSource(src string) error {
+	if !underRoots(src, p.Roots) {
+		return fmt.Errorf("%s is outside the allowed roots", shown(src))
+	}
+	resolve := p.Resolve
+	if resolve == nil {
+		resolve = filepath.EvalSymlinks
+	}
+	resolved, err := resolve(src)
+	if err != nil {
+		return fmt.Errorf("%s cannot be resolved: %v", shown(src), err)
+	}
+	if !underRoots(resolved, p.Roots) {
+		return fmt.Errorf("%s resolves to %s, outside the allowed roots", shown(src), shown(resolved))
+	}
+	return nil
+}
+
 // allowedSecurityOpt reports whether a SecurityOpt entry keeps the default
 // confinement. seccomp and apparmor may only name the default profiles: the
 // CLI sends a custom seccomp profile inline as JSON, and one that allows
 // every syscall is as good as unconfined. The daemon accepts "=" and the
-// older ":" as separator.
+// older ":" as separator. An SELinux label may only set the level (other
+// label options change the process type or user), and writable cgroups
+// stay off.
 func allowedSecurityOpt(opt string) bool {
 	o := strings.ToLower(opt)
 	if strings.Contains(o, "unconfined") || strings.Contains(o, "disable") {
@@ -211,6 +265,11 @@ func allowedSecurityOpt(opt string) bool {
 		return strings.EqualFold(val, "builtin")
 	case "apparmor":
 		return val == "docker-default"
+	case "label":
+		return strings.HasPrefix(val, "level:")
+	case "writable-cgroups":
+		on, err := strconv.ParseBool(val)
+		return err == nil && !on
 	}
 	return true
 }
@@ -439,9 +498,12 @@ func fromLines(buildContext []byte, dockerfile string) []string {
 // shown renders a value for the approval prompt. A value containing control
 // characters, line or paragraph separators or bidi controls is quoted with
 // escapes, so it cannot add lines, move the cursor or reorder text and make
-// the prompt show something other than what runs. Plain values stay as they
-// are.
+// the prompt show something other than what runs. Invalid UTF-8 is quoted
+// too. Plain values stay as they are.
 func shown(s string) string {
+	if !utf8.ValidString(s) {
+		return strconv.Quote(s)
+	}
 	for _, r := range s {
 		if unicode.IsControl(r) || r == '\u2028' || r == '\u2029' ||
 			r >= '\u202a' && r <= '\u202e' || r >= '\u2066' && r <= '\u2069' {

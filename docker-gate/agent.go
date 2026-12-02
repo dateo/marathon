@@ -30,48 +30,85 @@ func agentFrom(names []string) string {
 }
 
 // approvals remembers the containers the user allowed to start, so that a
-// later start of the same container needs no second question.
+// later start of the same container needs no second question. Each approved
+// container is kept by its full ID with its current name; the gate follows
+// renames and removals so that a name never outlives its container.
 type approvals struct {
 	mu    sync.Mutex
-	ids   map[string]bool
-	names map[string]bool
+	names map[string]string // full ID -> name, "" when unnamed
 }
 
 func newApprovals() *approvals {
-	return &approvals{ids: map[string]bool{}, names: map[string]bool{}}
+	return &approvals{names: map[string]string{}}
 }
 
 // add records an approved container by its full ID and its name.
 func (a *approvals) add(id, name string) {
+	if id == "" {
+		return
+	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if id != "" {
-		a.ids[id] = true
-	}
-	if name = strings.TrimPrefix(name, "/"); name != "" {
-		a.names[name] = true
-	}
+	a.names[id] = strings.TrimPrefix(name, "/")
 }
 
 // has reports whether ref, as a client may write it in a path, names an
 // approved container: the full ID, its 12-character short form, or the name
 // with or without the leading slash the daemon reports.
 func (a *approvals) has(ref string) bool {
-	ref = strings.TrimPrefix(ref, "/")
-	if ref == "" {
-		return false
-	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if a.names[ref] || a.ids[ref] {
-		return true
-	}
-	if len(ref) == 12 {
-		for id := range a.ids {
-			if strings.HasPrefix(id, ref) {
-				return true
-			}
+	return a.find(ref) != ""
+}
+
+// hasID reports whether id is the full ID of an approved container.
+func (a *approvals) hasID(id string) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	_, ok := a.names[id]
+	return ok
+}
+
+// rename moves the name of the container ref names to name, after the
+// daemon renamed it.
+func (a *approvals) rename(ref, name string) {
+	name = strings.TrimPrefix(name, "/")
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	id := a.find(ref)
+	for other, n := range a.names {
+		if n == name && other != id {
+			a.names[other] = "" // stale: the daemon gave the name away
 		}
 	}
-	return false
+	if id != "" {
+		a.names[id] = name
+	}
+}
+
+// remove forgets the container ref names, after the daemon removed it.
+func (a *approvals) remove(ref string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if id := a.find(ref); id != "" {
+		delete(a.names, id)
+	}
+}
+
+// find returns the full ID of the approved container ref names, or "".
+// The caller holds mu.
+func (a *approvals) find(ref string) string {
+	ref = strings.TrimPrefix(ref, "/")
+	if ref == "" {
+		return ""
+	}
+	if _, ok := a.names[ref]; ok {
+		return ref
+	}
+	for id, name := range a.names {
+		if name == ref || len(ref) == 12 && strings.HasPrefix(id, ref) {
+			return id
+		}
+	}
+	return ""
 }
