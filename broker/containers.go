@@ -293,8 +293,12 @@ func (b *Broker) handleContainerAction(w http.ResponseWriter, r *http.Request) {
 			fail(w, http.StatusBadRequest, fmt.Sprintf("%s has no session %s (any more).", req.Service, req.Session))
 			return
 		}
-		if s.Live != nil {
-			fail(w, http.StatusConflict, "The session is running. Exit it first; a running session can be answered from the inbox.")
+		switch {
+		case req.Action == "session_delete" && s.busy():
+			fail(w, http.StatusConflict, "The session is working on a turn. Interrupt it or wait until the turn has finished; then Delete ends it.")
+			return
+		case req.Action == "session_resume" && s.Live != nil:
+			fail(w, http.StatusConflict, "The session is running. Answer it from the inbox or open it on the Agents page.")
 			return
 		}
 		title = fmt.Sprintf(op.title, clip(s.label(), 60), req.Service)
@@ -378,6 +382,14 @@ type reportedSession struct {
 	Title       string          `json:"title"`
 	FirstPrompt string          `json:"firstPrompt"`
 	Live        json.RawMessage `json:"live"`
+}
+
+// busy says whether the session is running and working on a turn.
+func (s reportedSession) busy() bool {
+	var l struct {
+		Status string `json:"status"`
+	}
+	return s.Live != nil && json.Unmarshal(s.Live, &l) == nil && l.Status == "busy"
 }
 
 func (s reportedSession) label() string {

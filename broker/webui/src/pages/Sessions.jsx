@@ -255,30 +255,34 @@ export function SessionsPage({ activity, query, open, onSignedOut }) {
 
       <ConfirmDialog open={!!ask} title={ask ? `Delete “${labelOf(ask).slice(0, 60)}”?` : ""} action="Delete session" tone="danger"
         onCancel={() => setAsk(null)} onConfirm={() => { const s = ask; setAsk(null); op("session_delete", s); }}>
-        {ask && <>The transcript and file history of this session on {ask.agent} are removed for good; it can no longer be resumed.</>}
+        {ask && <>{ask.live && <>The session is still running: its Claude is ended and its tmux pane closed. </>}The transcript and file history of this session on {ask.agent} are removed for good; it can no longer be resumed.</>}
       </ConfirmDialog>
     </main>
   );
 }
 
-function RowOps({ s, act, why, busy, op, onDelete, big }) {
+export function RowOps({ s, act, why, busy, op, onDelete, big }) {
   const size = big ? "default" : "sm";
   const running = (a) => busy === `${a}:${keyOf(s)}`;
-  if (act?.waitingItem) {
-    return <span className="flex justify-end gap-1.5"><Button asChild size={size} variant="primary"><a href={`#/inbox/r/${act.waitingItem}`}><MessagesSquare />{act.waiting === "interrupted" ? "Continue" : act.waiting === "idle" && !act.waitingOpen ? "Reply" : "Answer"}</a></Button></span>;
-  }
-  if (s.live || !s.id) return <span className="block text-right text-caption text-faint">{s.live ? "Running" : ""}</span>;
-  return (
-    <span className={`flex gap-1.5 ${big ? "" : "justify-end"}`}>
-      <Button size={size} variant="default" disabled={!!why || !!busy} title={why || "Continue it in a new tmux window"} onClick={() => op("session_resume", s)}>
-        {running("session_resume") ? <LoaderCircle className="animate-spin" /> : <Play />}Resume
-      </Button>
-      <Button size={size} variant={big ? "danger" : "ghost"} disabled={!!why || !!busy} title={why || "Delete transcript and file history"} onClick={onDelete}
-        aria-label={big ? undefined : `Delete ${labelOf(s)}`}>
-        {running("session_delete") ? <LoaderCircle className="animate-spin" /> : <Trash2 />}{big ? "Delete" : ""}
-      </Button>
-    </span>
+  // A running session can be deleted once its turn has finished: the host worker ends it first.
+  const working = s.live && (act?.status || s.live.status) === "busy";
+  const reply = act?.waitingItem && (
+    <Button asChild size={size} variant="primary"><a href={`#/inbox/r/${act.waitingItem}`}><MessagesSquare />{act.waiting === "interrupted" ? "Continue" : act.waiting === "idle" && !act.waitingOpen ? "Reply" : "Answer"}</a></Button>
   );
+  const resume = !s.live && s.id && (
+    <Button size={size} variant="default" disabled={!!why || !!busy} title={why || "Continue it in a new tmux window"} onClick={() => op("session_resume", s)}>
+      {running("session_resume") ? <LoaderCircle className="animate-spin" /> : <Play />}Resume
+    </Button>
+  );
+  const del = s.id && !working && (
+    <Button size={size} variant={big ? "danger" : "ghost"} disabled={!!why || !!busy}
+      title={why || (s.live ? "End the running session, then delete transcript and file history" : "Delete transcript and file history")} onClick={onDelete}
+      aria-label={big ? undefined : `Delete ${labelOf(s)}`}>
+      {running("session_delete") ? <LoaderCircle className="animate-spin" /> : <Trash2 />}{big ? "Delete" : ""}
+    </Button>
+  );
+  if (!reply && !resume && !del) return <span className="block text-right text-caption text-faint">{s.live ? "Running" : ""}</span>;
+  return <span className={`flex gap-1.5 ${big ? "" : "justify-end"}`}>{reply}{resume}{del}</span>;
 }
 
 function SessionPanel({ s, act, why, busy, op, onDelete, onClose }) {

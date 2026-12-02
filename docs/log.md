@@ -1,5 +1,9 @@
 # Documentation update log
 
+## 2026-12-02
+
+* **Update**: A running session whose turn has finished can be deleted from the Sessions page and stackctl: the host worker ends its Claude process and closes its tmux pane first. A session working on a turn is still refused ([host worker](architecture/host-worker.md), [broker API](developer/broker-api.md), [Use the web UI from your phone](how-to/use-the-web-ui-from-your-phone.md)).
+
 ## 2026-11-30
 
 * **Update**: New session starts on the agent with the most plan usage left before its reset when no agent is chosen, with a note why ([UI design](developer/ui-design.md), [broker API](developer/broker-api.md)).

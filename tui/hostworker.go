@@ -363,11 +363,14 @@ func (w *hostWorker) sessionOp(ctx context.Context, a hostAction) (string, error
 	defer cancel()
 	switch a.Action {
 	case "session_delete":
-		if s.Live != nil {
-			return "", fmt.Errorf("the session is running (pid %d); exit it first", s.Live.Pid)
+		if s.Live != nil && s.Live.Status == "busy" {
+			return "", fmt.Errorf("the session is working on a turn (pid %d); interrupt it or wait until the turn has finished", s.Live.Pid)
 		}
-		if err := w.stack.DeleteSession(octx, a.Service, a.Session); err != nil {
+		if err := w.stack.DeleteSession(octx, a.Service, a.Session, s.Live != nil); err != nil {
 			return "", err
+		}
+		if s.Live != nil {
+			return fmt.Sprintf("Ended and deleted “%s” on %s.", truncate(s.Label(), 60), a.Service), nil
 		}
 		return fmt.Sprintf("Deleted “%s” on %s.", truncate(s.Label(), 60), a.Service), nil
 	case "session_resume":

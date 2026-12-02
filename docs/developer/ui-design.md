@@ -162,7 +162,8 @@ a sign-in link and a QR code). Source in `broker/webui/` (React, built by `make 
   filter row above it (search, agent, Running only, sort; all in the URL), state as StatusBadges
   (Working, Needs you, Idle, Background, New, Ended) merged from the agents' live activity, the
   selected session in the SideSheet with Resume (primary), Delete (danger, confirmed in a
-  `<dialog>`) and New session; the SideSheet title renames in place (pencil, Enter saves, Esc
+  `<dialog>`; also for a running session whose turn has finished, which is ended first, never
+  for one that is working) and New session; the SideSheet title renames in place (pencil, Enter saves, Esc
   cancels, empty goes back to Claude Code's title) and a running session shows "Now:" with its
   current step; results as toasts, failures inline.
 - **Containers**: the TUI's Containers tab as a DataTable (one card per service below `sm`), the

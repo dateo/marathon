@@ -1,4 +1,4 @@
-# Runs INSIDE an agent container: `python3 -c <this> list` or `... delete <id>`.
+# Runs INSIDE an agent container: `python3 -c <this> list` or `... delete <id> [--end]`.
 # Reads Claude Code's own session files under ~/.claude; prints JSON.
 import datetime
 import glob
@@ -6,8 +6,10 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
+import time
 
 BASE = os.path.join(os.path.expanduser("~"), ".claude")
 UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
@@ -298,9 +300,56 @@ def cmd_list():
     print(json.dumps(sessions))
 
 
-def cmd_delete(sid):
+def wait_gone(pid, started, seconds):
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        if proc_start(pid) != started:
+            return True
+        time.sleep(0.1)
+    return proc_start(pid) != started
+
+
+def end_session(sid):
+    """Ends the Claude process of a live session that is not working on a turn,
+    and closes the tmux pane it ran in. Returns an error text or None."""
+    live = live_sessions().get(sid)
+    pid = live["pid"] if live else None
+    if pid is None:
+        pid = next((p["pid"] for p in claude_processes() if p["sid"] == sid), None)
+    if pid is None:
+        return None  # not running (any more)
+    if live and live["status"] == "busy":
+        return "the session is working on a turn; interrupt it or wait until the turn has finished"
+    started = proc_start(pid)
+    if started is None:
+        return None
+    pane = pane_of(pid, tmux_panes())
+    try:
+        os.kill(pid, signal.SIGTERM)
+        if not wait_gone(pid, started, 5):
+            os.kill(pid, signal.SIGKILL)
+            if not wait_gone(pid, started, 2):
+                return "the session's Claude process (pid %d) did not exit" % pid
+    except ProcessLookupError:
+        pass
+    except PermissionError:
+        return "not allowed to end the session's Claude process (pid %d)" % pid
+    if pane:
+        # The pane now holds only the shell Claude fell back to (claude; exec bash -l).
+        try:
+            subprocess.run(["tmux", "kill-pane", "-t", pane["target"]], capture_output=True, timeout=5)
+        except (OSError, subprocess.SubprocessError):
+            pass
+    return None
+
+
+def cmd_delete(sid, end=False):
     if not UUID.match(sid):
         return {"ok": False, "error": "invalid session id"}
+    if end:
+        err = end_session(sid)
+        if err:
+            return {"ok": False, "error": err}
     if sid in live_sessions():
         return {"ok": False, "error": "session is running; exit it first"}
     targets = glob.glob(os.path.join(BASE, "projects", "*", sid + ".jsonl"))
@@ -325,7 +374,7 @@ if __name__ == "__main__":
     if len(sys.argv) >= 2 and sys.argv[1] == "list":
         cmd_list()
     elif len(sys.argv) >= 3 and sys.argv[1] == "delete":
-        print(json.dumps(cmd_delete(sys.argv[2])))
+        print(json.dumps(cmd_delete(sys.argv[2], "--end" in sys.argv[3:])))
     else:
-        print(json.dumps({"ok": False, "error": "usage: list | delete <id>"}))
+        print(json.dumps({"ok": False, "error": "usage: list | delete <id> [--end]"}))
         sys.exit(2)
