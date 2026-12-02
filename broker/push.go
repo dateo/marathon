@@ -42,7 +42,8 @@ const (
 	apnsJWTLifetime   = 50 * time.Minute // Apple refuses tokens older than an hour
 	apnsExpiration    = time.Hour        // APNs keeps an undelivered alert this long
 	apnsSendTimeout   = 15 * time.Second
-	pushBodyMax       = 180 // characters of the summary in the alert body
+	pushBodyMax       = 180  // characters of the summary in the alert body
+	pushQuickMaxBytes = 3800 // APNs takes 4096 bytes; quick answers are left out above this
 	pushQueueSize     = 64
 	pushDevicesFile   = "push-devices.json"
 	// pushStartupGrace: items the relays and phei re-report right after a broker
@@ -219,18 +220,33 @@ func pushPayload(it Item) map[string]any {
 	if strings.TrimSpace(body) == "" {
 		body = firstLine(it.Message)
 	}
-	return map[string]any{
+	category := "MARATHON_" + strings.ToUpper(it.Kind)
+	text := trimRunes(oneLine(body), pushBodyMax)
+	plan, quick := planQuick(it)
+	if quick {
+		category, text = plan.Category, plan.body(body)
+	}
+	p := map[string]any{
 		"aps": map[string]any{
-			"alert":     map[string]string{"title": it.Agent + " · " + label, "body": trimRunes(oneLine(body), pushBodyMax)},
+			"alert":     map[string]string{"title": it.Agent + " · " + label, "body": text},
 			"sound":     "default",
 			"thread-id": it.Agent,
-			"category":  "MARATHON_" + strings.ToUpper(it.Kind),
+			"category":  category,
 		},
 		"itemId":    it.ID,
 		"kind":      it.Kind,
 		"agent":     it.Agent,
 		"sessionId": it.SessionID,
 	}
+	if quick {
+		p["quick"] = plan.Actions // the action each button sends, in button order (pushanswer.go)
+		if raw, _ := json.Marshal(p); len(raw) > pushQuickMaxBytes {
+			// Long options: APNs refuses payloads over 4 KB, so the plain alert.
+			it.Questions, it.OpenPoints, it.Choices, it.Options, it.AskKind = nil, nil, nil, nil, ""
+			return pushPayload(it)
+		}
+	}
+	return p
 }
 
 func oneLine(s string) string { return strings.Join(strings.Fields(s), " ") }

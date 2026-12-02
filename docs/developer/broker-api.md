@@ -117,6 +117,24 @@ or goes away. Its payload:
  "itemId": "4f1c…", "kind": "permission", "agent": "claude-2", "sessionId": "7a1b…"}
 ```
 
+A question the person can answer with a few buttons gets a category with fixed buttons
+(`MARATHON_YESNO`, `MARATHON_PICK2` … `4`, `MARATHON_IDLE_YESNO`, `MARATHON_IDLE_PICK2` … `3`)
+and a `quick` list: per button, in order, the action `{"name", "context"}` the app sends to
+`POST /api/action` (`broker/pushanswer.go`). For a numbered category the body is the question,
+then one line per option:
+
+```json
+{"aps": {"alert": {"title": "claude-2 · Turn finished", "body": "Which targets to keep?\n1  Both\n2  Web only\n3  API only"},
+         "sound": "default", "thread-id": "claude-2", "category": "MARATHON_IDLE_PICK3"},
+ "itemId": "…", "kind": "idle", "agent": "claude-2", "sessionId": "…",
+ "quick": [{"name": "idle.reply", "context": {"open": [""], "choice": [["Both"]], "prompt": ""}}, …]}
+```
+
+Quick answers are sent for a finished turn in tmux with exactly one open point that has two or
+three options, Claude's question with one single-choice question, an `ask_user` confirm or
+choice and a startup question (two to four options each). A payload with them over 3,800 bytes
+is sent without them.
+
 Headers: `apns-push-type: alert`, `apns-priority: 10`, `apns-topic` (the device's topic, else
 `BROKER_APNS_TOPIC`), `apns-collapse-id` (the item ID, at most 64 bytes), `apns-expiration`
 (one hour). APNs' 410 `Unregistered` and 400 `BadDeviceToken` or `DeviceTokenNotForTopic`
