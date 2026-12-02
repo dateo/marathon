@@ -127,6 +127,24 @@ cert only the gate has.
 `QEMU_ROOTS`). Named volumes and tmpfs are fine. The same checks apply to
 exec (`Privileged`) and to `POST /build` options (`networkmode=host`).
 
+**Ways around the bind check, and what closes them** (decided with the user
+after Task 3):
+
+- *Disguised binds.* A `local` volume with `o=bind` or `device=` is a bind mount
+  under another name. The create check refuses such `VolumeOptions`, and
+  `POST /volumes/create` gets the same check (refused on match).
+- *Symlinks in a repo.* A link inside a root can point anywhere in dind, and
+  privileged dind has the host's `/dev`, its own socket and its TLS keys.
+  Mitigations: dind listens on TCP only (`--host=tcp://0.0.0.0:2376`, no unix
+  socket); the gate has the roots mounted read-only at the same paths, resolves
+  every bind source with `filepath.EvalSymlinks` and refuses unless the
+  resolved path is still under a root, at create and again right before it
+  forwards the start. A missing path is refused.
+- *Residual risk, accepted for now:* an agent that swaps a link between the
+  gate's start check and dind's mount can still win that race. Closing it is
+  a follow-up: a spike on rootless dind (`docker:dind-rootless`), where the
+  daemon and its containers have no host root to reach.
+
 **Files in the repos.** When a create bind-mounts a path under
 `DOCKER_BIND_ROOTS` and sets no `User`, the gate sets `User` to
 `HOST_UID:HOST_GID`, so files written into the repos stay the user's. An
