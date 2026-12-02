@@ -10,11 +10,13 @@ import { AgentChip, EmptyState, ErrorLine, toast } from "@/components/common";
 import { SidePanel } from "@/components/panel";
 import { api, SignedOut } from "@/lib/api";
 import { spawnedTask } from "@/lib/teams";
+import { ConversationCard } from "@/components/conversation";
 
 // Teams: phei's teams of the user. Standing teams (made here, from agents)
 // can be edited and deleted; a session takes part when it is started for
 // the team (New session, Team) or added from the session rail. Teams the
-// agents formed themselves are shown read-only.
+// agents formed themselves are shown read-only. Below them, the conversation:
+// what the agents tell each other through phei (components/conversation.jsx).
 
 function TeamForm({ team, agents, onClose, onSaved, onSignedOut }) {
   const [name, setName] = useState(team?.name || "");
@@ -158,6 +160,7 @@ export function TeamsPage({ activity, onSignedOut }) {
       {error && <ErrorLine>{error}</ErrorLine>}
       {views && views.length === 0 && <EmptyState icon={Users} title="No teams">Make one from your agents with New team.</EmptyState>}
       {(views || []).map((v) => <TeamCard key={v.team.id} view={v} onEdit={() => setForm({ team: v.team })} onDelete={() => setDoomed(v.team)} />)}
+      {!error && views && <ConversationCard views={views} onSignedOut={onSignedOut} />}
       {form && <TeamForm team={form.team} agents={agents} onClose={() => setForm(null)} onSaved={() => { setForm(null); load(); }} onSignedOut={onSignedOut} />}
       <ConfirmDialog open={!!doomed} title={`Delete team ${doomed?.name || ""}?`} action="Delete team" tone="danger" onConfirm={remove} onCancel={() => setDoomed(null)}>
         Its sessions leave the team and are told; its open tasks are dropped. The agents keep working on their own.

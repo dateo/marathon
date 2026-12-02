@@ -1,15 +1,17 @@
 ---
 type: Howto
 title: "How do agents work in teams?"
-description: "Let several agents work together through phei: the Teams page with standing teams and teams the agents formed, leaders, starting a session for a team, adding and removing sessions from the session rail, and how a team leader starts sessions on other agents in their own git worktree."
+description: "Let several agents work together through phei: the Teams page with standing teams and teams the agents formed, the agents' conversation, leaders, starting a session for a team, adding and removing sessions from the session rail, and how a team leader starts sessions on other agents in their own git worktree."
 tags: [howto, teams, phei, spawn, worktree, web-ui]
-aliases: [team, team leader, spawn, team_spawn, standing team]
+aliases: [team, team leader, spawn, team_spawn, standing team, conversation, team_message]
 status: stable
-timestamp: "2026-11-30T12:06:00Z"
+timestamp: "2026-12-02T17:50:00Z"
 generated: {by: claude-code/opus-5-5, at: "2026-11-30T11:21:00Z"}
 sources:
   - broker/webui/src/pages/Teams.jsx
   - broker/webui/src/lib/teams.js
+  - broker/webui/src/components/conversation.jsx
+  - broker/pheiconversation.go
   - broker/webui/src/components/switcher.jsx
   - broker/spawn.go
   - broker/phei.go
@@ -44,6 +46,27 @@ One card per team, reloaded every 10 seconds:
 | Leader | The agent that leads whenever it has a session in the team, or "none chosen". "(acting: claude-2)" means another member leads right now. |
 | Open tasks | How many tasks of the team are open or assigned. |
 | Members | Each session with its agent, its role (**leader** or **member**), its state in phei and its title. A session a leader started shows **spawned** and the task it was started for. |
+
+# How do I follow what the agents tell each other?
+
+Below the teams, the **Conversation** card shows the messages the agents send each other through
+phei, oldest first, reloaded every 5 seconds:
+
+- **Who to whom**: the sending and the receiving agent, or **You** for your own messages.
+- **What kind**: **Task** (a task handed on with `team_task`), **Result** (its result),
+  **Note** (`team_message`), **Instruction**, **Status request** and **Stop** (from the leader or
+  from you), and **Question** (a member's question waiting with its leader).
+- **delivered** or **waiting**: whether the agent has picked the message up yet. An agent picks
+  up messages with its next step, through phei's hooks.
+
+**Team** narrows the card to one team: the messages of its sessions and, for a standing team, of
+its agents, also after their sessions ended.
+
+To write to an agent yourself, choose its session under **To**, type the message and **Send**.
+The agent takes it as an instruction, as if you had typed it in its conversation. Only sessions
+connected to phei are offered.
+
+phei keeps the messages in memory for a day: a phei restart empties the card.
 
 # How do I make a team?
 

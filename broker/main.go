@@ -524,6 +524,8 @@ func (b *Broker) uiMux() http.Handler {
 	mux.HandleFunc("GET /api/inbox", b.authUI(b.handleInbox))
 	mux.HandleFunc("POST /api/action", b.authUI(b.handleAction))
 	mux.HandleFunc("GET /api/phei/channels", b.authUI(b.handlePheiChannels))
+	mux.HandleFunc("GET /api/phei/conversation", b.authUI(b.handleConversation))
+	mux.HandleFunc("POST /api/phei/conversation", b.authUI(b.handleConversationSend))
 	mux.HandleFunc("POST /api/restarted/resume", b.authUI(b.handleRestarted))
 	mux.HandleFunc("POST /api/restarted/dismiss", b.authUI(b.handleRestarted))
 	for _, route := range []string{"GET /api/phei/teams", "POST /api/phei/teams", "PATCH /api/phei/teams/{team}", "DELETE /api/phei/teams/{team}",
