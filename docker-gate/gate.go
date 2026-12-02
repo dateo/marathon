@@ -26,6 +26,9 @@ const (
 	// maxContext bounds how much of a build context the gate buffers to show
 	// the Dockerfile's FROM lines.
 	maxContext = 16 << 20
+	// defaultBuildGrace is how long after an approved build's last BuildKit
+	// connection closed the agent's next one still counts as the same build.
+	defaultBuildGrace = 10 * time.Second
 )
 
 // Gate is the proxy between the agents and dind. Every request is
@@ -40,10 +43,13 @@ type Gate struct {
 	Policy    Policy
 	Wait      time.Duration
 	Lookup    func(ctx context.Context, ip string) ([]string, error)
+	// BuildGrace overrides defaultBuildGrace (tests).
+	BuildGrace time.Duration
 
 	once     sync.Once
 	proxy    *httputil.ReverseProxy
 	approved *approvals
+	builds   *buildGrants
 }
 
 // afterKey is the context key of a func(*http.Response) the proxy runs on
@@ -53,6 +59,11 @@ type afterKey struct{}
 func (g *Gate) init() {
 	g.once.Do(func() {
 		g.approved = newApprovals()
+		grace := g.BuildGrace
+		if grace <= 0 {
+			grace = defaultBuildGrace
+		}
+		g.builds = &buildGrants{grace: grace, open: map[string]int{}, until: map[string]time.Time{}}
 		g.proxy = &httputil.ReverseProxy{
 			Rewrite:       func(pr *httputil.ProxyRequest) { pr.SetURL(g.Upstream) },
 			Transport:     g.transport(),
@@ -183,6 +194,11 @@ func (g *Gate) ask(w http.ResponseWriter, r *http.Request, agent string, route R
 	case "load":
 		q.Summary = "load images from an uploaded archive"
 	case "buildkit":
+		if release, ok := g.builds.join(agent); ok {
+			defer release()
+			g.proxy.ServeHTTP(w, r)
+			return
+		}
 		q.Summary = "BuildKit build"
 	case "build":
 		head, body, whole := readContext(r.Body, maxContext)
@@ -268,7 +284,53 @@ func (g *Gate) ask(w http.ResponseWriter, r *http.Request, agent string, route R
 			return
 		}
 	}
+	if route.Kind == "buildkit" {
+		defer g.builds.hold(agent)()
+	}
 	g.proxy.ServeHTTP(w, r)
+}
+
+// buildGrants makes one approval cover one docker build. The CLI opens
+// several BuildKit connections (/grpc) one after another for a single build
+// (listing workers, then the solve), each a new request to the gate. An
+// approved connection lets the same agent's next ones pass while one of them
+// is open and for grace after the last closed; then the next build asks.
+type buildGrants struct {
+	mu    sync.Mutex
+	grace time.Duration
+	open  map[string]int
+	until map[string]time.Time
+}
+
+// hold counts an approved connection of agent as open; the returned func
+// closes it.
+func (b *buildGrants) hold(agent string) func() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.holdLocked(agent)
+}
+
+// join holds a connection of agent when an approved build of agent is still
+// going on, and reports whether it did.
+func (b *buildGrants) join(agent string) (func(), bool) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.open[agent] == 0 && !time.Now().Before(b.until[agent]) {
+		return nil, false
+	}
+	return b.holdLocked(agent), true
+}
+
+func (b *buildGrants) holdLocked(agent string) func() {
+	b.open[agent]++
+	return func() {
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		if b.open[agent]--; b.open[agent] <= 0 {
+			delete(b.open, agent)
+			b.until[agent] = time.Now().Add(b.grace)
+		}
+	}
 }
 
 // decide asks the user and reports whether the request may go on. On false

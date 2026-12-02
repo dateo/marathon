@@ -731,3 +731,74 @@ func TestRestartGoesToTheInspectedID(t *testing.T) {
 		t.Error("the restart was not forwarded by full ID")
 	}
 }
+
+// echoUpgrade is a daemon that upgrades /grpc and echoes until the client closes.
+func echoUpgrade(t *testing.T) *httptest.Server {
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, brw, err := w.(http.Hijacker).Hijack()
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		brw.WriteString("HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: h2c\r\n\r\n")
+		brw.Flush()
+		io.Copy(conn, brw)
+	}))
+	t.Cleanup(up.Close)
+	return up
+}
+
+// grpcConn opens a BuildKit connection through the gate and returns it
+// upgraded, or fails the test.
+func grpcConn(t *testing.T, gate *httptest.Server) net.Conn {
+	t.Helper()
+	conn, err := net.Dial("tcp", gate.Listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn.SetDeadline(time.Now().Add(5 * time.Second))
+	io.WriteString(conn, "POST /grpc HTTP/1.1\r\nHost: gate\r\nConnection: Upgrade\r\nUpgrade: h2c\r\nContent-Length: 0\r\n\r\n")
+	resp, err := http.ReadResponse(bufio.NewReader(conn), nil)
+	if err != nil || resp.StatusCode != http.StatusSwitchingProtocols {
+		t.Fatalf("upgrade: %v %v", resp, err)
+	}
+	return conn
+}
+
+// One docker build opens several /grpc connections one after another
+// (workers, then the solve): the approval of the first covers the agent's
+// next ones while one is open and for BuildGrace after the last closed.
+func TestBuildKitAsksOncePerBuild(t *testing.T) {
+	asker := &fakeAsker{}
+	g, gate := newGate(t, echoUpgrade(t), asker)
+	g.BuildGrace = 300 * time.Millisecond
+
+	first := grpcConn(t, gate)
+	first.Close()
+	second := grpcConn(t, gate) // right after the first closed
+	third := grpcConn(t, gate)  // while the second is open
+	if n := asker.count(); n != 1 {
+		t.Fatalf("asked %d times for one build, want 1", n)
+	}
+	second.Close()
+	third.Close()
+	time.Sleep(600 * time.Millisecond) // the build is over
+	grpcConn(t, gate).Close()
+	if n := asker.count(); n != 2 {
+		t.Errorf("asked %d times, want a new question for the next build", n)
+	}
+}
+
+// A denied build does not open the way for the next connections.
+func TestBuildKitDenyGrantsNothing(t *testing.T) {
+	asker := &fakeAsker{answer: func(context.Context, Request) (Decision, error) { return Decision{}, nil }}
+	_, gate := newGate(t, echoUpgrade(t), asker)
+	for i := 0; i < 2; i++ {
+		if code := sendRaw(t, gate, "POST /grpc HTTP/1.1\r\nConnection: Upgrade\r\nUpgrade: h2c"); code != http.StatusForbidden {
+			t.Fatalf("status %d", code)
+		}
+	}
+	if n := asker.count(); n != 2 {
+		t.Errorf("asked %d times, want 2", n)
+	}
+}
