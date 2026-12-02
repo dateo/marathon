@@ -94,7 +94,7 @@ func classify(method, path string) Route {
 			route.Verdict = Pass
 		case len(segs) == 3 && segs[0] == "networks" && (segs[2] == "connect" || segs[2] == "disconnect"):
 			route.Verdict = Pass
-		case len(segs) == 3 && segs[0] == "images" && segs[2] == "tag":
+		case len(segs) >= 3 && segs[0] == "images" && segs[len(segs)-1] == "tag":
 			route.Verdict = Pass
 		case len(segs) == 3 && segs[0] == "exec" && (segs[2] == "start" || segs[2] == "resize"):
 			route.Verdict = Pass
@@ -104,8 +104,10 @@ func classify(method, path string) Route {
 			route.Verdict, route.Kind = Ask, "archive"
 		}
 	case http.MethodDelete:
-		if len(segs) == 2 && (segs[0] == "containers" || segs[0] == "images" ||
-			segs[0] == "networks" || segs[0] == "volumes") {
+		// Image names may contain slashes (myorg/app, ghcr.io/x/y:1) and the
+		// Docker client does not escape them, so images take any depth.
+		if len(segs) >= 2 && segs[0] == "images" ||
+			len(segs) == 2 && (segs[0] == "containers" || segs[0] == "networks" || segs[0] == "volumes") {
 			route.Verdict = Pass
 		}
 	}
