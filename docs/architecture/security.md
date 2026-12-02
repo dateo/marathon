@@ -15,6 +15,9 @@ sources:
   - broker/oidcapp.go
   - broker/llm.go
   - broker/spawn.go
+  - broker/docker.go
+  - docker-gate/policy.go
+  - compose.docker.yaml
   - agents/inbox-relay.py
   - scripts/setup.sh
   - scripts/phei-config.py
@@ -65,6 +68,7 @@ flowchart LR
 |---|---|---|---|
 | `:8790` (hook) | `mcp-net` and `local-net`, never published | `Authorization: Bearer MCP_GATEWAY_KEY` | `/hook`, `/relay/*`, `/mcp` |
 | | | `Bearer PHEI_SPAWN_TOKEN` (phei only; agents never get it) | `/hook/spawn`: phei starts a team leader's spawned session |
+| | | `Bearer DOCKER_GATE_TOKEN` (docker-gate only, with `DOCKER_FOR_AGENTS=on`; agents never get it) | `/hook/docker`: docker-gate asks before an agent's pull, build, new container or exec |
 | | | Each local agent's own `LLM_TOKEN_LOCAL_<n>` (as Bearer or `X-Api-Key`, compared in constant time) | `/llm/v1/messages`, `/llm/v1/messages/count_tokens`: the gateway to vLLM |
 | `:8791` (UI) | `BROKER_BIND:BROKER_PORT` on the host, `127.0.0.1:8791` by default | Access list first, then `BROKER_TOKEN` as Bearer (stackctl, host worker) or a signed session cookie (browser, after the token or an OIDC sign-in) | Web UI, `/api/*`, `/host/*` |
 
@@ -170,7 +174,12 @@ See [Run local-model agents](../how-to/run-local-model-agents.md).
   logins and histories are separate volumes, not a security boundary against someone with Docker
   access on the host.
 - No Docker socket is mounted into any container; Docker work is done by the host worker.
-- All containers run with `no-new-privileges`; Claude runs as a non-root user.
+- With `DOCKER_FOR_AGENTS=on` (off by default) a privileged `dind` runs the agents' containers.
+  Its API needs a client certificate only `docker-gate` has; the gate asks you before every
+  pull, build and new container and refuses privileged options and bind mounts outside the
+  repositories. A symlink race between its check and the mount is the risk left, see
+  [Let the agents use Docker](../how-to/let-agents-use-docker.md).
+- All containers but `dind` run with `no-new-privileges`; Claude runs as a non-root user.
 - The browser containers run Chromium with `--no-sandbox`; never publish their ports.
 - Shared skills are instructions to the model, not a sandbox: review them before use.
 - Claude Code's folder-trust question is answered Yes after 30 seconds if nobody answers it in
@@ -196,5 +205,6 @@ See [Run local-model agents](../how-to/run-local-model-agents.md).
 5. `broker/main.go`: listeners and `bearerOnly` for `/host/*`.
 6. `broker/llm.go`: the `/llm` gateway, its per-agent tokens and the vLLM key.
 7. `broker/spawn.go`: `/hook/spawn` and `PHEI_SPAWN_TOKEN`.
-8. `agents/inbox-relay.py`: `make_worktree`, the repository roots and the git safety options.
-9. `scripts/phei-config.py`: phei's tokens and which may change teams.
+8. `broker/docker.go`, `docker-gate/`, `compose.docker.yaml`: `/hook/docker`, the gate and `dind`.
+9. `agents/inbox-relay.py`: `make_worktree`, the repository roots and the git safety options.
+10. `scripts/phei-config.py`: phei's tokens and which may change teams.

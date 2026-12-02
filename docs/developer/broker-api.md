@@ -31,7 +31,7 @@ stackctl and the host worker, and is the one published on the host.
 # Which endpoints serve the agents?
 
 All need `Authorization: Bearer <BROKER_HOOK_TOKEN>` (in compose: `MCP_GATEWAY_KEY`), except
-`/hook/spawn` (phei's `PHEI_SPAWN_TOKEN`) and `/llm/…` (each local agent's own
+`/hook/spawn` (phei's `PHEI_SPAWN_TOKEN`), `/hook/docker` (docker-gate's `DOCKER_GATE_TOKEN`) and `/llm/…` (each local agent's own
 `LLM_TOKEN_LOCAL_<n>`, as Bearer or `X-Api-Key`).
 
 | Method and path | Caller | Does |
@@ -43,6 +43,7 @@ All need `Authorization: Bearer <BROKER_HOOK_TOKEN>` (in compose: `MCP_GATEWAY_K
 | `POST /relay/usage` | relay | Usage report, every minute. |
 | `POST /relay/mcp` | relay | MCP status report: every server with status, detail and source. |
 | `/mcp` | Claude Code | The stack MCP server (streamable HTTP), with `X-Agent`. |
+| `POST /hook/docker` | docker-gate | A Docker request of an agent: `{agent, action, summary, detail}`. Puts a `permission` item with tool `Docker` in the inbox and blocks until it is answered, like `/hook`; the gate closes the request after `DOCKER_GATE_WAIT`, which removes the item. 404 without `DOCKER_GATE_TOKEN`. See [Let the agents use Docker](../how-to/let-agents-use-docker.md). |
 | `POST /hook/spawn` | phei | A team leader's spawned session: `{agent, team, task, prompt, root}`. Checks the IDs and the folder, that the team lists the agent (asking phei) and that the agent's relay announces `spawn`, then starts the session in a new worktree and waits up to 40 s; answers `{ok, agent, pane}`. 503 without `PHEI_SPAWN_TOKEN`, 409 for an older relay. See [teams](../how-to/work-in-teams.md). |
 | `POST /llm/v1/messages`, `POST /llm/v1/messages/count_tokens` | local agents | The local model gateway: the request goes to `VLLM_URL` with `VLLM_API_KEY`, the chosen model and system-role messages moved into `system`; streamed answers are passed on event by event. 503 without vLLM settings, 502 when vLLM does not answer. Any other `/llm/` path is 404. |
 | `GET /healthz` | Docker | Health check. |

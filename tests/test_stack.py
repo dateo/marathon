@@ -953,6 +953,21 @@ class DocsTests(unittest.TestCase):
                 found += [f'{path.relative_to(ROOT)}: {line.strip()}' for line in block.splitlines() if ';' in line]
         self.assertEqual(found, [], 'use a comma or a new line instead of ";" in Mermaid')
 
+    def test_docker_how_to_linked(self):
+        # Docker for the agents is opt-in and brings a privileged dind: the how-to
+        # must exist, say how to switch it on and off and what stays behind, and
+        # be reachable from the README, the how-to index and the update log.
+        how_to = ROOT / 'docs/how-to/let-agents-use-docker.md'
+        self.assertTrue(how_to.is_file())
+        text = how_to.read_text()
+        for needle in ('DOCKER_FOR_AGENTS=on', 'make up', 'docker volume rm', 'testcontainers',
+                       '/stack-ca.d/', 'agent-mounts.yaml', 'not approved in time'):
+            self.assertIn(needle, text)
+        self.assertIn('](docs/how-to/let-agents-use-docker.md)', (ROOT / 'README.md').read_text())
+        self.assertIn('](let-agents-use-docker.md)', (ROOT / 'docs/how-to/index.md').read_text())
+        self.assertIn('](how-to/let-agents-use-docker.md)', (ROOT / 'docs/log.md').read_text())
+        self.assertIn('docker-gate/', (ROOT / 'SECURITY.md').read_text())
+
 
 if __name__ == '__main__':
     unittest.main(verbosity=2)
