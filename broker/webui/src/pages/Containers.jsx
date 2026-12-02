@@ -141,7 +141,7 @@ export function ContainersPage({ activity, admin, jobId, onSignedOut }) {
 
       {admin && <AgentCountCard disabled={disabled} why={why} sessionsOf={(a) => sessionsOf(activity, a)} onSignedOut={onSignedOut} />}
 
-      <ModelsSection onSignedOut={onSignedOut} />
+      <ModelsSection admin={admin} onSignedOut={onSignedOut} />
 
       {report && (
         <Card className="min-w-0">

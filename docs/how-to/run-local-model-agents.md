@@ -1,7 +1,7 @@
 ---
 type: Howto
 title: "How do I run an agent on our own model server?"
-description: "Set up claude-local-1, the local-model agent: Claude Code on your own vLLM through the broker's /llm gateway, on a network with no route out, for work on data that must stay in your infrastructure. Setup, model choice, its boundary and troubleshooting."
+description: "Set up claude-local-1, the local-model agent: Claude Code on your own vLLM through the broker's /llm gateway, on a network with no route out, for work on data that must stay in your infrastructure. Setup, model servers (vLLM, Ollama, OpenAI-compatible), the model per agent, its boundary and troubleshooting."
 tags: [howto, local-model, vllm, agents, security]
 aliases: [local agent, claude-local-1, vLLM, local model, on-premises model]
 status: stable
@@ -10,6 +10,8 @@ generated: {by: claude-code/opus-5-5, at: "2026-11-30T11:21:00Z"}
 sources:
   - compose.yaml
   - broker/llm.go
+  - broker/llmapi.go
+  - broker/llmopenai.go
   - broker/activity.go
   - scripts/agents-config.py
   - scripts/phei-config.py
@@ -21,10 +23,11 @@ sources:
 
 # How do I run an agent on our own model server?
 
-Set `VLLM_URL` and `VLLM_API_KEY` in `.env` and run `make up`. The stack then runs
-`claude-local-1`: Claude Code on your vLLM, reached through the session-broker, on a network
-with no route out. Choose its model on the **Containers** page. It needs no Claude login. For
-more local agents, raise `LOCAL_AGENT_COUNT` (Containers page, **Agents** card).
+Set `VLLM_URL` and `VLLM_API_KEY` in `.env` and run `make up`, or add a model server on the
+**Containers** page (admins). The stack then runs `claude-local-1`: Claude Code on your own
+model, reached through the session-broker, on a network with no route out. Choose its model on
+the same page. It needs no Claude login. For more local agents, raise `LOCAL_AGENT_COUNT`
+(Containers page, **Agents** card); each can use another model.
 
 # What is a local-model agent for?
 
@@ -62,17 +65,42 @@ stack-wide instructions, `agents/managed-CLAUDE.md`).
    web terminal, or stackctl. Put the files it needs into `LOCAL_REPOS_DIR`. `make agent-N`
    and `make agents` cover only `claude-1` … `claude-N`.
 
+# Which model servers can I use?
+
+The vLLM from `.env` is the first server. Admins add more on the **Containers** page, **Local
+models** card, **Add a model server**: a name, the type, the URL and, if the server wants one, an
+API key. The key is write-only: the page shows only that one is set, and only the broker holds
+it. The broker must reach the URL; the agents never do. Add only servers in your own
+infrastructure: everything a local agent works on goes to its server, and local agents are for
+data that must not leave it.
+
+| Type | For | How the broker talks to it |
+|---|---|---|
+| vLLM | vLLM | Claude Code's `/v1/messages` as it is |
+| Ollama | Ollama 0.14 or newer | the same: Ollama answers `/v1/messages` itself |
+| OpenAI-compatible | LM Studio, llama.cpp's server, TGI, LiteLLM, … | translated to `/v1/chat/completions` and back, streamed, with tool calls |
+
+A trailing `/v1` in a URL is ignored. The models come from the server's `/v1/models`. Through
+an OpenAI-compatible server, thinking and images in tool results are dropped, and token counts
+are estimated. Tool calls need a model that supports them (in vLLM's OpenAI mode, start it with
+tool calling enabled).
+
+Edit and **Remove** are on each server; the one from `.env` is changed in `.env`. Removing a
+server sends the agents that used it back to the default.
+
 # How do I choose the model?
 
-On the **Containers** page, the **Local model** card lists the models your vLLM serves, each
-with its context length, and marks the one **in use**. Choosing another takes effect with the
-local agents' next request. One choice serves all local agents; the broker keeps it in its
-state volume (`/var/lib/session-broker/llm.json`), so it survives a restart. With no choice, or
-one vLLM no longer serves, the gateway uses the first model vLLM lists.
+The **Local models** card's lower part sets the **Default**, which every local agent uses, and
+lets each agent have its own: choose a model on its row, or **Default** to follow the default
+again. The choice takes effect with the agent's next request; choosing a model needs no admin.
+The broker keeps servers and choices in its state volume (`/var/lib/session-broker/llm.json`,
+mode 0600, with the servers' keys), so they survive a restart. With no choice, or one whose
+model is gone, the agent uses the first model of the first server.
 
 ![Containers page with the Local model card and the containers](../images/containers.png)
 
-The Agents page marks the agent with a **Local model: …** badge instead of an account.
+The Agents page marks each local agent with a **Local model: …** badge, its own model,
+instead of an account.
 
 # What can it reach, and what not?
 
@@ -98,11 +126,13 @@ More on the boundary: [Security model](../architecture/security.md#what-can-a-lo
 # How does the /llm gateway work?
 
 The agent's Claude Code uses `ANTHROPIC_BASE_URL=http://session-broker:8790/llm` and its
-`LLM_TOKEN_LOCAL_1` as its key. The broker checks the token, puts the chosen model into the
-request (the agent asks for the alias `local`), moves system-role messages into the system
-prompt (vLLM refuses them), replaces the key with `VLLM_API_KEY` and streams the answer back.
-Each request is logged as `llm: <agent> <path> model=<m> status=<code>`, and vLLM's error
-answers are logged with their text. Endpoints: [Broker API](../developer/broker-api.md).
+`LLM_TOKEN_LOCAL_<n>` as its key. The broker checks the token, finds the agent's server and
+model, puts the model into the request (the agent asks for the alias `local`), moves
+system-role messages into the system prompt (vLLM refuses them), replaces the key with the
+server's (or sends none) and streams the answer back; for an OpenAI-compatible server it
+translates both ways. Each request is logged as
+`llm: <agent> <path> server=<id> model=<m> status=<code>`, and the server's error answers are
+logged with their text. Endpoints: [Broker API](../developer/broker-api.md).
 
 # What if it does not work?
 
@@ -112,9 +142,11 @@ Look at the broker's log first: `docker compose logs session-broker | grep llm:`
 |---|---|---|
 | The agent's sessions fail with **bad token** (401), and the Agents page shows **Not logged in** instead of **Local model** | `LLM_TOKEN_LOCAL_1` is empty, or the broker started before it was set. | Run `make up` (it adds the token), so both the broker and the agent are recreated with it. |
 | `.env` has `LLM_TOKEN_LOCAL_1` twice | An install from before the fix: the script appended the value after the empty line from `.env.example`. It now fills the empty line in. | Nothing needed, the line with the value counts; you can delete the empty one. |
-| **no local model configured (VLLM_URL, VLLM_API_KEY)** (503); on the Containers page "No local model server configured" | `VLLM_URL` or `VLLM_API_KEY` is empty. | Set both in `.env`, then `make up`. |
+| **no local model configured** (503); on the Containers page "No model server yet" | No server: `VLLM_URL` or `VLLM_API_KEY` is empty and none was added on the page. | Add a server on the Containers page, or set both in `.env`, then `make up`. |
+| A server shows **Not reachable** | The broker cannot reach its URL, or its `/v1/models` fails (a wrong key, a wrong path). | Check the URL and key from the host: `curl -H 'Authorization: Bearer <key>' <url>/v1/models`. The broker's log has the reason. |
+| An agent on an OpenAI-compatible server stops after a tool call, or writes the call as text | The model or the server does not do tool calls in OpenAI's format. | Use a model with tool calling, and turn it on in the server (vLLM: `--enable-auto-tool-choice`). |
 | **no model from the local model server: …** or **the local model server did not answer: …** (502); on the Containers page "The model server did not answer" | vLLM is down or not reachable from the broker. | Start vLLM. The broker remembers a failed model list for 15 seconds and a good one for a minute. |
-| "The chosen model is no longer served" on the Containers page | vLLM does not list the chosen model any more; the agents use the first model it lists. | Choose a model again. |
+| "The default model is no longer served", or **Gone: uses …** on an agent | The server does not list the chosen model any more (or was removed); the agent uses the first model of the first server. | Choose a model again. |
 | vLLM refuses long requests (400 in the broker log) | The model's `max_model_len` is probably below the 32,768 tokens the agent assumes. | Serve the model with at least a 32k context. |
 | `bind source path does not exist` for `claude-local-1` | `LOCAL_REPOS_DIR` is missing; plain `docker compose up` does not create it. | `make up` (or create the folder). |
 | The phei MCP server fails in `claude-local-1` | `PHEI_TOKEN_LOCAL_1` is missing on an older install. | `python3 scripts/phei-config.py`, then `make up`. |
@@ -122,12 +154,15 @@ Look at the broker's log first: `docker compose logs session-broker | grep llm:`
 
 # Limitations
 
-- One model serves all local agents at a time.
+- The local agents assume a context of 32,768 tokens and at most 4,096 output tokens
+  (`compose.yaml`), whatever model they use.
+- Claude agents (`claude-1` …) still run on Anthropic only.
 
 # Citations
 
 1. `compose.yaml`: the `local-agent-base` template, `local-net`, and the broker's `VLLM_*`.
-2. `broker/llm.go`: the gateway, token check, model choice and its state file, error answers and caching.
+2. `broker/llm.go`: the gateway, token check, servers, model choices and their state file, error answers and caching.
+   `broker/llmapi.go`: the web UI's endpoints. `broker/llmopenai.go`: the translation for OpenAI-compatible servers.
 3. `broker/activity.go`: the `local` and `model` fields for the Agents page.
 4. `scripts/agents-config.py`: the local agents' services, their tokens and the work folder.
 5. `scripts/up.sh`: when `agents-config.py` and `phei-config.py` run.
