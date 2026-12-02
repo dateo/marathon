@@ -32,6 +32,13 @@ def generated_stack(env_text='USER_NAME=dev\n', mounts=None):
         generated = yaml.safe_load((Path(tmp) / 'compose.agents.yaml').read_text())
         env_out = env.read_text()
     base = yaml.safe_load((ROOT / 'compose.yaml').read_text())
+    files = re.findall(r'(?m)^COMPOSE_FILE=(.*)$', env_out)
+    if files and 'compose.docker.yaml' in files[-1].split(':'):
+        # dind and docker-gate are new services: nothing of compose.yaml to merge.
+        docker = yaml.safe_load((ROOT / 'compose.docker.yaml').read_text())
+        base = {**base, 'services': {**base['services'], **docker['services']},
+                'networks': {**base['networks'], **docker['networks']},
+                'volumes': {**(base.get('volumes') or {}), **(docker.get('volumes') or {})}}
     services = dict(base['services'])
     for name, svc in (generated.get('services') or {}).items():
         if 'extends' in svc:
@@ -48,6 +55,7 @@ def generated_stack(env_text='USER_NAME=dev\n', mounts=None):
             for key in ('volumes', 'devices', 'group_add'):
                 if key in svc:
                     cur[key] = cur.get(key, []) + svc[key]
+            cur.update({k: v for k, v in svc.items() if k not in ('environment', 'volumes', 'devices', 'group_add')})
             services[name] = cur
     return {**base, 'services': services, 'volumes': {**(base.get('volumes') or {}), **(generated.get('volumes') or {})}}, env_out
 
@@ -480,7 +488,7 @@ class LocalAgentTeamTests(unittest.TestCase):
 class ComposeFileTests(unittest.TestCase):
     """docker compose refuses a mapping key defined twice; PyYAML would not notice."""
 
-    def test_compose_has_no_duplicate_keys(self):
+    def assert_no_duplicate_keys(self, path):
         try:
             import yaml
         except ImportError:
@@ -492,12 +500,200 @@ class ComposeFileTests(unittest.TestCase):
         def mapping(loader, node):
             keys = [k.value for k, _ in node.value if k.tag != 'tag:yaml.org,2002:merge']
             dup = sorted({k for k in keys if keys.count(k) > 1})
-            self.assertEqual(dup, [], 'defined twice at line %d' % (node.start_mark.line + 1))
+            self.assertEqual(dup, [], '%s: defined twice at line %d' % (path.name, node.start_mark.line + 1))
             loader.flatten_mapping(node)
             return loader.construct_mapping(node)
 
         Strict.add_constructor(yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, mapping)
-        yaml.load((ROOT / 'compose.yaml').read_text(), Loader=Strict)
+        yaml.load(path.read_text(), Loader=Strict)
+
+    def test_compose_has_no_duplicate_keys(self):
+        self.assert_no_duplicate_keys(ROOT / 'compose.yaml')
+
+
+class DockerSwitchTests(unittest.TestCase):
+    """DOCKER_FOR_AGENTS=on adds dind and docker-gate (compose.docker.yaml) and
+    points every claude-N at the gate; off, none of it exists."""
+
+    ON = 'USER_NAME=dev\nAGENT_COUNT=2\nLOCAL_AGENT_COUNT=1\nDOCKER_FOR_AGENTS=on\n'
+    REPOS = '${REPOS_TARGET:-/home/${USER_NAME:-developer}/src/repos}'
+
+    def setUp(self):
+        try:
+            import yaml  # noqa: F401
+        except ImportError:
+            self.skipTest('PyYAML not installed')
+        spec = importlib.util.spec_from_file_location('agents_config', ROOT / 'scripts/agents-config.py')
+        self.mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.mod)
+
+    def configure(self, tmp, env_text=None, runs=1):
+        """Runs agents-config.py on tmp/.env (written first when env_text is
+        given); returns (compose.agents.yaml text, .env text)."""
+        env = Path(tmp) / '.env'
+        if env_text is not None:
+            env.write_text(env_text + f'LOCAL_REPOS_DIR={tmp}/local\n')
+        for _ in range(runs):
+            subprocess.run(['python3', str(ROOT / 'scripts/agents-config.py'), str(env)], check=True, capture_output=True)
+        return (Path(tmp) / 'compose.agents.yaml').read_text(), env.read_text()
+
+    @staticmethod
+    def compose_file(env_text):
+        return re.findall(r'(?m)^COMPOSE_FILE=(.*)$', env_text)[-1]
+
+    def resolve(self, text):
+        return self.mod.expand(text, {'USER_NAME': 'dev'})
+
+    def test_off_changes_nothing(self):
+        out = []
+        for extra in ('', 'DOCKER_FOR_AGENTS=off\n'):
+            with tempfile.TemporaryDirectory() as tmp:
+                out.append(self.configure(tmp, 'USER_NAME=dev\nAGENT_COUNT=2\n' + extra))
+        (text_a, env_a), (text_b, env_b) = out
+        self.assertEqual(text_a, text_b)
+        self.assertEqual(self.compose_file(env_a), self.compose_file(env_b))
+        self.assertNotIn('docker', text_a.lower())
+        self.assertNotIn('docker', self.compose_file(env_a).lower())
+        self.assertNotIn('DOCKER_GATE_TOKEN', env_b)
+        self.assertNotIn('dind', generated_stack('USER_NAME=dev\nDOCKER_FOR_AGENTS=off\n')[0]['services'])
+
+    def test_on_adds_file_token_and_agent_settings(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            _, env = self.configure(tmp, self.ON)
+            self.assertTrue(self.compose_file(env).endswith(':compose.docker.yaml'), self.compose_file(env))
+            tokens = re.findall(r'(?m)^DOCKER_GATE_TOKEN=(.*)$', env)
+            self.assertEqual(len(tokens), 1)
+            self.assertRegex(tokens[0], r'^[0-9a-f]{64}$')
+            _, again = self.configure(tmp, runs=1)
+            self.assertEqual(re.findall(r'(?m)^DOCKER_GATE_TOKEN=(.*)$', again), tokens)
+        services = generated_stack(self.ON)[0]['services']
+        for name in ('claude-1', 'claude-2'):
+            svc = services[name]
+            self.assertEqual(sorted(svc['networks']), ['docker-net', 'mcp-net'], name)
+            self.assertEqual(svc['environment']['DOCKER_HOST'], 'tcp://docker-gate:2375', name)
+            self.assertEqual(svc['environment']['TESTCONTAINERS_HOST_OVERRIDE'], 'dind', name)
+            self.assertEqual(svc['environment']['TESTCONTAINERS_RYUK_DISABLED'], 'true', name)
+            self.assertEqual(svc['environment']['BASH_DEFAULT_TIMEOUT_MS'], '120000', name)
+            self.assertEqual(svc['environment']['BASH_MAX_TIMEOUT_MS'], '900000', name)
+        local = services['claude-local-1']
+        self.assertNotIn('DOCKER_HOST', local['environment'])
+        self.assertNotIn('docker-net', local['networks'])
+
+    def test_empty_token_line_is_filled(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            _, env = self.configure(tmp, 'USER_NAME=dev\nDOCKER_GATE_TOKEN=\nDOCKER_FOR_AGENTS=on\n')
+            self.assertRegex(env.splitlines()[1], r'^DOCKER_GATE_TOKEN=[0-9a-f]{64}$')
+
+    def test_switching_off_removes_the_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.configure(tmp, self.ON)
+            env = Path(tmp) / '.env'
+            env.write_text(env.read_text().replace('DOCKER_FOR_AGENTS=on', 'DOCKER_FOR_AGENTS=off'))
+            text, env_text = self.configure(tmp)
+        self.assertEqual(self.compose_file(env_text), 'compose.yaml:compose.agents.yaml')
+        self.assertNotIn('docker', text.lower())
+
+    def mounted_stack(self, env_text=None):
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, 'repos').mkdir()
+            mounts = f'- type: bind\n  source: {tmp}/repos\n  target: /home/dev/src/github.com\n'
+            return generated_stack(env_text or self.ON, mounts)[0], f'{tmp}/repos'
+
+    def test_bind_roots_follow_agent_mounts(self):
+        services = self.mounted_stack()[0]['services']
+        roots = services['docker-gate']['environment']['DOCKER_BIND_ROOTS']
+        self.assertEqual(roots, self.REPOS + ':/home/dev/src/github.com')
+        self.assertIn('/home/dev/src/github.com', [m['target'] for m in services['dind']['volumes'] if isinstance(m, dict)])
+
+    def test_gate_sees_the_roots_read_only(self):
+        services = self.mounted_stack()[0]['services']
+        roots = self.resolve(services['docker-gate']['environment']['DOCKER_BIND_ROOTS']).split(':')
+        self.assertEqual(roots, ['/home/dev/src/repos', '/home/dev/src/github.com'])
+
+        def binds(name):
+            return {self.resolve(m['target']): m for m in services[name]['volumes']
+                    if isinstance(m, dict) and m.get('type') == 'bind'}
+        gate, dind = binds('docker-gate'), binds('dind')
+        for root in roots:
+            self.assertIn(root, gate, root)
+            self.assertIs(gate[root].get('read_only'), True, root)
+            self.assertIn(root, dind, root)
+            self.assertFalse(dind[root].get('read_only'), root)
+            self.assertEqual(gate[root]['source'], dind[root]['source'], root)
+
+    def test_registry_mirror(self):
+        dind = generated_stack(self.ON + 'DOCKER_REGISTRY=mirror.example:5000\n')[0]['services']['dind']
+        self.assertIn('--registry-mirror=https://mirror.example:5000', dind['command'])
+        # The mirror comes on top of dind's own flags, not instead of them.
+        args = ' '.join(dind['entrypoint'] + dind['command'])
+        self.assertIn('--host=tcp://0.0.0.0:2376', args)
+        dind = generated_stack(self.ON + 'DOCKER_REGISTRY=docker.io\n')[0]['services']['dind']
+        self.assertNotIn('command', dind)
+
+    def test_dind_listens_on_tcp_with_tls_only(self):
+        dind = generated_stack(self.ON + 'DOCKER_REGISTRY=mirror.example:5000\n')[0]['services']['dind']
+        args = ' '.join(dind['entrypoint'] + dind.get('command', []))
+        self.assertIn('--host=tcp://0.0.0.0:2376', args)
+        self.assertIn('--tlsverify', args)
+        self.assertNotIn('unix://', args)
+        # "dockerd" first: dockerd-entrypoint.sh's defaults would add a unix socket.
+        self.assertRegex(args, r'exec dockerd-entrypoint\.sh dockerd ')
+        self.assertEqual(dind['environment']['DOCKER_TLS_CERTDIR'], '/certs')
+
+    def test_dind_certificate_covers_the_name_the_gate_dials(self):
+        services = generated_stack(self.ON)[0]['services']
+        self.assertEqual(services['dind']['hostname'], 'dind')
+        self.assertIn('DNS:dind', services['dind']['environment']['DOCKER_TLS_SAN'])
+        self.assertEqual(services['docker-gate']['environment']['DIND_URL'], 'https://dind:2376')
+
+    def test_dind_and_gate(self):
+        compose = generated_stack(self.ON)[0]
+        dind, gate = compose['services']['dind'], compose['services']['docker-gate']
+        self.assertRegex(dind['image'], r'^\$\{DOCKER_REGISTRY:-docker\.io\}/docker:28-dind@sha256:[0-9a-f]{64}$')
+        self.assertIn('dind_data:/var/lib/docker', dind['volumes'])
+        self.assertIn('dind_certs:/certs', dind['volumes'])
+        self.assertEqual(sorted(dind['networks']), ['dind-egress', 'docker-net'])
+        self.assertIs(compose['networks']['docker-net']['internal'], True)
+        self.assertNotIn('internal', compose['networks']['dind-egress'] or {})
+        self.assertEqual(gate['image'], 'local/docker-gate:latest')
+        self.assertEqual(gate['build']['dockerfile'], 'docker-gate/Dockerfile')
+        self.assertIs(gate['read_only'], True)
+        self.assertIn('no-new-privileges:true', gate['security_opt'])
+        self.assertEqual(sorted(gate['networks']), ['docker-net', 'mcp-net'])
+        self.assertEqual(sorted(gate['depends_on']), ['dind', 'session-broker'])
+        env = gate['environment']
+        self.assertEqual(env['DOCKER_GATE_USER'], '${HOST_UID:-1000}:${HOST_GID:-1000}')
+        self.assertTrue(env['DOCKER_GATE_TOKEN'].startswith('${DOCKER_GATE_TOKEN:?'))
+        self.assertEqual(env['BROKER_URL'], 'http://session-broker:8790')
+        self.assertEqual(env['DOCKER_CERT_PATH'], '/certs/client')
+        self.assertEqual(env['DOCKER_GATE_WAIT'], '${DOCKER_GATE_WAIT:-600}')
+        certs = [m for m in gate['volumes'] if isinstance(m, dict) and m.get('source') == 'dind_certs']
+        self.assertEqual(len(certs), 1)
+        self.assertEqual((certs[0]['target'], certs[0]['read_only'], certs[0]['volume']['subpath']),
+                         ('/certs/client', True, 'client'))
+        self.assertEqual(sorted(compose['volumes']).count('dind_certs'), 1)
+        self.assertIn('dind_data', compose['volumes'])
+
+    def test_docker_compose_never_mounts_the_socket(self):
+        compose = self.mounted_stack()[0]
+        for name, svc in compose['services'].items():
+            for m in svc.get('volumes') or []:
+                self.assertNotIn('docker.sock', json.dumps(m), name)
+        with tempfile.TemporaryDirectory() as tmp:
+            text, _ = self.configure(tmp, self.ON)
+        for source in (text, (ROOT / 'compose.docker.yaml').read_text(), (ROOT / 'compose.yaml').read_text()):
+            self.assertNotIn('docker.sock', source)
+        privileged = sorted(n for n, s in compose['services'].items() if s.get('privileged'))
+        self.assertEqual(privileged, ['dind'])
+
+    def test_compose_docker_has_no_duplicate_keys(self):
+        ComposeFileTests('assert_no_duplicate_keys').assert_no_duplicate_keys(ROOT / 'compose.docker.yaml')
+
+    def test_env_example_documents_the_switch(self):
+        text = (ROOT / '.env.example').read_text()
+        self.assertRegex(text, r'(?m)^DOCKER_FOR_AGENTS=off$')
+        self.assertRegex(text, r'(?m)^DOCKER_GATE_WAIT=600$')
+        self.assertLess(text.index('AGENT_COUNT='), text.index('DOCKER_FOR_AGENTS='))
 
 
 class EnvFileTests(unittest.TestCase):

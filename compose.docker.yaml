@@ -1,0 +1,125 @@
+# Docker for the agents (DOCKER_FOR_AGENTS=on in .env): a Docker-in-Docker
+# daemon and docker-gate, which stands between it and the agents and asks the
+# user (session inbox) before a pull, a build or a container start.
+# scripts/agents-config.py adds this file to COMPOSE_FILE when the switch is on
+# and takes it out when it is off; off, none of this exists. It also writes,
+# into compose.agents.yaml, what depends on this machine: the folders of
+# agent-mounts.yaml on both services, DOCKER_BIND_ROOTS, dind's registry mirror
+# and the agents' DOCKER_HOST. So nothing here may set those keys: this file
+# comes after compose.agents.yaml and would replace them.
+# See docs/superpowers/specs/2026-12-02-docker-in-docker-design.md.
+
+services:
+  # The only privileged service of the stack. Its API listens on TCP with TLS
+  # only (no unix socket: a symlink in a repository cannot bind-mount it into a
+  # container) and requires the client certificate that only docker-gate has.
+  # Agents reach the ports of its containers as dind:<port>, on docker-net.
+  dind:
+    image: ${DOCKER_REGISTRY:-docker.io}/docker:28-dind@sha256:2a232a42256f70d78e3cc5d2b5d6b3276710a0de0596c145f627ecfae90282ac
+    restart: unless-stopped
+    privileged: true
+    # The server certificate names $(hostname) and DOCKER_TLS_SAN: the gate dials https://dind:2376.
+    hostname: dind
+    environment:
+      DOCKER_TLS_CERTDIR: /certs
+      DOCKER_TLS_SAN: DNS:dind
+    # A private CA, mounted at /stack-ca.d/ in compose.override.yaml, is trusted
+    # for pulls. Then the image's own certificate generation, and dockerd through
+    # the image's entrypoint with "dockerd" first, so that it adds none of its
+    # defaults (which include a unix socket). The registry
+    # mirror, when there is one, comes from compose.agents.yaml as command.
+    entrypoint:
+      - /bin/sh
+      - -euc
+      - |
+        if [ ! -e /etc/ssl/certs/.stack-ca ]; then
+          for f in /stack-ca.d/*.crt; do
+            if [ -f "$$f" ]; then cat "$$f" >> /etc/ssl/certs/ca-certificates.crt; fi
+          done
+          touch /etc/ssl/certs/.stack-ca
+        fi
+        eval "$$(sed -n '/^_tls_ensure_private()/,/^}/p; /^_tls_san()/,/^}/p; /^_tls_generate_certs()/,/^}/p' /usr/local/bin/dockerd-entrypoint.sh)"
+        _tls_generate_certs "$$DOCKER_TLS_CERTDIR"
+        exec dockerd-entrypoint.sh dockerd --host=tcp://0.0.0.0:2376 --tlsverify --tlscacert "$$DOCKER_TLS_CERTDIR/server/ca.pem" --tlscert "$$DOCKER_TLS_CERTDIR/server/cert.pem" --tlskey "$$DOCKER_TLS_CERTDIR/server/key.pem" "$$@"
+      - dind
+    volumes:
+      # Pulled images and build cache survive a restart.
+      - dind_data:/var/lib/docker
+      - dind_certs:/certs
+      # The shared repositories at the agents' path: docker run -v $PWD:/src works.
+      - type: bind
+        source: ${SHARED_REPOS_DIR:?Set SHARED_REPOS_DIR in .env to an absolute host path}
+        target: ${REPOS_TARGET:-/home/${USER_NAME:-developer}/src/repos}
+        bind:
+          create_host_path: false
+    healthcheck:
+      test: ["CMD", "docker", "--host=tcp://localhost:2376", "--tlsverify", "--tlscacert=/certs/client/ca.pem",
+             "--tlscert=/certs/client/cert.pem", "--tlskey=/certs/client/key.pem", "version"]
+      interval: 30s
+      timeout: 10s
+      start_period: 60s
+      start_interval: 2s
+    networks: [docker-net, dind-egress]
+
+  # Plain TCP 2375 for the agents, on docker-net; forwards to dind with the
+  # client certificate and asks the broker (mcp-net) before downloads and starts.
+  docker-gate:
+    build:
+      context: .
+      dockerfile: docker-gate/Dockerfile
+      args:
+        DOCKER_REGISTRY: ${DOCKER_REGISTRY:-docker.io}
+    image: local/docker-gate:latest
+    restart: unless-stopped
+    # The user's ids: it reads the repositories (below) to resolve symlinks.
+    user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
+    environment:
+      DIND_URL: https://dind:2376
+      DOCKER_CERT_PATH: /certs/client
+      BROKER_URL: http://session-broker:8790
+      DOCKER_GATE_TOKEN: ${DOCKER_GATE_TOKEN:?Set DOCKER_GATE_TOKEN (scripts/agents-config.py writes it)}
+      DOCKER_GATE_WAIT: ${DOCKER_GATE_WAIT:-600}
+      # The user a container gets when it bind-mounts the repositories and names none.
+      DOCKER_GATE_USER: ${HOST_UID:-1000}:${HOST_GID:-1000}
+    volumes:
+      - type: volume
+        source: dind_certs
+        target: /certs/client
+        read_only: true
+        volume:
+          subpath: client
+      # The bind roots at the agents' paths, read-only: the gate resolves the
+      # symlinks in a bind source before it lets it through.
+      - type: bind
+        source: ${SHARED_REPOS_DIR:?Set SHARED_REPOS_DIR in .env to an absolute host path}
+        target: ${REPOS_TARGET:-/home/${USER_NAME:-developer}/src/repos}
+        read_only: true
+        bind:
+          create_host_path: false
+    healthcheck:
+      test: ["CMD", "/docker-gate", "-health"]
+      interval: 30s
+      timeout: 5s
+    depends_on:
+      dind:
+        condition: service_healthy
+      session-broker:
+        condition: service_started
+    networks: [docker-net, mcp-net]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+
+networks:
+  # The agents, the gate and dind: no route out of Docker (internal).
+  docker-net:
+    driver: bridge
+    internal: true
+  # dind's way out, for pulls.
+  dind-egress:
+    driver: bridge
+
+volumes:
+  dind_data:
+
+  dind_certs:
