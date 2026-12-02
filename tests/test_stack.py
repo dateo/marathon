@@ -924,8 +924,11 @@ class DevToolingTests(unittest.TestCase):
         self.assertIn('DOCKER_HOST', text)
         self.assertIn('timeout: 900000', text)
         self.assertIn('run_in_background', text)
-        self.assertIn('refused by docker-gate', text)
-        self.assertRegex(text, r"(?i)don't work around|do not work around")
+        for marker in ('403', 'denied', 'docker-gate', 'not approved in time',
+                       'could not ask the user'):
+            self.assertIn(marker, text)
+        self.assertNotIn('refused by docker-gate', text)
+        self.assertRegex(text, r"(?is)both are final.*don't retry with other flags")
 
     def test_bootstrap_registers_local_chrome_devtools(self):
         bootstrap = (ROOT / 'agents/bootstrap.mjs').read_text()

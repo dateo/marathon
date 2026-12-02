@@ -63,9 +63,12 @@ Docker is there only when `DOCKER_HOST` is set. It points at `docker-gate`, whic
 user before every pull, build, new container and exec, so those commands can wait a long
 time: give them `timeout: 900000` or run them with `run_in_background`.
 
-A `denied: ...` or `Error response from daemon: refused by docker-gate: ...` is the user's
-or the policy's answer. Report it and don't work around it with other flags or another
-route.
+Any `Error response from daemon` from the gate is a 403 naming `denied` or `docker-gate`.
+`denied: ...` is the user's answer and `... is not allowed through docker-gate` is the
+policy's: both are final, so report them and don't retry with other flags or another
+route. `not approved in time` or `could not ask the user` means nobody answered or the
+inbox was unreachable, not that the idea was refused: tell the user it timed out and ask
+before retrying once.
 
 Repositories mount by their own path (`-v "$PWD":/src`); other host paths are refused.
 Ryuk is off for testcontainers, so clean up with `docker container prune`.
