@@ -33,8 +33,10 @@ type Config struct {
 	HookAddr, UIAddr   string
 	HookToken, UIToken string
 	// SpawnToken is phei's for /hook/spawn (PHEI_SPAWN_TOKEN); agents don't hold it.
-	SpawnToken   string
-	QuestionWait time.Duration
+	SpawnToken string
+	// DockerGateToken is docker-gate's for /hook/docker (DOCKER_GATE_TOKEN); agents don't hold it.
+	DockerGateToken string
+	QuestionWait    time.Duration
 }
 
 func env(k, def string) string {
@@ -48,11 +50,12 @@ func main() {
 	health := flag.Bool("health", false, "check the UI listener and exit (for the container healthcheck)")
 	flag.Parse()
 	cfg := Config{
-		HookAddr:   env("BROKER_HOOK_ADDR", ":8790"),
-		UIAddr:     env("BROKER_UI_ADDR", ":8791"),
-		HookToken:  os.Getenv("BROKER_HOOK_TOKEN"),
-		SpawnToken: os.Getenv("PHEI_SPAWN_TOKEN"),
-		UIToken:    os.Getenv("BROKER_UI_TOKEN"),
+		HookAddr:        env("BROKER_HOOK_ADDR", ":8790"),
+		UIAddr:          env("BROKER_UI_ADDR", ":8791"),
+		HookToken:       os.Getenv("BROKER_HOOK_TOKEN"),
+		SpawnToken:      os.Getenv("PHEI_SPAWN_TOKEN"),
+		DockerGateToken: os.Getenv("DOCKER_GATE_TOKEN"),
+		UIToken:         os.Getenv("BROKER_UI_TOKEN"),
 	}
 	wait, _ := strconv.Atoi(env("BROKER_QUESTION_WAIT", "300"))
 	cfg.QuestionWait = time.Duration(wait) * time.Second
@@ -172,6 +175,8 @@ func (b *Broker) hookMux() http.Handler {
 	mux.HandleFunc("POST /relay/mcp", auth(b.handleRelayMCP))
 	// phei starting a team leader's spawned session: its own token, not the hook token.
 	mux.HandleFunc("POST /hook/spawn", b.handleSpawn)
+	// docker-gate asking before Docker pulls and starts: its own token as well (docker.go).
+	mux.HandleFunc("POST /hook/docker", b.handleDockerHook)
 	// The local agents' model gateway: their own tokens, not the hook token (llm.go).
 	mux.HandleFunc("POST /llm/v1/messages", b.handleLLM)
 	mux.HandleFunc("POST /llm/v1/messages/count_tokens", b.handleLLM)

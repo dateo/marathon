@@ -2,6 +2,44 @@
 # Bash functions used by the optional wrappers; do not source .env as shell code.
 set -euo pipefail
 
+# Export .env's KEY=value lines the way Docker Compose reads them, without
+# running the file: variables already in the environment win, as in Compose;
+# single quotes are literal; ${NAME} and $NAME expand, nothing else does.
+export_env_file() {
+  local file="${1:-.env}" line key value
+  [[ -f "$file" ]] || return 0
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    line="${line%$'\r'}"
+    [[ "$line" =~ ^[[:space:]]*(export[[:space:]]+)?([A-Za-z_][A-Za-z0-9_]*)[[:space:]]*=[[:space:]]*(.*)$ ]] || continue
+    key="${BASH_REMATCH[2]}"
+    value="${BASH_REMATCH[3]}"
+    [[ -n "${!key+x}" ]] && continue
+    if [[ "$value" =~ ^\'([^\']*)\'[[:space:]]*(#.*)?$ ]]; then
+      value="${BASH_REMATCH[1]}"
+    else
+      if [[ "$value" =~ ^\"(.*)\"[[:space:]]*(#.*)?$ ]]; then
+        value="${BASH_REMATCH[1]}"
+      else
+        value="${value%%[[:space:]]#*}"
+        value="${value%"${value##*[![:space:]]}"}"
+      fi
+      value="$(_expand_env_value "$value")"
+    fi
+    export "$key=$value"
+  done <"$file"
+}
+
+_expand_env_value() {
+  local rest="$1" out='' name
+  local re='^([^$]*)\$(\{([A-Za-z_][A-Za-z0-9_]*)\}|([A-Za-z_][A-Za-z0-9_]*))(.*)$'
+  while [[ "$rest" =~ $re ]]; do
+    name="${BASH_REMATCH[3]:-${BASH_REMATCH[4]}}"
+    out+="${BASH_REMATCH[1]}${!name:-}"
+    rest="${BASH_REMATCH[5]}"
+  done
+  printf '%s' "$out$rest"
+}
+
 # The number of agents (claude-1 … claude-N): AGENT_COUNT in .env, as
 # scripts/agents-config.py reads it (an older COMPOSE_PROFILES=instances-N too).
 config_agent_count() {
