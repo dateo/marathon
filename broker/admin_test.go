@@ -184,7 +184,8 @@ func TestReportKeepsEnvForAdmins(t *testing.T) {
 	}
 	_, p := h.call(t, http.MethodGet, "/api/phone", "")
 	if p["address"] != "http://10.8.0.2:8791/" || p["link"] != "http://10.8.0.2:8791/#token=ui" || p["allow"] != "10.8.0.11" ||
-		p["loopback"] != false || !strings.HasPrefix(p["qr"].(string), "<svg") {
+		p["loopback"] != false || !strings.HasPrefix(p["qr"].(string), "<svg") || !strings.HasPrefix(p["addressQr"].(string), "<svg") ||
+		p["qr"] == p["addressQr"] || p["sso"] != false {
 		t.Fatalf("phone %v", p)
 	}
 }
@@ -196,7 +197,8 @@ func TestPhoneWithoutWorkerAndOIDCOnly(t *testing.T) {
 		t.Fatalf("phone from the request: %v", p)
 	}
 	h.b.oidc = newOIDCAuth(&oidcConfig{Issuer: h.p.srv.URL, ClientID: "c", ClientSecret: "s", Only: true, SessionTTL: time.Hour})
-	if _, p := h.call(t, http.MethodGet, "/api/phone", ""); p["oidcOnly"] != true || p["link"] != nil {
+	if _, p := h.call(t, http.MethodGet, "/api/phone", ""); p["oidcOnly"] != true || p["link"] != nil || p["qr"] != nil ||
+		p["sso"] != true || !strings.HasPrefix(p["addressQr"].(string), "<svg") {
 		t.Fatalf("OIDC only: %v", p)
 	}
 }

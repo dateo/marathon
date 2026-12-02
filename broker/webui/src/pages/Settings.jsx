@@ -8,8 +8,8 @@ import { ErrorLine, toast } from "@/components/common";
 import { api, SignedOut, sleep } from "@/lib/api";
 import { copyText } from "@/lib/clipboard";
 
-// Settings, for admins (broker/admin.go): the phone sign-in code (as stackctl's
-// Inbox tab, w) and the stack's .env (as stackctl's Env tab). The broker cannot
+// Settings, for admins (broker/admin.go): the phone sign-in codes (SSO, and the
+// token link as stackctl's Inbox tab, w) and the stack's .env (as stackctl's Env tab). The broker cannot
 // read .env: the host worker reports it, secrets only as set or not set, and
 // writes a change (broker/envadmin.go). A saved .env reaches the containers when
 // the configuration is applied.
@@ -22,17 +22,37 @@ export function AdminOnly() {
   );
 }
 
+// phoneCodes: the codes the card offers. SSO: the address alone, the phone
+// opens the web UI and signs in there. Token: the sign-in link, which signs the
+// phone in at once (and which the iOS app reads).
+export function phoneCodes(d) {
+  const out = [];
+  if (d?.addressQr && (d.sso || d.oidcOnly)) out.push({ id: "sso", label: "SSO sign-in", qr: d.addressQr, url: d.address,
+    note: "Opens the web UI on the phone; sign in there with SSO. The code holds no secret." });
+  if (d?.qr) out.push({ id: "token", label: "Token sign-in", qr: d.qr, url: d.link,
+    note: "Signs the phone in at once. The code holds the inbox token: anyone who sees it can approve commands in your agents." });
+  if (d?.addressQr && !d.sso && !d.oidcOnly) out.push({ id: "address", label: "Address only", qr: d.addressQr, url: d.address,
+    note: "Opens the web UI on the phone; no secret, so the phone still has to sign in." });
+  return out;
+}
+
 export function PhoneCard({ onSignedOut }) {
   const [d, setD] = useState(null);
   const [failure, setFailure] = useState("");
+  const [pick, setPick] = useState("");
   const [shown, setShown] = useState(false);
 
   useEffect(() => {
     api("/api/phone").then(setD).catch((e) => { if (e instanceof SignedOut) onSignedOut(); else setFailure(e.message); });
   }, [onSignedOut]);
 
+  const codes = phoneCodes(d);
+  const code = codes.find((c) => c.id === pick) || codes[0];
+
   const copy = async () => {
-    toast(await copyText(d.link) ? "Sign-in link copied. It contains the inbox token: share it only with your own devices." : "Could not copy the link.");
+    const ok = await copyText(code.url);
+    toast(!ok ? "Could not copy the link." : code.id === "token"
+      ? "Sign-in link copied. It contains the inbox token: share it only with your own devices." : "Address copied.");
   };
 
   return (
@@ -41,8 +61,7 @@ export function PhoneCard({ onSignedOut }) {
       <div className="flex flex-col gap-3 px-4 pb-4">
         {failure && <ErrorLine>{failure}</ErrorLine>}
         {!d && !failure && <p className="m-0 text-table text-muted">Asking the broker…</p>}
-        {d?.oidcOnly && <p className="m-0 text-table text-muted">SSO only (BROKER_OIDC_ONLY): the inbox token no longer signs in a browser, so there is no sign-in code. Phones sign in with SSO.</p>}
-        {d && !d.oidcOnly && (
+        {d && (
           <>
             <div className="grid grid-cols-[7rem_1fr] gap-x-3 gap-y-1 text-table">
               <span className="text-muted">Address</span><span className="break-all font-mono text-[12.5px]" translate="no">{d.address}</span>
@@ -52,17 +71,30 @@ export function PhoneCard({ onSignedOut }) {
               <p className="m-0 flex items-start gap-1.5 text-table text-warning"><TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
                 Only this machine can open this address. To use a phone, publish the web UI on a VPN interface or your LAN (BROKER_BIND below, or stackctl: Inbox tab, w, b).</p>
             )}
-            <p className="m-0 text-caption text-faint">The code holds the inbox token. Anyone who sees it can approve commands in your agents.</p>
-            {shown && (
-              <img className="size-64 max-w-full rounded-md border border-line bg-white" alt="QR code with the sign-in link"
-                src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(d.qr)}`} />
+            {d.oidcOnly && <p className="m-0 text-caption text-faint">SSO only (BROKER_OIDC_ONLY): the inbox token no longer signs in a browser, so there is no token code.</p>}
+            {codes.length > 1 && (
+              <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Which code">
+                {codes.map((c) => (
+                  <Button key={c.id} type="button" role="radio" aria-checked={c.id === code.id}
+                    variant={c.id === code.id ? "primary" : "ghost"} onClick={() => setPick(c.id)}>{c.label}</Button>
+                ))}
+              </div>
             )}
-            <div className="flex flex-wrap gap-2">
-              <Button type="button" variant={shown ? "ghost" : "primary"} onClick={() => setShown((x) => !x)}>
-                {shown ? <EyeOff /> : <Eye />}{shown ? "Hide the code" : "Show the QR code"}
-              </Button>
-              <Button type="button" variant="ghost" onClick={copy}><Copy />Copy sign-in link</Button>
-            </div>
+            {code && (
+              <>
+                <p className="m-0 text-caption text-faint">{code.note}</p>
+                {shown && (
+                  <img className="size-64 max-w-full rounded-md border border-line bg-white" alt={`QR code: ${code.label}`}
+                    src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(code.qr)}`} />
+                )}
+                <div className="flex flex-wrap gap-2">
+                  <Button type="button" variant={shown ? "ghost" : "primary"} onClick={() => setShown((x) => !x)}>
+                    {shown ? <EyeOff /> : <Eye />}{shown ? "Hide the code" : "Show the QR code"}
+                  </Button>
+                  <Button type="button" variant="ghost" onClick={copy}><Copy />{code.id === "token" ? "Copy sign-in link" : "Copy address"}</Button>
+                </div>
+              </>
+            )}
           </>
         )}
       </div>

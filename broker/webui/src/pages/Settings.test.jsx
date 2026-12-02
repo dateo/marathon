@@ -120,6 +120,32 @@ describe("PhoneCard", () => {
   });
 });
 
+describe("PhoneCard with SSO", () => {
+  it("offers the address for SSO first, then the token link", async () => {
+    phone = { address: "http://10.8.0.2:8791/", loopback: false, sso: true, addressQr: "<svg id=\"a\"/>",
+      link: "http://10.8.0.2:8791/#token=t", qr: "<svg id=\"t\"/>" };
+    render(<PhoneCard onSignedOut={() => {}} />);
+    await screen.findByText("http://10.8.0.2:8791/");
+    expect(screen.getByRole("radio", { name: "SSO sign-in" }).getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(screen.getByRole("button", { name: /Show the QR code/ }));
+    expect(decodeURIComponent(screen.getByRole("img").getAttribute("src"))).toContain('id="a"');
+    fireEvent.click(screen.getByRole("button", { name: /Copy address/ }));
+    await vi.waitFor(() => expect(copyText).toHaveBeenCalledWith("http://10.8.0.2:8791/"));
+    fireEvent.click(screen.getByRole("radio", { name: "Token sign-in" }));
+    expect(decodeURIComponent(screen.getByRole("img").getAttribute("src"))).toContain('id="t"');
+    expect(screen.getByRole("button", { name: /Copy sign-in link/ })).toBeTruthy();
+  });
+
+  it("shows the SSO code when SSO is the only way in", async () => {
+    phone = { address: "http://10.8.0.2:8791/", oidcOnly: true, sso: true, addressQr: "<svg/>" };
+    render(<PhoneCard onSignedOut={() => {}} />);
+    await screen.findByText(/SSO only/);
+    expect(screen.queryByRole("radio")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /Show the QR code/ }));
+    expect(screen.getByRole("img", { name: /SSO sign-in/ })).toBeTruthy();
+  });
+});
+
 describe("SettingsPage", () => {
   it("is for admins only", () => {
     render(<SettingsPage admin={false} onSignedOut={() => {}} />);

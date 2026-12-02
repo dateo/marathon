@@ -15,6 +15,7 @@ vi.mock("@/lib/api", () => ({
   api: vi.fn(async (path, body) => {
     calls.push({ path, body });
     if (path === "/api/oidc/settings") return settings;
+    if (path === "/api/phone") return { address: "http://10.8.0.2:8791/", loopback: false, allow: "", link: "http://10.8.0.2:8791/#token=t", qr: "<svg/>" };
     if (path === "/api/oidc/discover") {
       return { issuer: "https://kc.example/realms/m", authorization_endpoint: "https://kc.example/realms/m/auth",
         token_endpoint: "https://kc.example/realms/m/token", jwks_uri: "https://kc.example/realms/m/certs", warnings: ["No end_session_endpoint."] };
@@ -35,6 +36,14 @@ const base = (over = {}) => ({
 });
 
 describe("SignInSettingsPage", () => {
+  it("offers the phone sign-in code at the top", async () => {
+    settings = base();
+    render(<SignInSettingsPage onSignedOut={() => {}} />);
+    await screen.findByText("http://10.8.0.2:8791/");
+    fireEvent.click(screen.getByRole("button", { name: /Show the QR code/ }));
+    expect(screen.getByRole("img", { name: /QR code/ })).toBeTruthy();
+  });
+
   it("imports the provider and saves the typed client", async () => {
     settings = base();
     render(<SignInSettingsPage onSignedOut={() => {}} />);
