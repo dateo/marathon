@@ -1,3 +1,4 @@
+import { AgentCountCard } from "@/components/agentcount";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowUpCircle, CircleCheck, CircleX, FileText, LoaderCircle, RotateCw, Search, Server, Settings2 } from "lucide-react";
 import { Card, CardHeader, CardTitle } from "@/components/ui/card";
@@ -68,12 +69,12 @@ function confirmFor(op, svc, activity, services) {
         body: <>Pulls and rebuilds every image and recreates the containers that change. Agents that are recreated end their sessions; {all ? <b className="text-fg">{plural(all, "Claude session")} run now</b> : "no Claude session runs now"}.</> };
     case "apply":
       return { title: "Apply the configuration?", action: "Apply", tone: "danger",
-        body: <>Runs scripts/up.sh: containers whose compose.yaml or .env settings changed are recreated, containers of a removed profile are removed. For an agent that ends its sessions; {all ? <b className="text-fg">{plural(all, "Claude session")} run now</b> : "no Claude session runs now"}.</> };
+        body: <>Runs scripts/up.sh: containers whose compose.yaml or .env settings changed are recreated, agents above the number are removed (their volumes stay). For an agent that ends its sessions; {all ? <b className="text-fg">{plural(all, "Claude session")} run now</b> : "no Claude session runs now"}.</> };
   }
   return null;
 }
 
-export function ContainersPage({ activity, jobId, onSignedOut }) {
+export function ContainersPage({ activity, admin, jobId, onSignedOut }) {
   useTick(10000);
   const { data, error, reload } = useContainers(onSignedOut);
   const [ask, setAsk] = useState(null); // { op, svc }
@@ -137,6 +138,8 @@ export function ContainersPage({ activity, jobId, onSignedOut }) {
           {report && <> The table shows the last report, from {rel(data.reportAt)} ago.</>}
         </EmptyState></Card>
       )}
+
+      {admin && <AgentCountCard disabled={disabled} why={why} sessionsOf={(a) => sessionsOf(activity, a)} onSignedOut={onSignedOut} />}
 
       <ModelsSection onSignedOut={onSignedOut} />
 

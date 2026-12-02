@@ -102,6 +102,19 @@ export function PhoneCard({ onSignedOut }) {
   );
 }
 
+// saveEnv writes values into .env through the host worker (operation
+// env_save) and waits until it has.
+export async function saveEnv(set) {
+  const j = await api("/api/env/save", { set });
+  for (let i = 0; ; i++) {
+    await sleep(700);
+    const { job } = await api(`/api/containers/job?id=${encodeURIComponent(j.id)}`);
+    if (job.state === "failed") throw new Error(job.error || "The host worker could not save .env.");
+    if (job.state === "done") return;
+    if (i > 40) throw new Error("The host worker did not answer; see Containers, Recent operations.");
+  }
+}
+
 // rowStatus: what the Env tab shows in its Status column.
 export function rowStatus(row) {
   if (row.missing) return { tone: "warning", text: row.default ? `Missing (default ${row.default})` : "Missing" };
@@ -145,14 +158,7 @@ export function EnvCard({ onSignedOut }) {
   const save = async () => {
     setBusy("save"); setFailure("");
     try {
-      const j = await api("/api/env/save", { set: diff });
-      for (let i = 0; ; i++) {
-        await sleep(700);
-        const { job } = await api(`/api/containers/job?id=${encodeURIComponent(j.id)}`);
-        if (job.state === "failed") throw new Error(job.error || "The host worker could not save .env.");
-        if (job.state === "done") break;
-        if (i > 40) throw new Error("The host worker did not answer; see Containers, Recent operations.");
-      }
+      await saveEnv(diff);
       toast(`Saved ${n === 1 ? "1 value" : `${n} values`} to .env.`);
       setEdits({}); setSaved(true);
       await sleep(1500); // the worker reports the new file

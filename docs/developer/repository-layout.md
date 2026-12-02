@@ -12,8 +12,10 @@ generated: {by: claude-code/opus-5-5, at: "2026-11-30T11:21:00Z"}
 
 ```text
 .
-├── compose.yaml             services, profiles instances-1…5, volumes, networks mcp-net and
-│                            local-net (internal: the local-model agent, the broker and phei)
+├── compose.yaml             services, the agent templates agent-base and local-agent-base,
+│                            volumes, networks mcp-net and local-net (internal: the local-model
+│                            agents, the broker and phei)
+├── compose.agents.yaml      the agents, written by scripts/agents-config.py (ignored by Git)
 ├── .env.example             every setting with its default; setup.sh turns it into .env
 ├── config/                  mcp-servers.default.json (shipped MCP list); your own mcp-servers.json
 │                            (ignored by Git); mounted at /etc/claude-stack in the agents
@@ -24,7 +26,8 @@ generated: {by: claude-code/opus-5-5, at: "2026-11-30T11:21:00Z"}
 ├── scripts/                 setup.sh, up.sh, agent.sh, agents.sh, skills.sh, smoke.sh,
 │                            common.sh, stackctl-serve.service; phei-config.py (phei's tokens
 │                            and phei/phei.yaml, merging phei/channels.yaml);
-│                            local-agents-config.py (the /llm token and LOCAL_REPOS_DIR);
+│                            agents-config.py (compose.agents.yaml from AGENT_COUNT and
+│                            LOCAL_AGENT_COUNT, the /llm tokens, LOCAL_REPOS_DIR);
 │                            demo/ (test broker with demo data and the screenshots)
 ├── agents/                  the agent image
 │   ├── Dockerfile           Claude Code, tmux, kubectl, helm, golangci-lint, gh, Chrome

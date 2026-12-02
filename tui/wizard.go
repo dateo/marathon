@@ -66,7 +66,7 @@ func newWizard(root string, env *EnvFile, width int) *wizard {
 		user = "developer"
 	}
 	v := &wizardValues{
-		Instances:   strings.TrimPrefix(get("COMPOSE_PROFILES", "instances-2"), "instances-"),
+		Instances:   get(agentCountKey, strings.TrimPrefix(get("COMPOSE_PROFILES", "instances-2"), "instances-")),
 		UserName:    get("USER_NAME", user),
 		DisplayMode: get("AGENT_DISPLAY_MODE", "email"),
 		Registry:    get("DOCKER_REGISTRY", "docker.io"),
@@ -146,9 +146,15 @@ func newWizard(root string, env *EnvFile, width int) *wizard {
 						"enter: next · shift+tab: back · esc: leave the guide"),
 		),
 		huh.NewGroup(
-			huh.NewSelect[string]().Title("How many Claude agents?").
-				Description("Each agent is a separate container with its own login and tmux.").
-				Options(huh.NewOptions("1", "2", "3", "4", "5")...).Value(&v.Instances),
+			huh.NewInput().Title("How many Claude agents?").
+				Description("Each agent is a separate container with its own login and tmux.\n"+
+					"Change it later on the Containers tab (+ and -) or in the web UI.").
+				Value(&v.Instances).Validate(func(s string) error {
+				if p := Validate("", agentCountKey, strings.TrimSpace(s)); p != "" {
+					return errors.New(p)
+				}
+				return nil
+			}),
 			huh.NewInput().Title("Container user name").
 				Description("Linux user inside the agents; matching your host user keeps paths familiar.").
 				Value(&v.UserName).Validate(required),
@@ -322,7 +328,7 @@ func (w *wizard) apply(root string) error {
 	}
 	v := w.v
 	set := map[string]string{
-		"COMPOSE_PROFILES":             "instances-" + v.Instances,
+		agentCountKey:                  strings.TrimSpace(v.Instances),
 		"DOCKER_REGISTRY":              v.Registry,
 		"USER_NAME":                    v.UserName,
 		"AGENT_DISPLAY_MODE":           v.DisplayMode,

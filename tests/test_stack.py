@@ -17,6 +17,36 @@ identity_module = importlib.util.module_from_spec(module_spec)
 module_spec.loader.exec_module(identity_module)
 
 
+def generated_stack(env_text='USER_NAME=dev\n', mounts=None):
+    """compose.yaml with the agents scripts/agents-config.py writes for env_text,
+    each generated service resolved against its template as Compose's extends
+    does (environment merged, volumes appended). Returns (compose, .env text)."""
+    import copy
+    import yaml
+    with tempfile.TemporaryDirectory() as tmp:
+        env = Path(tmp) / '.env'
+        env.write_text(env_text + f'LOCAL_REPOS_DIR={tmp}/local\n')
+        if mounts is not None:
+            (Path(tmp) / 'agent-mounts.yaml').write_text(mounts)
+        subprocess.run(['python3', str(ROOT / 'scripts/agents-config.py'), str(env)], check=True, capture_output=True)
+        generated = yaml.safe_load((Path(tmp) / 'compose.agents.yaml').read_text())
+        env_out = env.read_text()
+    base = yaml.safe_load((ROOT / 'compose.yaml').read_text())
+    services = dict(base['services'])
+    for name, svc in (generated.get('services') or {}).items():
+        if 'extends' in svc:
+            assert svc['extends']['file'] == 'compose.yaml', svc
+            merged = copy.deepcopy(base['services'][svc['extends']['service']])
+            merged.update({k: v for k, v in svc.items() if k not in ('extends', 'environment', 'volumes')})
+            merged['environment'] = {**merged.get('environment', {}), **svc.get('environment', {})}
+            merged['volumes'] = merged.get('volumes', []) + svc.get('volumes', [])
+            merged['extends'] = svc['extends']
+            services[name] = merged
+        else:
+            services[name] = {**services[name], 'environment': {**services[name]['environment'], **svc['environment']}}
+    return {**base, 'services': services, 'volumes': {**(base.get('volumes') or {}), **(generated.get('volumes') or {})}}, env_out
+
+
 class IdentityTests(unittest.TestCase):
     def test_account_modes_and_no_credentials(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -150,11 +180,93 @@ class ComposeTests(unittest.TestCase):
                     and m.get('target') == '/opt/claude-shared-skills']
         self.assertEqual(len(matching), 1)
         self.assertTrue(matching[0]['read_only'])
-        for i in range(1, 6):
+        self.assertFalse([n for n in compose['services'] if re.fullmatch(r'claude-(local-)?\d+', n)],
+                         'the agents are generated, not listed in compose.yaml')
+
+    def test_any_number_of_agents(self):
+        try:
+            import yaml  # noqa: F401
+        except ImportError:
+            self.skipTest('PyYAML not installed')
+        compose, _ = generated_stack('USER_NAME=dev\nAGENT_COUNT=7\nLOCAL_AGENT_COUNT=3\n')
+        agents = sorted(n for n in compose['services'] if re.fullmatch(r'claude-(local-)?\d+', n))
+        self.assertEqual(agents, sorted([f'claude-{i}' for i in range(1, 8)] + [f'claude-local-{i}' for i in range(1, 4)]))
+        for i in range(1, 8):
             service = compose['services'][f'claude-{i}']
             self.assertEqual(service['extends']['service'], 'agent-base')
             self.assertEqual(service['environment']['AGENT_ID'], f'agent-{i}')
-            self.assertIn(f'instances-{i}', service['profiles'])
+            self.assertEqual(service['profiles'], ['agents'])
+            self.assertIn(f'claude_{i}_home:/home/${{USER_NAME:-developer}}', service['volumes'])
+            self.assertIn(f'claude_{i}_home', compose['volumes'])
+        broker = compose['services']['session-broker']['environment']
+        for i in range(1, 4):
+            self.assertEqual(broker[f'LLM_TOKEN_LOCAL_{i}'], f'${{LLM_TOKEN_LOCAL_{i}:-}}')
+
+    def test_old_profile_becomes_agent_count(self):
+        try:
+            import yaml  # noqa: F401
+        except ImportError:
+            self.skipTest('PyYAML not installed')
+        compose, env = generated_stack('USER_NAME=dev\n# Number of Claude instances (1..5). Set instances-1 ... instances-5; default 2.\n'
+                                       'COMPOSE_PROFILES=instances-4\n')
+        self.assertIn('\nAGENT_COUNT=4\n', env)
+        self.assertNotIn('instances-', env)
+        self.assertIn('\nCOMPOSE_PROFILES=agents\n', env)
+        self.assertIn('\nCOMPOSE_FILE=compose.yaml:compose.agents.yaml\n', env)
+        self.assertIn('claude-4', compose['services'])
+        self.assertNotIn('claude-5', compose['services'])
+
+    def test_no_agents_at_all(self):
+        try:
+            import yaml  # noqa: F401
+        except ImportError:
+            self.skipTest('PyYAML not installed')
+        compose, _ = generated_stack('USER_NAME=dev\nAGENT_COUNT=0\nLOCAL_AGENT_COUNT=0\n')
+        self.assertFalse([n for n in compose['services'] if n.startswith('claude-')])
+
+    def test_bad_count_stops_the_script(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            env = Path(tmp) / '.env'
+            env.write_text('AGENT_COUNT=lots\n')
+            run = subprocess.run(['python3', str(ROOT / 'scripts/agents-config.py'), str(env)], capture_output=True, text=True)
+            self.assertNotEqual(run.returncode, 0)
+            self.assertIn('AGENT_COUNT must be a number', run.stderr)
+            self.assertFalse((Path(tmp) / 'compose.agents.yaml').exists())
+
+    def test_extra_mounts_reach_every_agent_but_no_local_one(self):
+        try:
+            import yaml  # noqa: F401
+        except ImportError:
+            self.skipTest('PyYAML not installed')
+        mounts = ('# mine\n- type: bind\n  source: ${HOME}/src/github.com\n  target: /home/${USER_NAME:-developer}/src/github.com\n'
+                  '  bind:\n    create_host_path: false\n')
+        compose, _ = generated_stack('USER_NAME=dev\nAGENT_COUNT=3\n', mounts)
+        for i in range(1, 4):
+            extra = [m for m in compose['services'][f'claude-{i}']['volumes'] if isinstance(m, dict) and m['target'].endswith('/src/github.com')]
+            self.assertEqual(len(extra), 1, i)
+            self.assertFalse(extra[0]['bind']['create_host_path'])
+        local = [m for m in compose['services']['claude-local-1']['volumes'] if isinstance(m, dict) and m['target'].endswith('/src/github.com')]
+        self.assertEqual(local, [])
+
+    def test_warns_about_agents_in_the_override_that_do_not_run(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            env = Path(tmp) / '.env'
+            env.write_text('AGENT_COUNT=2\nLOCAL_AGENT_COUNT=0\n')
+            (Path(tmp) / 'compose.override.yaml').write_text('services:\n  claude-2:\n    volumes: []\n  claude-5:\n    volumes: []\n')
+            run = subprocess.run(['python3', str(ROOT / 'scripts/agents-config.py'), str(env)], capture_output=True, text=True, check=True)
+            self.assertIn('names claude-5, which do not run', run.stderr)
+            self.assertNotIn('claude-2', run.stderr)
+
+    def test_compose_file_keeps_the_override(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            env = Path(tmp) / '.env'
+            env.write_text(f'LOCAL_AGENT_COUNT=0\n')
+            (Path(tmp) / 'compose.override.yaml').write_text('services: {}\n')
+            for _ in range(2):
+                subprocess.run(['python3', str(ROOT / 'scripts/agents-config.py'), str(env)], check=True, capture_output=True)
+            text = env.read_text()
+            self.assertEqual(text.count('COMPOSE_FILE='), 1)
+            self.assertIn('COMPOSE_FILE=compose.yaml:compose.agents.yaml:compose.override.yaml\n', text)
 
 
 class LocalAgentComposeTests(unittest.TestCase):
@@ -163,10 +275,10 @@ class LocalAgentComposeTests(unittest.TestCase):
 
     def compose(self):
         try:
-            import yaml
+            import yaml  # noqa: F401
         except ImportError:
             self.skipTest('PyYAML not installed')
-        return yaml.safe_load((ROOT / 'compose.yaml').read_text())
+        return generated_stack()[0]
 
     def local(self):
         return self.compose()['services']['claude-local-1']
@@ -180,7 +292,7 @@ class LocalAgentComposeTests(unittest.TestCase):
         for name in ('session-broker', 'phei'):
             self.assertEqual(sorted(services[name]['networks']), ['local-net', 'mcp-net'], name)
         on_local = sorted(n for n, s in services.items() if 'local-net' in (s.get('networks') or []))
-        self.assertEqual(on_local, ['claude-local-1', 'phei', 'session-broker'])
+        self.assertEqual(on_local, ['claude-local-1', 'local-agent-base', 'phei', 'session-broker'])
 
     def test_local_agent_environment(self):
         env = self.local()['environment']
@@ -224,8 +336,8 @@ class LocalAgentComposeTests(unittest.TestCase):
     def test_local_agent_depends_only_on_broker_and_phei(self):
         self.assertEqual(sorted(self.local()['depends_on']), ['phei', 'session-broker'])
 
-    def test_local_agent_runs_with_every_instances_profile(self):
-        self.assertEqual(sorted(self.local()['profiles']), [f'instances-{i}' for i in range(1, 6)])
+    def test_local_agent_runs_with_the_agents(self):
+        self.assertEqual(self.local()['profiles'], ['agents'])
 
     def test_broker_state_volume(self):
         self.assertIn('broker_state:/var/lib/session-broker', self.compose()['services']['session-broker']['volumes'])
@@ -235,33 +347,36 @@ class LocalAgentComposeTests(unittest.TestCase):
         guard = text.index('STACK_LOCAL_MODEL')
         self.assertLess(guard, text.index('claude plugin marketplace add'))
 
-    def test_setup_and_up_prepare_the_local_agent(self):
-        # Without LOCAL_REPOS_DIR the bind mount fails and `compose up` fails for every profile.
+    def test_setup_and_up_prepare_the_agents(self):
+        # Without LOCAL_REPOS_DIR the bind mount fails, and without compose.agents.yaml
+        # there are no agents: both scripts run agents-config.py before Compose.
         for script in ('scripts/setup.sh', 'scripts/up.sh'):
             text = (ROOT / script).read_text()
-            self.assertIn('scripts/local-agents-config.py', text, script)
+            self.assertIn('scripts/agents-config.py', text, script)
+            self.assertLess(text.index('agents-config.py'), text.index('phei-config.py'), script)
         up = (ROOT / 'scripts/up.sh').read_text()
-        self.assertLess(up.index('local-agents-config.py'), up.index('docker compose up'))
+        self.assertLess(up.index('agents-config.py'), up.index('docker compose up'))
 
-    def test_local_agents_config_adds_token_once(self):
+    def test_agents_config_adds_tokens_once(self):
         with tempfile.TemporaryDirectory() as tmp:
             env = Path(tmp) / '.env'
             repos = Path(tmp) / 'local-repos'
-            env.write_text(f'USER_NAME=dev\nLOCAL_REPOS_DIR={repos}\n')
+            env.write_text(f'USER_NAME=dev\nLOCAL_AGENT_COUNT=2\nLOCAL_REPOS_DIR={repos}\n')
             for _ in range(2):
-                subprocess.run(['python3', str(ROOT / 'scripts/local-agents-config.py'), str(env)], check=True, capture_output=True)
+                subprocess.run(['python3', str(ROOT / 'scripts/agents-config.py'), str(env)], check=True, capture_output=True)
             text = env.read_text()
-            self.assertEqual(len(re.findall(r'(?m)^LLM_TOKEN_LOCAL_1=llm_\S{20,}$', text)), 1)
+            for i in (1, 2):
+                self.assertEqual(len(re.findall(rf'(?m)^LLM_TOKEN_LOCAL_{i}=llm_\S{{20,}}$', text)), 1)
             self.assertEqual(env.stat().st_mode & 0o777, 0o600)
             self.assertTrue(repos.is_dir())
 
-    def test_local_agents_config_fills_the_empty_line_of_env_example(self):
+    def test_agents_config_fills_the_empty_line_of_env_example(self):
         """.env.example ships LLM_TOKEN_LOCAL_1= empty: the token goes into that line, not a second one."""
         with tempfile.TemporaryDirectory() as tmp:
             env = Path(tmp) / '.env'
             env.write_text(f'USER_NAME=dev\nLLM_TOKEN_LOCAL_1=\nLOCAL_REPOS_DIR={tmp}/local\n')
             for _ in range(2):
-                subprocess.run(['python3', str(ROOT / 'scripts/local-agents-config.py'), str(env)], check=True, capture_output=True)
+                subprocess.run(['python3', str(ROOT / 'scripts/agents-config.py'), str(env)], check=True, capture_output=True)
             lines = env.read_text().splitlines()
             self.assertEqual(len([l for l in lines if l.startswith('LLM_TOKEN_LOCAL_1=')]), 1)
             self.assertRegex(lines[1], r'^LLM_TOKEN_LOCAL_1=llm_\S{20,}$')
@@ -507,8 +622,10 @@ class PheiTests(unittest.TestCase):
         self.assertIn('phei_state', compose['volumes'])
 
     def test_agents_know_phei_under_their_own_name_and_token(self):
-        compose = self.compose()
-        for i in range(1, 6):
+        compose, _ = generated_stack('USER_NAME=dev\nAGENT_COUNT=6\n')
+        local = compose['services']['claude-local-1']['environment']
+        self.assertEqual((local['PHEI_AGENT'], local['PHEI_TOKEN']), ('claude-local-1', '${PHEI_TOKEN_LOCAL_1:-}'))
+        for i in range(1, 7):
             env = compose['services'][f'claude-{i}']['environment']
             self.assertEqual(env['PHEI_URL'], 'http://phei:7777')
             self.assertEqual(env['PHEI_AGENT'], f'claude-{i}')
@@ -565,7 +682,8 @@ class PheiTests(unittest.TestCase):
         import hashlib
         with tempfile.TemporaryDirectory() as tmp:
             env = Path(tmp) / '.env'
-            env.write_text('USER_NAME=dev\nPHEI_TOKEN_2=phei_kept\n')
+            # Three agents; PHEI_TOKEN_9 is of an agent removed since: still accepted.
+            env.write_text('USER_NAME=dev\nAGENT_COUNT=3\nPHEI_TOKEN_2=phei_kept\nPHEI_TOKEN_9=phei_old\n')
             out = Path(tmp) / 'phei' / 'phei.yaml'
             run = lambda: subprocess.run(['python3', str(ROOT / 'scripts/phei-config.py'), str(env), str(out)],
                                          capture_output=True, text=True, check=True)
@@ -573,8 +691,9 @@ class PheiTests(unittest.TestCase):
             values = dict(l.split('=', 1) for l in env.read_text().splitlines() if '=' in l)
             # Missing tokens and the secret are made; an existing token is kept.
             self.assertEqual(values['PHEI_TOKEN_2'], 'phei_kept')
-            for key in ['PHEI_SECRET', 'PHEI_BROKER_TOKEN'] + [f'PHEI_TOKEN_{i}' for i in range(1, 6)]:
+            for key in ['PHEI_SECRET', 'PHEI_BROKER_TOKEN'] + [f'PHEI_TOKEN_{i}' for i in range(1, 4)]:
                 self.assertTrue(values[key], key)
+            self.assertNotIn('PHEI_TOKEN_4', values)
             config = yaml.safe_load(out.read_text())
             self.assertEqual(config['listen'], '0.0.0.0:7777')
             self.assertEqual(config['secret'], values['PHEI_SECRET'])
@@ -582,7 +701,7 @@ class PheiTests(unittest.TestCase):
             (user,) = config['users']
             self.assertEqual(user['id'], 'dev')
             want = sorted(hashlib.sha256(values[k].encode()).hexdigest()
-                          for k in [f'PHEI_TOKEN_{i}' for i in range(1, 6)] + ['PHEI_TOKEN_LOCAL_1'])
+                          for k in [f'PHEI_TOKEN_{i}' for i in (1, 2, 3, 9)] + ['PHEI_TOKEN_LOCAL_1'])
             self.assertEqual(sorted(user['token_sha256']), want)
             self.assertNotIn('phei_kept', out.read_text())
             # Running again changes nothing.
@@ -633,7 +752,7 @@ class PheiChannelsTests(unittest.TestCase):
         (user,) = config['users']
         self.assertEqual(user['addresses'], {'matrix': '@dev:example.org'})
         self.assertEqual(user['routes'], [{'driver': 'inbox'}, {'driver': 'matrix', 'events': ['ask']}])
-        self.assertEqual(len(user['token_sha256']), 6)  # claude-1..5 and claude-local-1
+        self.assertEqual(len(user['token_sha256']), 3)  # claude-1, claude-2 and claude-local-1 (the defaults)
         self.assertEqual(texts[0], texts[1])
 
     def test_channels_without_routes_keep_the_inbox_route(self):
@@ -692,7 +811,7 @@ class PheiChannelsTests(unittest.TestCase):
             sha = lambda k: hashlib.sha256(values[k].encode()).hexdigest()
             # Only the broker (the web UI acting for the user) may change teams.
             self.assertEqual(user['admin_sha256'], [sha('PHEI_BROKER_TOKEN')])
-            self.assertEqual(sorted(user['token_sha256']), sorted(sha(k) for k in [f'PHEI_TOKEN_{i}' for i in range(1, 6)] + ['PHEI_TOKEN_LOCAL_1']))
+            self.assertEqual(sorted(user['token_sha256']), sorted(sha(k) for k in ['PHEI_TOKEN_1', 'PHEI_TOKEN_2', 'PHEI_TOKEN_LOCAL_1']))
 
     def test_phei_spawns_through_the_broker_with_its_own_token(self):
         try:
@@ -714,8 +833,9 @@ class PheiChannelsTests(unittest.TestCase):
         compose = yaml.safe_load((ROOT / 'compose.yaml').read_text())
         self.assertEqual(compose['services']['phei']['environment']['PHEI_SPAWN_TOKEN'], '${PHEI_SPAWN_TOKEN:-}')
         self.assertEqual(compose['services']['session-broker']['environment']['PHEI_SPAWN_TOKEN'], '${PHEI_SPAWN_TOKEN:-}')
-        for i in range(1, 6):  # agents never hold it
-            self.assertNotIn('PHEI_SPAWN_TOKEN', compose['services'][f'claude-{i}']['environment'])
+        compose, _ = generated_stack()
+        for name in ('claude-1', 'claude-2', 'claude-local-1'):  # agents never hold it
+            self.assertNotIn('PHEI_SPAWN_TOKEN', compose['services'][name]['environment'])
 
     def test_phei_gets_only_its_own_env_file(self):
         try:

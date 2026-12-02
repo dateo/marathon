@@ -121,6 +121,7 @@ func (m *model) keySetup(key string) (tea.Model, tea.Cmd) {
 		if key == "enter" && !m.setupJobRunning() {
 			return m, m.jobWithClaude("Build and pull images", func(env []string) []Step {
 				return []Step{
+					agentsConfigStep(),
 					{Label: "Pulling images", Args: []string{"docker", "compose", "pull", "--ignore-buildable"}},
 					{Label: "Building images", Args: []string{"docker", "compose", "build"}, Env: env},
 				}
@@ -255,7 +256,7 @@ func (m *model) viewSetupConfig(b *strings.Builder) {
 	}
 	question(b, "Is the stack configured?", answer, done)
 	fact(b, "Registry for Docker Hub", firstNonEmpty(m.envValue("DOCKER_REGISTRY"), "docker.io (default)"))
-	fact(b, "Agents", strings.TrimPrefix(m.envValue("COMPOSE_PROFILES"), "instances-"))
+	fact(b, "Agents", fmt.Sprintf("%d, and %d on the local model", agentCount(m.env, agentCountKey), agentCount(m.env, localAgentCountKey)))
 	fact(b, "Shared repositories", m.envValue("SHARED_REPOS_DIR"))
 	fact(b, "GitLab", m.envValue("GITLAB_API_URL"))
 	fact(b, "Sentry", m.envValue("SENTRY_BASE_URL"))

@@ -1,29 +1,11 @@
 # Mounts and settings only your machine has. Copy this file to
 # compose.override.yaml (ignored by Git) and adjust it; Docker Compose merges it
-# into compose.yaml on every start. Agents list their extra volumes here; each
-# agent service you run needs them (claude-1 … claude-5).
+# into compose.yaml on every start. Mounts that every agent needs go in
+# agent-mounts.yaml instead (see docs/how-to/manage-agents-and-accounts.md):
+# an agent named here that does not run (above AGENT_COUNT) breaks Compose.
 
-x-extra-mounts: &extra-mounts
-  # A second folder of repositories, next to SHARED_REPOS_DIR.
-  - type: bind
-    source: ${HOME}/src/github.com
-    target: /home/${USER_NAME:-developer}/src/github.com
-  # A kubeconfig for one cluster, as ~/.kube/config inside the agents.
-  - type: bind
-    source: ${HOST_KUBE_PATH}/my-cluster
-    target: /home/${USER_NAME:-developer}/.kube/config
-    read_only: true
-  # A shell profile with your own environment.
-  - type: bind
-    source: ${HOME}/env.sh
-    target: /home/${USER_NAME:-developer}/env.sh
-    read_only: true
-
-services:
-  claude-1:
-    volumes: *extra-mounts
-  claude-2:
-    volumes: *extra-mounts
+# Replace {} with your services, for example the broker below.
+services: {}
 
   # The APNs key for push notifications to the iOS app, read-only. Set
   # BROKER_APNS_KEY_FILE=/run/secrets/apns.p8 in .env. The broker runs as uid

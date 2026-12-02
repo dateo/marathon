@@ -38,7 +38,12 @@ func TestValidate(t *testing.T) {
 		{"SONARQUBE_URL", "https://sonar.example.org"}:         true,
 		{"SENTRY_BASE_URL", "https://s.example.org/api/0/"}:    true,
 		{"SENTRY_BASE_URL", "https://s.example.org/"}:          false,
-		{"COMPOSE_PROFILES", "instances-6"}:                    false,
+		{"COMPOSE_PROFILES", "instances-3"}:                    false,
+		{"AGENT_COUNT", "12"}:                                  true,
+		{"AGENT_COUNT", "0"}:                                   true,
+		{"AGENT_COUNT", "65"}:                                  false,
+		{"LOCAL_AGENT_COUNT", "-1"}:                            false,
+		{"LOCAL_AGENT_COUNT", "two"}:                           false,
 		{"GITLAB_PERSONAL_ACCESS_TOKEN", "REPLACE_ME"}:         false,
 		{"MCP_GATEWAY_KEY", randomHex(32)}:                     true,
 	}
@@ -57,7 +62,7 @@ func TestWizardApplyFromExample(t *testing.T) {
 	}
 	os.WriteFile(filepath.Join(dir, ".env.example"), example, 0o644)
 	w := newWizard(dir, nil, 80)
-	w.v.Instances, w.v.GitlabToken, w.v.SonarURL = "3", "glpat-secret", "https://sonar.example.org"
+	w.v.Instances, w.v.GitlabToken, w.v.SonarURL = "7", "glpat-secret", "https://sonar.example.org"
 	if err := w.apply(dir); err != nil {
 		t.Fatal(err)
 	}
@@ -66,7 +71,7 @@ func TestWizardApplyFromExample(t *testing.T) {
 		t.Fatalf(".env mode %v", info.Mode().Perm())
 	}
 	env, _ := LoadEnv(filepath.Join(dir, ".env"))
-	for k, want := range map[string]string{"COMPOSE_PROFILES": "instances-3", "GITLAB_PERSONAL_ACCESS_TOKEN": "glpat-secret"} {
+	for k, want := range map[string]string{"AGENT_COUNT": "7", "COMPOSE_PROFILES": "agents", "GITLAB_PERSONAL_ACCESS_TOKEN": "glpat-secret"} {
 		if v, _ := env.Get(k); v != want {
 			t.Errorf("%s=%q want %q", k, v, want)
 		}

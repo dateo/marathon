@@ -54,6 +54,10 @@ func main() {
 		os.Exit(2)
 	}
 
+	if err := ensureAgentsFile(root); err != nil {
+		fmt.Fprintln(os.Stderr, "stackctl:", err)
+	}
+
 	switch flag.Arg(0) {
 	case "serve":
 		// Headless host worker: container status and operations for the web UI.

@@ -7,12 +7,11 @@ instance="${1:-}"
 case "$instance" in
   a) instance=1 ;;
   b) instance=2 ;;
-  [1-5]) ;;
-  *) echo 'Usage: scripts/agent.sh <1|2|3|4|5>  (a/b are supported aliases)' >&2; exit 2 ;;
+  ''|*[!0-9]*) echo 'Usage: scripts/agent.sh <number>  (a/b are supported aliases)' >&2; exit 2 ;;
 esac
 count="$(config_agent_count)"
 if ((instance > count)); then
-  echo "claude-$instance is disabled; .env currently selects only $count agent(s)." >&2
+  echo "claude-$instance is not running; AGENT_COUNT in .env is $count." >&2
   exit 2
 fi
 echo "Attaching claude-$instance (account: $(docker compose exec -T "claude-$instance" claude-identity 2>/dev/null || echo unavailable))"

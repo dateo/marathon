@@ -2,31 +2,24 @@
 # Bash functions used by the optional wrappers; do not source .env as shell code.
 set -euo pipefail
 
+# The number of agents (claude-1 … claude-N): AGENT_COUNT in .env, as
+# scripts/agents-config.py reads it (an older COMPOSE_PROFILES=instances-N too).
 config_agent_count() {
-  local raw profile
-  if [[ -n "${COMPOSE_PROFILES:-}" ]]; then
-    profile="$COMPOSE_PROFILES"
-  else
-    if [[ ! -f .env ]]; then
-      echo 'Missing .env. First run ./scripts/setup.sh' >&2
-      return 2
-    fi
-    # A single profile, as required by the compose.yaml instance groups.
-    raw="$(grep -E '^COMPOSE_PROFILES=' .env | tail -n 1 || true)"
-    profile="${raw#COMPOSE_PROFILES=}"
-    profile="${profile%$'\r'}"
-    profile="${profile%%#*}"
-    profile="${profile//[[:space:]]/}"
-    profile="${profile%\"}"
-    profile="${profile#\"}"
-    profile="${profile%\'}"
-    profile="${profile#\'}"
-  fi
-  if [[ ! "$profile" =~ ^instances-[1-5]$ ]]; then
-    echo "Expected COMPOSE_PROFILES=instances-1 ... instances-5 in .env; found: '$profile'" >&2
+  if [[ ! -f .env ]]; then
+    echo 'Missing .env. First run ./scripts/setup.sh' >&2
     return 2
   fi
-  printf '%s\n' "${profile#instances-}"
+  python3 - <<'PY'
+import importlib.util, sys
+from pathlib import Path
+spec = importlib.util.spec_from_file_location('agents_config', 'scripts/agents-config.py')
+m = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(m)
+try:
+    print(m.agent_counts(m.env_values(Path('.env').read_text()))[0])
+except ValueError as e:
+    sys.exit(str(e))
+PY
 }
 
 # Resolve CLAUDE_CODE_VERSION=latest to the concrete npm version. The agent

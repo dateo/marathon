@@ -119,7 +119,7 @@ func (m *model) viewFooter() string {
 	case m.showJob && m.job != nil:
 		h = help("↑↓/pgup/pgdn", "scroll", "esc", "close", "ctrl+c", "cancel")
 	case m.tab == tabContainers:
-		h = help("↑↓", "select", "c", "check updates", "u", "update", "U", "update all", "A", "apply config", "R", "restart", "l", "logs", "D", "down")
+		h = help("↑↓", "select", "c", "check updates", "u", "update", "U", "update all", "A", "apply config", "+/-", "agent", ">/<", "local agent", "R", "restart", "l", "logs", "D", "down")
 	case m.tab == tabAccounts:
 		h = help("↑↓", "select", "enter", "sessions", "n", "new session", "l", "login", "C", "console login", "a", "attach tmux", "x", "logout", "r", "refresh")
 	case m.tab == tabSessions:

@@ -72,7 +72,10 @@ func newLLMGateway(vllmURL, key, statePath string, environ []string) *llmGateway
 			g.chosen = st.Model
 		}
 	}
-	if u, err := url.Parse(strings.TrimRight(vllmURL, "/")); err == nil && vllmURL != "" {
+	// The base URL: the gateway adds /v1 itself, so a VLLM_URL ending in /v1 (as
+	// OpenAI clients want it) would make /v1/v1/models.
+	base := strings.TrimSuffix(strings.TrimRight(vllmURL, "/"), "/v1")
+	if u, err := url.Parse(base); err == nil && vllmURL != "" {
 		g.url = u
 	}
 	g.proxy = &httputil.ReverseProxy{

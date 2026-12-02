@@ -2,7 +2,6 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 source scripts/common.sh
-count="$(config_agent_count)"
 
 if [[ ! -d "$(python3 - <<'PY'
 from pathlib import Path
@@ -30,17 +29,18 @@ if not resolved.is_dir():
     raise SystemExit(f'SHARED_SKILLS_DIR does not exist: {resolved}. Update .env or create the folder.')
 PY_SKILLS
 
-# When downsizing (e.g. from 5 to 2), remove inactive services explicitly.
-# `up --remove-orphans` alone is not always sufficient for profile changes.
-extra=()
-for ((i=count+1; i<=5; i++)); do extra+=("claude-$i"); done
-if (( ${#extra[@]} )); then
-  docker compose --profile instances-5 rm --stop --force "${extra[@]}"
-fi
-# The local agent's gateway token and workspace (its bind mount needs the folder).
-python3 scripts/local-agents-config.py
+# The agent services (compose.agents.yaml) from AGENT_COUNT and
+# LOCAL_AGENT_COUNT, the local agents' gateway tokens and their workspace.
+# Agents above the count are orphans now: --remove-orphans removes their
+# containers; their volumes (login, sessions) stay for when they come back.
+python3 scripts/agents-config.py
 export_claude_version
 check_phei_src
-# phei's config (also written by setup.sh); the compose file needs it to exist.
-[[ -f phei/phei.yaml ]] || python3 scripts/phei-config.py
-exec docker compose up -d --build --remove-orphans
+# phei's config: a token per agent, so it changes with the number of agents.
+phei_out="$(python3 scripts/phei-config.py)"
+[[ -n "$phei_out" ]] && printf '%s\n' "$phei_out"
+docker compose up -d --build --remove-orphans
+# phei reads its config at start; a running phei must see new agents' tokens.
+if [[ "$phei_out" == *Wrote* ]]; then
+  docker compose restart phei
+fi

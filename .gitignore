@@ -20,3 +20,5 @@ config/mcp-servers.json
 compose.override.yaml
 phei/channels.yaml
 phei/phei.env
+compose.agents.yaml
+agent-mounts.yaml

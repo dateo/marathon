@@ -44,6 +44,7 @@ func updateServiceSteps(snap Snapshot, st ServiceStatus, env []string) []Step {
 
 func updateAllSteps(env []string) []Step {
 	return []Step{
+		agentsConfigStep(),
 		{Label: "Pulling images", Args: []string{"docker", "compose", "pull", "--ignore-buildable"}},
 		{Label: "Building images", Args: []string{"docker", "compose", "build", "--pull"}, Env: env},
 		{Label: "Starting containers", Args: []string{"./scripts/up.sh"}, Env: env},

@@ -212,7 +212,7 @@ One commit, `580282d`, documented in phei's `docs/agent-teams.md`.
   takes tasks one after another; their turns never wait for the human.
 
 Permission handling is unchanged for interactive sessions: only headless turns skip the
-wait. The race in "Hooks side by side" still applies to claude-1 to claude-5.
+wait. The race in "Hooks side by side" still applies to claude-1 to claude-N.
 
 What the human can do with teams today: list them (`GET /api/teams`, `phei team`), answer
 held questions first, and agree when phei proposes a join for the same repository. Team
@@ -290,7 +290,7 @@ talks only to the broker; the broker talks to phei. One owner per item, so the r
 
 ### Teams in the UI
 
-Teams are defined **by agent** (claude-1 to claude-5, workers by name), not by Claude
+Teams are defined **by agent** (claude-1 to claude-N, workers by name), not by Claude
 session, so a team survives `/clear`, restarts and redeploys. On the page:
 
 - create a team (name, optional repository), add and remove agents, delete it;
