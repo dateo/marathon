@@ -163,6 +163,20 @@ services:
 Then `make up`. To pick up a changed CA later, recreate `dind`
 (`docker compose up -d --force-recreate dind`).
 
+The `dind` image itself also comes through `DOCKER_REGISTRY`. Some pull-through caches only
+carry the images they were set up for and have no `docker` image; `make up` then stops with
+`artifact …/docker@sha256:… not found` or `repository …/docker not found`. Pull `dind` from
+Docker Hub instead, at the digest `compose.docker.yaml` pins, in `compose.override.yaml`:
+
+```yaml
+services:
+  dind:
+    image: docker.io/library/docker:28-dind@sha256:<the digest from compose.docker.yaml>
+```
+
+The containers the agents start still pull through `DOCKER_REGISTRY` as a mirror; when the
+cache lacks an image, `dind` falls back to Docker Hub by itself.
+
 # Repositories outside the shared folder
 
 `docker run -v "$PWD":/src` works from any folder of the shared repositories
@@ -344,6 +358,7 @@ The volumes carry the compose project's name; `docker volume ls` shows them.
 | `… outside the allowed roots` | The path is not in the repositories or a folder of `agent-mounts.yaml`, or a symlink leads out of them. |
 | `docker-gate only serves the numbered agents` | The request came from somewhere other than a `claude-N` on `docker-net`. |
 | Pulls fail with certificate errors | Mount your CA at `/stack-ca.d/`, see above. |
+| `make up` stops at `dind` with `…/docker@sha256:… not found` | Your `DOCKER_REGISTRY` cache has no `docker` image: pull `dind` from Docker Hub in `compose.override.yaml`, see above. |
 | `docker: … writes local files only inside the repositories` or `… starts with a dot` | Write into a repository or a folder of `agent-mounts.yaml`, outside `.git` and other dot folders; for a build output, a subfolder rather than the repository's top. |
 | `docker login is not allowed`, or a pull from a private registry fails | The agents' docker keeps no credentials; use public images or `DOCKER_REGISTRY`. |
 
