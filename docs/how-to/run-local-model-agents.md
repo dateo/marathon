@@ -61,8 +61,11 @@ stack-wide instructions, `agents/managed-CLAUDE.md`).
    0 switches them off. The broker must be recreated too (`make up` does that), because it
    reads the tokens and the vLLM settings at start.
 5. **Choose the model** on the Containers page (next section).
-6. **Work with it** like any other agent: **New session** on its card on the Agents page, the
-   web terminal, or stackctl. Put the files it needs into `LOCAL_REPOS_DIR`. `make agent-N`
+6. **Work with it** in its conversation: **New session** on its card on the Agents page opens
+   the new session as a conversation once it has started. The web UI has no terminal for a
+   local agent (no **tmux** button, no **Terminal** in the conversation; the broker refuses
+   `/api/term` for it), so answer and write to it there. Put the files it needs into
+   `LOCAL_REPOS_DIR`. `make agent-N`
    and `make agents` cover only `claude-1` … `claude-N`.
 
 # Which model servers can I use?

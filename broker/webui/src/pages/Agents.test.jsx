@@ -31,6 +31,7 @@ describe("AgentsPage login", () => {
     expect(screen.getByText("Local agent · qwen")).toBeTruthy();
     expect(screen.queryByText("Not logged in")).toBeNull();
     expect(screen.queryByRole("link", { name: /Log in/ })).toBeNull();
+    expect(screen.queryByRole("link", { name: /tmux/ })).toBeNull(); // no terminal, only the conversation
   });
 
   it("puts the login mode into the terminal link", () => {
