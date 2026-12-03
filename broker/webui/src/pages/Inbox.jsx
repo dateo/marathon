@@ -10,7 +10,7 @@ export function InboxPage({ items, updated, openId, panelOpen }) {
   useTick(30000);
   const blocking = items.filter((it) => it.kind !== "idle" || it.openItems?.length > 0).length;
   return (
-    <main id="main" className={`flex flex-col gap-4 p-3 sm:p-6 ${panelOpen ? "max-[899px]:hidden min-[900px]:mr-[560px]" : ""}`}>
+    <main id="main" className={`flex flex-col gap-4 p-3 sm:p-6 ${panelOpen ? "max-[899px]:hidden" : ""}`}>
       <Card>
         <CardHeader>
           <CardTitle>Waiting requests</CardTitle>

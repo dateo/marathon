@@ -630,6 +630,32 @@ func TestNewSessionTeams(t *testing.T) {
 	if strings.Join(values, ",") != ","+shop {
 		t.Fatalf("team options for claude-2: %v", values)
 	}
+	// From the Teams page the form comes with the team chosen; a team the
+	// agent is not in is not chosen.
+	chosenTeam := func(team string) any {
+		req, _ := http.NewRequest(http.MethodGet, h.ui.URL+"/api/new-session?agent=claude-2&team="+team, nil)
+		req.Header.Set("Authorization", "Bearer ui")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		var s struct {
+			A2UI []struct {
+				CreateSurface struct {
+					DataModel map[string]any `json:"dataModel"`
+				} `json:"createSurface"`
+			} `json:"a2ui"`
+		}
+		_ = json.NewDecoder(resp.Body).Decode(&s)
+		return s.A2UI[0].CreateSurface.DataModel["team"]
+	}
+	if got := fmt.Sprint(chosenTeam(shop)); got != "["+shop+"]" {
+		t.Fatalf("team chosen from the Teams page: %v", got)
+	}
+	if got := fmt.Sprint(chosenTeam(docs)); got != "[]" {
+		t.Fatalf("a team claude-2 is not in was chosen: %v", got)
+	}
 
 	start := func(team string) (*http.Response, map[string]any) {
 		return h.post(context.Background(), h.ui.URL, "/api/action", "ui",
@@ -669,7 +695,9 @@ func TestNewSessionTeams(t *testing.T) {
 		t.Fatalf("delivery %+v", d)
 	}
 	h.post(context.Background(), h.hook.URL, "/relay/done", "hook", map[string]any{"id": d.ID, "ok": true, "pane": "%9"}, nil)
-	<-done
+	if out := <-done; out["team"] != shop || out["pane"] != "%9" {
+		t.Fatalf("started: %v", out)
+	}
 
 	// phei away at Start: say so, not "the team does not include the agent".
 	fake.Close()

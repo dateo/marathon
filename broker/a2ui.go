@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 )
@@ -372,8 +373,9 @@ func ago(d time.Duration) string {
 
 // NewSessionSurface is the New session form; with past sessions it also
 // offers to continue one of them (claude --resume) instead.
-// teams are the chosen agent's standing teams in phei: a session can be started for one.
-func NewSessionSurface(agents []string, past []pastSession, chosen, note string, teams []pheiTeam) []map[string]any {
+// teams are the chosen agent's standing teams in phei: a session can be started for one;
+// team is the one chosen already (from the Teams page), if the agent is in it.
+func NewSessionSurface(agents []string, past []pastSession, chosen, note string, teams []pheiTeam, team string) []map[string]any {
 	var c comps
 	children := []string{
 		c.add(text("about", "Starts Claude in a new window of the agent's tmux, with the agent's account. Answer it here like any other session.", true)),
@@ -419,6 +421,9 @@ func NewSessionSurface(agents []string, past []pastSession, chosen, note string,
 				opts = append(opts, map[string]any{"label": t.Name, "value": t.ID})
 			}
 			data["team"] = []any{""}
+			if slices.ContainsFunc(teams, func(t pheiTeam) bool { return t.ID == team }) {
+				data["team"] = []any{team}
+			}
 			children = append(children, c.add(map[string]any{"id": "team", "component": "ChoicePicker",
 				"label":   "Team (the session works with the team's other agents through phei)",
 				"variant": "mutuallyExclusive", "options": opts, "value": path("/team")}))
