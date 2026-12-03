@@ -5,7 +5,7 @@ description: "How marathon meets each control of the OpenSSF Open Source Project
 tags: [security, openssf, baseline, governance, ci]
 aliases: [osps baseline, security baseline]
 status: stable
-timestamp: "2026-12-03T12:40:00Z"
+timestamp: "2026-12-03T15:00:00Z"
 generated: {by: claude-code/opus-5-5, at: "2026-11-28T16:00:00Z"}
 sources:
   - .github/workflows/ci.yml
@@ -35,18 +35,23 @@ Most controls are met by files in the repository. Some depend on GitHub settings
 written down as code (`.github/rulesets/main.json`) and applied by `scripts/github-settings.sh`
 (see "Which settings does GitHub need?" below).
 
-> **Note (2026-12-03):** an audit of the live repository found that these settings are not
-> applied yet: there is no active ruleset (OSPS-AC-03.01, OSPS-AC-03.02) and private
-> vulnerability reporting is off (OSPS-VM-02.01), so SECURITY.md's contact does not work until
-> it is on. An admin still has to run `scripts/github-settings.sh` and upload the social preview.
-> Until then those three controls are not met, and no Baseline scanner run is recorded below.
+> **Note (2026-12-03):** a check of the live repository through the GitHub API found that the
+> GitHub settings are not applied yet: there is no ruleset (OSPS-AC-03.01, OSPS-AC-03.02),
+> private vulnerability reporting is off, and secret scanning and push protection are off. An
+> admin still has to run `scripts/github-settings.sh` and upload the social preview. Until then
+> OSPS-AC-03.01 and OSPS-AC-03.02 are not met, and no Baseline scanner run is recorded below.
+> OSPS-VM-02.01 is met: SECURITY.md names the e-mail address <info+security@dateo.io> for when
+> GitHub's **Report a vulnerability** is not offered. OSPS-BR-07.01 rests on the pre-commit
+> hook and the gitleaks scan in CI until secret scanning is on. The same check confirmed the
+> organisation settings: two-factor authentication is required and the default repository
+> permission is "read" (OSPS-AC-01.01, OSPS-AC-02.01).
 
 # How is each control met?
 
 | Control | What it asks | How marathon meets it |
 |---|---|---|
-| OSPS-AC-01.01 | Multi-factor authentication for sensitive actions in the repository | The dateo organisation requires two-factor authentication for its members (organisation setting, confirmed by an owner on 2026-11-28; `scripts/github-settings.sh` prints it). |
-| OSPS-AC-02.01 | New collaborators get the lowest privileges by default | The organisation's default repository permission is "read" or "none" (confirmed by an owner on 2026-11-28; the script prints it); maintainers grant more by hand. |
+| OSPS-AC-01.01 | Multi-factor authentication for sensitive actions in the repository | The dateo organisation requires two-factor authentication for its members (organisation setting, confirmed by an owner on 2026-11-28 and read through the GitHub API on 2026-12-03: `two_factor_requirement_enabled` is true; `scripts/github-settings.sh` prints it). |
+| OSPS-AC-02.01 | New collaborators get the lowest privileges by default | The organisation's default repository permission is "read" or "none" (confirmed by an owner on 2026-11-28 and read through the GitHub API on 2026-12-03: `default_repository_permission` is `read`; the script prints it); maintainers grant more by hand. |
 | OSPS-AC-03.01 | No direct commits to the primary branch | Ruleset `main`: changes only through pull requests, CI check `test` must pass. |
 | OSPS-AC-03.02 | Deleting the primary branch needs explicit intent | Ruleset `main` blocks deletion and force pushes. |
 | OSPS-BR-01.01 | CI sanitises untrusted metadata | `ci.yml` passes the base branch name only through an environment variable, checks it against a safe pattern, and never interpolates PR titles, branch names or commit messages into scripts. |
@@ -68,7 +73,7 @@ written down as code (`.github/rulesets/main.json`) and applied by `scripts/gith
 | OSPS-QA-04.01 | List of the project's codebases | README "Codebases" and `security-insights.yml`: this repository and [phei](https://github.com/dateo/phei), optional. |
 | OSPS-QA-05.01 | No generated executable artifacts in Git | The web UI build (`broker/web/`) is ignored and built by `make web` and by the broker image; CI fails if it is committed. |
 | OSPS-QA-05.02 | No unreviewable binary artifacts in Git | No compiled binaries or libraries; CI rejects executables. The only binary files are images (`docs/images/`, the logo) and the IBM Plex fonts (SIL OFL 1.1), which the control does not cover. |
-| OSPS-VM-02.01 | Security contacts in the documentation | [SECURITY.md](../../SECURITY.md): private reports through GitHub's "Report a vulnerability". |
+| OSPS-VM-02.01 | Security contacts in the documentation | [SECURITY.md](../../SECURITY.md): private reports through GitHub's "Report a vulnerability" (works once private vulnerability reporting is on), or by e-mail to <info+security@dateo.io>. |
 
 # Which settings does GitHub need?
 
