@@ -2136,6 +2136,24 @@ class DocsTests(unittest.TestCase):
         self.assertNotIn('`--project-directory`, `COMPOSE_FILE` and the `compose.yaml`', log)
         self.assertNotIn('so no env file outside the repositories is read or printed', log)
 
+    def test_agent_links_how_to_linked(self):
+        # Links and ports are a way into the agents' containers: the how-to must say
+        # how to use and switch them off, and be reachable from the README, the
+        # how-to index, the update log and the security page.
+        how_to = ROOT / 'docs/how-to/open-agent-links-and-ports.md'
+        self.assertTrue(how_to.is_file())
+        text = how_to.read_text()
+        for needle in ('AGENT_PORTS=0', 'AGENT_PORT_BASE', 'BROKER_PUBLIC_URL', 'STACK_PORT_URLS',
+                       '0.0.0.0', '5 MB', '15 seconds', 'stackctl serve', 'sandbox', 'one hour',
+                       'TLS', 'dind', 'relative'):
+            self.assertIn(needle, text)
+        self.assertIn('](docs/how-to/open-agent-links-and-ports.md)', (ROOT / 'README.md').read_text())
+        self.assertIn('](open-agent-links-and-ports.md)', (ROOT / 'docs/how-to/index.md').read_text())
+        self.assertIn('](how-to/open-agent-links-and-ports.md)', (ROOT / 'docs/log.md').read_text())
+        security = (ROOT / 'docs/architecture/security.md').read_text()
+        for needle in ('AGENT_PORTS=0', 'network access', 'open-agent-links-and-ports.md'):
+            self.assertIn(needle, security)
+
 
 class SpeechSwitchTests(unittest.TestCase):
     """SPEECH_TO_TEXT=on adds whisper (compose.speech.yaml), reachable by the
@@ -3078,3 +3096,8 @@ class AgentPortTests(unittest.TestCase):
         self.assertEqual(values['AGENT_PORTS'], '5')
         self.assertEqual(values['AGENT_PORT_BASE'], '8800')
         self.assertEqual(values['BROKER_PUBLIC_URL'], '')
+
+    def test_managed_claude_mentions_ports(self):
+        managed = (ROOT / 'agents/managed-CLAUDE.md').read_text()
+        for needle in ('STACK_PORTS', '0.0.0.0', 'STACK_PORT_URLS'):
+            self.assertIn(needle, managed)

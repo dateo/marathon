@@ -65,6 +65,10 @@ from there.
 - **Local-model agents.** `claude-local-1` runs Claude Code on your own vLLM through the broker,
   on a network with no way out, for data that must not leave your infrastructure
   ([Run an agent on our own model server](docs/how-to/run-local-model-agents.md)).
+- **Agent links and ports.** Every agent has ports 3000 to 3004 that the broker forwards behind
+  the web UI's sign-in, and the web terminal opens a dev server's URL or an absolute file path
+  with one click, the file in a viewer
+  ([Open what an agent shows me](docs/how-to/open-agent-links-and-ports.md)).
 - **Docker for the agents.** With `DOCKER_FOR_AGENTS=on` the agents run `docker pull`, `run`,
   `build` and testcontainers on a Docker daemon of the stack's own, shared by the agents and
   never with root on the repositories; each download and new container waits for your

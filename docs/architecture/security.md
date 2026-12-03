@@ -23,6 +23,8 @@ sources:
   - scripts/phei-config.py
   - scripts/agents-config.py
   - broker/live.go
+  - broker/ports.go
+  - broker/files.go
 ---
 
 # Security model
@@ -125,6 +127,31 @@ Prefer loopback or a VPN interface for `BROKER_BIND`, and list the clients. See
   also matches a style attribute); any other inline style stays blocked. A test recomputes the
   hashes from the installed `boopface`, so an update that changes them fails the build.
 
+# What can an agent's port or file do?
+
+The agent ports and the file viewer ([Open what an agent shows me](../how-to/open-agent-links-and-ports.md))
+let what an agent shows reach your browser. They are kept narrow:
+
+- **Same access check.** Every agent port applies `BROKER_ALLOW` strictly and needs a web UI
+  session; without one it shows "sign in first", with no redirect.
+- **No session for the agent.** The proxy removes the broker's session and sign-in cookies from
+  the request and from `Set-Cookie` answers, so the agent never sees or shadows them.
+- **Another origin.** An agent port is not the web UI's origin: the web UI's API refuses
+  requests from other origins, and the terminal WebSocket checks `Origin`. A page on an agent
+  port cannot act as you there.
+- **Files.** Only the host worker reads them: under a bind mount only if the resolved path is
+  still inside it, else in the container as the agent's own user, up to 5 MB. HTML never opens
+  on the web UI's origin: a one-hour link for one agent and one folder serves it with
+  `Content-Security-Policy: sandbox allow-scripts allow-forms allow-popups`, so it has no cookie
+  and no API.
+- Only the agent's own ports are forwarded; `dind` containers are not.
+
+**Residual risk.** A page an agent serves on its port, or an HTML file it wrote, runs in your
+browser, and your browser has network access. A local agent without internet can therefore
+send data out through a page you open. Open pages from local agents with that in mind. To switch
+the feature off, set `AGENT_PORTS=0` in `.env` and run `make up`: no port is published and no
+listener starts. File links still work.
+
 # Where are the secrets?
 
 `.env` holds the shared MCP backend tokens (GitLab, Sentry, SonarQube), `MCP_GATEWAY_KEY`,
@@ -218,4 +245,5 @@ See [Run local-model agents](../how-to/run-local-model-agents.md).
 11. `broker/live.go`: the browser MCP traffic through the hook port, without the `X-Phei-*` headers.
 12. `broker/oidcapp.go`: the iOS app's sign-in: its redirect and the PKCE challenge.
 13. `scripts/setup.sh`: `.env` with mode 0600 and a random gateway key.
-14. `scripts/agents-config.py`: each local agent's own gateway token, `LLM_TOKEN_LOCAL_<n>`.
+14. `scripts/agents-config.py`: each local agent's own gateway token, `LLM_TOKEN_LOCAL_<n>`, and the forwarded port range.
+15. `broker/ports.go`, `broker/files.go`: the agent ports' access check and cookie stripping, the file grants and the sandbox header.
