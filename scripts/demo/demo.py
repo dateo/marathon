@@ -737,6 +737,35 @@ TEAMS = [{
               {"sessionId": cc(42), "info": {"state": "working"}, "run": {"title": "Checkout accessibility audit"}}],
     "tasks": [],
 }]
+
+
+def conversation_messages():
+    """The agents' conversation through phei: the shop team at work, minutes ago."""
+    now = datetime.datetime.now(datetime.timezone.utc)
+
+    def at(mins):
+        return (now - datetime.timedelta(minutes=mins)).isoformat().replace("+00:00", "Z")
+    rows = [  # (minutes ago, kind, from, to, text)
+        (42, "task", 11, 33, "Cache the cart totals per session; the checkout recomputes them on every step."),
+        (40, "note", 11, 21, "Heads-up: the retry change touches orders/payment.go, which your PDF export reads."),
+        (31, "question", 33, 11, "Redis or the in-process LRU for the cart cache? We run 3 replicas."),
+        (29, "note", 11, 33, "Redis: the replicas must agree. Keep the TTL at 5 minutes."),
+        (18, "result", 21, 11, "Invoice PDF export reads the new payment state; tests pass."),
+        (9, "prompt", None, 11, "Merge the retries before lunch, then hand the load test to claude-3."),
+        (4, "result", 33, 11, "Cart totals cached in Redis, 40 % fewer queries on checkout."),
+        (2, "task", 11, 33, "Load test the checkout after the retries land."),
+    ]
+    agent = {11: "claude-1", 21: "claude-2", 33: "claude-3"}
+    return [{"id": "msg-%d" % i, "kind": k, "text": t, "sessionId": cc(to), "fromSession": cc(fr) if fr else "",
+             "fromAgent": agent.get(fr, ""), "created": at(m), "delivered": at(m - 0.2) if m > 2 else None}
+            for i, (m, k, fr, to, t) in enumerate(rows)]
+
+
+def phei_sessions():
+    return [{"id": cc(n), "agent": a, "started": "2026-12-03T08:00:00Z", "lastSeen": "2026-12-03T10:00:00Z", "closed": False}
+            for n, a in ((11, "claude-1"), (21, "claude-2"), (33, "claude-3"), (22, "claude-2"), (42, "claude-4"))]
+
+
 CHANNELS = [
     {"name": "inbox", "capabilities": {"buttons": True, "freeText": True, "forms": True, "inbound": True, "secure": True}},
     {"name": "matrix", "capabilities": {"buttons": True, "freeText": True, "threads": True, "editInPlace": True, "inbound": True, "secure": True}},
@@ -748,7 +777,8 @@ class Fake(BaseHTTPRequestHandler):
 
     def do_GET(self):
         path = self.path.split("?", 1)[0]
-        body = {"/api/inbox": {"questions": []}, "/api/drivers": CHANNELS, "/api/me": {"question_mode": "first"},
+        body = {"/api/inbox": {"questions": [], "messages": conversation_messages()}, "/api/sessions": phei_sessions(),
+                "/api/drivers": CHANNELS, "/api/me": {"question_mode": "first"},
                 "/api/teams": TEAMS, "/v1/models": {"data": LOCAL_MODELS}}.get(path)
         self.answer(200 if body is not None else 404, body if body is not None else {"error": "not in the demo"})
 

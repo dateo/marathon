@@ -2,6 +2,8 @@
 
 ## 2026-12-03
 
+* **Update**: The Teams page has a tab per team with a board: the team's sessions as a tree (the leader, the sessions it spawned indented under it with their task, the other members), each with its state, title, current step, messages sent and received and a link to its chat; the open tasks; **Who talks to whom** (every pair with counts by kind and when last); and the team's conversation, each message naming sender and receiver with their session's title, in the sender's agent colour. A session or a pair filters the conversation, and a chosen session is the receiver of your next message. **All messages** keeps the whole conversation. The demo's phei has an agent conversation ([Work in teams](how-to/work-in-teams.md), [Use the web UI from your phone](how-to/use-the-web-ui-from-your-phone.md)).
+
 * **Update**: marathon is relicensed under the Apache License 2.0 (Apache-2.0) with the agreement of both copyright holders; a new `NOTICE` names the ported phei code, the vendored A2UI schemas and the IBM Plex fonts (OFL-1.1). Versions up to v1.0.0 stay under AGPL-3.0-only ([OpenSSF Baseline](developer/openssf-baseline.md)).
 
 * **Update**: Repository audit fixes. Every code-derived page now ends with `# Citations`; the agents' working notes moved from `docs/superpowers/` to `notes/superpowers/`, outside the documentation ([Repository layout](developer/repository-layout.md)); [Run local-model agents](how-to/run-local-model-agents.md) has a one-sentence description. [OpenSSF Baseline Level 1](developer/openssf-baseline.md) notes that the ruleset and private vulnerability reporting still have to be applied by an admin.

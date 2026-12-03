@@ -1,7 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Pencil, Plus, Trash2, Users } from "lucide-react";
-import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
+import { Plus, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/dialog";
 import { Field, Input } from "@/components/ui/input";
@@ -9,15 +7,16 @@ import { CheckItem } from "@/components/ui/choice";
 import { AgentChip, EmptyState, ErrorLine, toast } from "@/components/common";
 import { SidePanel } from "@/components/panel";
 import { api, SignedOut } from "@/lib/api";
-import { spawnedTask } from "@/lib/teams";
 import { ConversationCard } from "@/components/conversation";
+import { TeamBoard } from "@/components/teamboard";
 
 // Teams: phei's teams of the user. Standing teams (made here, from agents)
 // can be edited and deleted; a session takes part when it is started for
 // the team (Start session on its card, or New session, Team) or added from
-// the session rail. Teams the
-// agents formed themselves are shown read-only. Below them, the conversation:
-// what the agents tell each other through phei (components/conversation.jsx).
+// the session rail. Teams the agents formed themselves are shown read-only.
+// Each team is a tab with its board (components/teamboard.jsx): its sessions
+// as a tree with what each does now, who talks to whom, and its conversation.
+// All messages lists the whole conversation (components/conversation.jsx).
 
 function TeamForm({ team, agents, onClose, onSaved, onSignedOut }) {
   const [name, setName] = useState(team?.name || "");
@@ -87,52 +86,43 @@ function TeamForm({ team, agents, onClose, onSaved, onSignedOut }) {
   );
 }
 
-function TeamCard({ view, onEdit, onDelete }) {
-  const t = view.team;
-  const peer = Object.fromEntries((view.peers || []).map((p) => [p.sessionId, p]));
-  const open = (view.tasks || []).filter((k) => k.status === "open" || k.status === "assigned").length;
-  const standing = (t.agents || []).length > 0;
-  const members = t.members || [];
-  const acting = members.find((m) => m.role === "leader");
+const ALL = "*all";
+
+function TeamTab({ v, label, on, onClick }) {
+  const members = v?.team.members || [];
+  const working = v ? (v.peers || []).filter((p) => p.info?.state === "working").length : 0;
   return (
-    <Card data-team={t.id}>
-      <CardHeader className="flex flex-wrap items-center gap-2 border-b border-line">
-        <CardTitle className="m-0">{t.name}</CardTitle>
-        {standing ? <Badge tone="info">Standing</Badge> : <Badge tone="neutral">formed by its agents</Badge>}
-        <span className="flex-1" />
-        {standing && <>
-          <Button asChild size="sm" variant="primary">
-            <a href={`#/teams/new?agent=${encodeURIComponent(t.leaderAgent || t.agents[0])}&team=${encodeURIComponent(t.id)}`}><Plus />Start session</a>
-          </Button>
-          <Button size="sm" onClick={onEdit}><Pencil />Edit</Button>
-          <Button size="sm" variant="ghost" onClick={onDelete}><Trash2 />Delete</Button>
-        </>}
-      </CardHeader>
-      <CardContent className="flex flex-col gap-2 pt-3 text-table">
-        {standing && <p className="m-0 flex flex-wrap items-center gap-2">Agents: {t.agents.map((a) => <AgentChip key={a} agent={a} />)}</p>}
-        {standing && <p className="m-0">Leader: {t.leaderAgent || "none chosen"}{acting && acting.agent !== t.leaderAgent ? ` (acting: ${acting.agent})` : ""}</p>}
-        {standing && t.spawn && <p className="m-0">The leader starts sessions: {t.spawn.mode === "free" ? "without asking" : "after you allow each"}, at most {t.spawn.max} at a time</p>}
-        {open > 0 && <p className="m-0">{open} open {open === 1 ? "task" : "tasks"}</p>}
-        {members.length === 0
-          ? <p className="m-0 text-muted">No session in the team. Start one with Start session.</p>
-          : <ul className="m-0 flex list-none flex-col gap-1 p-0">
-            {members.map((m) => (
-              <li key={m.sessionId} className="flex flex-wrap items-center gap-2">
-                <AgentChip agent={m.agent} /><Badge tone={m.role === "leader" ? "success" : "neutral"}>{m.role}</Badge>
-                {peer[m.sessionId]?.info?.state && <span className="text-caption text-muted">{peer[m.sessionId].info.state}</span>}
-                {spawnedTask(view, m.sessionId) && <Badge tone="info">spawned</Badge>}
-                {spawnedTask(view, m.sessionId) && <span className="min-w-0 truncate">{spawnedTask(view, m.sessionId).title}</span>}
-                {peer[m.sessionId]?.run?.title && <span className="min-w-0 truncate">{peer[m.sessionId].run.title}</span>}
-              </li>
-            ))}
-          </ul>}
-      </CardContent>
-    </Card>
+    <button type="button" role="tab" aria-selected={on} onClick={onClick}
+      className={`-mb-px flex items-center gap-2 border-b-2 px-3 py-2 text-label ${on ? "border-brand text-fg" : "border-transparent text-muted hover:text-fg"}`}>
+      {label || v.team.name}
+      {v && <span className="text-caption text-faint">{members.length} {members.length === 1 ? "session" : "sessions"}{working ? `, ${working} working` : ""}</span>}
+    </button>
   );
+}
+
+// useConversation: the agents' conversation through phei, every 5 s.
+function useConversation(on, onSignedOut) {
+  const [data, setData] = useState(null);
+  const load = useCallback(async () => {
+    try { setData(await api("/api/phei/conversation")); } catch (e) { if (e instanceof SignedOut) onSignedOut(); }
+  }, [onSignedOut]);
+  useEffect(() => {
+    if (!on) return undefined;
+    load();
+    const t = setInterval(load, 5000);
+    return () => clearInterval(t);
+  }, [on, load]);
+  return [data, load];
 }
 
 export function TeamsPage({ activity, onSignedOut }) {
   const [views, setViews] = useState(null);
+  // The team shown, kept in the page's address (#/teams?team=…).
+  const [tab, setTab] = useState(() => new URLSearchParams(location.hash.split("?")[1] || "").get("team") || "");
+  const pick = (id) => {
+    setTab(id);
+    history.replaceState(null, "", `#/teams?${new URLSearchParams({ team: id })}`);
+  };
   const [error, setError] = useState("");
   const [form, setForm] = useState(null); // {team} or {} for new
   const [doomed, setDoomed] = useState(null);
@@ -147,6 +137,8 @@ export function TeamsPage({ activity, onSignedOut }) {
     return () => clearInterval(t);
   }, [load]);
   const agents = (activity?.agents || []).map((a) => a.agent);
+  const shownView = tab === ALL ? null : (views || []).find((v) => v.team.id === tab) || (views || [])[0];
+  const [conversation, loadConversation] = useConversation(!!shownView, onSignedOut);
   const remove = async () => {
     const t = doomed; setDoomed(null);
     try { await api(`/api/phei/teams/${encodeURIComponent(t.id)}`, undefined, "DELETE"); toast(`Deleted team ${t.name}.`); load(); }
@@ -164,8 +156,15 @@ export function TeamsPage({ activity, onSignedOut }) {
       {error && <ErrorLine>{error}</ErrorLine>}
       {!views && !error && <p className="m-0 text-table text-muted" role="status">Asking phei for the teams…</p>}
       {views && views.length === 0 && <EmptyState icon={Users} title="No teams">Make one from your agents with New team.</EmptyState>}
-      {(views || []).map((v) => <TeamCard key={v.team.id} view={v} onEdit={() => setForm({ team: v.team })} onDelete={() => setDoomed(v.team)} />)}
-      {!error && views && <ConversationCard views={views} onSignedOut={onSignedOut} />}
+      {views && views.length > 0 && (
+        <div role="tablist" aria-label="Teams" className="flex flex-wrap gap-1 border-b border-line">
+          {views.map((v) => <TeamTab key={v.team.id} v={v} on={shownView?.team.id === v.team.id} onClick={() => pick(v.team.id)} />)}
+          <TeamTab label="All messages" on={tab === ALL} onClick={() => pick(ALL)} />
+        </div>
+      )}
+      {shownView && <TeamBoard key={shownView.team.id} view={shownView} activity={activity} conversation={conversation}
+        onReload={loadConversation} onEdit={() => setForm({ team: shownView.team })} onDelete={() => setDoomed(shownView.team)} onSignedOut={onSignedOut} />}
+      {!error && views && tab === ALL && <ConversationCard views={views} onSignedOut={onSignedOut} />}
       {form && <TeamForm team={form.team} agents={agents} onClose={() => setForm(null)} onSaved={() => { setForm(null); load(); }} onSignedOut={onSignedOut} />}
       <ConfirmDialog open={!!doomed} title={`Delete team ${doomed?.name || ""}?`} action="Delete team" tone="danger" onConfirm={remove} onCancel={() => setDoomed(null)}>
         Its sessions leave the team and are told; its open tasks are dropped. The agents keep working on their own.
