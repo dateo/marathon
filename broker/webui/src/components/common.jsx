@@ -104,7 +104,7 @@ export function Toaster() {
     );
   };
   return (
-    <div aria-live="polite" className="fixed bottom-4 left-4 z-50 max-sm:bottom-[calc(72px+env(safe-area-inset-bottom))] flex max-w-[calc(100%-2rem)] flex-col gap-2 sm:max-w-[560px]">
+    <div aria-live="polite" className="fixed bottom-4 left-[calc(var(--nav-w)+1rem)] z-50 max-sm:bottom-[calc(72px+env(safe-area-inset-bottom))] flex max-w-[calc(100%-2rem)] flex-col gap-2 sm:max-w-[560px]">
       {Object.entries(kept).map(([key, t]) => row(key, t, !t.spin && t.closable !== false))}
       {items.map((t) => row(t.id, t, false))}
     </div>

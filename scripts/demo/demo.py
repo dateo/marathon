@@ -500,6 +500,38 @@ def badge(tone, icon, word):
     return {"tone": tone, "icon": icon, "word": word}
 
 
+def _sw(off="off", on="on"):
+    return {"type": "switch", "choices": [{"value": off}, {"value": on}]}
+
+
+# .env as stackctl reports it to the Settings page (tui/envreport.go): fields
+# as tui/envinput.go describes them; secrets only as set.
+DEMO_ENV = [
+    {"key": "AGENT_COUNT", "value": "4", "set": True, "input": {"type": "number", "min": 0, "max": 64},
+     "description": "Claude agents (claude-1 …)."},
+    {"key": "AGENT_DISPLAY_MODE", "value": "email", "set": True, "description": "Tmux/account label.",
+     "input": {"type": "choice", "choices": [{"value": "email", "label": "Email address"}, {"value": "localpart", "label": "Email before the @"},
+                                             {"value": "organization", "label": "Organization"}, {"value": "manual", "label": "Set by hand"}]}},
+    {"key": "DOCKER_FOR_AGENTS", "value": "on", "set": True, "input": _sw(), "description": "Docker for the agents, every pull, build and container confirmed by you."},
+    {"key": "DOCKER_GATE_WAIT", "value": "600", "set": True, "input": {"type": "number", "min": 0}, "description": "Seconds the gate waits for your answer."},
+    {"key": "SPEECH_TO_TEXT", "value": "off", "set": True, "input": _sw(), "description": "Speech to text in the web UI: its microphone button."},
+    {"key": "SPEECH_TO_TEXT_APP", "set": False, "missing": True, "default": "on", "input": _sw(),
+     "description": "The iPhone app's microphone: on (default) or off."},
+    {"key": "WHISPER_MODEL", "value": "small", "set": True, "description": "The whisper model. A change takes effect with make up.",
+     "input": {"type": "choice", "choices": [{"value": "base", "label": "base: fastest, least accurate"}, {"value": "small", "label": "small: about 3 s a message (default)"},
+                                             {"value": "medium-q5_0"}, {"value": "large-v3-turbo-q5_0", "label": "large-v3-turbo-q5_0: accurate, about 20 s"},
+                                             {"value": "large-v3-turbo-q8_0"}]}},
+    {"key": "WHISPER_THREADS", "value": "8", "set": True, "input": {"type": "number", "min": 1, "max": 64}, "description": "CPU threads per transcription."},
+    {"key": "BROKER_BIND", "value": "10.8.0.2", "set": True, "description": "The address the web UI listens on.",
+     "input": {"type": "choice", "choices": [{"value": "127.0.0.1", "label": "Loopback: this machine only (recommended)"},
+                                             {"value": "10.8.0.2", "label": "VPN (wg0)"}, {"value": "0.0.0.0", "label": "All interfaces"}]}},
+    {"key": "BROKER_PORT", "value": "8791", "set": True, "input": {"type": "number", "min": 1, "max": 65535}},
+    {"key": "BROKER_TOKEN", "secret": True, "set": True, "description": "The inbox token."},
+    {"key": "BROKER_OIDC_ONLY", "value": "false", "set": True, "input": _sw("false", "true"), "description": "Sign in with SSO only."},
+    {"key": "SENTRY_BASE_URL", "value": "https://sentry.example.org/api/0/", "set": True, "input": {"type": "url"}},
+]
+
+
 def host_report():
     ok_state, ok_img, ok_cfg = badge("ok", "●", "Running"), badge("ok", "✓", "Up to date"), badge("ok", "✓", "In sync")
     created = iso(NOW - 4 * 86400)
@@ -526,7 +558,8 @@ def host_report():
         svcs.append(s)
     return {"host": "demo-host", "mode": "serve", "project": "marathon", "checking": False,
             "checkedAt": iso(NOW - 360), "claude": {"installed": "2.1.330", "latest": "2.1.332", "configured": "latest"},
-            "services": svcs, "mcp": {"path": "config/mcp-servers.json", "hash": STATE["mcp_hash"], "servers": STATE["mcp"]}}
+            "services": svcs, "mcp": {"path": "config/mcp-servers.json", "hash": STATE["mcp_hash"], "servers": STATE["mcp"]},
+            "env": {"path": ".env", "rows": DEMO_ENV}}
 
 
 def host_sessions():

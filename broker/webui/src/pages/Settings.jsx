@@ -3,7 +3,8 @@ import { ChevronRight, Copy, Eye, EyeOff, LoaderCircle, Play, Save, Search, Tria
 import { Card, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { Input, Select } from "@/components/ui/input";
+import { Switch } from "@/components/ui/choice";
 import { ErrorLine, toast } from "@/components/common";
 import { api, SignedOut, sleep } from "@/lib/api";
 import { copyText } from "@/lib/clipboard";
@@ -135,6 +136,49 @@ export function changes(rows, edits) {
   return out;
 }
 
+// EnvField: the field for one key, as the host worker describes it
+// (tui/envinput.go): a switch for on/off keys, a drop-down for keys with a
+// fixed set of values, a number field with its range, a URL field; else text,
+// and a write-only password field for secrets. value "" on a key missing from
+// .env shows its default.
+export function EnvField({ row, id, value, invalid, onChange }) {
+  const input = row.input;
+  const shown = value === "" && row.missing ? row.default || "" : value;
+  if (input?.type === "switch" && input.choices?.length === 2) {
+    const [off, on] = input.choices.map((c) => c.value);
+    const known = shown === off || shown === on || shown === "";
+    if (known) {
+      const checked = shown === on;
+      return (
+        <span className="flex h-8 items-center gap-2 pointer-coarse:min-h-11">
+          <Switch id={id} checked={checked} onCheckedChange={(c) => onChange(c ? on : off)} aria-invalid={invalid || undefined} />
+          <span className="font-mono text-[12.5px]" translate="no">{checked ? on : off}</span>
+        </span>
+      );
+    }
+  }
+  if ((input?.type === "choice" || input?.type === "switch") && input.choices?.length) {
+    const listed = input.choices.some((c) => c.value === shown);
+    return (
+      <Select id={id} className="min-w-0 flex-1 font-mono text-[12.5px]" translate="no" value={shown} invalid={invalid}
+        onChange={(e) => onChange(e.target.value)}>
+        {!listed && <option value={shown}>{shown === "" ? "(empty)" : `${shown} (not one of the choices)`}</option>}
+        {input.choices.map((c) => <option key={c.value} value={c.value}>{c.label && c.label !== c.value ? `${c.value} · ${c.label}` : c.value}</option>)}
+      </Select>
+    );
+  }
+  const number = input?.type === "number";
+  return (
+    <Input id={id} className={`min-w-0 flex-1 font-mono text-[12.5px] ${number ? "max-w-40" : ""}`} spellCheck={false} translate="no"
+      type={row.secret ? "password" : number ? "number" : input?.type === "url" ? "url" : "text"}
+      inputMode={number ? "numeric" : undefined} min={number ? input.min : undefined} max={number ? input.max : undefined} step={number ? 1 : undefined}
+      autoComplete={row.secret ? "new-password" : "off"}
+      value={value} invalid={invalid}
+      placeholder={row.secret ? (row.set ? "•••••••• (set; leave empty to keep it)" : "not set") : row.missing ? row.default || "" : input?.type === "url" ? "https://…" : ""}
+      onChange={(e) => onChange(e.target.value)} />
+  );
+}
+
 export function EnvCard({ onSignedOut }) {
   const [d, setD] = useState(null);
   const [failure, setFailure] = useState("");
@@ -226,12 +270,9 @@ export function EnvCard({ onSignedOut }) {
                                 <Badge tone={changed ? "info" : st.tone}>{changed ? "Changed" : st.text}</Badge>
                                 {elsewhere && <span className="text-caption text-faint">{elsewhere}</span>}
                               </div>
-                              <div className="flex gap-2">
-                                <Input id={id} className="min-w-0 flex-1 font-mono text-[12.5px]" spellCheck={false} translate="no"
-                                  type={r.secret ? "password" : "text"} autoComplete={r.secret ? "new-password" : "off"}
-                                  value={value} invalid={!!r.problem && !changed}
-                                  placeholder={r.secret ? (r.set ? "•••••••• (set; leave empty to keep it)" : "not set") : r.missing ? r.default || "" : ""}
-                                  onChange={(e) => setEdits((x) => ({ ...x, [r.key]: e.target.value }))} />
+                              <div className="flex items-center gap-2">
+                                <EnvField row={r} id={id} value={value} invalid={!!r.problem && !changed}
+                                  onChange={(v) => setEdits((x) => ({ ...x, [r.key]: v }))} />
                                 {r.key in edits && (
                                   <Button type="button" variant="ghost" aria-label={`Undo ${r.key}`} title="Undo"
                                     onClick={() => setEdits((x) => { const y = { ...x }; delete y[r.key]; return y; })}><Undo2 /></Button>

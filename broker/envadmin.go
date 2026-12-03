@@ -28,6 +28,9 @@ type envRow struct {
 	Description string `json:"description,omitempty"`
 	Group       string `json:"group,omitempty"`
 	Default     string `json:"default,omitempty"`
+	// Input: the field the Settings page draws (switch, choice, number, url;
+	// tui/envinput.go), passed through as the worker sends it.
+	Input json.RawMessage `json:"input,omitempty"`
 }
 
 type envReport struct {

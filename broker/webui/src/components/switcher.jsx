@@ -57,6 +57,18 @@ export function SessionRail({ sessions, current, onPick, onAgent, termHref, team
       ) : (
         <button type="button" onClick={() => setOpen(true)} aria-label="Expand sessions" className="rounded-sm px-1 text-caption text-nav-fg hover:bg-nav-hover">»</button>
       )}
+      <SessionList sessions={sessions} current={current} expanded={expanded} onPick={onPick} onAgent={onAgent} termHref={termHref}
+        teams={teams} onAddToTeam={onAddToTeam} onLeaveTeam={onLeaveTeam} teamError={teamError} />
+    </nav>
+  );
+}
+
+// SessionList: the running sessions grouped by agent, as dots (collapsed) or
+// rows with titles, steps, terminal links and team actions (expanded). Used by
+// the terminal's rail and by the main app's side navigation.
+export function SessionList({ sessions, current, expanded, onPick, onAgent, termHref, teams = [], onAddToTeam, onLeaveTeam, teamError = "" }) {
+  return (
+    <>
       {expanded && teamError && <p role="alert" className="m-0 px-1 text-caption text-warning">{teamError}</p>}
       {byAgent(sessions).map(([agent, list]) => (
         <div key={agent} className={`flex flex-col gap-1 ${expanded ? "" : "items-center"}`}>
@@ -116,7 +128,7 @@ export function SessionRail({ sessions, current, onPick, onAgent, termHref, team
           })}
         </div>
       ))}
-    </nav>
+    </>
   );
 }
 

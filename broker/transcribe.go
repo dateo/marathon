@@ -6,7 +6,9 @@ package main
 // machine (SPEECH_TO_TEXT=on, compose.speech.yaml) and answers with the text.
 // The audio never leaves the stack and nothing of it is kept or logged.
 //
-//	GET  /api/transcribe   {on}: whether speech to text is switched on
+//	GET  /api/transcribe   {on, web, app}: whether dictation is on in the web UI
+//	                       (web, and on for older clients: whisper runs) and
+//	                       in the iPhone app (app: SPEECH_TO_TEXT_APP, on device)
 //	POST /api/transcribe   {audio: base64 WAV, language: "auto"|"de"|…} → {text}
 
 import (
@@ -39,8 +41,19 @@ var transcribeSlots = make(chan struct{}, 2)
 
 func whisperURL() string { return strings.TrimRight(os.Getenv("WHISPER_URL"), "/") }
 
+// appDictation: the iPhone app's microphone, on unless SPEECH_TO_TEXT_APP is
+// off. The app dictates on the phone, so this switch costs the stack nothing.
+func appDictation() bool {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv("SPEECH_TO_TEXT_APP"))) {
+	case "off", "false", "0", "no":
+		return false
+	}
+	return true
+}
+
 func (b *Broker) handleTranscribeInfo(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]any{"on": whisperURL() != ""})
+	web := whisperURL() != ""
+	writeJSON(w, http.StatusOK, map[string]any{"on": web, "web": web, "app": appDictation()})
 }
 
 func (b *Broker) handleTranscribe(w http.ResponseWriter, r *http.Request) {

@@ -48,16 +48,21 @@ func TestTranscribe(t *testing.T) {
 	audio := base64.StdEncoding.EncodeToString(wav(32000))
 
 	t.Setenv("WHISPER_URL", "")
-	if code, out := call("GET", ""); code != 200 || out["on"] != false {
-		t.Fatalf("info off: %d %v", code, out)
+	t.Setenv("SPEECH_TO_TEXT_APP", "")
+	if code, out := call("GET", ""); code != 200 || out["on"] != false || out["web"] != false || out["app"] != true {
+		t.Fatalf("info off, the app on by default: %d %v", code, out)
+	}
+	t.Setenv("SPEECH_TO_TEXT_APP", "off")
+	if code, out := call("GET", ""); code != 200 || out["app"] != false {
+		t.Fatalf("app off: %d %v", code, out)
 	}
 	if code, out := call("POST", `{"audio":"`+audio+`"}`); code != 404 || out["off"] != true {
 		t.Fatalf("off: %d %v", code, out)
 	}
 
 	t.Setenv("WHISPER_URL", w.URL+"/")
-	if code, out := call("GET", ""); code != 200 || out["on"] != true {
-		t.Fatalf("info on: %d %v", code, out)
+	if code, out := call("GET", ""); code != 200 || out["on"] != true || out["web"] != true || out["app"] != false {
+		t.Fatalf("info on (web only): %d %v", code, out)
 	}
 	code, out := call("POST", `{"audio":"`+audio+`","language":"de"}`)
 	if code != 200 || out["text"] != "Bitte den Cache leeren." {

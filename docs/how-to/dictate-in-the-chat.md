@@ -3,9 +3,9 @@ type: Howto
 title: "How do I dictate a message to an agent?"
 description: "Speak instead of type: the microphone in the web UI's chat box with whisper.cpp on your own stack (SPEECH_TO_TEXT=on), and on the iPhone dictation on the phone itself; the models, HTTPS, what it costs and what to do when it does not work."
 tags: [howto, speech-to-text, dictation, whisper, web-ui, ios]
-aliases: [speech to text, voice input, dictation, whisper, microphone, Spracheingabe, SPEECH_TO_TEXT]
+aliases: [speech to text, voice input, dictation, whisper, microphone, Spracheingabe, SPEECH_TO_TEXT, SPEECH_TO_TEXT_APP]
 status: stable
-timestamp: "2026-12-03T15:00:00Z"
+timestamp: "2026-12-03T17:00:00Z"
 generated: {by: claude-code/opus-5-5, at: "2026-12-03T15:00:00Z"}
 sources:
   - compose.speech.yaml
@@ -15,6 +15,8 @@ sources:
   - broker/webui/src/lib/dictation.js
   - scripts/agents-config.py
   - .env.example
+  - compose.yaml
+  - tui/envinput.go
 ---
 
 # How do I dictate a message to an agent?
@@ -27,6 +29,14 @@ service, and it costs no tokens: the agent gets only the text you send, as if yo
   on first, see below.
 - **In the iPhone app** the phone does it itself (Apple's on-device recognition): nothing to set
   up on the stack. See the app's guide, "How do I dictate a message?".
+
+The two have separate switches in `.env`, also on the web UI's **Settings** page under **Speech to
+text**:
+
+| Setting | Default | Where |
+|---|---|---|
+| `SPEECH_TO_TEXT` | `off` | The web UI's microphone (whisper on the stack) |
+| `SPEECH_TO_TEXT_APP` | `on` | The iPhone app's microphone (on the phone; `off` hides it) |
 - **Without either**, the microphone of the phone's keyboard also works in the web UI's chat box.
 
 # How do I switch it on for the web UI?
@@ -43,7 +53,7 @@ microphone.
 
 | Setting | Default | What it does |
 |---|---|---|
-| `SPEECH_TO_TEXT` | `off` | `on` adds the whisper service and the microphone |
+| `SPEECH_TO_TEXT` | `off` | `on` adds the whisper service and the web UI's microphone |
 | `WHISPER_MODEL` | `small` | The model: `base`, `small`, `medium-q5_0`, `large-v3-turbo-q5_0` or `large-v3-turbo-q8_0`. Larger models are more accurate (German and technical words) and much slower. A change takes effect with `make up` |
 | `WHISPER_THREADS` | `8` | CPU threads per recording |
 
@@ -102,7 +112,13 @@ sequenceDiagram
 | `make up` stops at `whisper` with `WHISPER_MODEL=…: choose …` | A model name the image does not know | Use one of the names in the table above |
 | `make up` stops at `whisper` with `sha256sum: WARNING: 1 computed checksum did NOT match` | The downloaded model is not the one pinned | Try again; if it stays, the model on Hugging Face changed: report it |
 
-# How do I switch it off?
+# How do I switch it off in the iPhone app?
+
+Set `SPEECH_TO_TEXT_APP=off` and apply (Settings, **Apply to the containers**, or `make up`): the
+broker reports it in `GET /api/transcribe` (`app`), and the app hides its microphone the next time a
+conversation opens. The web UI's microphone does not change.
+
+# How do I switch it off in the web UI?
 
 Set `SPEECH_TO_TEXT=off` and run `make up`. `compose.speech.yaml` leaves `COMPOSE_FILE`, the
 `whisper` container is removed and the microphone disappears from the web UI. The image
@@ -116,4 +132,6 @@ Set `SPEECH_TO_TEXT=off` and run `make up`. `compose.speech.yaml` leaves `COMPOS
 4. `broker/webui/src/components/dictate.jsx`: the microphone button, recording, the messages.
 5. `broker/webui/src/lib/dictation.js`: WAV at 16 kHz, base64, why the microphone cannot be used.
 6. `scripts/agents-config.py`: the `SPEECH_TO_TEXT` switch and `COMPOSE_FILE`.
-7. `.env.example`: `SPEECH_TO_TEXT`, `WHISPER_MODEL`, `WHISPER_THREADS`.
+7. `.env.example`: `SPEECH_TO_TEXT`, `SPEECH_TO_TEXT_APP`, `WHISPER_MODEL`, `WHISPER_THREADS`.
+8. `compose.yaml`: the broker's `SPEECH_TO_TEXT_APP`.
+9. `tui/envinput.go`: the switches and the model drop-down on the Settings page.

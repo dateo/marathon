@@ -4,7 +4,7 @@ title: "session-broker HTTP API"
 description: "Every endpoint of the session-broker's two listeners: hook and relay endpoints for the agents, the web and stackctl API, and the host worker endpoints, with authentication and purpose."
 tags: [developer, api, session-broker, reference]
 status: stable
-timestamp: "2026-12-03T15:00:00Z"
+timestamp: "2026-12-03T17:00:00Z"
 generated: {by: claude-code/opus-5-5, at: "2026-11-30T11:21:00Z"}
 sources:
   - broker/transcribe.go
@@ -72,7 +72,7 @@ sign-in is never an admin's (`broker/admin.go`).
 | `POST /api/login`, `POST /api/logout` | Exchange the token for the sign-in cookie, or end it. |
 | `GET /api/me` | `{user, admin}`: who is signed in (`""` for the token) and whether they are an admin. |
 | `GET /api/phone` | Admins: the phone sign-in code as stackctl shows it: `{address, loopback, allow, link, qr}`, `link` being `<address>#token=<BROKER_TOKEN>` and `qr` an SVG of it. The address is the host worker's (`BROKER_BIND`, or the first VPN or LAN address for all interfaces), else the one the page was opened on. `{oidcOnly: true}` with `BROKER_OIDC_ONLY`. |
-| `GET /api/env` | Admins: `.env` as the host worker last reported it: `{env: {path, error, rows: [{key, value, secret, set, missing, problem, description, group, default}]}, hostWorker, workerOutdated}`. A secret's value is never reported, only `set`. |
+| `GET /api/env` | Admins: `.env` as the host worker last reported it: `{env: {path, error, rows: [{key, value, secret, set, missing, problem, description, group, default, input}]}, hostWorker, workerOutdated}`. A secret's value is never reported, only `set`. `input` is the field the Settings page draws (`tui/envinput.go`): `{type: "switch"\|"choice", choices: [{value, label}]}`, `{type: "number", min, max}` or `{type: "url"}`; none means text. |
 | `POST /api/env/save` | Admins: `{set: {KEY: value}}`. Only reported keys, no line breaks or `$`, at most 4,096 characters; an empty secret keeps it, unchanged values are dropped (422 "Nothing changed" if nothing is left). The host worker checks the values as stackctl's Env tab does and writes `.env` (job `env_save`; the broker hands the values over once and keeps none). Containers pick the change up with `apply`. |
 | `GET /api/node` | Public: which stack this is (shown on the sign-in page): `node`, `address`, `client`, and the sign-in methods `sso`, `ssoApp` (the iOS app's SSO sign-in is available) and `tokenSignIn`. |
 | `GET /api/session` | 204 if signed in. |
@@ -95,7 +95,7 @@ sign-in is never an admin's (`broker/admin.go`).
 | `DELETE /api/llm/server?id=…` | Admins. Removes a server added in the web UI; choices of it are dropped. 204. |
 | `GET /api/chat?agent=&session=&cursor=` | A session's conversation from a byte position, read through the relay. |
 | `GET /api/live/browser?agent=&session=[&info=1]` | The session's open browser now, as a PNG taken on its own MCP session (cached 1.5 s); 204 when it has none. With `info=1`: `{live, backend, since}`. |
-| `GET /api/transcribe` | `{on}`: whether speech to text is switched on (`WHISPER_URL`). |
+| `GET /api/transcribe` | `{on, web, app}`: `web` (and `on`, for older clients) whether the web UI's microphone is on (`WHISPER_URL`, from `SPEECH_TO_TEXT`); `app` whether the iPhone app shows its microphone (`SPEECH_TO_TEXT_APP`, default on; the app dictates on the phone). |
 | `POST /api/transcribe` `{audio, language}` | Speech to text: `audio` is a base64 16 kHz WAV (at most 8 MB, about 4 minutes), `language` `auto` (default) or a code such as `de`. Passed to whisper's `/inference` on `speech-net`, two at a time; answers `{text}` without whisper's `[BLANK_AUDIO]` markers. 404 `{off: true}` when it is off. Nothing is kept or logged. |
 | `GET /api/live/docker/containers[?agent=]`, `/api/live/docker/logs?id=&lines=` | `docker-gate`'s live view (port 2380, `DOCKER_GATE_LIVE_URL`, default `http://docker-gate:2380`), with `DOCKER_GATE_TOKEN`: the containers the gate created `{containers: [{id, name, image, state, status, agent, created, ports}]}`, running first; a container's log end `{text, running, agent}` (at most 2,000 lines, terminal escapes removed). 404 `{off: true}` when Docker for the agents is off. |
 | `GET /api/live/vm/vms`, `/api/live/vm/screen?name=`, `/api/live/vm/console?name=&bytes=` | `qemu-mcp`'s live view, with the gateway key: the VMs `{vms: [{name, running, started}]}`, a VM's screen as PNG, its serial console's end `{text, end, running}` (at most 64 KiB). |

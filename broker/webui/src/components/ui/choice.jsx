@@ -1,4 +1,4 @@
-import { RadioGroup as RG, Checkbox as CB } from "radix-ui";
+import { RadioGroup as RG, Checkbox as CB, Switch as SW } from "radix-ui";
 import { Check } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -26,5 +26,14 @@ export function CheckItem({ checked, onCheckedChange, label, id }) {
       </CB.Root>
       <span>{label}</span>
     </label>
+  );
+}
+
+// Switch: an on/off setting that takes effect when saved (shadcn/ui's Switch).
+export function Switch({ className, ...props }) {
+  return (
+    <SW.Root className={cn("inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border border-transparent bg-line-strong p-0.5 transition-colors data-[state=checked]:bg-brand focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:cursor-not-allowed disabled:opacity-50", className)} {...props}>
+      <SW.Thumb className="block size-4 rounded-full bg-surface shadow-sm transition-transform data-[state=checked]:translate-x-4" />
+    </SW.Root>
   );
 }

@@ -5,6 +5,7 @@ import importlib.util
 import json
 import os
 import re
+import sys
 import shlex
 from pathlib import Path
 import subprocess
@@ -3141,6 +3142,9 @@ def reused_fstring_quotes(source):
 
 
 class OldPythonSyntaxTests(unittest.TestCase):
+    # The samples are 3.12 syntax: older Pythons cannot parse them at all (and
+    # there test_scripts_parse_on_python_311 fails on such a script by itself).
+    @unittest.skipIf(sys.version_info < (3, 12), "needs Python 3.12 to parse the samples")
     def test_checker_sees_a_reused_quote(self):
         self.assertTrue(reused_fstring_quotes("x = f'{a or \"\'\'\"}'"))
         self.assertTrue(reused_fstring_quotes("x = f'{\"\\\\n\".join(a)}'"))
