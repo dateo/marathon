@@ -471,6 +471,39 @@ class LocalAgentComposeTests(unittest.TestCase):
         up = (ROOT / 'scripts/up.sh').read_text()
         self.assertLess(up.index('agents-config.py'), up.index('docker compose up'))
 
+    def test_up_reads_what_agents_config_wrote(self):
+        # agents-config.py adds compose.docker.yaml to COMPOSE_FILE in .env; Compose
+        # must get that, not the COMPOSE_FILE read before it ran (else "refers to
+        # undefined network docker-net"). A COMPOSE_FILE from the shell still wins.
+        up = (ROOT / 'scripts/up.sh').read_text()
+        lines = up.splitlines()
+        cfg = next(i for i, l in enumerate(lines) if l.startswith('python3 scripts/agents-config.py'))
+        reload_at = next(i for i, l in enumerate(lines) if i > cfg and l.strip() == 'export_env_file .env')
+        self.assertLess(reload_at, next(i for i, l in enumerate(lines) if l.startswith('docker compose up')))
+        start = up.index('generated_keys=(')
+        keys = up[start:up.index(')', start)]
+        for key in ('COMPOSE_FILE', 'COMPOSE_PROFILES', 'AGENT_COUNT', 'LOCAL_AGENT_COUNT', 'DOCKER_GATE_TOKEN'):
+            self.assertIn(key, keys)
+        # The same steps, run: the value from .env is read again, the shell's kept.
+        with tempfile.TemporaryDirectory() as tmp:
+            env = Path(tmp) / '.env'
+            env.write_text('COMPOSE_FILE=compose.yaml\nAGENT_COUNT=2\n')
+            body = up[start:up.index('# The settings as Compose')] + (
+                f'export_env_file {env}\n'
+                f'printf "COMPOSE_FILE=compose.yaml:compose.docker.yaml\\nAGENT_COUNT=3\\n" > {env}\n'
+                'for key in "${generated_keys[@]}"; do\n'
+                '  [[ " ${from_shell[*]} " == *" $key "* ]] || unset "$key"\n'
+                'done\n'
+                f'export_env_file {env}\n'
+                'echo "$COMPOSE_FILE $AGENT_COUNT"\n')
+            clean = {k: v for k, v in os.environ.items() if k not in ('COMPOSE_FILE', 'AGENT_COUNT')}
+            out = subprocess.run(['bash', '-c', 'source scripts/common.sh\n' + body], cwd=ROOT, env=clean,
+                                 capture_output=True, text=True, check=True).stdout.strip()
+            self.assertEqual(out, 'compose.yaml:compose.docker.yaml 3')
+            out = subprocess.run(['bash', '-c', 'source scripts/common.sh\n' + body], cwd=ROOT,
+                                 env={**clean, 'AGENT_COUNT': '5'}, capture_output=True, text=True, check=True).stdout.strip()
+            self.assertEqual(out, 'compose.yaml:compose.docker.yaml 5')
+
     def test_agents_config_adds_tokens_once(self):
         with tempfile.TemporaryDirectory() as tmp:
             env = Path(tmp) / '.env'

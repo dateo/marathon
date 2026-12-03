@@ -2,6 +2,15 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 source scripts/common.sh
+# The keys scripts/agents-config.py (below) writes into .env. They are read
+# again after it ran, unless they came from the shell, which wins as in Compose:
+# otherwise Compose would run with the COMPOSE_FILE from before, without the
+# file that defines a network the new compose.agents.yaml already uses.
+generated_keys=(AGENT_COUNT LOCAL_AGENT_COUNT COMPOSE_PROFILES COMPOSE_FILE DOCKER_GATE_TOKEN)
+from_shell=()
+for key in "${generated_keys[@]}"; do
+  [[ -n "${!key+x}" ]] && from_shell+=("$key")
+done
 # The settings as Compose will see them (read, never sourced: see common.sh),
 # so a path like /home/${USER_NAME}/src resolves here as it does in Compose.
 export_env_file .env
@@ -37,6 +46,10 @@ PY_SKILLS
 # Agents above the count are orphans now: --remove-orphans removes their
 # containers; their volumes (login, sessions) stay for when they come back.
 python3 scripts/agents-config.py
+for key in "${generated_keys[@]}"; do
+  [[ " ${from_shell[*]} " == *" $key "* ]] || unset "$key"
+done
+export_env_file .env
 export_claude_version
 check_phei_src
 # phei's config: a token per agent, so it changes with the number of agents.
