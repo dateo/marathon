@@ -12,7 +12,7 @@ vi.mock("@/lib/api", () => ({
     return null;
   }),
 }));
-const { ModelsSection } = await import("@/components/models");
+const { ModelsSection, speedHints } = await import("@/components/models");
 
 // The local models: the servers (admins add, edit, remove them), the default
 // model and each local agent's own choice.
@@ -96,5 +96,29 @@ describe("ModelsSection", () => {
     render(<ModelsSection onSignedOut={() => {}} />);
     expect(await screen.findByText("Not reachable")).toBeTruthy();
     expect(screen.getByText("dial tcp: connection refused")).toBeTruthy();
+  });
+});
+
+describe("How fast they answer", () => {
+  const slow = { agent: "claude-local-1", requests: 12, failed: 1, firstMs: 9200, totalMs: 14000, input: 18000,
+    cachedShare: 0.1, promptPerSec: 1900, outputPerSec: 8.5 };
+  it("shows each agent's medians and rates", async () => {
+    answer = { ...overview, stats: [slow] };
+    render(<ModelsSection onSignedOut={() => {}} />);
+    const sec = await screen.findByRole("region", { name: "How fast the local models answer" });
+    expect(within(sec).getByText("last 12 requests, 1 failed")).toBeTruthy();
+    expect(within(sec).getByText("9.2 s")).toBeTruthy();
+    expect(within(sec).getByText("18,000 tokens")).toBeTruthy();
+    expect(within(sec).getByText("8.5 tokens/s")).toBeTruthy();
+    expect(within(sec).getByText("10 %")).toBeTruthy();
+  });
+  it("says what the numbers suggest, only with enough requests", () => {
+    const h = speedHints(slow).join(" ");
+    expect(h).toMatch(/prefix cache/);
+    expect(h).toMatch(/reading the prompt is the slow part/);
+    expect(h).toMatch(/quantized/);
+    expect(speedHints({ ...slow, cachedShare: -1 }).join(" ")).toMatch(/does not report/);
+    expect(speedHints({ ...slow, requests: 2 })).toEqual([]);
+    expect(speedHints({ ...slow, cachedShare: 0.9, firstMs: 800, outputPerSec: 40 })).toEqual([]);
   });
 });

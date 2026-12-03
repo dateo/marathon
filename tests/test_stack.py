@@ -354,7 +354,18 @@ class LocalAgentComposeTests(unittest.TestCase):
         for name in ('session-broker', 'phei'):
             self.assertEqual(sorted(services[name]['networks']), ['local-net', 'mcp-net'], name)
         on_local = sorted(n for n, s in services.items() if 'local-net' in (s.get('networks') or []))
-        self.assertEqual(on_local, ['claude-local-1', 'local-agent-base', 'phei', 'session-broker'])
+        self.assertEqual(on_local, ['claude-local-1', 'local-agent-base', 'local-agent-shared-base', 'phei', 'session-broker'])
+
+    def test_shared_local_template_has_the_agents_folders_but_no_route_out(self):
+        base = self.compose()['services']['local-agent-shared-base']
+        self.assertEqual(base['networks'], ['local-net'])
+        # Short entries carry ${VAR:?…} with colons: match the whole entry.
+        entries = [m['target'] if isinstance(m, dict) else m for m in base['volumes']]
+        for want in ('/.ssh', '/.kube', '/src/local', '/src/repos'):
+            self.assertTrue([e for e in entries if want in e], want)
+        self.assertFalse([e for e in entries if '/etc/claude-stack' in e])  # the Claude agents' MCP list
+        self.assertNotIn('VLLM_API_KEY', base['environment'])
+        self.assertEqual(base['environment']['ANTHROPIC_BASE_URL'], 'http://session-broker:8790/llm')
 
     def test_local_agent_environment(self):
         env = self.local()['environment']
@@ -431,6 +442,30 @@ class LocalAgentComposeTests(unittest.TestCase):
                 self.assertEqual(len(re.findall(rf'(?m)^LLM_TOKEN_LOCAL_{i}=llm_\S{{20,}}$', text)), 1)
             self.assertEqual(env.stat().st_mode & 0o777, 0o600)
             self.assertTrue(repos.is_dir())
+
+    def test_agents_config_local_access(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            env = Path(tmp) / '.env'
+            (Path(tmp) / 'agent-mounts.yaml').write_text('- /srv/data:/data\n')
+            run = lambda: subprocess.run(['python3', str(ROOT / 'scripts/agents-config.py'), str(env)], capture_output=True, text=True)
+            env.write_text(f'USER_NAME=dev\nAGENT_COUNT=1\nLOCAL_AGENT_COUNT=1\nLOCAL_REPOS_DIR={tmp}/local\n')
+            self.assertEqual(run().returncode, 0)
+            text = (Path(tmp) / 'compose.agents.yaml').read_text()
+            local = text[text.index('claude-local-1:'):]
+            self.assertIn('service: local-agent-base', local)
+            self.assertNotIn('/srv/data', local)
+            env.write_text(env.read_text() + 'LOCAL_AGENT_ACCESS=shared\n')
+            out = run()
+            self.assertEqual(out.returncode, 0, out.stderr)
+            self.assertIn('with the shared folders', out.stdout)
+            text = (Path(tmp) / 'compose.agents.yaml').read_text()
+            local = text[text.index('claude-local-1:'):]
+            self.assertIn('service: local-agent-shared-base', local)
+            self.assertIn('/srv/data', local)  # agent-mounts.yaml too
+            env.write_text(env.read_text() + 'LOCAL_AGENT_ACCESS=open\n')
+            out = run()
+            self.assertNotEqual(out.returncode, 0)
+            self.assertIn('isolated or shared', out.stderr)
 
     def test_agents_config_fills_the_empty_line_of_env_example(self):
         """.env.example ships LLM_TOKEN_LOCAL_1= empty: the token goes into that line, not a second one."""

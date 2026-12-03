@@ -75,6 +75,54 @@ function ServerForm({ server, onSave, onCancel, busy }) {
   );
 }
 
+// How fast the local models answered, from the gateway's last requests per
+// agent (broker llmstats.go): the medians, the reading and writing speed, the
+// share of the prompt from the server's prefix cache, and what that suggests.
+const sec = (ms) => (ms >= 10000 ? `${Math.round(ms / 1000)} s` : `${(ms / 1000).toFixed(1)} s`);
+const num = (n) => Math.round(n).toLocaleString("en-US");
+
+export function speedHints(o) {
+  const out = [];
+  if (o.requests < 3) return out;
+  if (o.cachedShare < 0) out.push("The server does not report cached prompt tokens. Check that vLLM runs with prefix caching (--enable-prefix-caching; on by default in vLLM's V1 engine).");
+  else if (o.cachedShare < 0.3) out.push(`Only ${Math.round(o.cachedShare * 100)} % of the prompt comes from the prefix cache: each request reads most of it again. Check prefix caching and that the server has GPU memory left for its cache.`);
+  if (o.firstMs > 5000 && o.input > 8000) out.push(`The first token takes ${sec(o.firstMs)} for a prompt of ${num(o.input)} tokens: reading the prompt is the slow part.`);
+  if (o.outputPerSec > 0 && o.outputPerSec < 15) out.push(`Writing runs at ${o.outputPerSec.toFixed(1)} tokens/s: a smaller or quantized model (FP8, AWQ), or more GPUs (tensor parallel), helps here.`);
+  return out;
+}
+
+function SpeedSection({ stats, onRefresh }) {
+  return (
+    <section aria-label="How fast the local models answer" className="flex flex-col gap-2">
+      <div className="flex items-center gap-2">
+        <h3 className="m-0 flex-1 text-table font-semibold">How fast they answer</h3>
+        <Button size="sm" variant="ghost" onClick={onRefresh}>Refresh</Button>
+      </div>
+      {stats.length === 0 && <p className="m-0 text-caption text-faint">No requests since the broker started. Numbers show after a local agent has worked.</p>}
+      <ul className="m-0 flex list-none flex-col gap-3 p-0">
+        {stats.map((o) => (
+          <li key={o.agent} className="flex flex-col gap-1 rounded-md border border-line p-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <AgentChip agent={o.agent} />
+              <span className="text-caption text-faint">last {o.requests} requests{o.failed ? `, ${o.failed} failed` : ""}</span>
+            </div>
+            <dl className="m-0 grid grid-cols-2 gap-x-4 gap-y-1 text-table sm:grid-cols-3">
+              <div><dt className="text-caption text-faint">First token</dt><dd className="m-0 tabular-nums">{o.firstMs ? sec(o.firstMs) : "—"}</dd></div>
+              <div><dt className="text-caption text-faint">Whole answer</dt><dd className="m-0 tabular-nums">{o.totalMs ? sec(o.totalMs) : "—"}</dd></div>
+              <div><dt className="text-caption text-faint">Prompt</dt><dd className="m-0 tabular-nums">{num(o.input)} tokens</dd></div>
+              <div><dt className="text-caption text-faint">Reads</dt><dd className="m-0 tabular-nums">{o.promptPerSec ? `${num(o.promptPerSec)} tokens/s` : "—"}</dd></div>
+              <div><dt className="text-caption text-faint">Writes</dt><dd className="m-0 tabular-nums">{o.outputPerSec ? `${o.outputPerSec.toFixed(1)} tokens/s` : "—"}</dd></div>
+              <div><dt className="text-caption text-faint">From cache</dt><dd className="m-0 tabular-nums">{o.cachedShare < 0 ? "not reported" : `${Math.round(o.cachedShare * 100)} %`}</dd></div>
+            </dl>
+            {speedHints(o).map((h) => <p key={h} className="m-0 text-caption text-muted">{h}</p>)}
+          </li>
+        ))}
+      </ul>
+      <p className="m-0 text-caption text-faint">Medians of each agent's last 50 requests since the broker started; every request is also in the broker's log (first, total, in, cached, out).</p>
+    </section>
+  );
+}
+
 export function ModelsSection({ admin, onSignedOut }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
@@ -189,6 +237,7 @@ export function ModelsSection({ admin, onSignedOut }) {
             <p className="m-0 text-caption text-faint">The local agents assume a context of 32,768 tokens: serve models with at least that.</p>
           </section>
         )}
+        {data?.configured && <SpeedSection stats={data.stats || []} onRefresh={load} />}
       </div>
     </Card>
   );

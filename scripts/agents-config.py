@@ -166,7 +166,19 @@ def kvm_group():
         return None
 
 
-def compose_text(agents, local, mounts, qemu=()):
+LOCAL_ACCESS = ('isolated', 'shared')
+
+
+def local_access(values):
+    """LOCAL_AGENT_ACCESS: isolated (default, only LOCAL_REPOS_DIR) or shared
+    (the Claude agents' folders: shared repositories, SSH, kube, Go)."""
+    v = values.get('LOCAL_AGENT_ACCESS', '').strip().lower() or 'isolated'
+    if v not in LOCAL_ACCESS:
+        raise ValueError(f'LOCAL_AGENT_ACCESS must be isolated or shared, not {v!r}')
+    return v
+
+
+def compose_text(agents, local, mounts, qemu=(), access='isolated'):
     out = ['# Written by scripts/agents-config.py from AGENT_COUNT and LOCAL_AGENT_COUNT in .env.',
            '# Do not edit: change the numbers (stackctl, the web UI or .env) and run make up.',
            'services:']
@@ -191,7 +203,7 @@ def compose_text(agents, local, mounts, qemu=()):
         out += [f'  claude-local-{i}:',
                 '    extends:',
                 '      file: compose.yaml',
-                '      service: local-agent-base',
+                f'      service: {"local-agent-shared-base" if access == "shared" else "local-agent-base"}',
                 f'    hostname: claude-local-{i}',
                 f'    profiles: [{PROFILE}]',
                 '    environment:',
@@ -203,6 +215,8 @@ def compose_text(agents, local, mounts, qemu=()):
                 '    volumes:',
                 f'      - claude_local_{i}_home:{HOME}',
                 f'      - claude_local_{i}_state:{HOME}/.claude']
+        if mounts and access == 'shared':
+            out.append(mounts.rstrip('\n'))
     if local:
         # The broker checks each local agent's gateway token (broker/llm.go).
         out += ['  session-broker:', '    environment:']
@@ -244,6 +258,7 @@ def main(env_path):
     values = env_values(data)
     try:
         agents, local = agent_counts(values)
+        access = local_access(values)
     except ValueError as e:
         sys.exit(str(e))
 
@@ -282,11 +297,12 @@ def main(env_path):
         env_path.chmod(0o600)
 
     mounts = extra_mounts(root)
-    text = compose_text(agents, local, mounts, qemu_text(mounts, env_values(data), kvm_group()))
+    text = compose_text(agents, local, mounts, qemu_text(mounts, env_values(data), kvm_group()), access)
     out = root / AGENTS_FILE
     if not out.exists() or out.read_text() != text:
         out.write_text(text)
-        print(f'Wrote {AGENTS_FILE}: {agents} agent(s), {local} local-model agent(s)')
+        print(f'Wrote {AGENTS_FILE}: {agents} agent(s), {local} local-model agent(s)'
+              + (', local agents with the shared folders' if local and access == 'shared' else ''))
 
     stale = override_problems(root, agents, local)
     if stale:

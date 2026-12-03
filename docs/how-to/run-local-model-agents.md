@@ -48,7 +48,8 @@ stack-wide instructions, `agents/managed-CLAUDE.md`).
    |---|---|
    | `VLLM_URL` | Base URL of your vLLM server (for example `http://vllm.example.com:8000`). The gateway adds `/v1/models` and `/v1/messages`; a trailing `/v1` is ignored. vLLM must serve the Anthropic-style `/v1/messages` endpoint. |
    | `VLLM_API_KEY` | vLLM's key. Only the broker gets it; the agent never sees it. |
-   | `LOCAL_REPOS_DIR` | Optional: the agent's only work folder on the host (default `~/src/local`), mounted at `~/src/local`. |
+   | `LOCAL_REPOS_DIR` | Optional: the agent's own work folder on the host (default `~/src/local`), mounted at `~/src/local`. |
+   | `LOCAL_AGENT_ACCESS` | `isolated` (default): the local agents see only `LOCAL_REPOS_DIR`. `shared`: also the Claude agents' folders (shared repositories, SSH, kube, Go, `agent-mounts.yaml`), read and written like `claude-N`, so you can share files with them. Their network stays without a route out. What they write there, the Claude agents can read and send to Anthropic: use `shared` only when the local agents do not handle data that must stay on your infrastructure. `make up` applies a change. |
 
 2. **Create the tokens and the folder.** `./scripts/setup.sh` and `./scripts/up.sh` (also
    `make up`) run `scripts/agents-config.py`. It adds `LLM_TOKEN_LOCAL_<n>`, each local agent's
@@ -104,6 +105,33 @@ model is gone, the agent uses the first model of the first server.
 
 The Agents page marks each local agent with a **Local agent · …** badge (with its model), its own model,
 instead of an account.
+
+# How fast does it answer?
+
+The Containers page, **Local models** card, **How fast they answer**, shows for each local agent
+the medians of its last 50 requests since the broker started: the time to the first token, the
+whole answer, the prompt size, how fast the server reads the prompt and writes the answer
+(tokens per second), and how much of the prompt came from the server's prefix cache. Below the
+numbers it says what they suggest, for example that prefix caching seems off or that writing is
+slow. Each request is also in the broker's log:
+
+```text
+llm: claude-local-1 /llm/v1/messages server=vllm model=qwen status=200 first=2140ms total=6930ms in=17842 cached=16384 out=212
+```
+
+What helps where:
+
+- **First token slow, little from the cache:** Claude Code sends a long system prompt and tool
+  list each time. With prefix caching (`--enable-prefix-caching`, on by default in vLLM's V1
+  engine) the server reads it once; give it GPU memory for the cache (`--gpu-memory-utilization`).
+- **Writing slow:** a smaller or quantized model (FP8, AWQ), more GPUs (`--tensor-parallel-size`)
+  or speculative decoding on the server.
+- **Many compactions:** a larger `max_model_len`, if the GPU has room. The local agents assume
+  32,768 tokens.
+
+The numbers come from the answers the broker passes on, so they also cover servers whose
+OpenAI-style answers the broker translates. A server that does not report cached tokens shows
+**not reported**.
 
 # What can it reach, and what not?
 

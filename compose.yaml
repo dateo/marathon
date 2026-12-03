@@ -128,7 +128,7 @@ services:
     # agent's instead of adding to them.
     <<: *agent
     profiles: ["template-only"]
-    environment:
+    environment: &local-env
       HOME: /home/${USER_NAME:-developer}
       AGENT_DISPLAY_MODE: ${AGENT_DISPLAY_MODE:-email}
       # The broker's hooks and relay (not a model credential).
@@ -156,11 +156,33 @@ services:
       - *go-sdk
       - *git-config
       - *shared-skills
-      - type: bind
+      - &local-repos
+        type: bind
         source: ${LOCAL_REPOS_DIR:-${HOME}/src/local}
         target: /home/${USER_NAME:-developer}/src/local
         bind:
           create_host_path: false
+
+  # A local-model agent with the Claude agents' folders (LOCAL_AGENT_ACCESS=shared):
+  # the shared repositories, SSH, kube and Go, read and written as claude-N does.
+  # The network stays local-net (no route out, no MCP bridges). What it writes
+  # there, the Claude agents can read and send to Anthropic.
+  local-agent-shared-base:
+    <<: *agent
+    profiles: ["template-only"]
+    environment: *local-env
+    networks: [local-net]
+    depends_on: [session-broker, phei]
+    volumes:
+      - *ssh
+      - *kube
+      - *go-sdk
+      - *go-path
+      - *go-cache
+      - *git-config
+      - *shared-skills
+      - *repos
+      - *local-repos
 
   gitlab-mcp:
     build:

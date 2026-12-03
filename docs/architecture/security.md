@@ -158,6 +158,12 @@ more tightly than the other agents:
   MegaLinter, no browser containers. The broker reaches vLLM for it over `mcp-net`.
 - Its only work folder is `LOCAL_REPOS_DIR` (at `~/src/local`). It does not mount the shared
   repositories, `~/.ssh`, `~/.kube` or the stack MCP list.
+- With `LOCAL_AGENT_ACCESS=shared` in `.env` it also mounts the Claude agents' folders (the
+  shared repositories, `~/.ssh`, `~/.kube`, Go and `agent-mounts.yaml`), read and written as
+  `claude-N` does; its network and the MCP list stay as above. This gives up the separation
+  of the data: what a local agent writes into the shared repositories, the Claude agents can
+  read and send to Anthropic, and its SSH keys could push wherever the host can (only
+  through a later change of its network, since `local-net` has no route out).
 - It registers only the `phei` MCP server.
 - It holds `MCP_GATEWAY_KEY` like every agent, for its hooks and relay. That key also opens the
   MCP bridges, but they are not reachable from `local-net`.
