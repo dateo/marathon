@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Table, TableHead, TableRow, TableCell } from "@/components/ui/table";
 import { ConfirmDialog } from "@/components/ui/dialog";
-import { AgentChip, EmptyState, ErrorLine, toast, useTick } from "@/components/common";
+import { AgentChip, EmptyState, ErrorLine, hideToast, showToast, toast, useTick } from "@/components/common";
 import { currentStep, toolFor, toolWords } from "@/lib/sessions";
 import { RenameTitle } from "@/components/rename";
 import { SidePanel, Facts } from "@/components/panel";
@@ -69,7 +69,6 @@ export function SessionsPage({ activity, query, open, onSignedOut }) {
   const { data, error, reload } = useSessions(onSignedOut);
   const [ask, setAsk] = useState(null);
   const [busy, setBusy] = useState("");
-  const [doing, setDoing] = useState(null); // { action, s, at }: shown at once, until it is done
   const [gone, setGone] = useState({}); // deleted sessions, hidden until the next list no longer has them
   const [failure, setFailure] = useState("");
   const q = query.get("q") || "", agent = query.get("agent") || "", liveOnly = query.get("live") === "1", byUsage = query.get("sort") === "usage", tokens = query.get("tokens") === "1";
@@ -116,7 +115,8 @@ export function SessionsPage({ activity, query, open, onSignedOut }) {
   const current = open && all.find((s) => s.agent === open.agent && sid(s) === open.id);
 
   const op = async (action, s) => {
-    setBusy(`${action}:${keyOf(s)}`); setFailure(""); setDoing({ action, s });
+    setBusy(`${action}:${keyOf(s)}`); setFailure("");
+    showToast("session-op", { text: doingText({ action, s }), spin: true });
     try {
       const { lines } = await runHostOp({ action, service: s.agent, session: s.id });
       toast(lines[0] || "Done.");
@@ -128,7 +128,7 @@ export function SessionsPage({ activity, query, open, onSignedOut }) {
     } catch (e) {
       if (e instanceof SignedOut) { onSignedOut(); return; }
       setFailure(e.message);
-    } finally { setBusy(""); setDoing(null); }
+    } finally { setBusy(""); hideToast("session-op"); }
   };
   const why = !worker?.connected ? "No host worker is connected" : undefined;
 
@@ -145,12 +145,6 @@ export function SessionsPage({ activity, query, open, onSignedOut }) {
         <Button asChild variant="primary"><a href={`#/sessions/new${agent ? `?agent=${encodeURIComponent(agent)}` : ""}`}><Plus />New session</a></Button>
       </header>
 
-      {doing && (
-        <p role="status" className="m-0 flex items-center gap-2 rounded-md bg-brand-soft px-3 py-2 text-table">
-          <LoaderCircle className="size-4 shrink-0 animate-spin text-brand" aria-hidden />
-          <span className="min-w-0">{doingText(doing)}</span>
-        </p>
-      )}
       {failure && <div className="flex"><ErrorLine>{failure}</ErrorLine></div>}
       {error && <ErrorLine>The broker did not answer ({error}). The page retries every few seconds.</ErrorLine>}
       {data && !worker?.connected && (

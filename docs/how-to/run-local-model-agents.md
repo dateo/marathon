@@ -99,7 +99,7 @@ model is gone, the agent uses the first model of the first server.
 
 ![Containers page with the Local model card and the containers](../images/containers.png)
 
-The Agents page marks each local agent with a **Local model: …** badge, its own model,
+The Agents page marks each local agent with a **Local agent · …** badge (with its model), its own model,
 instead of an account.
 
 # What can it reach, and what not?
@@ -140,7 +140,7 @@ Look at the broker's log first: `docker compose logs session-broker | grep llm:`
 
 | What you see | What it means | What to do |
 |---|---|---|
-| The agent's sessions fail with **bad token** (401), and the Agents page shows **Not logged in** instead of **Local model** | `LLM_TOKEN_LOCAL_1` is empty, or the broker started before it was set. | Run `make up` (it adds the token), so both the broker and the agent are recreated with it. |
+| The agent's sessions fail with **bad token** (401), and the Agents page shows **Not logged in** instead of **Local agent** | `LLM_TOKEN_LOCAL_1` is empty, or the broker started before it was set. | Run `make up` (it adds the token), so both the broker and the agent are recreated with it. |
 | `.env` has `LLM_TOKEN_LOCAL_1` twice | An install from before the fix: the script appended the value after the empty line from `.env.example`. It now fills the empty line in. | Nothing needed, the line with the value counts; you can delete the empty one. |
 | **no local model configured** (503); on the Containers page "No model server yet" | No server: `VLLM_URL` or `VLLM_API_KEY` is empty and none was added on the page. | Add a server on the Containers page, or set both in `.env`, then `make up`. |
 | A server shows **Not reachable** | The broker cannot reach its URL, or its `/v1/models` fails (a wrong key, a wrong path). | Check the URL and key from the host: `curl -H 'Authorization: Bearer <key>' <url>/v1/models`. The broker's log has the reason. |

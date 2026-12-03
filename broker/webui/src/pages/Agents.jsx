@@ -199,7 +199,8 @@ function Room({ a, theme }) {
         <AgentChip agent={a.agent} className="text-section" />
         {a.identity?.email && <span className="truncate text-table text-muted">{a.identity.email}</span>}
         {/* A local agent runs on our vLLM through the broker: no Claude login. */}
-        {a.local && <Badge tone="info">Local model: {a.model || "unknown"}</Badge>}
+        {/* A local-model agent: Claude Code on your own model server; several agents can share one server. */}
+        {a.local && <Badge tone="info" title="Runs Claude Code on your own model server (Containers › Local models), not on Anthropic">Local agent · {a.model || "model unknown"}</Badge>}
         {a.connected && !a.local && !a.identity?.email && <Badge tone="warning">Not logged in</Badge>}
         <span className="flex-1" />
         {a.connected && !a.local && !a.identity?.email && (
