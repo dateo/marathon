@@ -28,7 +28,7 @@ describe("AgentsPage login", () => {
   it("a local agent shows its model and is not offered a login", () => {
     const local = { ...agent("claude-local-1", ""), local: true, model: "qwen" };
     render(<AgentsPage activity={{ agents: [local], now: new Date().toISOString() }} theme="light" />);
-    expect(screen.getByText("Local model: qwen")).toBeTruthy();
+    expect(screen.getByText("Local agent · qwen")).toBeTruthy();
     expect(screen.queryByText("Not logged in")).toBeNull();
     expect(screen.queryByRole("link", { name: /Log in/ })).toBeNull();
   });

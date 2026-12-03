@@ -71,7 +71,7 @@ not use the stack inbox" instead, the phone's address is not in `BROKER_ALLOW`.
 
 | Page | Shows | Does |
 |---|---|---|
-| **Agents** | Every Claude session as a face in the agent's colour that works, waits for you, idles or sleeps, with the current tool, its current step (the to-do item in progress or its latest progress report), runs from `notify_*` and the account per agent. A session with a question or dialog on its screen says "Waits for you in the terminal". An agent without a Claude login shows **Not logged in**; a local agent shows **Local model: …**. Sessions a container restart stopped are listed under **Stopped by restart** | Answer or continue a waiting session, **Stop** a working one, open the conversation or tmux, start a new session, **Log in** an agent, **Resume** (or **Resume all**) sessions stopped by a restart |
+| **Agents** | Every Claude session as a face in the agent's colour that works, waits for you, idles or sleeps, with the current tool, its current step (the to-do item in progress or its latest progress report), runs from `notify_*` and the account per agent. A session with a question or dialog on its screen says "Waits for you in the terminal". An agent without a Claude login shows **Not logged in**; a local agent shows **Local agent · <model>** (several local agents can share one model server). Sessions a container restart stopped are listed under **Stopped by restart** | Answer or continue a waiting session, **Stop** a working one, open the conversation or tmux, start a new session, **Log in** an agent, **Resume** (or **Resume all**) sessions stopped by a restart |
 | **Sessions** | All sessions, running and ended, with tokens, context, search and filters; a running session's side panel shows "Now:" and its current step | Resume, delete, rename, open the conversation; a waiting session links to its request. Delete also works for a running session whose turn has finished: it ends the session first. The page says at once what it does ("Ending … then deleting it…") and drops the row when done |
 | **Inbox** | The same requests as stackctl's Inbox tab | Answer, see [Answer the inbox](answer-the-inbox.md) |
 | **Conversation** | Your messages, Claude's answers (Markdown with tables, code highlighted in its language with a Copy button), its steps in words (a step's command and output as copyable code), the screenshots of its steps (Playwright, Chrome DevTools, a QEMU VM) and pictures you pasted, small under the steps without opening them, waiting requests, and the session's current step under its title. The [session rail](#how-do-i-switch-between-sessions) sits at the left edge | Tap a picture to see it large and download it. While the session uses a browser (Playwright or Chrome DevTools), a bar under the title says **Playwright at work** or **open**, with the current step, the page and its latest screenshot; it goes away when the browser is closed or after ten idle minutes. Write into the session: your message shows at once, marked **Queued** while Claude works, until Claude reads it (a message it reads within the running turn says "Read while Claude worked") (on a phone Enter adds a line and Ctrl+Enter or the button sends; on a computer Enter sends); resumes an ended session with your message; rename the session with the pencil next to its title |
@@ -92,9 +92,10 @@ next to a session opens its details with Resume, Delete and tmux.
 
 The pages update as soon as something changes: the broker tells the browser (live updates) when
 a session works on, the host reports, or an operation moves on, and the page fetches it at
-once. An operation on the host (an update, a restart, saving `.env`) shows in a bar under the
-top bar on every page while it runs, with its step and how long it takes, and briefly after it
-ended; **Details** opens its output. A new request from an agent shows as a message at the
+once. An operation on the host (an update, a restart, saving `.env`) shows at the
+bottom as a notice that stays while it runs, with its step and how long it takes, and briefly
+after it ended; **Details** opens its output. So do Resume and Delete on the Sessions page and a
+broker that does not answer: notices at the bottom, not banners over the page. A new request from an agent shows as a message at the
 bottom with **Open**, unless you are on the inbox or that session's conversation.
 
 On the Sessions page, **All tokens** adds the input, cached and context columns. In a

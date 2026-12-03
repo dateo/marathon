@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { CircleX, LogOut } from "lucide-react";
+import { LogOut } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Toaster, kindWord, toast } from "@/components/common";
+import { Toaster, hideToast, kindWord, showToast, toast } from "@/components/common";
 import { AgentsPage } from "@/pages/Agents";
 import { InboxPage } from "@/pages/Inbox";
 import { ItemPanel, NewSessionPanel } from "@/pages/Panels";
@@ -142,6 +142,11 @@ export default function App() {
     return () => { stop = true; };
   }, [auth.state, signedOut]);
 
+  // The broker not answering: a toast that stays until it answers again.
+  useEffect(() => {
+    if (auth.state === "in" && !connected) showToast("broker", { tone: "danger", closable: false, text: "The session broker does not answer. Requests still appear in the agents' terminals; this page retries every few seconds." });
+    else hideToast("broker");
+  }, [connected, auth.state]);
   const loadActivity = useRef(() => {});
   useEvent("activity", () => loadActivity.current(), 250);
   // Activity: what the sessions do, every few seconds.
@@ -241,12 +246,6 @@ export default function App() {
       {auth.state === "out" && <LoginPage message={auth.message} onSignedIn={() => setAuth({ state: "in", message: "" })} />}
       {auth.state === "in" && (
         <>
-          {!connected && (
-            <div role="alert" className="mx-3 mt-3 flex items-start gap-3 rounded-md border border-danger-soft bg-danger-soft px-4 py-3 text-table sm:mx-6">
-              <CircleX className="mt-0.5 size-4 shrink-0 text-danger" aria-hidden />
-              <p className="m-0"><b>The session broker does not answer.</b> Requests still appear in the terminals of the agents. This page retries every few seconds.</p>
-            </div>
-          )}
           {route.page !== "chat" && route.page !== "terminal" && <HostJobBar page={route.page} />}
           {route.page === "agents" && <AgentsPage activity={activity} theme={theme} />}
           {route.page === "inbox" && <InboxPage items={inbox.items} updated={inbox.updated} openId={route.panel?.id} panelOpen={!!route.panel} />}

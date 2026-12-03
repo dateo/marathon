@@ -1,13 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
-import { CircleCheck, CircleX, LoaderCircle, X } from "lucide-react";
-import { useTick } from "@/components/common";
+import { hideToast, showToast, useTick } from "@/components/common";
 import { api } from "@/lib/api";
 import { useEvent } from "@/lib/events";
 
 // HostJobBar: an operation of the host worker (an update, a restart, a
-// rebuild, saving .env) on every page while it runs, and for a while after
-// it ended, so you see it go on wherever you started it. Not on the
-// Containers page, which shows its operations itself.
+// rebuild, saving .env) as a live toast on every page while it runs, and for
+// a while after it ended, so you see it go on wherever you started it. Not
+// on the Containers page, which shows its operations itself.
 export const DONE_SHOWN_MS = 15000;
 
 export function elapsed(from, now) {
@@ -17,7 +16,7 @@ export function elapsed(from, now) {
 
 export function HostJobBar({ page }) {
   const [job, setJob] = useState(null);
-  const [closed, setClosed] = useState("");
+  const closed = "";
   const [skew, setSkew] = useState(0); // this browser's clock minus the broker's
   const load = useCallback(async () => {
     try {
@@ -34,24 +33,30 @@ export function HostJobBar({ page }) {
     const t = setInterval(load, active ? 10000 : 60000); // a fallback when live updates are off
     return () => clearInterval(t);
   }, [load, active]);
+  const notice = hostJobNotice(job, page, closed, now);
+  const text = notice?.text || "";
+  useEffect(() => {
+    if (!notice) { hideToast("hostjob"); return; }
+    showToast("hostjob", notice);
+  }, [text, notice?.tone, notice?.spin, notice?.action?.href]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => hideToast("hostjob"), []);
+  return null;
+}
+
+// hostJobNotice: the toast for a job, or null when there is nothing to say.
+export function hostJobNotice(job, page, closed, now) {
   if (!job || page === "containers" || closed === job.id) return null;
+  const active = job.state === "queued" || job.state === "running";
   const ended = job.ended && !String(job.ended).startsWith("0001") ? Date.parse(job.ended) : 0;
   if (!active && (!ended || now - ended > DONE_SHOWN_MS)) return null;
   const failed = job.state === "failed";
-  const Icon = active ? LoaderCircle : failed ? CircleX : CircleCheck;
   const label = job.labels?.[job.step];
   const word = job.state === "queued" ? "Waiting for the host worker"
     : active ? (label ? `${label}${job.labels.length > 1 ? ` (${job.step + 1} of ${job.labels.length})` : ""}` : "Running")
-    : failed ? "Failed" : "Done";
-  return (
-    <div role="status" className={`flex items-center gap-2 border-b px-3 py-1.5 text-caption sm:px-6 ${failed ? "border-danger-soft bg-danger-soft" : "border-line bg-brand-soft"}`}>
-      <Icon className={`size-3.5 shrink-0 ${active ? "animate-spin text-brand" : failed ? "text-danger" : "text-success"}`} aria-hidden />
-      <span className="min-w-0 flex-1 truncate">
-        <b className="font-medium">{job.title}</b> · {word}{failed && job.error ? `: ${job.error}` : ""}
-        {active && job.started && !String(job.started).startsWith("0001") && <span className="tabular-nums text-muted"> · {elapsed(job.started, now)}</span>}
-      </span>
-      <a href={`#/containers/job/${job.id}`} className="shrink-0 font-medium">Details</a>
-      {!active && <button type="button" onClick={() => setClosed(job.id)} aria-label="Close" className="grid size-6 shrink-0 place-items-center rounded-sm text-muted hover:bg-hover"><X className="size-3.5" aria-hidden /></button>}
-    </div>
-  );
+    : failed ? `Failed${job.error ? `: ${job.error}` : ""}` : "Done";
+  const time = active && job.started && !String(job.started).startsWith("0001") ? ` · ${elapsed(job.started, now)}` : "";
+  return {
+    text: `${job.title} · ${word}${time}`, spin: active, tone: failed ? "danger" : active ? "info" : "success",
+    action: { href: `#/containers/job/${job.id}`, label: "Details" },
+  };
 }
