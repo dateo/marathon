@@ -123,7 +123,7 @@ export function NewSessionPanel({ agent, onClose, onStarted, onSignedOut }) {
       {({ body, buttons }) => (
         <SidePanel title="New session" onClose={onClose}
           foot={buttons.length > 0 && <>
-            <FootButtons buttons={buttons} busy={busy} onAct={onAct} />
+            <FootButtons buttons={buttons} busy={busy} onAct={onAct} busyLabel="Starting the session…" />
             {error && <ErrorLine>{error}</ErrorLine>}
           </>}>
           {body}

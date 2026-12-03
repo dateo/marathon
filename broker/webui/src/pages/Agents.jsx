@@ -4,12 +4,12 @@ import { Hand, LoaderCircle, LogIn, Plus, PlugZap, Bot, SquareTerminal, RotateCc
 import { Card, CardHeader, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { AgentChip, EmptyState, useTick } from "@/components/common";
+import { AgentChip, EmptyState, toast, useTick } from "@/components/common";
 import { StopButton } from "@/components/stop";
 import { AgentFace } from "@/components/agentface";
 import { agentNumber, chatHash, compact, rel, shortPath, absFmt, plural, termLink } from "@/lib/format";
 import { api } from "@/lib/api";
-import { currentStep } from "@/lib/sessions";
+import { currentStep, toolFor, toolWords } from "@/lib/sessions";
 
 // The title page: every agent as a room, every running Claude session as a bot
 // at its desk. Their faces show the work (thinking, waiting on shells, wary when
@@ -33,7 +33,7 @@ export function mood(s) {
 }
 
 function Bubble({ s, m }) {
-  const tool = s.tool && `${s.tool.name}${s.tool.detail ? ` · ${s.tool.detail}` : ""}`;
+  const tool = s.tool && [toolWords(s.tool), toolFor(s.tool)].filter(Boolean).join(" · ");
   let line, sub;
   switch (m) {
     case "waiting":
@@ -157,7 +157,10 @@ function Restarted({ agent, list }) {
   const [errors, setErrors] = useState({});
   const act = async (verb, s) => {
     setBusy((b) => ({ ...b, [s.sessionId]: verb })); setErrors((e) => ({ ...e, [s.sessionId]: "" }));
-    try { await api(`/api/restarted/${verb}`, { agent, session: s.sessionId }); }
+    try {
+      await api(`/api/restarted/${verb}`, { agent, session: s.sessionId });
+      toast(verb === "resume" ? `Resuming “${s.title || s.sessionId}” in a new tmux window.` : `Forgot “${s.title || s.sessionId}”.`);
+    }
     catch (e) { setErrors((x) => ({ ...x, [s.sessionId]: e.message })); }
     finally { setBusy((b) => ({ ...b, [s.sessionId]: "" })); }
   };

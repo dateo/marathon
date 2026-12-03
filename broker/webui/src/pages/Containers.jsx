@@ -10,6 +10,7 @@ import { AgentChip, EmptyState, ErrorLine, useTick } from "@/components/common";
 import { SidePanel, Facts } from "@/components/panel";
 import { ModelsSection } from "@/components/models";
 import { api, SignedOut } from "@/lib/api";
+import { eventsLive, useEvent } from "@/lib/events";
 import { rel, absFmt, plural } from "@/lib/format";
 
 // Containers: the TUI's Containers tab for the browser. The broker cannot touch
@@ -29,8 +30,10 @@ function useContainers(onSignedOut) {
   }, [onSignedOut]);
   const busy = !!data?.jobs?.some((j) => ["queued", "running"].includes(j.job.state));
   useEffect(() => { load(); }, [load]);
+  useEvent("host", load, 200);
   useEffect(() => {
-    const t = setInterval(load, busy ? 1500 : 5000); // faster while an operation runs
+    // Live updates say when the host reported or an operation moved on; polling stays as the fallback.
+    const t = setInterval(() => { if (!eventsLive() || !busy) load(); }, busy ? 1500 : 5000);
     return () => clearInterval(t);
   }, [load, busy]);
   return { data, error, reload: load };

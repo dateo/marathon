@@ -51,3 +51,23 @@ export function orderByMru(sessions, mru) {
   const used = sessions.filter((s) => rank.has(s.key)).sort((a, b) => rank.get(a.key) - rank.get(b.key));
   return [...used, ...sessions.filter((s) => !rank.has(s.key))];
 }
+
+// toolWords: the step a session runs now, in words. Relays that know it send
+// the step's title ("Opened …", "Ran the tests"); older ones only the tool's
+// name and a detail, which reads better without the mcp__server__ prefix.
+export function toolWords(tool) {
+  if (!tool) return "";
+  if (tool.title) return tool.title;
+  const m = /^mcp__(.+?)__(.+)$/.exec(tool.name || "");
+  const name = m ? `${m[2].replace(/^browser_/, "").replace(/_/g, " ")} (${m[1]})` : tool.name || "";
+  return tool.detail ? `${name} · ${tool.detail}` : name;
+}
+
+// toolFor: how long the current step has run, said from ten seconds on.
+export function toolFor(tool, now = Date.now()) {
+  const at = tool?.at ? Date.parse(tool.at) : NaN;
+  if (!Number.isFinite(at)) return "";
+  const s = Math.floor((now - at) / 1000);
+  if (s < 10) return "";
+  return s < 60 ? `for ${s} s` : s < 3600 ? `for ${Math.floor(s / 60)} min` : `for ${Math.floor(s / 3600)} h ${Math.floor((s % 3600) / 60)} min`;
+}

@@ -632,7 +632,8 @@ def scan_transcript(path):
                             s["bg"].pop(next(iter(s["bg"])))
                         s["bg"][block.get("id", "")] = {"description": tool_detail("Bash", inp)}
                     step_of_tool(s, block.get("name", ""), inp, block.get("id", ""))
-                    s["tool"] = {"name": block.get("name", ""), "detail": tool_detail(block.get("name", ""), block.get("input"))}
+                    s["tool"] = {"name": block.get("name", ""), "detail": tool_detail(block.get("name", ""), block.get("input")),
+                                 "title": step_title(block.get("name", ""), inp), "at": d.get("timestamp") or ""}
                     s["last"] = "assistant_tool"
                 elif block.get("type") == "text" and block.get("text", "").strip():
                     s["text"] = " ".join(block["text"].split())[:200]

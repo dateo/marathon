@@ -137,6 +137,18 @@ if __name__ == "__main__":
 PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
 
 
+class CurrentStepTest(RelayCase):
+    """The step a session runs now comes in words, with its start."""
+
+    def test_tool_has_title_and_start(self):
+        line = entry("assistant", timestamp="2026-12-03T10:00:00Z", message={"content": [
+            {"type": "tool_use", "id": "t1", "name": "mcp__playwright__browser_click", "input": {"element": "Place order button", "ref": "e7"}}]})
+        s = self.relay.scan_transcript(self.transcript(prompt("Check the checkout"), line))
+        self.assertEqual(s["tool"]["name"], "mcp__playwright__browser_click")
+        self.assertEqual(s["tool"]["title"], "Clicked Place order button")
+        self.assertEqual(s["tool"]["at"], "2026-12-03T10:00:00Z")
+
+
 class MidTurnMessageTest(RelayCase):
     """A message typed while Claude worked, read within the running turn."""
 

@@ -73,6 +73,7 @@ func main() {
 		log.Print("WARNING: BROKER_UI_TOKEN is empty; the inbox API is disabled")
 	}
 	b := &Broker{cfg: cfg, store: NewStore()}
+	b.host.hub = &b.events
 	b.oidc = newOIDCAuth(oidcConfigFromEnv())
 	if b.oidc != nil {
 		mode := "besides the token"
@@ -122,6 +123,7 @@ type Broker struct {
 	cfg      Config
 	store    *Store
 	activity activityStore
+	events   eventHub // live updates for the web UI (events.go)
 	usage    usageStore
 	host     hostStore
 	asks     askStore
@@ -540,6 +542,7 @@ func (b *Broker) uiMux() http.Handler {
 	mux.HandleFunc("GET /api/session", b.authUI(b.handleSession))
 	mux.HandleFunc("GET /api/new-session", b.authUI(b.handleNewSessionSurface))
 	mux.HandleFunc("GET /api/activity", b.authUI(b.handleActivity))
+	mux.HandleFunc("GET /api/events", b.authUI(b.handleEvents))
 	mux.HandleFunc("GET /api/chat", b.authUI(b.handleChat))
 	mux.HandleFunc("GET /api/chat/image", b.authUI(b.handleChatImage))
 	mux.HandleFunc("POST /api/chat/send", b.authUI(b.handleChatSend))

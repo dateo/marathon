@@ -158,6 +158,7 @@ export function TeamsPage({ activity, onSignedOut }) {
         <Button variant="primary" onClick={() => setForm({})}><Plus />New team</Button>
       </header>
       {error && <ErrorLine>{error}</ErrorLine>}
+      {!views && !error && <p className="m-0 text-table text-muted" role="status">Asking phei for the teams…</p>}
       {views && views.length === 0 && <EmptyState icon={Users} title="No teams">Make one from your agents with New team.</EmptyState>}
       {(views || []).map((v) => <TeamCard key={v.team.id} view={v} onEdit={() => setForm({ team: v.team })} onDelete={() => setDoomed(v.team)} />)}
       {!error && views && <ConversationCard views={views} onSignedOut={onSignedOut} />}
