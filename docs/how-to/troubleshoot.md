@@ -9,6 +9,8 @@ timestamp: "2026-12-03T10:50:00Z"
 generated: {by: claude-code/opus-5-5, at: "2026-11-30T11:21:00Z"}
 sources:
   - agents/inbox-relay.py
+  - broker/errors.go
+  - broker/files.go
   - broker/main.go
   - broker/access.go
   - broker/chat.go
@@ -113,6 +115,17 @@ See [Run local-model agents](run-local-model-agents.md).
 | Sign-in page: "The host worker … is older than the broker", or a job fails with `unknown operation "oidc_save"` | The running stackctl (TUI or `stackctl serve`) was built before the broker | `make tui-build`, then `systemctl --user restart stackctl-serve` or restart the TUI |
 | A fixed MCP server still fails in a running session | Sessions connect to their MCP servers when they start | `/mcp` in Claude reconnects; a newly registered server needs a new or resumed session |
 
+# Why does an agent's link or file not open?
+
+| What you see | Cause | Fix |
+|---|---|---|
+| "Nothing answers on this port" (502) on an agent port | Nothing runs on that port in the agent, or the app listens on `localhost` only | Start the app and bind it to `0.0.0.0` |
+| "Sign in to the web UI first" on an agent port | No web UI session for this host | Sign in at the linked address, then reload the page |
+| The file viewer says no host worker answered | Neither stackctl nor `stackctl serve` runs, or it did not answer within 15 s | [Run the host worker](run-the-host-worker.md) |
+| The file viewer says the host worker is older than the broker and cannot read files | The running stackctl (TUI or `stackctl serve`) was built before the file viewer | `make tui-build`, then `systemctl --user restart stackctl-serve`, or quit and start stackctl again |
+
+More in [Open what an agent shows me](open-agent-links-and-ports.md#troubleshooting).
+
 # Why does the Containers page show nothing?
 
 No host worker is connected: neither the stackctl TUI nor `stackctl serve` runs, or it cannot
@@ -138,3 +151,4 @@ reach the broker. See [Run the host worker](run-the-host-worker.md).
 7. `broker/llm.go`: the local agents' model gateway.
 8. `broker/webui/src/lib/clipboard.js`: copying text outside a secure context.
 9. `scripts/smoke.sh`: `make check` and its messages.
+10. `broker/errors.go`, `broker/files.go`: the agent port error pages and the viewer's answers.

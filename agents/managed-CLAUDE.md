@@ -57,6 +57,21 @@ containers, not in yours: `localhost` there is not this machine. To open an app 
 here, start it listening on `0.0.0.0` and open `http://<your hostname>:<port>` (your
 hostname is `claude-N`, see `hostname`).
 
+## Showing the user a service or file
+
+The user reads your terminal in the web UI, often from another machine, where `localhost`
+is not your container. Two things work there:
+
+- Run a service the user should see on one of `$STACK_PORTS` (for example `3000`) and bind
+  it to `0.0.0.0`. Dev servers bind `localhost` by default and are then unreachable:
+  `vite --host 0.0.0.0`, `python3 -m http.server 3000 --bind 0.0.0.0`. Tell the user the
+  address from `$STACK_PORT_URLS` (`3000=http://host:8800 ...`). If it is empty, print
+  `http://localhost:<port>`: the web terminal turns that into a working link. Other ports
+  are not forwarded.
+- Print the **absolute path** of a file the user should look at, optionally with
+  `:line` (`/home/developer/src/repos/app/report.html:12`). It becomes a link to a viewer.
+  Relative paths and paths with spaces do not.
+
 ## Docker
 
 Docker is there only when `DOCKER_HOST` is set. It points at `docker-gate`, which asks the

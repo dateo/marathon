@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """Smoke tests requiring only Python, bash and optionally PyYAML."""
+import ast
 import importlib.util
 import json
 import os
 import re
+import sys
 import shlex
 from pathlib import Path
 import subprocess
@@ -2136,6 +2138,24 @@ class DocsTests(unittest.TestCase):
         self.assertNotIn('`--project-directory`, `COMPOSE_FILE` and the `compose.yaml`', log)
         self.assertNotIn('so no env file outside the repositories is read or printed', log)
 
+    def test_agent_links_how_to_linked(self):
+        # Links and ports are a way into the agents' containers: the how-to must say
+        # how to use and switch them off, and be reachable from the README, the
+        # how-to index, the update log and the security page.
+        how_to = ROOT / 'docs/how-to/open-agent-links-and-ports.md'
+        self.assertTrue(how_to.is_file())
+        text = how_to.read_text()
+        for needle in ('AGENT_PORTS=0', 'AGENT_PORT_BASE', 'BROKER_PUBLIC_URL', 'STACK_PORT_URLS',
+                       '0.0.0.0', '5 MB', '15 seconds', 'stackctl serve', 'sandbox', 'one hour',
+                       'TLS', 'dind', 'relative'):
+            self.assertIn(needle, text)
+        self.assertIn('](docs/how-to/open-agent-links-and-ports.md)', (ROOT / 'README.md').read_text())
+        self.assertIn('](open-agent-links-and-ports.md)', (ROOT / 'docs/how-to/index.md').read_text())
+        self.assertIn('](how-to/open-agent-links-and-ports.md)', (ROOT / 'docs/log.md').read_text())
+        security = (ROOT / 'docs/architecture/security.md').read_text()
+        for needle in ('AGENT_PORTS=0', 'network access', 'open-agent-links-and-ports.md'):
+            self.assertIn(needle, security)
+
 
 class SpeechSwitchTests(unittest.TestCase):
     """SPEECH_TO_TEXT=on adds whisper (compose.speech.yaml), reachable by the
@@ -2995,3 +3015,142 @@ class RelayProcessTests(unittest.TestCase):
         self.assertTrue(r.under_claude_helper(601, info))
         self.assertFalse(r.under_claude_helper(132, info))
         self.assertFalse(r.under_claude_helper(700, info))
+
+
+class AgentPortTests(unittest.TestCase):
+    """The forwarded ports scripts/agents-config.py computes and writes."""
+
+    @classmethod
+    def setUpClass(cls):
+        spec = importlib.util.spec_from_file_location('agents_config', ROOT / 'scripts/agents-config.py')
+        cls.mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cls.mod)
+
+    def compose(self, ports, local=1, public_url=''):
+        return self.mod.compose_text(2, local, '', ports=ports, public_url=public_url)
+
+    def test_port_map_default(self):
+        m = self.mod.port_map(2, 1, 5, 8800)
+        self.assertEqual(m[0], ('claude-1', 3000, 8800))
+        self.assertIn(('claude-2', 3004, 8814), m)
+        self.assertIn(('claude-local-1', 3000, 9300), m)
+        self.assertEqual(len(m), 15)
+
+    def test_port_numbers_stable_across_counts(self):
+        small = self.mod.port_map(1, 0, 5, 8800)
+        self.assertEqual(self.mod.port_map(4, 0, 5, 8800)[:len(small)], small)
+
+    def test_ports_off(self):
+        self.assertEqual(self.mod.port_map(3, 1, 0, 8800), [])
+        text = self.compose([])
+        self.assertNotIn('STACK_PORTS', text)
+        self.assertNotIn('AGENT_PORT_MAP', text)
+        self.assertNotIn('BROKER_BIND', text)
+
+    def test_compose_publishes_range_on_broker_bind(self):
+        text = self.compose(self.mod.port_map(2, 1, 5, 8800))
+        self.assertIn('"${BROKER_BIND:-127.0.0.1}:8800:8800"', text)
+        self.assertIn('AGENT_PORT_MAP: claude-1:3000=8800,claude-1:3001=8801,', text)
+        self.assertIn('claude-local-1:3004=9304', text)
+
+    def test_agent_env(self):
+        ports = self.mod.port_map(2, 1, 5, 8800)
+        text = self.compose(ports)
+        self.assertIn('STACK_PORTS: 3000 3001 3002 3003 3004', text)
+        self.assertIn("STACK_PORT_URLS: ''", text)
+        text = self.compose(ports, public_url='http://10.0.0.4:8791')
+        self.assertIn('STACK_PORT_URLS: 3000=http://10.0.0.4:8800 3001=http://10.0.0.4:8801', text)
+        self.assertIn('claude-2', text)
+        self.assertIn('3000=http://10.0.0.4:8810', text)
+        self.assertEqual(self.mod.port_urls(ports[:2], 'https://web.example.org/x'),
+                         {'claude-1': '3000=https://web.example.org:8800 3001=https://web.example.org:8801'})
+
+    def test_port_problems(self):
+        p = self.mod.port_problems
+        self.assertEqual(p(2, 1, 5, 8800, 8791), [])
+        self.assertTrue(p(2, 1, 11, 8800, 8791))
+        self.assertTrue(p(51, 0, 5, 8800, 8791))
+        self.assertTrue(p(0, 51, 5, 8800, 8791))
+        self.assertIn('AGENT_PORT_BASE', ' '.join(p(2, 1, 5, 8790, 8791)))
+        self.assertEqual(p(60, 60, 0, 8790, 8791), [])  # off: nothing is published
+
+    def test_port_problems_refuse_the_brokers_inner_ports(self):
+        p = self.mod.port_problems
+        # The broker listens on the host port number inside its container, next to 8790 and 8791.
+        for base in (8786, 8790):
+            self.assertIn('inside its container', ' '.join(p(2, 1, 5, base, 9000)))
+        self.assertIn('inside its container', ' '.join(p(1, 0, 3, 8791, 9000)))
+        self.assertEqual(p(2, 1, 5, 8800, 9000), [])
+
+    def test_bad_broker_port_is_ignored_with_ports_off(self):
+        self.assertEqual(self.mod.port_settings({'AGENT_PORTS': '0', 'BROKER_PORT': 'x'})[3], [])
+        self.assertTrue(self.mod.port_settings({'AGENT_PORTS': '5', 'BROKER_PORT': 'x'})[3])
+        with tempfile.TemporaryDirectory() as tmp:
+            env = Path(tmp) / '.env'
+            env.write_text('AGENT_PORTS=0\nBROKER_PORT=x\n')
+            run = subprocess.run(['python3', str(ROOT / 'scripts/agents-config.py'), str(env)], capture_output=True, text=True)
+            self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+
+    def test_port_settings_must_be_numbers(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            env = Path(tmp) / '.env'
+            env.write_text('AGENT_PORTS=many\n')
+            run = subprocess.run(['python3', str(ROOT / 'scripts/agents-config.py'), str(env)], capture_output=True, text=True)
+            self.assertEqual(run.returncode, 1)
+            self.assertIn('AGENT_PORTS', run.stdout + run.stderr)
+
+    def test_session_broker_block_merges(self):
+        text = self.compose(self.mod.port_map(2, 1, 5, 8800))
+        self.assertEqual(text.count('  session-broker:'), 1)
+        block = text.split('  session-broker:')[1]
+        self.assertLess(block.index('LLM_TOKEN_LOCAL_1'), block.index('AGENT_PORT_MAP'))
+        self.assertIn('    ports:', block)
+        # Without local agents the block still appears once, for the ports.
+        text = self.compose(self.mod.port_map(2, 0, 5, 8800), local=0)
+        self.assertEqual(text.count('  session-broker:'), 1)
+        self.assertNotIn('LLM_TOKEN_LOCAL', text)
+
+    def test_env_example_has_the_keys(self):
+        values = self.mod.env_values((ROOT / '.env.example').read_text())
+        self.assertEqual(values['AGENT_PORTS'], '5')
+        self.assertEqual(values['AGENT_PORT_BASE'], '8800')
+        self.assertEqual(values['BROKER_PUBLIC_URL'], '')
+
+    def test_managed_claude_mentions_ports(self):
+        managed = (ROOT / 'agents/managed-CLAUDE.md').read_text()
+        for needle in ('STACK_PORTS', '0.0.0.0', 'STACK_PORT_URLS'):
+            self.assertIn(needle, managed)
+
+
+def reused_fstring_quotes(source):
+    """Replacement fields that use their own f-string's quote (or a backslash).
+    Python 3.12 accepts that, 3.11 and older do not SyntaxError on it, and the
+    Debian 12 / Ubuntu 22.04 hosts still run those."""
+    found = []
+    for node in ast.walk(ast.parse(source)):
+        if not isinstance(node, ast.JoinedStr):
+            continue
+        whole = ast.get_source_segment(source, node) or ''
+        text = whole.lstrip('rRfFbBuU')
+        quote = text[:3] if text[:3] in ('"""', "'''") else text[:1]
+        for part in node.values:
+            if isinstance(part, ast.FormattedValue):
+                field = ast.get_source_segment(source, part.value) or ''
+                if quote in field or '\\' in field:
+                    found.append((node.lineno, field))
+    return found
+
+
+class OldPythonSyntaxTests(unittest.TestCase):
+    # The samples are 3.12 syntax: older Pythons cannot parse them at all (and
+    # there test_scripts_parse_on_python_311 fails on such a script by itself).
+    @unittest.skipIf(sys.version_info < (3, 12), "needs Python 3.12 to parse the samples")
+    def test_checker_sees_a_reused_quote(self):
+        self.assertTrue(reused_fstring_quotes("x = f'{a or \"\'\'\"}'"))
+        self.assertTrue(reused_fstring_quotes("x = f'{\"\\\\n\".join(a)}'"))
+        self.assertEqual(reused_fstring_quotes("x = f'{a or \"b\"}'"), [])
+
+    def test_scripts_parse_on_python_311(self):
+        for script in sorted((ROOT / 'scripts').glob('*.py')):
+            with self.subTest(script=script.name):
+                self.assertEqual(reused_fstring_quotes(script.read_text()), [])

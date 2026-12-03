@@ -13,6 +13,8 @@ vi.mock("@xterm/xterm", () => ({
     onResize() { return { dispose() {} }; }
     attachCustomKeyEventHandler(fn) { this.keyFn = fn; }
     onTitleChange(fn) { this.titleFn = fn; return { dispose() {} }; }
+    registerLinkProvider(p) { this.linkProvider = p; return { dispose() {} }; }
+    buffer = { active: { getLine: (i) => (this.lines?.[i] === undefined ? undefined : { translateToString: () => this.lines[i] }) } };
   },
 }));
 vi.mock("@xterm/addon-fit", () => ({ FitAddon: class { fit() {} } }));
@@ -55,6 +57,51 @@ describe("TerminalPage", () => {
     expect(opened.mock.calls.map((c) => c[0])).toEqual(["https://example.org/x", "https://example.org/osc8"]);
     expect(opened.mock.calls[0][1]).toBe("_blank");
     expect(typeof last().addons.find((a) => a.kind === "clipboard").provider.writeText).toBe("function");
+  });
+
+  it("a link to a forwarded agent port opens on its host port; other local ports give a notice", async () => {
+    const { api } = await import("@/lib/api");
+    api.mockImplementation(async (path) => (path.startsWith("/api/ports") ? { agents: { "claude-1": [{ port: 3000, host: 8800 }, { port: 3004, host: 8804 }] } } : activity));
+    const opened = vi.spyOn(window, "open").mockImplementation(() => null);
+    render(<TerminalPage agent="claude-1" pane="%4" back="/#/agents" standalone />);
+    expect(api).toHaveBeenCalledWith("/api/ports?agent=claude-1");
+    await act(async () => {});
+    const links = last().addons.find((a) => a.kind === "links");
+    links.open({}, "http://localhost:3000/x?y=1");
+    expect(opened.mock.calls[0][0]).toBe(`${location.protocol}//${location.hostname}:8800/x?y=1`);
+    act(() => links.open({}, "http://localhost:5173/"));
+    expect(opened).toHaveBeenCalledTimes(1);
+    expect((await screen.findByRole("status")).textContent).toMatch(/5173.*3000–3004/);
+    api.mockImplementation(async () => activity);
+  });
+
+  it("a local URL clicked before the ports are known gives a notice, not a dead tab", async () => {
+    const { api } = await import("@/lib/api");
+    api.mockImplementation(() => new Promise(() => {})); // never answers
+    const opened = vi.spyOn(window, "open").mockImplementation(() => null);
+    render(<TerminalPage agent="claude-1" pane="%4" back="/#/agents" standalone />);
+    const links = last().addons.find((a) => a.kind === "links");
+    act(() => links.open({}, "http://localhost:3000/"));
+    expect(opened).not.toHaveBeenCalled();
+    expect((await screen.findByRole("status")).textContent).toMatch(/not loaded/);
+    act(() => links.open({}, "https://example.org/"));
+    expect(opened).toHaveBeenCalledTimes(1);
+    api.mockImplementation(async () => activity);
+  });
+
+  it("an absolute path in the terminal opens the viewer in a new tab", () => {
+    const opened = vi.spyOn(window, "open").mockImplementation(() => null);
+    render(<TerminalPage agent="claude-1" pane="%4" back="/#/agents" standalone />);
+    last().lines = ["wrote /tmp/out.html:12."];
+    let got;
+    last().linkProvider.provideLinks(1, (l) => { got = l; });
+    expect(got).toHaveLength(1);
+    expect(got[0].range).toEqual({ start: { x: 7, y: 1 }, end: { x: 22, y: 1 } });
+    got[0].activate();
+    expect(opened.mock.calls[0][0]).toBe("/view.html?agent=claude-1&path=%2Ftmp%2Fout.html#L12");
+    last().lines = ["nothing here"];
+    last().linkProvider.provideLinks(1, (l) => { got = l; });
+    expect(got).toBeUndefined();
   });
 
   it("matched switch keys are not forwarded", () => {

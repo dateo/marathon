@@ -40,6 +40,11 @@ compose.docker.yaml leaves COMPOSE_FILE and none of it is written.
 SPEECH_TO_TEXT=on adds compose.speech.yaml to COMPOSE_FILE: whisper.cpp for
 the web UI's microphone button, reachable by the broker only. Off, it leaves.
 
+AGENT_PORTS (default 5, 0 is off) forwarded ports per agent, from AGENT_PORT_BASE
+(default 8800): every agent gets STACK_PORTS and STACK_PORT_URLS (the host of
+BROKER_PUBLIC_URL), and session-broker publishes the range on BROKER_BIND and gets
+AGENT_PORT_MAP, what it proxies.
+
 Idempotent: nothing is written when nothing changes.
 
 usage: agents-config.py [path/to/.env]
@@ -50,6 +55,7 @@ import re
 import secrets
 import sys
 from pathlib import Path
+from urllib.parse import urlsplit
 
 AGENTS_FILE = 'compose.agents.yaml'
 DOCKER_FILE = 'compose.docker.yaml'
@@ -63,6 +69,17 @@ DEFAULT_LOCAL_AGENTS = 1
 HOME = '/home/${USER_NAME:-developer}'
 REPOS_TARGET = '${REPOS_TARGET:-/home/${USER_NAME:-developer}/src/repos}'
 KVM_DEVICE = Path('/dev/kvm')
+# Forwarded ports: every agent has ports 3000 … 3000+AGENT_PORTS-1; the broker
+# proxies them on the host. A kind of agent gets 10 host ports per agent, the
+# local agents start PORT_LOCAL_OFFSET above the others, so a number never moves
+# when the agent count changes.
+DEFAULT_PORTS = 5
+DEFAULT_PORT_BASE = 8800
+MAX_PORTS = 10
+PORT_FIRST = 3000
+PORT_STRIDE = 10
+PORT_LOCAL_OFFSET = 500
+MAX_PORT_AGENTS = PORT_LOCAL_OFFSET // PORT_STRIDE
 # What each claude-N gets with DOCKER_FOR_AGENTS=on. The Bash tool's limits are
 # raised: an approval in the inbox may take up to DOCKER_GATE_WAIT (600 s).
 DOCKER_AGENT_ENV = [('DOCKER_HOST', 'tcp://docker-gate:2375'),
@@ -238,10 +255,96 @@ def local_access(values):
     return v
 
 
-def compose_text(agents, local, mounts, qemu=(), docker=(), roots='', access='isolated'):
+def port_map(agents, local, count, base):
+    """(agent service, container port, host port) for every forwarded port, in agent order."""
+    out = []
+    for n in range(agents):
+        out += [(f'claude-{n + 1}', PORT_FIRST + k, base + PORT_STRIDE * n + k) for k in range(count)]
+    for n in range(local):
+        out += [(f'claude-local-{n + 1}', PORT_FIRST + k, base + PORT_LOCAL_OFFSET + PORT_STRIDE * n + k) for k in range(count)]
+    return out
+
+
+BROKER_INNER_PORTS = (8790, 8791)
+
+
+def port_problems(agents, local, count, base, broker_port):
+    """Why AGENT_PORTS / AGENT_PORT_BASE cannot work with these agents (none when
+    the ports are off)."""
+    if count == 0:
+        return []
+    problems = []
+    if count > MAX_PORTS:
+        problems.append(f'AGENT_PORTS must be a number from 0 to {MAX_PORTS}, not {count}')
+    for what, n in (('agents', agents), ('local agents', local)):
+        if n > MAX_PORT_AGENTS:
+            problems.append(f'AGENT_PORTS forwards ports for at most {MAX_PORT_AGENTS} {what}, there are {n}; '
+                            'set AGENT_PORTS=0 or lower the count')
+    if problems:
+        return problems
+    hosts = [h for _, _, h in port_map(agents, local, count, base)]
+    if base < 1 or (hosts and max(hosts) > 65535):
+        problems.append(f'AGENT_PORT_BASE={base} leaves the port range 1 to 65535; choose another AGENT_PORT_BASE')
+    if broker_port in hosts:
+        problems.append(f'AGENT_PORT_BASE={base} gives agents the port of the broker (BROKER_PORT={broker_port}); '
+                        'choose another AGENT_PORT_BASE')
+    # The broker listens on the host port number inside its container too, next to
+    # its hook (8790) and UI (8791) ports there.
+    for inner in BROKER_INNER_PORTS:
+        if inner in hosts and inner != broker_port:
+            problems.append(f'AGENT_PORT_BASE={base} gives agents port {inner}, which the broker uses inside its '
+                            'container; choose another AGENT_PORT_BASE')
+    return problems
+
+
+def port_settings(values):
+    """(AGENT_PORTS, AGENT_PORT_BASE, BROKER_PORT, problems) from .env values; a bad
+    number is a problem and its default stands in."""
+    problems = []
+
+    def number(key, fallback, strict=True):
+        raw = values.get(key, '').strip()
+        if raw == '':
+            return fallback
+        if not re.fullmatch(r'\d+', raw):
+            if strict:
+                problems.append(f'{key} must be a number, not "{raw}"')
+            return fallback
+        return int(raw)
+    count = number('AGENT_PORTS', DEFAULT_PORTS)
+    base = number('AGENT_PORT_BASE', DEFAULT_PORT_BASE)
+    # With the ports off nothing here uses BROKER_PORT; leave it to Compose.
+    broker = number('BROKER_PORT', 8791, strict=count != 0)
+    return count, base, broker, problems
+
+
+def port_urls(ports, public_url):
+    """Per agent, the STACK_PORT_URLS value ("3000=http://host:8800 …"): the scheme
+    and host of BROKER_PUBLIC_URL with the host port. Empty without a usable URL."""
+    parts = urlsplit(public_url.strip())
+    host = parts.hostname if parts.scheme and parts.hostname else ''
+    if ':' in host:
+        host = f'[{host}]'
+    out = {}
+    for agent, container, hostport in ports:
+        out.setdefault(agent, [])
+        if host:
+            out[agent].append(f'{container}={parts.scheme}://{host}:{hostport}')
+    return {agent: ' '.join(urls) for agent, urls in out.items()}
+
+
+def compose_text(agents, local, mounts, qemu=(), docker=(), roots='', access='isolated', ports=(), public_url=''):
     out = ['# Written by scripts/agents-config.py from AGENT_COUNT and LOCAL_AGENT_COUNT in .env.',
            '# Do not edit: change the numbers (stackctl, the web UI or .env) and run make up.',
            'services:']
+    urls = port_urls(ports, public_url)
+
+    def port_env(agent):
+        if not ports:
+            return []
+        numbers = ' '.join(str(c) for a, c, _ in ports if a == agent)
+        url_list = urls[agent] or "''"
+        return [f'      STACK_PORTS: {numbers}', f'      STACK_PORT_URLS: {url_list}']
     for i in range(1, agents + 1):
         out += [f'  claude-{i}:',
                 '    extends:',
@@ -256,6 +359,7 @@ def compose_text(agents, local, mounts, qemu=(), docker=(), roots='', access='is
                 f'      AGENT_FALLBACK_LABEL: ${{AGENT_{i}_LABEL:-claude-{i}}}',
                 f'      PHEI_AGENT: claude-{i}',
                 f'      PHEI_TOKEN: ${{PHEI_TOKEN_{i}:-}}']
+        out += port_env(f'claude-{i}')
         if docker:
             out += [f'      {k}: {v}' for k, v in DOCKER_AGENT_ENV]
             out.append(f'      DOCKER_BIND_ROOTS: {json.dumps(roots)}')
@@ -276,16 +380,22 @@ def compose_text(agents, local, mounts, qemu=(), docker=(), roots='', access='is
                 f'      AGENT_FALLBACK_LABEL: claude-local-{i}',
                 f'      ANTHROPIC_AUTH_TOKEN: ${{LLM_TOKEN_LOCAL_{i}:-}}',
                 f'      PHEI_AGENT: claude-local-{i}',
-                f'      PHEI_TOKEN: ${{PHEI_TOKEN_LOCAL_{i}:-}}',
-                '    volumes:',
+                f'      PHEI_TOKEN: ${{PHEI_TOKEN_LOCAL_{i}:-}}']
+        out += port_env(f'claude-local-{i}')
+        out += ['    volumes:',
                 f'      - claude_local_{i}_home:{HOME}',
                 f'      - claude_local_{i}_state:{HOME}/.claude']
         if mounts and access == 'shared':
             out.append(mounts.rstrip('\n'))
-    if local:
-        # The broker checks each local agent's gateway token (broker/llm.go).
+    if local or ports:
         out += ['  session-broker:', '    environment:']
+        # The broker checks each local agent's gateway token (broker/llm.go).
         out += [f'      LLM_TOKEN_LOCAL_{i}: ${{LLM_TOKEN_LOCAL_{i}:-}}' for i in range(1, local + 1)]
+        if ports:
+            # What the broker proxies, and the same range published on the web UI's interface.
+            out.append('      AGENT_PORT_MAP: ' + ','.join(f'{a}:{c}={h}' for a, c, h in ports))
+            out.append('    ports:')
+            out += [f'      - "${{BROKER_BIND:-127.0.0.1}}:{h}:{h}"' for _, _, h in ports]
     out += list(qemu)
     out += list(docker)
     if agents == 0 and local == 0 and not qemu and not docker:
@@ -370,6 +480,13 @@ def main(env_path):
         access = local_access(values)
     except ValueError as e:
         sys.exit(str(e))
+    port_count, port_base, broker_port, trouble = port_settings(values)
+    public_url = values.get('BROKER_PUBLIC_URL', '').strip()
+    if public_url and not urlsplit(public_url).hostname:
+        trouble.append(f'BROKER_PUBLIC_URL must be an address like http://10.0.0.4:{broker_port}, not "{public_url}"')
+    trouble += port_problems(agents, local, port_count, port_base, broker_port)
+    if trouble:
+        sys.exit('\n'.join(f'error: {t}' for t in trouble))
 
     if values.get('AGENT_COUNT', '').strip() == '':
         if re.search(r'(?m)^\s*COMPOSE_PROFILES=instances-\d+', data):
@@ -424,7 +541,9 @@ def main(env_path):
     mounts = extra_mounts(root)
     docker_lines = docker_text(mounts, env_values(data)) if docker else []
     roots = bind_roots(mounts, env_values(data)) if docker else ''
-    text = compose_text(agents, local, mounts, qemu_text(mounts, env_values(data), kvm_group()), docker_lines, roots, access)
+    ports = port_map(agents, local, port_count, port_base)
+    text = compose_text(agents, local, mounts, qemu_text(mounts, env_values(data), kvm_group()), docker_lines, roots, access,
+                        ports, public_url)
     out = root / AGENTS_FILE
     if not out.exists() or out.read_text() != text:
         out.write_text(text)

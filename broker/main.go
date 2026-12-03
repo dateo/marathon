@@ -111,8 +111,20 @@ func main() {
 	b.phei = newPheiSource(os.Getenv("PHEI_URL"), os.Getenv("PHEI_TOKEN"))
 	go b.runPhei()
 	go b.dialogDefaults()
+	if b.ports, err = parsePortMap(os.Getenv("AGENT_PORT_MAP"), addrPort(cfg.UIAddr), addrPort(cfg.HookAddr)); err != nil {
+		log.Printf("AGENT_PORT_MAP: %v; no agent ports are forwarded", err)
+		b.ports = nil
+	}
+	b.startPortProxies()
 	go func() { log.Fatal(listen(cfg.HookAddr, b.hookMux())) }()
 	log.Fatal(listen(cfg.UIAddr, b.uiMux()))
+}
+
+// addrPort is the port of ":8791" or "host:8791", 0 when there is none.
+func addrPort(addr string) int {
+	_, p, _ := net.SplitHostPort(addr)
+	n, _ := strconv.Atoi(p)
+	return n
 }
 
 func listen(addr string, h http.Handler) error {
@@ -131,6 +143,7 @@ type Broker struct {
 	asks     askStore
 	access   accessList
 	term     termStore
+	files    fileStore
 	restore  restoreState // finished turns put back after restarts (restore.go)
 	phei     *pheiSource  // phei's questions in the inbox (phei.go)
 	mcp      mcpStore     // MCP status reports of the agents (mcpadmin.go)
@@ -140,6 +153,9 @@ type Broker struct {
 	turns    turnReports  // report_turn of each session's current turn (turnreport.go)
 	looks    *agentLooks  // the agents' names and icons in the web UI (agentlook.go)
 	browsers *browserLive // the agents' browser MCP sessions, for the live view (live.go)
+
+	ports      []portForward            // the agents' forwarded ports (ports.go); nil: off
+	portTarget func(portForward) string // test hook: where a forward goes; nil: the agent in Compose DNS
 }
 
 func bearer(r *http.Request, token string) bool {
@@ -585,8 +601,14 @@ func (b *Broker) uiMux() http.Handler {
 	mux.HandleFunc("POST /host/sessions", b.bearerOnly(b.handleHostSessions))
 	mux.HandleFunc("GET /host/term-next", b.bearerOnly(b.handleHostTermNext))
 	mux.HandleFunc("GET /host/term", b.bearerOnly(b.handleHostTerm))
+	mux.HandleFunc("GET /host/file-next", b.bearerOnly(b.handleHostFileNext))
+	mux.HandleFunc("POST /host/file", b.bearerOnly(b.handleHostFile))
 	mux.HandleFunc("GET /api/term", b.authUI(b.handleTerm))
+	mux.HandleFunc("GET /api/file", b.authUI(b.handleFile))
+	// No cookie: sandboxed pages fetch their files here. The signed token is the credential.
+	mux.HandleFunc("GET /files/{token}/{path...}", b.handleGrantedFile)
 	mux.HandleFunc("GET /api/sessions", b.authUI(b.handleSessions))
+	mux.HandleFunc("GET /api/ports", b.authUI(b.handlePorts))
 	mux.HandleFunc("POST /api/login", b.handleLogin)
 	mux.HandleFunc("GET /api/node", b.handleNode) // before sign-in: which stack this is
 	mux.HandleFunc("POST /api/logout", b.handleLogout)

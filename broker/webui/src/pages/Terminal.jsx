@@ -10,7 +10,8 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { AgentChip } from "@/components/common";
 import { SessionRail, Switcher } from "@/components/switcher";
-import { api } from "@/lib/api";
+import { api, SignedOut } from "@/lib/api";
+import { findPaths, rewriteAgentURL, viewerHref } from "@/lib/agentlinks";
 import { flattenSessions, touchMru } from "@/lib/sessions";
 import { chatHash } from "@/lib/format";
 import { useTeams } from "@/lib/teams";
@@ -37,7 +38,17 @@ const LEGEND = [
 
 const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
 
-const openLink = (uri) => { if (/^https?:\/\//i.test(uri)) window.open(uri, "_blank", "noopener"); };
+// openLink opens a link in a new tab. A URL to one of the agent's own ports goes
+// through the forwarded host port; a local URL on another port gives a notice
+// (onNotice) instead of a dead tab. ports: the agent's [{port, host}], or null.
+export function openLink(uri, agent, ports, onNotice) {
+  if (!/^https?:\/\//i.test(uri)) return;
+  // ports null: not loaded (yet). A local URL must not open a dead tab then.
+  const r = rewriteAgentURL(uri, agent, ports || [{ port: -1, host: 0 }], location);
+  if (!ports && r) { onNotice?.("Ports are not loaded yet; try the link again in a moment"); return; }
+  if (r?.notice) { onNotice?.(r.notice); return; }
+  window.open(r?.url || uri, "_blank", "noopener");
+}
 
 // mode "login": the host worker runs claude auth login in the agent instead of tmux.
 // keyHandler(e) -> true takes a key away from the shell (the session switcher);
@@ -57,21 +68,49 @@ export function TerminalPage({ agent, pane, back, mode, standalone, keyHandler, 
   const [legend, setLegend] = useState(false);
   const ctrlRef = useRef(false);
   const [copied, setCopied] = useState(false);
+  const [notice, setNotice] = useState("");
+  const portsRef = useRef(null);
   ctrlRef.current = ctrl;
+
+  // The agent's forwarded ports, once per agent: the links to them need the map.
+  useEffect(() => {
+    portsRef.current = null;
+    api(`/api/ports?agent=${encodeURIComponent(agent)}`)
+      .then((d) => { portsRef.current = Array.isArray(d?.agents?.[agent]) ? d.agents[agent] : []; })
+      .catch((e) => { if (e instanceof SignedOut) location.replace("/#/agents"); }); // other errors: ports stay unknown
+  }, [agent]);
+  useEffect(() => {
+    if (!notice) return;
+    const id = setTimeout(() => setNotice(""), 6000);
+    return () => clearTimeout(id);
+  }, [notice]);
 
   useEffect(() => {
     setState("connecting");
     setReason("");
+    const open = (uri) => openLink(uri, agent, portsRef.current, setNotice);
     const t = new Terminal({
       fontFamily: '"IBM Plex Mono", ui-monospace, monospace', fontSize: 13, cursorBlink: true, scrollback: 5000,
       allowProposedApi: false, macOptionIsMeta: true,
       // OSC 8 hyperlinks (e.g. from Claude Code) open in a new tab.
-      linkHandler: { activate: (e, uri) => openLink(uri) },
+      linkHandler: { activate: (e, uri) => open(uri) },
       theme: { background: css("--nav-bg") || "#0f1724", foreground: "#e6eaf0", cursor: css("--brand") || "#5c95f2", selectionBackground: "#2a3a5c" },
     });
     const fit = new FitAddon();
     t.loadAddon(fit);
-    t.loadAddon(new WebLinksAddon((e, uri) => openLink(uri))); // plain URLs
+    t.loadAddon(new WebLinksAddon((e, uri) => open(uri))); // plain URLs
+    // Absolute paths (optionally :line:col) open in the file viewer, in a new tab.
+    const paths = t.registerLinkProvider({
+      provideLinks(y, done) {
+        const text = t.buffer.active.getLine(y - 1)?.translateToString(true) || "";
+        const links = findPaths(text).map((h) => ({
+          range: { start: { x: h.start + 1, y }, end: { x: h.end, y } },
+          text: text.slice(h.start, h.end),
+          activate: () => window.open(viewerHref(agent, h.path, h.line), "_blank", "noopener"),
+        }));
+        done(links.length ? links : undefined);
+      },
+    });
     // tmux copies (mouse drag, copy mode) arrive as OSC 52: to the clipboard.
     // Reading the clipboard through OSC 52 stays off.
     t.loadAddon(new ClipboardAddon(undefined, {
@@ -114,7 +153,7 @@ export function TerminalPage({ agent, pane, back, mode, standalone, keyHandler, 
     const ro = new ResizeObserver(() => { try { fit.fit(); } catch { /* not visible */ } });
     ro.observe(box.current);
     term.sendKey = send;
-    return () => { ro.disconnect(); onTitle.dispose(); onData.dispose(); onResize.dispose(); sock.onopen = sock.onmessage = sock.onclose = null; sock.close(1000, "detached"); t.dispose(); };
+    return () => { ro.disconnect(); paths.dispose(); onTitle.dispose(); onData.dispose(); onResize.dispose(); sock.onopen = sock.onmessage = sock.onclose = null; sock.close(1000, "detached"); t.dispose(); };
   }, [agent, pane, mode, connectKey]);
 
   const key = (seq) => {
@@ -135,6 +174,7 @@ export function TerminalPage({ agent, pane, back, mode, standalone, keyHandler, 
         {state === "open" && <Badge tone="success">Connected</Badge>}
         {state === "closed" && <Badge tone="neutral">Ended</Badge>}
         {copied && <Badge tone="info">Copied</Badge>}
+        {notice && <Badge tone="warning" role="status">{notice}</Badge>}
         <span className="flex-1" />
         <Button variant="ghost" size="sm" className="text-nav-fg hover:bg-nav-hover hover:text-nav-active" aria-pressed={legend} onClick={() => setLegend((l) => !l)}>
           <Keyboard />Shortcuts

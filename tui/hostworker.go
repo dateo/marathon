@@ -65,7 +65,7 @@ type hostReport struct {
 
 // workerOps: operations added after the first host worker; the broker checks
 // this list before it queues one of them (broker/containers.go, workerSupports).
-var workerOps = []string{"mcp_save", "oidc_save", "env_save"}
+var workerOps = []string{"mcp_save", "oidc_save", "env_save", "file_read"}
 
 type hostMCP struct {
 	Path    string      `json:"path"`
@@ -153,6 +153,7 @@ func (w *hostWorker) Run(ctx context.Context) {
 	go w.reportLoop(ctx)
 	go w.sessionsLoop(ctx)
 	go w.termLoop(ctx)
+	go w.fileLoop(ctx)
 	lost := false // the last poll failed (broker restarted?): report as soon as it answers again
 	for ctx.Err() == nil {
 		c, problem := newBrokerClient(w.env())
