@@ -188,3 +188,15 @@ func TestFindLinksRejectsControlsAndNonASCII(t *testing.T) {
 		}
 	}
 }
+
+func TestLinkConfigDropsNonASCIIBase(t *testing.T) {
+	for name, base := range map[string]string{"ESC": "http://h\x1b\\x:8791", "e-acute": "http://hé:8791", "ST": "http://h\u009c:8791"} {
+		c := linkConfigFromEnv(ParseEnv("x", "BROKER_PUBLIC_URL="+base+"\n"))
+		if c.Base != "" {
+			t.Fatalf("%s: base %q kept", name, c.Base)
+		}
+		if got := findLinks(c, "claude-1", []rune("http://localhost:3001/")); len(got) != 0 {
+			t.Fatalf("%s: linked %+v", name, got)
+		}
+	}
+}

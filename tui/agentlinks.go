@@ -84,6 +84,13 @@ func linkConfigFromEnv(env *EnvFile) linkConfig {
 	}
 	base, _ := env.Get("BROKER_PUBLIC_URL")
 	cfg.Base = strings.TrimRight(strings.TrimSpace(base), "/")
+	// the base goes into OSC 8 sequences: anything but printable ASCII means no links
+	for _, r := range cfg.Base {
+		if r <= 0x20 || r >= 0x7f {
+			cfg.Base = ""
+			break
+		}
+	}
 	count := num("AGENT_PORTS", defaultAgentPorts)
 	if count > maxAgentPorts {
 		count = 0

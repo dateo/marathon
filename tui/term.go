@@ -32,6 +32,8 @@ type termPane struct {
 	// takes no lock, so drawing while tmux output arrived raced and panicked.
 	vtMu sync.Mutex
 
+	links linkConfig // set once at start; read-only afterwards
+
 	mu         sync.Mutex
 	done       bool
 	err        error
@@ -48,7 +50,7 @@ type termExitMsg struct {
 	err error
 }
 
-func startTerm(root, agent, title string, rows, cols int, args ...string) (*termPane, tea.Cmd, error) {
+func startTerm(root, agent, title string, rows, cols int, links linkConfig, args ...string) (*termPane, tea.Cmd, error) {
 	c := exec.Command("docker", args...)
 	c.Dir = root
 	c.Env = append(os.Environ(), "TERM=xterm-256color")
@@ -59,7 +61,7 @@ func startTerm(root, agent, title string, rows, cols int, args ...string) (*term
 	vt := midterm.NewTerminal(rows, cols)
 	vt.Raw = true           // a real terminal: LF moves down only, no implied CR
 	vt.ForwardResponses = f // answer cursor-position / device-attribute queries
-	p := &termPane{Title: title, Agent: agent, vt: vt, pty: f, cmd: c,
+	p := &termPane{Title: title, Agent: agent, vt: vt, pty: f, cmd: c, links: links,
 		notify: make(chan struct{}, 1), started: time.Now()}
 	go p.readLoop()
 	return p, p.wait(), nil
@@ -296,6 +298,63 @@ func (p *termPane) renderLine(row int) (out string) {
 		}
 	}()
 	_ = p.vt.RenderLine(&b, row)
+	if spans := findLinks(p.links, p.Agent, p.vt.Content[row]); len(spans) > 0 {
+		return linkRendered(b.String(), spans)
+	}
+	return b.String()
+}
+
+// renderLinked is the row as midterm's Line.Display draws it, with an OSC 8
+// hyperlink around each span.
+func renderLinked(content []rune, format []midterm.Format, spans []linkSpan) string {
+	return linkRendered(midterm.Line{Content: content, Format: format}.Display(), spans)
+}
+
+// linkRendered puts OSC 8 open/close sequences around the given cells of an
+// already rendered row. Escape sequences in it are copied as they are and take
+// no cell; every other rune is one cell. A link closes right after its last
+// cell, so a trailing reset stays outside it.
+func linkRendered(s string, spans []linkSpan) string {
+	var b strings.Builder
+	cell, next, end := 0, 0, 0 // cell index, next span, b.Len() after the last cell
+	open := false
+	closeAt := func() {
+		out := b.String()
+		b.Reset()
+		b.WriteString(out[:end])
+		b.WriteString("\x1b]8;;\x1b\\")
+		b.WriteString(out[end:])
+		open = false
+	}
+	rs := []rune(s)
+	for i := 0; i < len(rs); i++ {
+		if rs[i] == 0x1b && i+1 < len(rs) && rs[i+1] == '[' {
+			j := i + 2
+			for j < len(rs) && (rs[j] < 0x40 || rs[j] > 0x7e) {
+				j++
+			}
+			if j < len(rs) {
+				j++
+			}
+			b.WriteString(string(rs[i:j]))
+			i = j - 1
+			continue
+		}
+		if open && cell == spans[next-1].End {
+			closeAt()
+		}
+		if !open && next < len(spans) && cell == spans[next].Start {
+			b.WriteString("\x1b]8;;" + spans[next].URL + "\x1b\\")
+			open = true
+			next++
+		}
+		b.WriteRune(rs[i])
+		end = b.Len()
+		cell++
+	}
+	if open {
+		closeAt()
+	}
 	return b.String()
 }
 

@@ -14,6 +14,8 @@ sources:
   - broker/errors.go
   - broker/web.go
   - tui/hostfile.go
+  - tui/term.go
+  - tui/agentlinks.go
   - broker/webui/src/lib/agentlinks.js
   - broker/webui/src/pages/Viewer.jsx
   - agents/managed-CLAUDE.md
@@ -32,7 +34,24 @@ its container. In the web UI's terminal a click on either opens the right thing 
 
 Both sit behind the web UI's access check (`BROKER_ALLOW`, then the sign-in). This works for
 `claude-N` and for `claude-local-N`: the broker carries the ports of both. The terminal in
-stackctl does not make links yet.
+stackctl makes the same links, see [In stackctl](#in-stackctl).
+
+# In stackctl
+
+The terminal that stackctl opens on an agent underlines the same two kinds of text and turns
+them into links your terminal program can open. In iTerm2, hold Cmd and click. While stackctl's
+mouse mode is on, hold Option and Cmd. Other terminals that support hyperlinks (OSC 8) work
+the same way with their own key.
+
+- It needs `BROKER_PUBLIC_URL` in `.env`. Without it, stackctl draws no links, because it
+  cannot know the address your browser uses. The value must be plain ASCII.
+- A URL link opens the agent's app through the broker, so the browser asks for the web UI's
+  sign-in. Sign in there first. Links do not work in `make agent-N`, which is a plain `tmux`
+  attach with no stackctl in between.
+- A URL or path that the agent's output wraps over two screen rows is not linked. Make the
+  terminal wider or ask the agent for a shorter path.
+- Stackctl reads `.env` when it opens the terminal. After a change, close the terminal and open
+  it again.
 
 # Which ports does an agent have?
 
