@@ -3,6 +3,7 @@ package main
 import (
 	"html/template"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -110,4 +111,24 @@ func notFoundPage(path string) errorPage {
 func publicAsset(r *http.Request) bool {
 	return r.Method == http.MethodGet && (strings.HasPrefix(r.URL.Path, "/errors/") ||
 		strings.HasPrefix(r.URL.Path, "/vendor/dateo/") || strings.HasPrefix(r.URL.Path, "/brand/"))
+}
+
+// portSignInPage is what a browser sees on a forwarded agent port before it
+// signed in to the web UI.
+func portSignInPage(uiURL string) errorPage {
+	return errorPage{Code: http.StatusUnauthorized, Name: "Sign in first", Icon: "lock", Tone: "warning",
+		Title: "Sign in to the web UI first",
+		What:  "This port belongs to an agent's app. It opens only for someone who is signed in to the web UI on this machine.",
+		Todo:  "Sign in to the web UI, then reload this page.",
+		Link:  uiURL, LinkText: "Open the web UI"}
+}
+
+// portDownPage is the answer when the agent's app does not answer.
+func portDownPage(f portForward) errorPage {
+	addr := f.Agent + ":" + strconv.Itoa(f.Port)
+	return errorPage{Code: http.StatusBadGateway, Name: "Nothing listening", Icon: "alert", Tone: "warning",
+		Title: "Nothing answers on this port",
+		What:  "The broker could not reach " + addr + ". The app may not run yet, or it listens only on the agent's own loopback.",
+		Todo:  "Start the app in the agent and let it listen on 0.0.0.0, not on 127.0.0.1 or localhost.",
+		Facts: []errorFact{{"Agent port", addr}}}
 }

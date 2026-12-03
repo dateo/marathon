@@ -111,6 +111,11 @@ func main() {
 	b.phei = newPheiSource(os.Getenv("PHEI_URL"), os.Getenv("PHEI_TOKEN"))
 	go b.runPhei()
 	go b.dialogDefaults()
+	if b.ports, err = parsePortMap(os.Getenv("AGENT_PORT_MAP")); err != nil {
+		log.Printf("AGENT_PORT_MAP: %v; no agent ports are forwarded", err)
+		b.ports = nil
+	}
+	b.startPortProxies()
 	go func() { log.Fatal(listen(cfg.HookAddr, b.hookMux())) }()
 	log.Fatal(listen(cfg.UIAddr, b.uiMux()))
 }
@@ -140,6 +145,9 @@ type Broker struct {
 	turns    turnReports  // report_turn of each session's current turn (turnreport.go)
 	looks    *agentLooks  // the agents' names and icons in the web UI (agentlook.go)
 	browsers *browserLive // the agents' browser MCP sessions, for the live view (live.go)
+
+	ports      []portForward            // the agents' forwarded ports (ports.go); nil: off
+	portTarget func(portForward) string // test hook: where a forward goes; nil: the agent in Compose DNS
 }
 
 func bearer(r *http.Request, token string) bool {
@@ -587,6 +595,7 @@ func (b *Broker) uiMux() http.Handler {
 	mux.HandleFunc("GET /host/term", b.bearerOnly(b.handleHostTerm))
 	mux.HandleFunc("GET /api/term", b.authUI(b.handleTerm))
 	mux.HandleFunc("GET /api/sessions", b.authUI(b.handleSessions))
+	mux.HandleFunc("GET /api/ports", b.authUI(b.handlePorts))
 	mux.HandleFunc("POST /api/login", b.handleLogin)
 	mux.HandleFunc("GET /api/node", b.handleNode) // before sign-in: which stack this is
 	mux.HandleFunc("POST /api/logout", b.handleLogout)
