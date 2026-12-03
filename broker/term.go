@@ -65,6 +65,10 @@ func (b *Broker) handleTerm(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, "mode is login (without a pane) or empty")
 		return
 	}
+	if b.llm.IsLocal(agent) {
+		fail(w, http.StatusConflict, agent+" runs on your own model server: it has no terminal here. Use its conversation in the web UI.")
+		return
+	}
 	b.host.mu.Lock()
 	connected := b.host.workerConnected()
 	b.host.mu.Unlock()

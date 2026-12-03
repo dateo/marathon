@@ -19,13 +19,32 @@ import { eventsLive, useEvent } from "@/lib/events";
 import { AppSwitcher, ChatRail } from "@/components/appswitcher";
 import { SessionsPage } from "@/pages/Sessions";
 import { ChatPage } from "@/pages/Chat";
-import { termLink } from "@/lib/format";
+import { chatHash, termLink } from "@/lib/format";
 
 function ForwardToTerminal({ agent, pane, back }) {
-  useEffect(() => { location.replace(termLink(agent, pane, back.startsWith("#") ? `/${back}` : back)); }, [agent, pane, back]);
+  useEffect(() => {
+    // A local-model agent has no terminal: back to where the link came from.
+    if (isLocalAgent(agent)) { location.replace(back.startsWith("#") ? back : "#/agents"); return; }
+    location.replace(termLink(agent, pane, back.startsWith("#") ? `/${back}` : back));
+  }, [agent, pane, back]);
   return null;
 }
-import { setAgentLooks } from "@/lib/agentlooks";
+
+// openChatWhenReady: a session just started on a local-model agent opens as a
+// conversation once its relay reports the session's id (it has no terminal).
+export async function openChatWhenReady({ agent, pane }, from, tries = 30, wait = sleep) {
+  for (let i = 0; i < tries; i++) {
+    try {
+      const d = await api("/api/activity");
+      const s = d?.agents?.find((a) => a.agent === agent)?.sessions?.find((x) => x.pane === pane && x.sessionId);
+      if (s) { location.hash = chatHash(agent, s.sessionId, from); return true; }
+    } catch { /* try again */ }
+    await wait(1000);
+  }
+  toast(`The session on ${agent} started; open it from the Agents page when it shows.`);
+  return false;
+}
+import { isLocalAgent, setAgentLooks } from "@/lib/agentlooks";
 import { api, signIn, sleep, SignedOut } from "@/lib/api";
 
 // Routes live in the URL (Interface rules): #/agents, #/agents/new?agent=…,
@@ -267,8 +286,10 @@ export default function App() {
           )}
           {route.panel?.type === "new" && <NewSessionPanel agent={route.panel.agent} onClose={closePanel} onStarted={(started) => {
             reloadActivity.current();
-            // Straight to the new session's terminal window (not tmux's active one).
-            if (started?.pane) location.assign(termLink(started.agent, started.pane, `/#/${route.page}`));
+            // Straight to the new session's terminal window (not tmux's active one);
+            // a local-model agent's to its conversation, as it has no terminal.
+            if (started?.pane && isLocalAgent(started.agent)) openChatWhenReady(started, `#/${route.page}`);
+            else if (started?.pane) location.assign(termLink(started.agent, started.pane, `/#/${route.page}`));
           }} onSignedOut={signedOut} />}
         </>
       )}

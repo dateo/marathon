@@ -10,6 +10,7 @@ import { currentStep, toolFor, toolWords } from "@/lib/sessions";
 import { RenameTitle } from "@/components/rename";
 import { StopButton } from "@/components/stop";
 import { sendAction, DONE } from "@/pages/Panels";
+import { isLocalAgent } from "@/lib/agentlooks";
 import { api, SignedOut } from "@/lib/api";
 import { eventsLive, useEvent } from "@/lib/events";
 import { absFmt, chatHash, compact, rel, shortPath, termLink } from "@/lib/format";
@@ -361,10 +362,10 @@ export function ChatPage({ agent, session, from, activity, inbox, onSignedOut })
           </span>
         </div>
         <Badge tone={state.tone} className="shrink-0">{state.Icon && <state.Icon className={state.word === "Working" ? "animate-spin" : ""} aria-hidden />}<span className="max-[380px]:sr-only">{state.word}</span></Badge>
-        {act?.pane && (
+        {act?.pane && !isLocalAgent(agent) && (
           <Button asChild size="icon" variant="ghost" className="shrink-0 sm:hidden"><a href={termLink(agent, act.pane, `/${chatHash(agent, session, from)}`)} aria-label="Terminal" title="Terminal"><SquareTerminal /></a></Button>
         )}
-        {act?.pane && (
+        {act?.pane && !isLocalAgent(agent) && (
           <Button asChild size="sm" className="shrink-0 max-sm:hidden"><a href={termLink(agent, act.pane, `/${chatHash(agent, session, from)}`)}><SquareTerminal />Terminal</a></Button>
         )}
         {act?.cwd && <span className="basis-full truncate text-data text-faint max-sm:hidden" translate="no">{shortPath(act.cwd)}</span>}

@@ -216,7 +216,7 @@ function Room({ a, theme, admin }) {
         {a.connected
           ? <Badge tone="success">{plural(sessions.length, "session")}</Badge>
           : <Badge tone="neutral">No reports</Badge>}
-        <Button asChild size="sm" variant="ghost"><a href={termLink(a.agent, "", "/#/agents")}><SquareTerminal />tmux</a></Button>
+        {!a.local && <Button asChild size="sm" variant="ghost"><a href={termLink(a.agent, "", "/#/agents")}><SquareTerminal />tmux</a></Button>}
         <Button asChild size="sm"><a href={`#/agents/new?agent=${encodeURIComponent(a.agent)}`}><Plus />New session</a></Button>
       </CardHeader>
       {admin && <AgentLookDialog agent={a.agent} look={a.look} open={editing} onClose={() => setEditing(false)} />}

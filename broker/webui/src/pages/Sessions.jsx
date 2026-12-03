@@ -10,6 +10,7 @@ import { AgentChip, EmptyState, ErrorLine, hideToast, showToast, toast, useTick 
 import { currentStep, toolFor, toolWords } from "@/lib/sessions";
 import { RenameTitle } from "@/components/rename";
 import { SidePanel, Facts } from "@/components/panel";
+import { isLocalAgent } from "@/lib/agentlooks";
 import { api, SignedOut } from "@/lib/api";
 import { runHostOp } from "@/lib/hostops";
 import { useEvent } from "@/lib/events";
@@ -330,7 +331,7 @@ function SessionPanel({ s, act, why, busy, op, onDelete, onClose }) {
     <SidePanel title={s.id ? <RenameTitle agent={s.agent} session={s.id} title={labelOf(s)} /> : labelOf(s)} titleKey={`${s.agent}/${sid(s)}`} head={<><AgentChip agent={s.agent} /><StateBadge st={st} /></>} onClose={onClose}
       foot={<>
         {s.id && <Button asChild variant="primary"><a href={chatHash(s.agent, s.id)}><MessagesSquare />Open conversation</a></Button>}
-        {s.live && act?.pane && <Button asChild variant={s.id ? "default" : "primary"}><a href={termLink(s.agent, act.pane, `/#/sessions/s/${s.agent}/${sid(s)}`)}><SquareTerminal />Open tmux</a></Button>}
+        {s.live && act?.pane && !isLocalAgent(s.agent) && <Button asChild variant={s.id ? "default" : "primary"}><a href={termLink(s.agent, act.pane, `/#/sessions/s/${s.agent}/${sid(s)}`)}><SquareTerminal />Open tmux</a></Button>}
         <RowOps s={s} act={act} why={why} busy={busy} op={op} onDelete={onDelete} big />
         <Button asChild><a href={`#/sessions/new?agent=${encodeURIComponent(s.agent)}`}><Plus />New session on {s.agent}</a></Button>
       </>}>
