@@ -5,7 +5,7 @@ description: "Publish the web UI on a VPN interface, allow your phone's address,
 tags: [howto, web-ui, phone, vpn, access, sessions]
 aliases: [mobile, handy, wireguard, qr code, session switcher, rename]
 status: stable
-timestamp: "2026-12-03T10:50:00Z"
+timestamp: "2026-12-03T12:39:00Z"
 generated: {by: claude-code/opus-5-5, at: "2026-11-30T11:21:00Z"}
 sources:
   - broker/access.go
@@ -18,6 +18,12 @@ sources:
   - broker/webui/src/components/rename.jsx
   - broker/webui/src/pages/Terminal.jsx
   - broker/webui/src/components/chatmedia.jsx
+  - broker/webui/src/components/livepane.jsx
+  - broker/webui/src/lib/sessionmedia.js
+  - broker/live.go
+  - broker/webui/src/components/panel.jsx
+  - broker/webui/src/pages/Panels.jsx
+  - broker/webui/src/components/teamboard.jsx
 ---
 
 # How do I use the web UI from my phone?
@@ -187,3 +193,9 @@ the field empty to go back to Claude Code's own title. Ended sessions can be ren
 7. `broker/webui/src/components/rename.jsx`: renaming a session in place.
 8. `broker/webui/src/pages/Terminal.jsx`: an agent's tmux in the browser.
 9. `broker/webui/src/components/chatmedia.jsx`: pictures in a conversation.
+10. `broker/webui/src/components/livepane.jsx`: the live view beside a conversation: the Browser, VM and Session tabs.
+11. `broker/webui/src/lib/sessionmedia.js`: a session's pictures, files, pages and VMs, and the file tree.
+12. `broker/live.go`: `/api/live/browser` and `/api/live/vm/…`, the pictures the live view shows.
+13. `broker/webui/src/components/panel.jsx`: the flyouts and how they push the page aside.
+14. `broker/webui/src/pages/Panels.jsx`: the inbox flyout with Open chat and tmux in its footer, and New session.
+15. `broker/webui/src/components/teamboard.jsx`: a team's board on the Teams page.

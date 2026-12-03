@@ -4,7 +4,7 @@ title: "Glossary"
 description: "The terms used across the stack's documentation and interfaces, from agent and session to open point, relay, host worker, teams and local-model agents."
 tags: [glossary, reference]
 status: stable
-timestamp: "2026-11-30T12:06:00Z"
+timestamp: "2026-12-03T12:40:00Z"
 generated: {by: claude-code/opus-5-5, at: "2026-11-30T11:21:00Z"}
 ---
 
@@ -20,6 +20,7 @@ generated: {by: claude-code/opus-5-5, at: "2026-11-30T11:21:00Z"}
 | **Delivery** | Work the broker hands an agent's relay: `reply`, `start` (also with a team, a task and a worktree), `transcript`, `interrupt`, `select`, `rename`, `dismiss_restarted`, `mcp_check` or `mcp_remove`. |
 | **Features** | What an agent's relay announces it can do beyond replies (`interrupt`, `mcp`, `dialog`, `team`, `restarted`, `spawn`, `rename`), so the broker never sends an older relay something it does not understand. |
 | **Finished turn** | Inbox item of kind `idle`: Claude ended a turn and waits for the next prompt. |
+| **Flyout** | A panel at the right edge of a web UI page (an inbox request, New session, a session's details): from 900 pixels it pushes the page aside instead of covering it; on a phone it takes the screen. |
 | **Gateway key** | `MCP_GATEWAY_KEY`: the token between agents and the broker's hook listener, the MCP bridges and MegaLinter. |
 | **Hook** | A Claude Code hook; `stack-inbox-hook` sends permission requests, questions, finished turns and session events to the broker. |
 | **Host worker** | stackctl on the host (`stackctl serve` or the open TUI) that runs Docker operations and terminals for the web UI. |
@@ -27,6 +28,7 @@ generated: {by: claude-code/opus-5-5, at: "2026-11-30T11:21:00Z"}
 | **Interrupted** | A resumed session whose background commands were stopped when its previous Claude process ended. After **Resume** from **Stopped by restart** the task continues by itself. |
 | **Leader** | The session that leads a team: it may hand on tasks and, if the team allows, start sessions on the team's agents. A standing team names the agent that leads. |
 | **`/llm` gateway** | The broker's endpoint (`/llm/v1/messages`) that passes a local agent's requests to vLLM with the vLLM key, which the agent never sees. |
+| **Live view** | The pane beside a conversation: its browser live (Playwright or Chrome DevTools, through the broker), its VMs' screens and serial consoles, and what the session worked with. |
 | **Local-model agent** | `claude-local-1`: Claude Code on your own model server (vLLM) through the broker's `/llm` gateway, on `local-net`, with only its own folder `~/src/local`. Its colour is `chart-6`, after the five agents. |
 | **`local-net`** | The internal Docker network of the local agents: it reaches only the session-broker and phei, nothing outside. |
 | **Open point** | One entry of the `Still open:` list at the end of a turn, or of `report_turn`'s `open_points`; shown as Yes/No, a choice, a text field or a comment. |
@@ -48,6 +50,7 @@ generated: {by: claude-code/opus-5-5, at: "2026-11-30T11:21:00Z"}
 | **Stopped by restart** | Sessions that ran when their container was recreated or restarted; the Agents page offers to **Resume** them with their team and task. |
 | **Surface** | One A2UI user interface, here one per inbox item. |
 | **Team** | Sessions that work together through phei: they see each other, hand tasks on and ask the leader first. |
+| **Team board** | A team's tab on the Teams page: its sessions as a tree with what each does now, who talks to whom, and its conversation. |
 | **Terminal view** | One browser terminal on an agent's tmux: a grouped tmux session `view-<id>` with its own current window, ended when the tab closes. |
 | **Turn** | One round of Claude working on a prompt, ending with the `Stop` hook. |
 | **vLLM** | The model server the local agents run on (`VLLM_URL`). |

@@ -4,7 +4,7 @@ title: "The host worker"
 description: "How the web UI's Containers, Sessions and terminal features work although the broker has no Docker access: stackctl on the host reports status, runs a fixed set of operations and bridges tmux into the browser."
 tags: [architecture, stackctl, host-worker, containers, terminal]
 status: stable
-timestamp: "2026-11-27T18:00:00Z"
+timestamp: "2026-12-03T12:40:00Z"
 generated: {by: claude-code/opus-5-5, at: "2026-11-27T18:00:00Z"}
 sources:
   - tui/hostworker.go
@@ -97,3 +97,5 @@ running after you log out. See [Run the host worker](../how-to/run-the-host-work
 2. `tui/hostterm.go`: the worker side of terminals.
 3. `broker/containers.go`: `unclaimedAfter`, the `/host/*` handlers.
 4. `broker/term.go`: the WebSocket bridge.
+5. `tui/stackops.go`: the steps of update, apply, restart and logs that the worker runs.
+6. `scripts/stackctl-serve.service`: the systemd user unit that keeps the worker running.

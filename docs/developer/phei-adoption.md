@@ -4,7 +4,7 @@ title: "What to adopt from phei"
 description: "What the session-broker took from phei, what to take next and what to leave out, ranked by value."
 tags: [phei, mcp, session-broker]
 status: stable
-timestamp: "2026-11-30T11:21:00Z"
+timestamp: "2026-12-02T16:14:00Z"
 generated: {by: claude-code/opus-5-5, at: "2026-11-30T11:21:00Z"}
 ---
 

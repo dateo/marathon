@@ -5,7 +5,7 @@ description: "Let an agent boot and test a Linux image in QEMU through the qemu-
 tags: [howto, qemu, kvm, vm, mcp, testing]
 aliases: [qemu, qemu-mcp, kvm, virtual machine, vm_start, OVMF, UEFI]
 status: stable
-timestamp: "2026-12-02T19:00:00Z"
+timestamp: "2026-12-03T12:39:00Z"
 generated: {by: claude-code/opus-5-5, at: "2026-12-02T19:00:00Z"}
 sources:
   - qemu-mcp/main.go
@@ -18,6 +18,8 @@ sources:
   - scripts/agents-config.py
   - config/mcp-servers.default.json
   - .env.example
+  - qemu-mcp/live.go
+  - broker/live.go
 ---
 
 # How does an agent test an image in a VM?
@@ -173,3 +175,10 @@ The service's log: `docker compose logs qemu-mcp`. The serial output of each VM 
 * `qemu-mcp/machine.go`: the console, QMP and stopping.
 * `scripts/agents-config.py`: folders and KVM for `qemu-mcp`.
 * `compose.yaml`: the `qemu-mcp` service.
+* `qemu-mcp/main.go`: the server, its gateway key and the `/live/` routes.
+* `qemu-mcp/config.go`: the settings from the environment and their limits.
+* `qemu-mcp/Dockerfile`: the image with QEMU, OVMF and `qemu-img`.
+* `qemu-mcp/live.go`: `/live/vms`, `/live/screen` and `/live/console` for the web UI's live view.
+* `broker/live.go`: the broker's `/api/live/vm/…`, which passes them on with the gateway key.
+* `config/mcp-servers.default.json`: the `qemu` entry of the default MCP list.
+* `.env.example`: `QEMU_MAX_VMS`, `QEMU_MAX_MEMORY_MB`, `QEMU_MAX_CPUS`, `QEMU_FORWARD_PORTS`.

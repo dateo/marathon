@@ -5,7 +5,7 @@ description: "See which channels phei runs on the Channels page, add Matrix, Roc
 tags: [howto, phei, channels, matrix, mail, web-ui]
 aliases: [channel, phei channels, channels.yaml, PHEI_PUBLIC_URL]
 status: stable
-timestamp: "2026-11-30T11:21:00Z"
+timestamp: "2026-12-03T12:40:00Z"
 generated: {by: claude-code/opus-5-5, at: "2026-11-30T11:21:00Z"}
 sources:
   - broker/webui/src/pages/Channels.jsx
@@ -121,3 +121,4 @@ recreate phei.
 3. `broker/phei.go`: `handlePheiChannels` reads phei's `/api/drivers` and `/api/me`.
 4. `scripts/phei-config.py`: `channels_blocks` and `public_url`.
 5. `compose.yaml`: phei's `env_file` `phei/phei.env`.
+6. `.env.example`: phei's settings and the tokens `scripts/phei-config.py` adds.

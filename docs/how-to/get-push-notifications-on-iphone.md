@@ -5,7 +5,7 @@ description: "Let the session-broker send a push notification to the marathon iO
 tags: [howto, ios, push, apns, session-broker, inbox]
 aliases: [apns, push notifications, iphone app]
 status: stable
-timestamp: "2026-11-30T20:00:00Z"
+timestamp: "2026-12-03T12:40:00Z"
 generated: {by: claude-code/opus-5-5, at: "2026-11-30T20:00:00Z"}
 sources:
   - broker/push.go
@@ -177,3 +177,4 @@ The broker log has a `push:` line for every registration, removal and failed sen
 3. `broker/restore.go`: restored turns are added quietly.
 4. `compose.yaml`, `compose.override.example.yaml`, `.env.example`: settings, state volume and
    the key mount.
+5. `broker/main.go`: the pusher's start, and push devices kept in `BROKER_STATE_DIR`.
