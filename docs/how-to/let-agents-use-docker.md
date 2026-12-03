@@ -238,10 +238,14 @@ After a change to `agent-mounts.yaml`, run `make up`.
     command that starts with `docker compose`, so the wrapper refuses `compose` after a global
     option (`docker -D compose …`). Claude Code matches that rule against the command text, so
     `docker  compose` (two spaces), `docker "compose"` or `docker $C` would slip past it to the
-    allow rule. A PreToolUse hook on Bash (`stack-docker-ask-hook`) closes that: any command that
-    mentions compose in any spelling, names docker by a path (`/usr/bin/docker`), runs docker
-    with a subcommand that is not a plain word after a single space, or feeds docker its
-    arguments through `xargs` asks, also in auto mode. The hook never allows anything. In
+    allow rule. A PreToolUse hook on Bash (`stack-docker-ask-hook`), a text heuristic on top of
+    the wrapper, makes such commands ask: any command that mentions compose in any spelling,
+    names docker by a path (`/usr/bin/docker`), has the word docker followed by something other
+    than a plain word after a single space (wherever it stands: in `if`/`while`/`case` bodies,
+    behind `timeout`, `stdbuf` or a redirect), or feeds docker its arguments through `xargs`
+    asks, also in auto mode. The hook never allows anything. A command that does not start with
+    docker (an obfuscated `sh` pipeline, say) is not covered by `Bash(docker:*)` at all; in auto
+    mode the auto-mode classifier decides it instead of a prompt. In
     `bypassPermissions` mode nothing asks, so that mode is not supported with Docker for the
     agents. The compose check below stays as an extra layer;
   - checks a compose project before every compose subcommand except `ls` and `version`

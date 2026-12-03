@@ -1016,6 +1016,12 @@ class DevToolingTests(unittest.TestCase):
             '/usr/bin/docker ps', '/bin/docker ps', 'X=1 docker "$c" up', 'docker \\ps',
             'ls | xargs docker', 'env -i docker $C', 'docker -l debug $C', 'true; docker\t ps',
             'echo x | xargs -I{} docker {} up', 'docker --log-level=debug "$C"',
+            # docker in control-flow bodies and behind wrappers or redirects
+            'if docker $(printf %s com)pose up; then :; fi', 'while docker $C up; do break; done',
+            'until docker $C up; do :; done', 'if false; then :; elif docker $C up; then :; fi',
+            'case x in x) docker $C up;; esac', 'timeout -s KILL 5 docker $C up', 'stdbuf -o L docker $C up',
+            '>/dev/null docker $C up', 'coproc docker $C up', '2>&1 docker $C up', '! docker $C up',
+            'xargs -a f docker', 'xargs --arg-file f -0 docker', 'parallel -j 2 docker ::: ps',
         ):
             with self.subTest(command=command):
                 r = self.run_docker_hook({'tool_name': 'Bash', 'tool_input': {'command': command}})

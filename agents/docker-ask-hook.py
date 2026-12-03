@@ -13,9 +13,11 @@ auto mode too) when the command:
 
 - mentions compose in any case (docker-compose, sh -c '... compose ...');
 - names docker by a path (/usr/bin/docker is the real CLI behind the wrapper);
-- runs docker with a subcommand that is not a plain word right after a
-  single space: quotes, $, backticks, backslashes, braces, a tab or two
-  spaces; or hands docker its arguments from stdin (xargs).
+- has the word docker anywhere with a next word that is not a plain word
+  right after a single space: quotes, $, backticks, backslashes, braces, a
+  tab or two spaces; or hands docker its arguments from stdin (xargs).
+
+It is a text heuristic on top of the wrapper and leans towards asking.
 
 Otherwise it prints nothing: no decision, the normal rules apply. It never
 allows anything. Input it cannot read gets no decision either; Claude's own
@@ -63,10 +65,14 @@ def in_command_position(before):
 def odd_docker(command):
     """True when a docker command's subcommand is not a plain literal."""
     for m in DOCKER.finditer(command):
-        command_position, xargs = in_command_position(command[:m.start()])
-        if not command_position:
-            continue
-        if xargs:
+        # Every docker word counts as a command: Claude Code also matches
+        # the commands inside if/while/case bodies and behind wrappers
+        # (timeout -s KILL 5, stdbuf -o L, redirects), which this hook does
+        # not try to parse.
+        # xargs or parallel anywhere before it (also with option values in
+        # between, as in xargs -a FILE docker) hands docker unseen arguments.
+        _, xargs = in_command_position(command[:m.start()])
+        if xargs or re.search(r"(?<![\w./-])(?:xargs|parallel)(?![\w.-])", command[:m.start()]):
             return True
         rest = command[m.end():]
         while True:
