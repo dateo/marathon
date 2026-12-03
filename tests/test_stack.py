@@ -1018,7 +1018,7 @@ class DockerWrapperTests(unittest.TestCase):
                              'case " $* " in *" config --format json"*)\n'
                              f'  case " $* " in *" --no-interpolate"*) f={self.tmp}/compose-raw.json ;; *) f={self.tmp}/compose.json ;; esac\n'
                              '  [ -f "$f" ] || { echo \'{"services":{}}\'; exit 0; }\n'
-                             '  [ "$(cat "$f")" = fail ] && { echo "compose: no such file" >&2; exit 1; }\n'
+                             '  [ "$(cat "$f")" = fail ] && { echo "compose: no such file, token=SECRET-IN-ERROR" >&2; exit 1; }\n'
                              '  cat "$f"; exit 0 ;;\n'
                              'esac\n'
                              f'{{ echo "DOCKER_CONFIG=$DOCKER_CONFIG"; echo "BUILDX_CONFIG=$BUILDX_CONFIG"; '
@@ -1340,11 +1340,42 @@ class DockerWrapperTests(unittest.TestCase):
             self.assertRefused('compose', *rest, says='provider')
             self.assertTrue(all(' config --format json' in c for c in self.calls_made()), (rest, self.calls_made()))
         self.assertRefused('compose', '-f', 'a.yml', '-p', 'p', 'up', says='provider')
-        # Commands that only read or talk to running containers do not load
-        # providers; they pass without a check.
-        for rest in (['ps'], ['logs', 'svc'], ['ls'], ['version'], ['images'], ['exec', 'svc', 'sh'],
-                     ['config'], ['top'], ['port', 'svc', '80']):
+
+    def test_compose_check_covers_every_subcommand_but_ls_and_version(self):
+        # Even docker compose config reads env files and prints them, so the
+        # project is checked before every subcommand that loads it.
+        self.project({'svc': {'provider': {'type': 'sh'}}})
+        for rest in (['ps'], ['logs', 'svc'], ['images'], ['exec', 'svc', 'sh'], ['config'], ['convert'],
+                     ['config', '--environment'], ['top'], ['port', 'svc', '80'], ['cp', 'svc:/x', 'out'],
+                     ['export', '-o', 'x.tar', 'svc'], ['events'], ['attach', 'svc'], ['pause'], ['unpause'],
+                     ['stats'], ['wait', 'svc'], ['volumes'], ['commit', 'svc', 'img']):
+            self.assertRefused('compose', *rest, says='provider')
+        for rest in (['ls'], ['version'], ['ls', '-a']):
+            self.calls.unlink(missing_ok=True)
             self.assertPasses('compose', *rest)
+            self.assertEqual(len(self.calls_made()), 1, self.calls_made())
+        for rest in (['bridge', 'convert'], ['alpha', 'x'], ['frob']):
+            self.assertRefused('compose', *rest, says='not known')
+
+    def test_compose_config_does_not_print_home_env_files(self):
+        # The env files are checked in the uninterpolated project, before the
+        # interpolated run (or the command) reads them.
+        self.project({'svc': {'image': 'x'}}, raw={'svc': {'env_file': [{'path': f'{self.home}/.aws/credentials'}]}})
+        for rest in (['config'], ['config', '--environment'], ['convert'], ['up']):
+            self.calls.unlink(missing_ok=True)
+            self.assertRefused('compose', *rest, says='dot folders')
+            calls = self.calls_made()
+            self.assertEqual(len(calls), 1, calls)
+            self.assertIn('--no-interpolate', calls[0])
+
+    def test_compose_check_hides_the_uninterpolated_errors(self):
+        # An error of compose config can quote a file it read; the first,
+        # uninterpolated run's errors are not shown.
+        (self.tmp / 'compose-raw.json').write_text('fail')
+        r = self.run_wrapper('compose', 'config')
+        self.assertNotEqual(r.returncode, 0)
+        self.assertNotIn('SECRET-IN-ERROR', r.stderr + r.stdout)
+        self.assertIn('could not be resolved', r.stderr)
 
     def test_compose_check_runs_config_with_the_same_options_and_pinned_env(self):
         self.project({'svc': {'image': 'alpine'}})
@@ -1354,7 +1385,9 @@ class DockerWrapperTests(unittest.TestCase):
         for call in calls[:2]:
             self.assertTrue(call.startswith('/etc/docker-agent|default|compose -f a.yml -p p --env-file e.env '
                                             '--profile * config --format json'), call)
-        self.assertIn('--no-interpolate', calls[1])
+        # The uninterpolated run comes first; it reads no env file.
+        self.assertIn('--no-interpolate', calls[0])
+        self.assertNotIn('--no-interpolate', calls[1])
         self.assertTrue(calls[2].endswith('|compose -f a.yml -p p --env-file e.env up -d'), calls[2])
         # A project compose cannot resolve is refused.
         (self.tmp / 'compose.json').write_text('fail')
@@ -1461,7 +1494,7 @@ class DockerWrapperTests(unittest.TestCase):
             self.assertRefused('compose', 'ps', env={var: value}, says=var)
         self.assertPasses('compose', 'ps', env={'COMPOSE_FILE': f'{proj}/a.yml:b.yml'})
         for args in (['compose', '-f', 'a.yml', '--env-file', 'e.env', 'config'],
-                     ['compose', '-f', 'oci://registry/x:1', 'config'],
+                     ['compose', '-f', 'oci://registry/x:1', 'ls'],
                      ['compose', 'run', '--env-from-file', 'web.env', 'svc']):
             self.assertPasses(*args)
 
@@ -1481,6 +1514,83 @@ class DockerWrapperTests(unittest.TestCase):
         self.assertPasses('compose', 'ps', cwd=self.home, env={'COMPOSE_FILE': f'{self.proj}/a.yml'})
         (self.proj / 'compose.yaml').write_text('services: {}\n')
         self.assertPasses('compose', 'up', cwd=self.proj / 'sub')
+
+    def compose_yaml(self, text, name='compose.yaml', where=None):
+        path = (where or self.proj) / name
+        path.write_bytes(text if isinstance(text, bytes) else text.encode())
+        return path
+
+    INCLUDES = (
+        'include:\n  - inc.yaml\nservices: {}\n',
+        'include:\n  - path: inc2.yaml\n    env_file: /home/x/.aws/credentials\n',
+        'services: {}\ninclude: [inc.yaml]\n',
+        '{"services": {}, "include": ["inc.yaml"]}\n',
+        "'include': [inc.yaml]\n",
+        '? include\n: [inc.yaml]\n',
+        'x: &a include\n*a : [inc.yaml]\n',
+        'services:\n  a:\n    extends:\n      file: /home/x/.c/b.yml\n      service: b\n',
+        'services:\n  a:\n    extends: {file: b.yml, service: b}\n',
+        '"\\u0069nclude": [inc.yaml]\n',
+        '"\\x69nclude": [inc.yaml]\n',
+        '"inc\\\nlude": [inc.yaml]\n',
+        '\ufeffinclude: [x]\n'.encode('utf-16'),
+    )
+
+    def test_compose_include_and_extends_file_refused(self):
+        # include: (with its own env_file) and extends: file: feed other
+        # files into the project unseen; they are refused before any compose
+        # config runs, in every compose file compose would load.
+        self.project({})
+        for text in self.INCLUDES:
+            with self.subTest(text=text):
+                for name, args, env in (('compose.yaml', [], None), ('a.yml', ['-f', 'a.yml'], None),
+                                        ('c.yml', [], {'COMPOSE_FILE': f'{self.proj}/c.yml'}),
+                                        ('compose.override.yaml', [], None)):
+                    if name == 'compose.override.yaml':
+                        self.compose_yaml('services: {}\n')
+                    path = self.compose_yaml(text, name)
+                    self.calls.unlink(missing_ok=True)
+                    self.assertRefused('compose', *args, 'config', env=env)
+                    self.assertEqual(self.calls_made(), [], 'compose config ran first')
+                    path.unlink()
+                for f in self.proj.glob('*.y*ml'):
+                    f.unlink()
+        r = self.run_wrapper('compose', 'up')  # no compose file at all: nothing to scan
+        self.compose_yaml(self.INCLUDES[0])
+        self.assertRefused('compose', 'up', says='include: and extends: with file: are not supported for the agents')
+
+    def test_compose_files_from_the_project_env_are_scanned(self):
+        self.project({})
+        self.compose_yaml('services: {}\n')
+        self.compose_yaml('include: [x.yml]\n', 'other.yml')
+        (self.proj / '.env').write_text('A=1\nCOMPOSE_FILE=compose.yaml:other.yml\n')
+        self.assertRefused('compose', 'up', says='include')
+        self.assertRefused('compose', 'ps', cwd=self.proj / 'sub', says='include')
+        for line, says in ((f'COMPOSE_FILE={self.home}/.c/x.yml', 'dot folders'),
+                           ('COMPOSE_FILE=${X}.yml', 'cannot parse'), ('COMPOSE_FILE="a.yml" #x', 'cannot parse'),
+                           ('COMPOSE_PATH_SEPARATOR=;', 'COMPOSE_PATH_SEPARATOR'),
+                           ('export COMPOSE_ENV_FILES=x', 'COMPOSE_ENV_FILES')):
+            (self.proj / '.env').write_text(line + '\n')
+            self.assertRefused('compose', 'up', says=says)
+        (self.proj / '.env').write_text('COMPOSE_FILE="compose.yaml"\nCOMPOSE_PROFILES=a\n')
+        self.assertPasses('compose', 'up')
+        # A .env compose may read from the current folder is a source too.
+        (self.home / '.claude' / '.env').write_text('S=1\n')
+        self.assertRefused('compose', '-f', f'{self.proj}/compose.yaml', 'config', cwd=self.home / '.claude',
+                           says='dot folders')
+        # An --env-file's COMPOSE_FILE counts as well.
+        (self.proj / 'e.env').write_text('COMPOSE_FILE=other.yml\n')
+        self.assertRefused('compose', '--env-file', 'e.env', 'up', says='include')
+
+    def test_compose_files_that_cannot_be_scanned_refused(self):
+        self.project({})
+        self.assertRefused('compose', '-f', 'oci://registry/x:1', 'up', says='remote')
+        self.assertRefused('compose', '-f', 'https://github.com/x/y.git', 'config', says='remote')
+        self.assertPasses('compose', '-f', 'oci://registry/x:1', 'version')
+        # Words that only look alike pass.
+        self.compose_yaml('services:\n  a:\n    image: x\n    command: ["--include-dirs", "my_include"]\n'
+                          '    extends: {service: base}\n  base:\n    image: x\n')
+        self.assertPasses('compose', 'up')
 
     def test_local_sources_outside_the_repos_refused(self):
         home, proj = self.home, self.proj
@@ -1695,10 +1805,14 @@ class DocsTests(unittest.TestCase):
                        'docker load', 'docker network connect', 'network-host',
                        # Fix wave 3: compose projects, local sources, what stays open.
                        'provider', '`--ssh`', 'env_file', 'compose watch', 'docker compose config',
-                       'symlink swap', '.git/hooks', 'redirection', 'PATH folder'):
+                       'symlink swap', '.git/hooks', 'redirection', 'PATH folder',
+                       # Fix wave 3, round 2: include/extends, the race, input redirection.
+                       '`include:`', '`extends:` with `file:`', 'not supported for the agents', 'provider again',
+                       'docker load < file', 'except `ls` and `version`'):
             self.assertIn(needle, text)
         spec = (ROOT / 'docs/superpowers/specs/2026-12-02-docker-in-docker-design.md').read_text()
-        for needle in ('provider', 'symlink swap', 'copies into containers that bind a repository are refused'):
+        for needle in ('provider', 'symlink swap', 'copies into containers that bind a repository are refused',
+                       '`include:`', 'docker load < file', 'provider again'):
             self.assertIn(needle, spec)
         self.assertIn('one daemon they all share', (ROOT / '.env.example').read_text())
         for path in ('docs/log.md', 'docs/architecture/security.md'):
@@ -1708,7 +1822,8 @@ class DocsTests(unittest.TestCase):
         self.assertIn('](how-to/let-agents-use-docker.md)', (ROOT / 'docs/log.md').read_text())
         self.assertIn('docker-gate/', (ROOT / 'SECURITY.md').read_text())
         managed = (ROOT / 'agents/managed-CLAUDE.md').read_text()
-        for needle in ('docker login', 'copy there directly', 'dot folders', '--ssh', 'provider', 'reads'):
+        for needle in ('docker login', 'copy there directly', 'dot folders', '--ssh', 'provider', 'reads',
+                       '`include:`'):
             self.assertIn(needle, managed)
 
 

@@ -178,9 +178,13 @@ contexts, `-f`, `--build-context`, `--secret src=`, `--env-file`, `load -i`,
 `import`, compose `-f`/`--env-file`) must be inside the repos and never below a
 dot folder of HOME, but may be dot files inside a repo (the agent reads those
 anyway; decided by the controller after fix wave 3); `--ssh` and secrets
-from the environment are refused. Before a compose subcommand that builds,
-starts or stops services the wrapper runs `docker compose config` (same options,
-every profile) and refuses a `provider` (Compose runs it as a local program),
+from the environment are refused. Before every compose subcommand except `ls`
+and `version` (config included: it prints env files) the wrapper reads the
+compose files compose will load and refuses `include:` and `extends:` with
+`file:` (not supported for the agents; remote compose files are refused too),
+then runs `docker compose config` (same options, every profile; the
+uninterpolated run first, with its errors hidden, so no env file is read before
+its path passed) and refuses a `provider` (Compose runs it as a local program),
 `models`, `build.ssh`, a local `cache_to`, secrets/configs from `environment:`,
 and contexts, Dockerfiles, secret/config files, `env_file` and `label_file`
 outside the repos or below HOME's dot folders; `compose watch` and `up --watch` are refused. The compose part
@@ -190,14 +194,16 @@ supported.
 
 Left open in the wrapper, accepted (fix wave 3): the check-then-write race (a
 symlink swap through an approved repo container can redirect a `docker cp` or
-`build -o` write, and a compose file can change between `config` and the
-command); dot entries inside a copied or built tree (`cp ctr:/p/. <repo>/sub`
+`build -o` write); the compose check-then-run race (about 65 to 140 ms between
+the wrapper's `config` and the command: a compose file swapped in that window
+can bring a provider again, a local program outside the gate); input
+redirection (`docker load < file`, `import - < file`) is not seen; dot entries inside a copied or built tree (`cp ctr:/p/. <repo>/sub`
 can place `sub/.git/…`); exec into an approved repo container can write anything
 in the repos, `.git/hooks` too; shell redirection (`docker … > ~/file`) is not
 seen by the wrapper, and whether `Bash(docker:*)` covers it is Claude Code's
 decision; a folder in `agent-mounts.yaml` that contains a PATH folder lets
-`docker cp` write there; compose's own reads (the project `.env`, `include:`,
-`extends: file:`) are not checked.
+`docker cp` write there; the project `.env` is interpolated unseen (`include:` and `extends: file:`
+are refused).
 
 **testcontainers.** Supported: agents get `TESTCONTAINERS_RYUK_DISABLED=true`
 (Ryuk needs the raw socket, which the refuse list blocks) and

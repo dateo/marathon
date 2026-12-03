@@ -69,8 +69,9 @@ reach for another daemon or a private registry. Files it writes (`docker cp` out
 Files it reads (build contexts, `-f`, `--secret src=`, `--env-file`, `docker cp` into a
 container, compose `env_file`, ...) must be inside the repositories, never in your home's
 dot folders (`~/.ssh`, `~/.claude`); a repository's own `.env` or `.devcontainer` is fine. `--ssh`, secrets from the environment, a compose
-`provider` or `models`, and `docker compose watch` are refused; so is a compose project that
-`docker compose config` cannot resolve.
+`provider` or `models`, `include:` or `extends:` with `file:` (not supported for the agents:
+put everything into the compose files themselves), and `docker compose watch` are refused; so
+is a compose project that `docker compose config` cannot resolve.
 
 Any `Error response from daemon` from the gate is a 403 naming `denied` or `docker-gate`.
 `denied: ...` is the user's answer and `... is not allowed through docker-gate` is the

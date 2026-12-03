@@ -6,15 +6,20 @@
 
 # docker compose. Compose runs a service's provider.type as a local program
 # and reads build contexts, Dockerfiles, secrets, env and label files from
-# local paths, all named in compose files this wrapper does not parse. So
-# before a subcommand that can build, start or stop services it resolves the
-# project with the real CLI (compose_project); compose files, env files and
-# the project folder named on the command line or in COMPOSE_* follow the
-# rule for local sources.
+# local paths, all named in compose files this wrapper does not parse; even
+# docker compose config reads env files and prints them. So before every
+# subcommand but ls and version the wrapper finds the compose files compose
+# will load (compose_files), refuses include: and extends: file: in them, and
+# resolves the project with the real CLI (compose_project). Compose files,
+# env files and the project folder named on the command line, in COMPOSE_* or
+# in the project's .env follow the rule for local sources.
 compose_globals=()
 compose_stdin=
 compose_named=
+compose_remote=
 compose_dir=
+compose_files=()
+compose_envs=()
 
 # compose_file WHAT VALUE: a compose file is "-" (stdin), remote (oci://,
 # git URLs) or a file in the repositories.
@@ -22,9 +27,18 @@ compose_file() {
 	compose_named=1
 	case $2 in
 	-) compose_stdin=1 ;;
-	*://*) ;;
-	*) check_src "$1" "$2" ;;
+	*://*) compose_remote=1 ;;
+	*)
+		check_src "$1" "$2"
+		compose_files+=("$(realpath -m -- "$2")")
+		;;
 	esac
+}
+
+# compose_env_file WHAT PATH: an env file compose reads (also for COMPOSE_*).
+compose_env_file() {
+	check_src "$1" "$2"
+	compose_envs+=("$(realpath -m -- "$2")")
 }
 
 compose_env() {
@@ -42,26 +56,85 @@ compose_env() {
 		for part in "${parts[@]}"; do
 			[ -n "$part" ] || continue
 			[ "$part" != - ] || die "$var: \"-\" (stdin) is not allowed here."
-			if [ "$var" = COMPOSE_FILE ]; then
-				compose_file "$var" "$part"
-			else
+			case $var in
+			COMPOSE_FILE) compose_file "$var" "$part" ;;
+			COMPOSE_ENV_FILES) compose_env_file "$var" "$part" ;;
+			*)
 				check_src "$var" "$part"
-			fi
+				compose_dir=${compose_dir:-$part}
+				;;
+			esac
 		done
 	done
 }
 
-# compose_found: without -f or COMPOSE_FILE, compose reads compose.yaml (or
-# compose.yml, docker-compose.y*ml) from the project folder or the nearest
-# folder above it. That file follows the rule for local sources too.
+# compose_dotenv FILE: compose takes COMPOSE_FILE from the env files it
+# reads, too. A plain a.yml:b.yml value is followed; anything else (quotes
+# with more in them, $, \, #, COMPOSE_PATH_SEPARATOR, COMPOSE_ENV_FILES,
+# COMPOSE_PROJECT_DIRECTORY) is refused.
+compose_dotenv() {
+	local file=$1 line value part parts
+	[ -f "$file" ] || return 0
+	while IFS= read -r line || [ -n "$line" ]; do
+		[[ $line =~ ^[[:space:]]*(export[[:space:]]+)?COMPOSE_([A-Z_]+)[[:space:]]*=(.*)$ ]] || continue
+		case ${BASH_REMATCH[2]} in
+		FILE) value=${BASH_REMATCH[3]} ;;
+		PATH_SEPARATOR | ENV_FILES | PROJECT_DIRECTORY) die "$file sets COMPOSE_${BASH_REMATCH[2]}; this docker command does not follow that, set it on the command line." ;;
+		*) continue ;;
+		esac
+		value=${value%"${value##*[![:space:]]}"}
+		value=${value#"${value%%[![:space:]]*}"}
+		if [[ $value =~ ^\"(.*)\"$ || $value =~ ^\'(.*)\'$ ]]; then
+			value=${BASH_REMATCH[1]}
+		fi
+		case $value in
+		*[\$\\\#\"\'\`]*) die "$file: cannot parse COMPOSE_FILE=$value; write the files plainly (a.yml:b.yml)." ;;
+		esac
+		IFS=: read -r -a parts <<<"$value"
+		for part in "${parts[@]}"; do
+			[ -n "$part" ] || continue
+			[[ $part == /* || $part == *://* ]] || part=$(dirname -- "$file")/$part
+			compose_file "$file COMPOSE_FILE" "$part"
+		done
+	done <"$file"
+}
+
+# compose_found: the env files and compose files compose will load. Every
+# .env it may read (the project folder's, the current folder's, the first
+# compose file's folder's) must be a local source too; their COMPOSE_FILE
+# counts. Without -f or COMPOSE_FILE compose reads compose.yaml (or
+# compose.yml, docker-compose.y*ml, and the override files beside it) from
+# the project folder or the nearest folder above it.
 compose_found() {
+	local dir name env
+	if [ -z "$compose_named" ]; then
+		compose_default
+	fi
+	local dirs=("${compose_dir:-$PWD}" "$PWD")
+	[ ${#compose_files[@]} -eq 0 ] || dirs+=("$(dirname -- "${compose_files[0]}")")
+	for dir in "${dirs[@]}"; do
+		if [ -e "$dir/.env" ]; then
+			compose_env_file "docker compose (the .env it would read)" "$dir/.env"
+		fi
+	done
+	for env in "${compose_envs[@]}"; do
+		compose_dotenv "$env"
+	done
+}
+
+compose_default() {
 	local dir name
-	[ -z "$compose_named" ] || return 0
-	dir=$(realpath -m -- "${compose_dir:-${COMPOSE_PROJECT_DIRECTORY:-$PWD}}")
+	dir=$(realpath -m -- "${compose_dir:-$PWD}")
 	while :; do
 		for name in compose.yaml compose.yml docker-compose.yaml docker-compose.yml; do
 			if [ -e "$dir/$name" ]; then
-				check_src "docker compose (the compose file it would read)" "$dir/$name"
+				for name in compose.yaml compose.yml docker-compose.yaml docker-compose.yml \
+					compose.override.yaml compose.override.yml docker-compose.override.yaml docker-compose.override.yml; do
+					if [ -e "$dir/$name" ]; then
+						check_src "docker compose (the compose file it would read)" "$dir/$name"
+						compose_files+=("$dir/$name")
+					fi
+				done
 				return 0
 			fi
 		done
@@ -70,19 +143,50 @@ compose_found() {
 	done
 }
 
+# compose_scan: include: and extends: file: load more compose files and env
+# files that docker compose config does not show, so a project that uses
+# them is refused (fail closed: the words anywhere, with file for extends).
+# YAML escapes and line continuations could spell them otherwise, and UTF-16
+# hides them from grep, so those are refused too.
+compose_scan() {
+	local f word='(^|[^A-Za-z0-9_-])%s([^A-Za-z0-9_-]|$)' why='include: and extends: with file: are not supported for the agents'
+	[ -z "$compose_remote" ] || die "docker compose: a remote compose file cannot be checked; $why, and so this docker command needs local compose files."
+	for f in "${compose_files[@]}"; do
+		[ -e "$f" ] || continue
+		[ -f "$f" ] && [ -r "$f" ] || die "docker compose: cannot read $f."
+		if LC_ALL=C grep -qaP '\x00' "$f"; then
+			die "docker compose: $f is not UTF-8 text."
+		fi
+		if LC_ALL=C grep -qaE "$(printf "$word" include)" "$f"; then
+			die "docker compose: $f uses include ($why)."
+		fi
+		if LC_ALL=C grep -qaE "$(printf "$word" extends)" "$f" && LC_ALL=C grep -qaE "$(printf "$word" file)" "$f"; then
+			die "docker compose: $f uses extends with file ($why)."
+		fi
+		if LC_ALL=C grep -qaP '\\[xuU]|\\\r?$' "$f"; then
+			die "docker compose: $f has \\x, \\u, \\U escapes or a line ending in \\, which this docker command does not read."
+		fi
+	done
+}
+
 # compose_project resolves the project as the subcommand will see it (the
 # same global options, every profile, this wrapper's pinned environment) and
-# refuses what compose_jq below reports. The env and label files are read
-# from the uninterpolated project: compose config reads env files into
-# environment.
+# refuses what compose_jq below reports. The uninterpolated project comes
+# first: it names the env and label files without reading them, and its
+# errors are not shown (they could quote a file). Only once those passed
+# does the interpolated run read them.
 compose_project() {
 	local mode json out kind what path
 	[ -z "$compose_stdin" ] || die "docker compose -f - (stdin) would be read by this docker command's check, not by the command; write the file into the repository."
-	for mode in full raw; do
-		local extra=()
-		[ "$mode" = full ] || extra=(--no-interpolate)
-		json=$("$real" compose "${compose_globals[@]}" --profile '*' config --format json "${extra[@]}") ||
-			die "the compose project could not be resolved (docker compose config failed), so this docker command does not run it."
+	compose_scan
+	for mode in raw full; do
+		if [ "$mode" = raw ]; then
+			json=$("$real" compose "${compose_globals[@]}" --profile '*' config --format json --no-interpolate 2>/dev/null) ||
+				die "the compose project could not be resolved (docker compose config --no-interpolate failed; run it yourself to see why), so this docker command does not run it."
+		else
+			json=$("$real" compose "${compose_globals[@]}" --profile '*' config --format json) ||
+				die "the compose project could not be resolved (docker compose config failed), so this docker command does not run it."
+		fi
 		out=$(jq -r --arg mode "$mode" "$compose_jq" <<<"$json") ||
 			die "the compose project could not be read, so this docker command does not run it."
 		while IFS=$'\t' read -r kind what path; do
@@ -106,7 +210,8 @@ check_compose() {
 			[ $# -gt 1 ] || die "$arg needs a value."
 			case $arg in
 			-f | --file) compose_file "$arg" "$2" ;;
-			--project-directory | --env-file) check_src "$arg" "$2" ;;
+			--project-directory) check_src "$arg" "$2" ;;
+			--env-file) compose_env_file "$arg" "$2" ;;
 			esac
 			[ "$arg" != --project-directory ] || compose_dir=$2
 			compose_globals+=("$arg" "$2")
@@ -118,10 +223,11 @@ check_compose() {
 			value=${arg#-f}
 			compose_file -f "${value#=}"
 			;;
-		--project-directory=* | --env-file=*)
-			check_src "${arg%%=*}" "${arg#*=}"
-			[[ $arg != --project-directory=* ]] || compose_dir=${arg#*=}
+		--project-directory=*)
+			check_src --project-directory "${arg#*=}"
+			compose_dir=${arg#*=}
 			;;
+		--env-file=*) compose_env_file --env-file "${arg#*=}" ;;
 		--project-name=* | --profile=* | --ansi=* | --progress=* | --parallel=* | -p?*) ;;
 		--all-resources | --compatibility | --dry-run) ;;
 		-h | --help)
@@ -141,7 +247,12 @@ check_compose() {
 	compose_found
 	[ -n "$sub" ] || return 0
 	case $sub in
-	attach | commit | events | exec | images | logs | ls | pause | port | ps | stats | top | unpause | version | volumes | wait) ;;
+	ls | version) return 0 ;;
+	attach | build | commit | config | convert | cp | create | down | events | exec | export | images | kill | logs | pause | port | ps | publish | pull | push | restart | rm | run | scale | start | stats | stop | top | unpause | up | volumes | wait) ;;
+	watch) die "docker compose watch is not allowed: it copies and syncs local files outside docker-gate." ;;
+	*) die "docker compose $sub is not known to this docker command." ;;
+	esac
+	case $sub in
 	build | up)
 		for arg in "$@"; do
 			case $arg in
@@ -150,16 +261,12 @@ check_compose() {
 			--watch | --watch=* | -w* | -[!-]*w*) die "docker compose $sub --watch is not allowed: it copies and syncs local files outside docker-gate." ;;
 			esac
 		done
-		compose_project
 		;;
 	run)
 		reset_scan
 		out_opts=([--env-from-file]=in_file)
 		scan "$@"
-		compose_project
 		;;
-	create | down | kill | publish | pull | push | restart | rm | scale | start | stop) compose_project ;;
-	watch) die "docker compose watch is not allowed: it copies and syncs local files outside docker-gate." ;;
 	cp) check_cp compose "$@" ;;
 	config | convert)
 		reset_scan
@@ -169,8 +276,8 @@ check_compose() {
 		scan "$@"
 		;;
 	export) check_save "$@" ;;
-	*) die "docker compose $sub is not known to this docker command." ;;
 	esac
+	compose_project
 }
 
 # compose_jq reads the project compose config printed and prints one line

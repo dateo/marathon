@@ -231,10 +231,15 @@ After a change to `agent-mounts.yaml`, run `make up`.
     `--ssh` is refused: it would hand the build the agent's SSH keys. Dot files inside a
     repository may be read (`--env-file .env`, `env_file: .env`, `.devcontainer/Dockerfile`):
     the agent reads them anyway;
-  - checks a compose project before compose builds, starts or stops it (`up`, `run`, `create`,
-    `start`, `restart`, `build`, `scale`, `pull`, `push`, `down`, `rm`, `stop`, `kill`,
-    `publish`): it runs `docker compose config` with the same options and every profile and
-    refuses a service with a `provider` (Compose runs its `type` as a program in the agent,
+  - checks a compose project before every compose subcommand except `ls` and `version`
+    (`docker compose config` itself reads env files and prints them; an unknown subcommand is
+    refused). First it reads the compose files compose will load (`-f`, `COMPOSE_FILE` from the
+    environment or the project's `.env`, or `compose.yaml` and its override found on its own)
+    and refuses a project that uses `include:` or `extends:` with `file:`: those pull in more
+    files and env files unseen, so they are not supported for the agents. A remote compose file
+    (`oci://`, git) is refused for the same reason. Then it runs `docker compose config` with
+    the same options and every profile, first without interpolation (that run names the env
+    files without reading them, and its errors are not shown), and refuses a service with a `provider` (Compose runs its `type` as a program in the agent,
     outside the gate), `models`, `build.ssh`, `build.cache_to` to a local folder, secrets or
     configs from `environment:`, and a build context, Dockerfile, additional context,
     `cache_from` `src=`, secret or config `file:`, `env_file` or `label_file` outside the
@@ -265,8 +270,11 @@ Left open in the wrapper, accepted:
 
 - **Check, then write.** The wrapper checks a local output path, then the CLI writes it. An
   agent that wins a symlink swap in between (for example through an approved container that
-  mounts the repository) can still redirect a `docker cp` or `build -o` write. The same holds
-  for a compose file changed between the wrapper's `docker compose config` and the command.
+  mounts the repository) can still redirect a `docker cp` or `build -o` write.
+- **Check, then run, for compose.** Between the wrapper's `docker compose config` and the real
+  command lie about 65 to 140 ms. An agent that swaps the compose file in that window (from a
+  background process) gets the swapped file run, which can bring a provider again (a service
+  `provider` is a local program run in the agent, outside the gate, without a question).
 - **Dot entries inside a tree.** The wrapper sees the folder a copy or build output lands in,
   not the names inside it: `docker cp ctr:/p/. <repo>/sub` can place `sub/.git/…`, and a copy
   or build context that contains `.env` sends it along.
@@ -274,12 +282,13 @@ Left open in the wrapper, accepted:
   `.git/hooks` too.
 - **Shell redirection** (`docker … > ~/file`) is done by the shell, not the wrapper. Whether
   Claude Code's `Bash(docker:*)` rule covers a command with a redirect is Claude Code's
-  decision.
+  decision. Input redirection is not seen either: `docker load < file` and
+  `docker import - < file` send any file the agent can read to the daemon.
 - **A PATH folder in `agent-mounts.yaml`.** A site that lists a folder containing a PATH folder
   of the agents (or such a folder itself) lets `docker cp` write there.
-- **Files compose reads on its own:** the `.env` of the project folder, and files named by
-  `include:` and `extends: file:`, which `docker compose config` resolves without showing
-  their paths.
+- **Files compose reads on its own:** the `.env` of the project folder (it must be in the
+  repositories, but its values are interpolated unseen). `include:` and `extends:` with
+  `file:` are refused, as above.
 
 The agents share one daemon: they see, and can stop or remove, each other's containers and
 images.
