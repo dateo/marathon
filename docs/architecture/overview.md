@@ -4,7 +4,7 @@ title: "Architecture overview"
 description: "The services of the stack, how they connect, and which part does what: agents, the local-model agent, session-broker, phei, MCP services, MegaLinter and the stackctl host tool."
 tags: [architecture, compose, overview]
 status: stable
-timestamp: "2026-12-03T12:39:00Z"
+timestamp: "2026-12-03T15:00:00Z"
 generated: {by: claude-code/opus-5-5, at: "2026-11-30T11:21:00Z"}
 sources:
   - compose.yaml
@@ -18,11 +18,12 @@ sources:
 
 # Architecture overview
 
-The stack is one Docker Compose project (`marathon`) that runs one to five Claude Code
-agents next to shared MCP services, a session broker and phei. A sixth agent,
-`claude-local-1`, runs Claude Code on your own vLLM model server instead of Anthropic, on a
-network with no route out. A host program, stackctl, manages the stack and does the Docker work
-the containers are not allowed to do.
+The stack is one Docker Compose project (`marathon`) that runs up to 64 Claude Code
+agents (`AGENT_COUNT` in `.env`, two by default) next to shared MCP services, a session broker
+and phei. Local-model agents (`claude-local-1` and up, `LOCAL_AGENT_COUNT`, one by default) run
+Claude Code on your own vLLM model server instead of Anthropic, on a network with no route out.
+A host program, stackctl, manages the stack and does the Docker work the containers are not
+allowed to do.
 
 # What runs where?
 
