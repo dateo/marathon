@@ -5,7 +5,7 @@ description: "Give the agents Docker without the host's Docker: switch on DOCKER
 tags: [howto, docker, dind, docker-gate, security, testcontainers]
 aliases: [docker-in-docker, dind, docker-gate, DOCKER_FOR_AGENTS, DOCKER_HOST, testcontainers]
 status: stable
-timestamp: "2026-12-03T13:30:00Z"
+timestamp: "2026-12-03T14:10:00Z"
 generated: {by: claude-code/opus-5-5, at: "2026-12-02T22:00:00Z"}
 sources:
   - compose.docker.yaml
@@ -13,6 +13,9 @@ sources:
   - docker-gate/policy.go
   - docker-gate/gate.go
   - docker-gate/agent.go
+  - docker-gate/live.go
+  - broker/live.go
+  - broker/webui/src/components/livepane.jsx
   - docker-gate/inspect.go
   - agents/docker-wrapper.sh
   - agents/Dockerfile
@@ -61,6 +64,20 @@ The agents' Bash tool may then wait up to 15 minutes, since an approval can take
 a long timeout or run them in the background. Keep `DOCKER_GATE_WAIT` at about 880 or below:
 Claude's Bash tool stops a command after 900 seconds, so a longer wait only lets a foreground
 command die before your answer counts (a command in the background is not cut off).
+
+# How do I watch the containers?
+
+Open the agent's conversation and its live view (the panel button at the top right), tab
+**Docker**. It lists the containers the agent created, running ones first, with state, image,
+ports and status, and shows the chosen one's log live. **All agents' containers** shows every
+agent's. See [Use the web UI from your phone](use-the-web-ui-from-your-phone.md#how-do-i-watch-the-browser-vms-and-containers-beside-the-conversation).
+
+docker-gate labels every container it creates with `marathon.agent=<agent>`, over any label of
+that name the agent set, and the view lists only containers with that label: what someone made
+in dind some other way does not show. The broker reads the list and the logs from the gate's
+second port, 2380 (`DOCKER_GATE_LIVE_LISTEN`), with `DOCKER_GATE_TOKEN`, which the agents do
+not hold; that port only reads (`/live/containers`, `/live/logs`) and passes nothing else to
+dind.
 
 # What asks, what passes, what is refused?
 
@@ -378,6 +395,8 @@ The logs: `docker compose logs docker-gate` (every question, answer and refusal)
 * `broker/docker.go`: the inbox item for a Docker question.
 * `scripts/agents-config.py`: the switch, the agents' settings and the folders.
 * `docker-gate/agent.go`: which agent a request comes from, by its compose service name.
+* `docker-gate/live.go`: the `marathon.agent` label and the live view's port: the containers and their logs.
+* `broker/live.go` and `broker/webui/src/components/livepane.jsx`: `/api/live/docker/…` and the **Docker** tab.
 * `agents/managed-CLAUDE.md`: what the agents are told about Docker.
 * `.env.example`: `DOCKER_FOR_AGENTS` and `DOCKER_GATE_WAIT`.
 * [Design](../../notes/superpowers/specs/2026-12-02-docker-in-docker-design.md).

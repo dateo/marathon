@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ChevronLeft, ChevronRight, File, Folder, Globe, Images, MonitorPlay, Server, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, Container, File, Folder, Globe, Images, MonitorPlay, Server, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { imageURL, Lightbox } from "@/components/chatmedia";
@@ -11,8 +11,9 @@ import { api } from "@/lib/api";
 // and VMs live, and what the session worked with. Browser: the broker takes a
 // picture of the session's own browser every 1.5 s while you watch (broker
 // live.go); without one it shows the screenshots the session took. VM: the
-// screen and the serial console from qemu-mcp. Session: pictures, files,
-// pages and VMs from the conversation.
+// screen and the serial console from qemu-mcp. Docker: the agent's containers
+// and their logs from docker-gate. Session: pictures, files, pages and VMs
+// from the conversation.
 
 const PICTURE_EVERY = 1500;
 
@@ -172,6 +173,95 @@ function VMConsole({ name }) {
   );
 }
 
+// stateTone: a container's state as a badge colour.
+const stateTone = (state) => (state === "running" ? "success" : state === "restarting" || state === "paused" ? "warning" : "neutral");
+
+function DockerTab({ agent, media }) {
+  const [all, setAll] = useState(false);
+  const [list, setList] = useState(null);
+  const [error, setError] = useState("");
+  const visible = useVisible();
+  useEffect(() => {
+    if (!visible) return undefined;
+    let stop = false;
+    const q = all ? "" : `?${new URLSearchParams({ agent })}`;
+    const load = () => api(`/api/live/docker/containers${q}`).then((d) => { if (!stop) { setList(d.containers || []); setError(""); } })
+      .catch((e) => !stop && setError(e.message));
+    load();
+    const t = setInterval(load, 5000);
+    return () => { stop = true; clearInterval(t); };
+  }, [agent, all, visible]);
+  const [id, setId] = useState("");
+  const shown = (list || []).find((c) => c.id === id) || (list || [])[0];
+  const head = (
+    <label className="flex items-center gap-2 text-caption text-muted">
+      <input type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} className="size-4 pointer-coarse:size-5" />
+      All agents' containers
+    </label>
+  );
+  // "Docker for the agents is off" is a setting, not a failure.
+  if (error) return <p className={`m-0 text-caption ${/ is off/.test(error) ? "text-muted" : "text-danger"}`}>{error}</p>;
+  if (!list) return <p className="m-0 text-caption text-muted">Asking docker-gate…</p>;
+  return (
+    <div className="flex flex-col gap-3">
+      {head}
+      {!shown && (
+        <p className="m-0 text-caption text-muted">
+          {all ? "No agent has created a container." : `${agent} has no containers.`} When it runs one through Docker, it shows here live with its log.
+          {media.docker.length > 0 && ` This session ran ${media.docker.length} docker command${media.docker.length === 1 ? "" : "s"}.`}
+        </p>
+      )}
+      {shown && (
+        <ul className="m-0 flex list-none flex-col gap-1 p-0" aria-label="Containers">
+          {list.map((c) => (
+            <li key={c.id}>
+              <button type="button" onClick={() => setId(c.id)} aria-pressed={c.id === shown.id}
+                className={`flex w-full flex-col gap-0.5 rounded-md border px-2.5 py-1.5 text-left pointer-coarse:min-h-11 ${c.id === shown.id ? "border-brand bg-brand-soft" : "border-line hover:bg-hover"}`}>
+                <span className="flex items-center gap-2">
+                  <span className="min-w-0 flex-1 truncate text-table font-semibold" translate="no">{c.name || c.id.slice(0, 12)}</span>
+                  <Badge tone={stateTone(c.state)}>{c.state}</Badge>
+                </span>
+                <span className="truncate text-caption text-muted" translate="no">
+                  {c.image}{all && c.agent ? ` · ${c.agent}` : ""}{c.ports?.length ? ` · ${c.ports.join(", ")}` : ""}
+                </span>
+                <span className="text-caption text-faint">{c.status}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {shown && <DockerLogs id={shown.id} name={shown.name || shown.id.slice(0, 12)} running={shown.state === "running"} />}
+    </div>
+  );
+}
+
+function DockerLogs({ id, name, running }) {
+  const [text, setText] = useState(null);
+  const [error, setError] = useState("");
+  const visible = useVisible();
+  const box = useRef(null);
+  useEffect(() => {
+    if (!visible) return undefined;
+    let stop = false;
+    const load = () => api(`/api/live/docker/logs?${new URLSearchParams({ id, lines: "300" })}`)
+      .then((d) => { if (!stop) { setText(d.text || ""); setError(""); } }).catch((e) => !stop && setError(e.message));
+    load();
+    const t = running ? setInterval(load, 2000) : null;
+    return () => { stop = true; clearInterval(t); };
+  }, [id, running, visible]);
+  useEffect(() => { const el = box.current; if (el) el.scrollTop = el.scrollHeight; }, [text]);
+  return (
+    <section aria-label={`Log of ${name}`} className="flex flex-col gap-1">
+      <h3 className="m-0 flex items-center gap-2 text-table font-semibold">
+        {running && <span className="size-2 animate-pulse rounded-full bg-success" aria-hidden />}
+        Log{running ? ", live" : ""}
+      </h3>
+      {error && <p className="m-0 text-caption text-danger">{error}</p>}
+      <pre ref={box} className="m-0 max-h-96 overflow-auto rounded-sm bg-[var(--nav-bg)] p-2 font-mono text-[11.5px] leading-snug text-[#e6edf3] whitespace-pre-wrap break-all" translate="no">{text === null ? "Loading…" : text || "(no output yet)"}</pre>
+    </section>
+  );
+}
+
 function TreeNode({ node, depth = 0 }) {
   if (node.children) {
     return (
@@ -238,18 +328,22 @@ function SessionTab({ agent, session, media, cwd }) {
   );
 }
 
-// livePaneTab: which tab to open first: a running VM or browser of the
-// session before its tree.
+// livePaneTab: which tab to open first: a running VM, Docker or the browser of
+// the session before its tree.
 export function livePaneTab(media) {
   if (media.vms.some((v) => !v.ended)) return "vm";
+  if (media.docker?.length) return "docker";
   if (media.shots.length || media.pages.length) return "browser";
   return "session";
 }
 
 export function LivePane({ agent, session, entries, live, cwd, onClose }) {
   const media = useMemo(() => sessionMedia(entries), [entries]);
-  const [tab, setTab] = useState(() => livePaneTab(media));
-  const tabs = [["browser", "Browser", MonitorPlay], ["vm", "VM", Server], ["session", "Session", Images]];
+  // Until you pick a tab, it follows what the session did: the conversation
+  // loads after the pane opens.
+  const [picked, setTab] = useState("");
+  const tab = picked || livePaneTab(media);
+  const tabs = [["browser", "Browser", MonitorPlay], ["vm", "VM", Server], ["docker", "Docker", Container], ["session", "Session", Images]];
   return (
     <aside aria-label="Live view and session" className="flex h-full min-h-0 flex-col bg-surface">
       <div className="flex items-center gap-1 border-b border-line px-2 py-1.5">
@@ -266,6 +360,7 @@ export function LivePane({ agent, session, entries, live, cwd, onClose }) {
       <div role="tabpanel" className="min-h-0 flex-1 overflow-y-auto p-3">
         {tab === "browser" && <BrowserTab agent={agent} session={session} media={media} live={live} />}
         {tab === "vm" && <VMTab media={media} />}
+        {tab === "docker" && <DockerTab agent={agent} media={media} />}
         {tab === "session" && <SessionTab agent={agent} session={session} media={media} cwd={cwd} />}
       </div>
     </aside>

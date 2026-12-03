@@ -238,6 +238,10 @@ func (g *Gate) ask(w http.ResponseWriter, r *http.Request, agent string, route R
 		}
 		name := query.Get("name")
 		out, summary, detail, err := g.Policy.Create(body, name)
+		if err == nil {
+			// The live view lists the agents' containers by this label.
+			out, err = labelAgent(out, agent)
+		}
 		if err != nil {
 			g.refuse(w, r, agent, err.Error())
 			return

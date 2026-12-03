@@ -5,7 +5,7 @@ description: "Publish the web UI on a VPN interface, allow your phone's address,
 tags: [howto, web-ui, phone, vpn, access, sessions]
 aliases: [mobile, handy, wireguard, qr code, session switcher, rename]
 status: stable
-timestamp: "2026-12-03T12:39:00Z"
+timestamp: "2026-12-03T14:10:00Z"
 generated: {by: claude-code/opus-5-5, at: "2026-11-30T11:21:00Z"}
 sources:
   - broker/access.go
@@ -21,6 +21,7 @@ sources:
   - broker/webui/src/components/livepane.jsx
   - broker/webui/src/lib/sessionmedia.js
   - broker/live.go
+  - docker-gate/live.go
   - broker/webui/src/components/panel.jsx
   - broker/webui/src/pages/Panels.jsx
   - broker/webui/src/components/teamboard.jsx
@@ -80,7 +81,7 @@ not use the stack inbox" instead, the phone's address is not in `BROKER_ALLOW`.
 | **Agents** | Every Claude session as a face in the agent's colour that works, waits for you, idles or sleeps, with the current tool, its current step (the to-do item in progress or its latest progress report), runs from `notify_*` and the account per agent. A session with a question or dialog on its screen says "Waits for you in the terminal". Each agent shows by its name and icon (see [Manage agents](manage-agents-and-accounts.md)) and its login as **Anthropic · e-mail**. An agent without a Claude login shows **Not logged in**; a local agent shows **Local agent · <model>** (several local agents can share one model server) and has no tmux: its sessions open as conversations. Sessions a container restart stopped are listed under **Stopped by restart** | Answer or continue a waiting session, **Stop** a working one, open the conversation or tmux, start a new session, **Log in** an agent, set an agent's name and icon (pencil, admins), **Resume** (or **Resume all**) sessions stopped by a restart |
 | **Sessions** | All sessions, running and ended, with tokens, context, search and filters; a running session's side panel shows "Now:" and its current step | Resume, delete, rename, open the conversation; a waiting session links to its request. Delete also works for a running session whose turn has finished: it ends the session first. The page says at once what it does ("Ending … then deleting it…") and drops the row when done |
 | **Inbox** | The same requests as stackctl's Inbox tab; a request opens in a flyout beside the list | Answer, see [Answer the inbox](answer-the-inbox.md); the flyout's footer always has **Open chat** and **tmux** for the request's session (switched off, with the reason, when they cannot work) |
-| **Conversation** | Your messages, Claude's answers (Markdown with tables, code highlighted in its language with a Copy button), its steps in words (a step's command and output as copyable code), the screenshots of its steps (Playwright, Chrome DevTools, a QEMU VM) and pictures you pasted, small under the steps without opening them, waiting requests, and the session's current step under its title. The [session rail](#how-do-i-switch-between-sessions) sits at the left edge | Tap a picture to see it large and download it. While the session uses a browser (Playwright or Chrome DevTools), a bar under the title says **Playwright at work** or **open**, with the current step, the page and its latest screenshot; it goes away when the browser is closed or after ten idle minutes. The panel button opens the [live view and the session tree](#how-do-i-watch-the-browser-and-vms-beside-the-conversation) beside the conversation. Write into the session: your message shows at once, marked **Queued** while Claude works, until Claude reads it (a message it reads within the running turn says "Read while Claude worked") (on a phone Enter adds a line and Ctrl+Enter or the button sends; on a computer Enter sends); resumes an ended session with your message; rename the session with the pencil next to its title |
+| **Conversation** | Your messages, Claude's answers (Markdown with tables, code highlighted in its language with a Copy button), its steps in words (a step's command and output as copyable code), the screenshots of its steps (Playwright, Chrome DevTools, a QEMU VM) and pictures you pasted, small under the steps without opening them, waiting requests, and the session's current step under its title. The [session rail](#how-do-i-switch-between-sessions) sits at the left edge | Tap a picture to see it large and download it. While the session uses a browser (Playwright or Chrome DevTools), a bar under the title says **Playwright at work** or **open**, with the current step, the page and its latest screenshot; it goes away when the browser is closed or after ten idle minutes. The panel button opens the [live view and the session tree](#how-do-i-watch-the-browser-vms-and-containers-beside-the-conversation) beside the conversation. Write into the session: your message shows at once, marked **Queued** while Claude works, until Claude reads it (a message it reads within the running turn says "Read while Claude worked") (on a phone Enter adds a line and Ctrl+Enter or the button sends; on a computer Enter sends); resumes an ended session with your message; rename the session with the pencil next to its title |
 | **Terminal** | The agent's tmux in the browser, with a key bar for Esc, Tab, Ctrl, arrows and the tmux prefix, and the session rail. Links in the output open in a new tab; what you copy in tmux, and what Claude Code copies, lands in your phone's or computer's clipboard | Detach ends only the view. **New session** opens the new session's window here; **Log in** opens `claude auth login` here |
 | **Usage** | Tokens per day, hour, agent, model and session, plan limits per account, and an API-price estimate | |
 | **Containers** | State, image freshness, config sync and Claude Code version per service; the **Local model** card lists the models the local model server offers | Check, update, restart, logs, update all, apply configuration; choose the local agents' model |
@@ -111,10 +112,10 @@ conversation, an answer says how long Claude worked on it, the working line says
 does now in words and for how long, and the speech-bubble button goes back to your previous
 message.
 
-# How do I watch the browser and VMs beside the conversation?
+# How do I watch the browser, VMs and containers beside the conversation?
 
 The panel button at the top right of a conversation opens a pane beside it (on a phone, over
-it). A green dot on the button means the session's browser works right now. The pane has three
+it). A green dot on the button means the session's browser works right now. The pane has four
 tabs:
 
 - **Browser**: while the session has a Playwright or Chrome DevTools browser open, its page
@@ -124,11 +125,18 @@ tabs:
   an open browser the tab shows only these screenshots.
 - **VM**: the QEMU VMs that run, the ones this session started first (others are marked "other
   session"). The chosen VM's screen live, about every 2 seconds, and its serial console.
+- **Docker**: the containers the agent created through Docker (see
+  [Let the agents use Docker](let-agents-use-docker.md)), running ones first, each with its
+  state, image, ports and status. The chosen one's log (its last 300 lines) below, every 2
+  seconds while it runs. **All agents' containers** shows every agent's, each with its agent.
+  With Docker switched off the tab says so.
 - **Session**: what the session worked with: all its pictures, the files it read, wrote and
   edited as a tree (relative to its folder, each file marked read, written or edited), the pages
   its browser visited and the VMs it started.
 
-The pane remembers whether it was open. It asks for pictures only while the page is visible.
+The pane opens on what the session did: a running VM, then Docker when it ran `docker`, then
+the browser, else the session; once you pick a tab it stays. It remembers whether it was open,
+and asks for pictures and logs only while the page is visible.
 
 # How do I switch between sessions?
 
@@ -193,9 +201,10 @@ the field empty to go back to Claude Code's own title. Ended sessions can be ren
 7. `broker/webui/src/components/rename.jsx`: renaming a session in place.
 8. `broker/webui/src/pages/Terminal.jsx`: an agent's tmux in the browser.
 9. `broker/webui/src/components/chatmedia.jsx`: pictures in a conversation.
-10. `broker/webui/src/components/livepane.jsx`: the live view beside a conversation: the Browser, VM and Session tabs.
+10. `broker/webui/src/components/livepane.jsx`: the live view beside a conversation: the Browser, VM, Docker and Session tabs.
 11. `broker/webui/src/lib/sessionmedia.js`: a session's pictures, files, pages and VMs, and the file tree.
-12. `broker/live.go`: `/api/live/browser` and `/api/live/vm/…`, the pictures the live view shows.
+12. `broker/live.go`: `/api/live/browser`, `/api/live/vm/…` and `/api/live/docker/…`, what the live view shows.
 13. `broker/webui/src/components/panel.jsx`: the flyouts and how they push the page aside.
 14. `broker/webui/src/pages/Panels.jsx`: the inbox flyout with Open chat and tmux in its footer, and New session.
 15. `broker/webui/src/components/teamboard.jsx`: a team's board on the Teams page.
+21. `docker-gate/live.go`: the containers and logs the **Docker** tab shows.

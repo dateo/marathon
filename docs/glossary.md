@@ -4,7 +4,7 @@ title: "Glossary"
 description: "The terms used across the stack's documentation and interfaces, from agent and session to open point, relay, host worker, teams and local-model agents."
 tags: [glossary, reference]
 status: stable
-timestamp: "2026-12-03T12:40:00Z"
+timestamp: "2026-12-03T14:10:00Z"
 generated: {by: claude-code/opus-5-5, at: "2026-11-30T11:21:00Z"}
 ---
 
@@ -28,7 +28,7 @@ generated: {by: claude-code/opus-5-5, at: "2026-11-30T11:21:00Z"}
 | **Interrupted** | A resumed session whose background commands were stopped when its previous Claude process ended. After **Resume** from **Stopped by restart** the task continues by itself. |
 | **Leader** | The session that leads a team: it may hand on tasks and, if the team allows, start sessions on the team's agents. A standing team names the agent that leads. |
 | **`/llm` gateway** | The broker's endpoint (`/llm/v1/messages`) that passes a local agent's requests to vLLM with the vLLM key, which the agent never sees. |
-| **Live view** | The pane beside a conversation: its browser live (Playwright or Chrome DevTools, through the broker), its VMs' screens and serial consoles, and what the session worked with. |
+| **Live view** | The pane beside a conversation: its browser live (Playwright or Chrome DevTools, through the broker), its VMs' screens and serial consoles, its agent's Docker containers and their logs, and what the session worked with. |
 | **Local-model agent** | `claude-local-1`: Claude Code on your own model server (vLLM) through the broker's `/llm` gateway, on `local-net`, with only its own folder `~/src/local`. Its colour is `chart-6`, after the five agents. |
 | **`local-net`** | The internal Docker network of the local agents: it reaches only the session-broker and phei, nothing outside. |
 | **Open point** | One entry of the `Still open:` list at the end of a turn, or of `report_turn`'s `open_points`; shown as Yes/No, a choice, a text field or a comment. |

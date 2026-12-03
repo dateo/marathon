@@ -41,3 +41,15 @@ describe("fileTree", () => {
     expect(t.find((n) => n.name === "/etc").children.map((n) => [n.name, n.path])).toEqual([["hosts", "/etc/hosts"]]);
   });
 });
+
+describe("sessionMedia docker", () => {
+  it("keeps the session's docker commands and nothing that only mentions docker", () => {
+    const m = sessionMedia([
+      { kind: "tool", id: "1", name: "Bash", detail: JSON.stringify({ command: "docker run --rm hello-world" }) },
+      { kind: "tool", id: "2", name: "Bash", detail: JSON.stringify({ command: "cd x && docker compose up -d" }) },
+      { kind: "tool", id: "3", name: "Bash", detail: JSON.stringify({ command: "cat docker-gate/main.go" }) },
+      { kind: "tool", id: "4", name: "Read", detail: JSON.stringify({ file_path: "/w/docker" }) },
+    ]);
+    expect(m.docker.map((d) => d.command)).toEqual(["docker run --rm hello-world", "cd x && docker compose up -d"]);
+  });
+});
