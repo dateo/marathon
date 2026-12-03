@@ -13,6 +13,7 @@ import { SignInSettingsPage } from "@/pages/SignInSettings";
 import { AdminOnly, SettingsPage } from "@/pages/Settings";
 import { ChannelsPage } from "@/pages/Channels";
 import { TeamsPage } from "@/pages/Teams";
+import { TabBar } from "@/components/tabbar";
 import { AppSwitcher, ChatRail } from "@/components/appswitcher";
 import { SessionsPage } from "@/pages/Sessions";
 import { ChatPage } from "@/pages/Chat";
@@ -177,6 +178,14 @@ export default function App() {
   }, [inbox, route, afterAnswer]);
 
   const waiting = inbox.items.length;
+  const signOut = async () => {
+    const r = await fetch("/api/logout", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" } });
+    // An SSO session also ends at the provider, which sends the browser back here.
+    const out = r.status === 200 ? await r.json().catch(() => null) : null;
+    if (out?.redirect) location.assign(out.redirect); else location.reload();
+  };
+  // The phone's tab bar: not on the conversation (its composer sits there) or under an open panel.
+  const tabBar = auth.state === "in" && route.page !== "chat" && route.page !== "terminal" && !route.panel;
   const nav = (page, label, count) => {
     const on = route.page === page || (page === "sessions" && route.page === "chat");
     return (
@@ -197,20 +206,16 @@ export default function App() {
           <img src="/brand/marathon-wordmark-dark.svg" alt="" width="119" height="22" className="h-[22px] w-auto max-sm:hidden" />
           <img src="/brand/marathon-symbol-small-dark.svg" alt="" width="28" height="28" className="size-7 sm:hidden" />
         </a>
-        {auth.state === "in" && <nav className="flex min-w-0 shrink items-center overflow-x-auto [scrollbar-width:none]" aria-label="Pages">{nav("agents", "Agents")}{nav("sessions", "Sessions")}{nav("inbox", "Inbox", waiting)}{nav("usage", "Usage")}{nav("containers", "Containers")}{nav("mcp", "MCP")}{nav("teams", "Teams")}{nav("channels", "Channels")}{me?.admin && nav("signin", "Sign-in")}{me?.admin && nav("settings", "Settings")}</nav>}
+        {auth.state === "in" && <nav className="flex min-w-0 shrink items-center overflow-x-auto [scrollbar-width:none] max-sm:hidden" aria-label="Pages">{nav("agents", "Agents")}{nav("sessions", "Sessions")}{nav("inbox", "Inbox", waiting)}{nav("usage", "Usage")}{nav("containers", "Containers")}{nav("mcp", "MCP")}{nav("teams", "Teams")}{nav("channels", "Channels")}{me?.admin && nav("signin", "Sign-in")}{me?.admin && nav("settings", "Settings")}</nav>}
         <span className="flex-1" />
         {auth.state === "in" && (
           <>
             <span className="flex items-center gap-1.5 text-caption max-sm:hidden">
               <i className={`size-2 rounded-full ${connected ? "bg-success" : "bg-danger"}`} />{connected ? "Connected" : "Not connected"}
             </span>
-            <Button variant="ghost" className="text-nav-fg hover:bg-nav-hover hover:text-nav-active max-sm:px-2" aria-label="Sign out" title="Sign out"
-              onClick={async () => {
-                const r = await fetch("/api/logout", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" } });
-                // An SSO session also ends at the provider, which sends the browser back here.
-                const out = r.status === 200 ? await r.json().catch(() => null) : null;
-                if (out?.redirect) location.assign(out.redirect); else location.reload();
-              }}>
+            {/* On a phone, Sign out is under More in the tab bar; on the conversation, here. */}
+            <Button variant="ghost" className={`text-nav-fg hover:bg-nav-hover hover:text-nav-active max-sm:px-2 ${tabBar ? "max-sm:hidden" : ""}`} aria-label="Sign out" title="Sign out"
+              onClick={signOut}>
               <LogOut className="sm:hidden" aria-hidden /><span className="max-sm:hidden">Sign out</span>
             </Button>
           </>
@@ -249,6 +254,12 @@ export default function App() {
             // Straight to the new session's terminal window (not tmux's active one).
             if (started?.pane) location.assign(termLink(started.agent, started.pane, `/#/${route.page}`));
           }} onSignedOut={signedOut} />}
+        </>
+      )}
+      {tabBar && (
+        <>
+          <div className="h-[calc(64px+env(safe-area-inset-bottom))] sm:hidden" aria-hidden />
+          <TabBar page={route.page} waiting={waiting} admin={!!me?.admin} connected={connected} onSignOut={signOut} />
         </>
       )}
       <Toaster />

@@ -50,7 +50,7 @@ export function Toaster() {
     };
   }, []);
   return (
-    <div aria-live="polite" className="fixed bottom-4 left-4 z-50 flex max-w-[calc(100%-2rem)] flex-col gap-2">
+    <div aria-live="polite" className="fixed bottom-4 left-4 z-50 max-sm:bottom-[calc(72px+env(safe-area-inset-bottom))] flex max-w-[calc(100%-2rem)] flex-col gap-2">
       {items.map((t) => (
         <div key={t.id} role="status" className="flex items-center gap-2 rounded-md bg-fg px-4 py-2.5 text-table text-surface shadow-md">
           <CircleCheck className="size-4 shrink-0" aria-hidden />{t.text}

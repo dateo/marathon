@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Hand, History, LoaderCircle, MessagesSquare, Play, Plus, Search, Server, SquareTerminal, Trash2, Unplug, ListChecks } from "lucide-react";
+import { Hand, History, LoaderCircle, MessagesSquare, MoreHorizontal, Play, Plus, Search, Server, SquareTerminal, Trash2, Unplug, ListChecks } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -199,12 +199,15 @@ export function SessionsPage({ activity, query, open, onSignedOut }) {
                   {list.map((s) => {
                     const st = stateOf(s, acts.get(`${s.agent}/${sid(s)}`));
                     return (
-                      <li key={keyOf(s)} className="border-b border-line">
-                        <a href={s.id ? chatHash(s.agent, s.id) : `#/sessions/s/${s.agent}/${sid(s)}`} className="flex flex-col gap-1 px-4 py-3 text-fg no-underline">
+                      <li key={keyOf(s)} className="flex items-stretch border-b border-line">
+                        <a href={s.id ? chatHash(s.agent, s.id) : `#/sessions/s/${s.agent}/${sid(s)}`} className="flex min-w-0 flex-1 flex-col gap-1 py-3 pl-4 pr-1 text-fg no-underline">
                           <span className="flex items-center justify-between gap-2"><AgentChip agent={s.agent} /><StateBadge st={st} /></span>
                           <span className="line-clamp-2 font-medium">{labelOf(s)}</span>
                           <span className="text-caption text-faint">{shortPath(s.cwd)} · {rel(new Date(s.lastActivity * 1000))} ago · {compact(s.usage?.output || 0)} out</span>
                         </a>
+                        {/* Resume, Delete, tmux and the details: in the session's panel. */}
+                        <a href={`#/sessions/s/${s.agent}/${sid(s)}`} aria-label={`Actions for ${labelOf(s)}`} title="Details and actions"
+                          className="grid w-12 shrink-0 place-items-center text-muted no-underline hover:bg-hover"><MoreHorizontal className="size-5" aria-hidden /></a>
                       </li>
                     );
                   })}
