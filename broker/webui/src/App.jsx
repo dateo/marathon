@@ -14,6 +14,8 @@ import { AdminOnly, SettingsPage } from "@/pages/Settings";
 import { ChannelsPage } from "@/pages/Channels";
 import { TeamsPage } from "@/pages/Teams";
 import { TabBar } from "@/components/tabbar";
+import { HostJobBar } from "@/components/hostjob";
+import { eventsLive, useEvent } from "@/lib/events";
 import { AppSwitcher, ChatRail } from "@/components/appswitcher";
 import { SessionsPage } from "@/pages/Sessions";
 import { ChatPage } from "@/pages/Chat";
@@ -132,6 +134,8 @@ export default function App() {
     return () => { stop = true; };
   }, [auth.state, signedOut]);
 
+  const loadActivity = useRef(() => {});
+  useEvent("activity", () => loadActivity.current(), 250);
   // Activity: what the sessions do, every few seconds.
   useEffect(() => {
     if (auth.state !== "in") return;
@@ -139,8 +143,11 @@ export default function App() {
     const load = () => api("/api/activity").then((d) => !stop && setActivity(d)).catch((e) => e instanceof SignedOut && signedOut());
     // After a new session: now, and again once its relay has reported it.
     reloadActivity.current = () => { load(); setTimeout(load, 1500); setTimeout(load, 4000); };
+    loadActivity.current = load;
     load();
-    const t = setInterval(load, 4000);
+    // Live updates say when a session changed; without them, every 4 s.
+    let n = 0;
+    const t = setInterval(() => { n++; if (!eventsLive() || n % 5 === 0) load(); }, 4000);
     return () => { stop = true; clearInterval(t); };
   }, [auth.state, signedOut]);
 
@@ -232,6 +239,7 @@ export default function App() {
               <p className="m-0"><b>The session broker does not answer.</b> Requests still appear in the terminals of the agents. This page retries every few seconds.</p>
             </div>
           )}
+          {route.page !== "chat" && route.page !== "terminal" && <HostJobBar page={route.page} />}
           {route.page === "agents" && <AgentsPage activity={activity} theme={theme} />}
           {route.page === "inbox" && <InboxPage items={inbox.items} updated={inbox.updated} openId={route.panel?.id} panelOpen={!!route.panel} />}
           {route.page === "usage" && <UsagePage range={route.range} metric={route.metric} onSignedOut={signedOut} />}

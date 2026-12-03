@@ -12,6 +12,7 @@ import { RenameTitle } from "@/components/rename";
 import { SidePanel, Facts } from "@/components/panel";
 import { api, SignedOut } from "@/lib/api";
 import { runHostOp } from "@/lib/hostops";
+import { useEvent } from "@/lib/events";
 import { agentNumber, chatHash, compact, rel, absFmt, plural, shortPath, termLink } from "@/lib/format";
 
 // Sessions: the TUI's Sessions tab for the browser. Every agent's sessions,
@@ -53,6 +54,7 @@ function useSessions(onSignedOut) {
     }
   }, [onSignedOut]);
   useEffect(() => { load(); const t = setInterval(load, 10000); return () => clearInterval(t); }, [load]);
+  useEvent("sessions", load); // the host sent a new list
   return { data, error, reload: load };
 }
 

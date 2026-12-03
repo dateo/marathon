@@ -87,6 +87,7 @@ type hostStore struct {
 	web        json.RawMessage
 	sessionsAt time.Time
 	wake       chan struct{}
+	hub        *eventHub // tells the web UI about new operations (nil in some tests)
 }
 
 func (h *hostStore) signal() {
@@ -156,6 +157,7 @@ func (b *Broker) handleHostReport(w http.ResponseWriter, r *http.Request) {
 	b.host.report, b.host.reportAt = raw, time.Now()
 	b.host.env, b.host.web = env, web
 	b.host.signal()
+	b.events.publish("host", "report")
 	b.host.mu.Unlock()
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -180,6 +182,7 @@ func (b *Broker) handleHostNext(w http.ResponseWriter, r *http.Request) {
 				}
 				b.host.signal()
 				b.host.mu.Unlock()
+				b.events.publish("host", j.ID)
 				writeJSON(w, http.StatusOK, map[string]any{"id": j.ID, "action": j.Action, "service": j.Service, "session": j.Session, "data": data})
 				return
 			}
@@ -234,6 +237,7 @@ func (b *Broker) handleHostJob(w http.ResponseWriter, r *http.Request) {
 		j.State, j.Error, j.Ended = u.State, clip(u.Error, 2000), time.Now()
 	}
 	b.host.signal()
+	b.events.publish("host", j.ID)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -355,6 +359,9 @@ func (h *hostStore) queue(j *hostJob) (*hostJob, error) {
 		h.jobs = h.jobs[len(h.jobs)-keepJobs:]
 	}
 	h.signal()
+	if h.hub != nil {
+		h.hub.publish("host", j.ID)
+	}
 	return j, nil
 }
 
@@ -448,6 +455,7 @@ func (b *Broker) handleHostSessions(w http.ResponseWriter, r *http.Request) {
 	b.host.mu.Lock()
 	b.host.sessions, b.host.sessionsAt = raw, time.Now()
 	b.host.mu.Unlock()
+	b.events.publish("sessions", "")
 	w.WriteHeader(http.StatusNoContent)
 }
 

@@ -11,6 +11,7 @@ import { RenameTitle } from "@/components/rename";
 import { StopButton } from "@/components/stop";
 import { sendAction, DONE } from "@/pages/Panels";
 import { api, SignedOut } from "@/lib/api";
+import { eventsLive, useEvent } from "@/lib/events";
 import { absFmt, chatHash, compact, rel, shortPath, termLink } from "@/lib/format";
 
 // One session's conversation (dateo ConversationThread.Page): your messages as
@@ -284,7 +285,9 @@ export function ChatPage({ agent, session, from, activity, inbox, onSignedOut })
   const onScreen = act?.status === "waiting"; // a question or dialog in its terminal
   const busy = !onScreen && (act?.status === "busy" || act?.shells > 0);
   const waiting = (inbox || []).filter((it) => it.sessionId === session && it.agent === agent && (it.kind !== "idle" || it.openItems?.length > 0));
-  const { entries, loaded, more, error, refresh } = useConversation(agent, session, busy || waiting.length ? 2000 : live ? 5000 : 15000, onSignedOut);
+  // Live updates say when this session changed; polling stays as the fallback.
+  const { entries, loaded, more, error, refresh } = useConversation(agent, session, busy || waiting.length ? (eventsLive() ? 5000 : 2000) : live ? 5000 : 15000, onSignedOut);
+  useEvent("activity", (who) => { if (who === agent) refresh(); }, 200);
   const turns = useMemo(() => turnsOf(entries), [entries]);
   const browser = useMemo(() => browserState(entries), [entries]);
   const title = act?.title || act?.prompt || entries.find((e) => e.kind === "user")?.text?.split("\n")[0] || "Conversation";
