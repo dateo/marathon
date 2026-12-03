@@ -111,13 +111,20 @@ func main() {
 	b.phei = newPheiSource(os.Getenv("PHEI_URL"), os.Getenv("PHEI_TOKEN"))
 	go b.runPhei()
 	go b.dialogDefaults()
-	if b.ports, err = parsePortMap(os.Getenv("AGENT_PORT_MAP")); err != nil {
+	if b.ports, err = parsePortMap(os.Getenv("AGENT_PORT_MAP"), addrPort(cfg.UIAddr), addrPort(cfg.HookAddr)); err != nil {
 		log.Printf("AGENT_PORT_MAP: %v; no agent ports are forwarded", err)
 		b.ports = nil
 	}
 	b.startPortProxies()
 	go func() { log.Fatal(listen(cfg.HookAddr, b.hookMux())) }()
 	log.Fatal(listen(cfg.UIAddr, b.uiMux()))
+}
+
+// addrPort is the port of ":8791" or "host:8791", 0 when there is none.
+func addrPort(addr string) int {
+	_, p, _ := net.SplitHostPort(addr)
+	n, _ := strconv.Atoi(p)
+	return n
 }
 
 func listen(addr string, h http.Handler) error {

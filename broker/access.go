@@ -97,12 +97,18 @@ func (a *accessList) allows(ip net.IP) bool {
 var refusedLog sync.Map // ip -> time of the last log line, so a scanner does not flood the log
 
 // restrict guards the UI listener with the access list.
-func (b *Broker) restrict(h http.Handler) http.Handler {
+func (b *Broker) restrict(h http.Handler) http.Handler { return b.restrictWith(h, true) }
+
+// restrictAll is restrict without the error page's public assets: on an agent
+// port those paths belong to the agent's app.
+func (b *Broker) restrictAll(h http.Handler) http.Handler { return b.restrictWith(h, false) }
+
+func (b *Broker) restrictWith(h http.Handler, assets bool) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		host, _, err := net.SplitHostPort(r.RemoteAddr)
 		ip := net.ParseIP(host)
 		if err != nil || ip == nil || !b.access.allows(ip) {
-			if publicAsset(r) { // the error page's styles and fonts, nothing else
+			if assets && publicAsset(r) { // the error page's styles and fonts, nothing else
 				h.ServeHTTP(w, r)
 				return
 			}

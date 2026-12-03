@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"log"
 	"net"
@@ -8,6 +9,7 @@ import (
 	"net/http/httputil"
 	"net/url"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -26,8 +28,8 @@ type portForward struct {
 }
 
 // parsePortMap reads "claude-1:3000=8800,claude-1:3001=8801": agent, container
-// port, host port.
-func parsePortMap(s string) ([]portForward, error) {
+// port, host port. A host port in reserved (the broker's own) is refused.
+func parsePortMap(s string, reserved ...int) ([]portForward, error) {
 	var out []portForward
 	seen := map[int]bool{}
 	for _, item := range strings.Split(s, ",") {
@@ -43,6 +45,9 @@ func parsePortMap(s string) ([]portForward, error) {
 		host, err2 := strconv.Atoi(hostStr)
 		if err1 != nil || err2 != nil || port < 1 || port > 65535 || host < 1 || host > 65535 {
 			return nil, fmt.Errorf("%q: ports must be 1 to 65535", item)
+		}
+		if slices.Contains(reserved, host) {
+			return nil, fmt.Errorf("%q: host port %d is the broker's own", item, host)
 		}
 		if seen[host] {
 			return nil, fmt.Errorf("%q: host port %d is used twice", item, host)
@@ -98,7 +103,13 @@ func (b *Broker) portProxy(f portForward) http.Handler {
 			return nil
 		},
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
-			writeError(w, r, portDownPage(f))
+			log.Printf("agent port %d (%s:%d): %v", f.Host, f.Agent, f.Port, err)
+			var oe *net.OpError
+			if errors.As(err, &oe) && oe.Op == "dial" {
+				writeError(w, r, portDownPage(f))
+				return
+			}
+			http.Error(w, "bad gateway", http.StatusBadGateway)
 		},
 	}
 	proxy := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -108,7 +119,7 @@ func (b *Broker) portProxy(f portForward) http.Handler {
 		}
 		rp.ServeHTTP(w, r)
 	})
-	return b.restrict(proxy)
+	return b.restrictAll(proxy)
 }
 
 func isBrokerCookie(name string) bool { return name == cookieName || name == oidcStateCookie }
@@ -132,8 +143,12 @@ func stripBrokerCookies(h http.Header) {
 	}
 }
 
-// webUIURL is the web UI on the host the request came to, on BROKER_PORT.
+// webUIURL is BROKER_PUBLIC_URL when set, else the web UI on the host the
+// request came to, on BROKER_PORT.
 func webUIURL(r *http.Request) string {
+	if u := strings.TrimSpace(env("BROKER_PUBLIC_URL", "")); u != "" {
+		return u
+	}
 	host := r.Host
 	if h, _, err := net.SplitHostPort(host); err == nil {
 		host = h

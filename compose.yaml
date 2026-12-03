@@ -420,6 +420,10 @@ services:
       # Who may use the web inbox besides this machine (IPs and CIDR networks).
       BROKER_ALLOW: ${BROKER_ALLOW:-}
       BROKER_BIND: ${BROKER_BIND:-127.0.0.1}
+      # Where the agent ports' sign-in page sends people: the public URL, else
+      # this request's host with the published web UI port.
+      BROKER_PUBLIC_URL: ${BROKER_PUBLIC_URL:-}
+      BROKER_PORT: ${BROKER_PORT:-8791}
       # Optional sign-in through an OpenID Connect provider (broker/oidc.go);
       # empty issuer: off. See docs/how-to/sign-in-with-oidc.md.
       BROKER_OIDC_ISSUER: ${BROKER_OIDC_ISSUER:-}

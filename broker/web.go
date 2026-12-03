@@ -59,7 +59,12 @@ func (b *Broker) sessionUser(r *http.Request) (who string, ok bool) {
 // sessionPrincipal is sessionUser with the admin flag: a token session is an
 // admin's, an OIDC session one if it was marked at sign-in.
 func (b *Broker) sessionPrincipal(r *http.Request) (who string, admin, ok bool) {
-	if c, err := r.Cookie(cookieName); err == nil {
+	// An app on an agent port can set a second, junk cookie of this name for a
+	// path: the first valid one wins.
+	for _, c := range r.Cookies() {
+		if c.Name != cookieName {
+			continue
+		}
 		if who, admin, ok := b.checkSessionAdmin(c.Value); ok {
 			return who, admin, true
 		}
@@ -148,6 +153,11 @@ func (b *Broker) authUI(h http.HandlerFunc) http.HandlerFunc {
 			fail(w, http.StatusUnauthorized, "sign in with the inbox token")
 			return
 		}
+		// The cookie is sent from an agent port too (same site, other origin).
+		if crossOrigin(r) {
+			fail(w, http.StatusForbidden, "cross-origin request refused")
+			return
+		}
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
 			if !strings.HasPrefix(r.Header.Get("Content-Type"), "application/json") || !sameOrigin(r) {
 				fail(w, http.StatusForbidden, "cross-site request refused")
@@ -156,6 +166,17 @@ func (b *Broker) authUI(h http.HandlerFunc) http.HandlerFunc {
 		}
 		h(w, r)
 	}
+}
+
+// crossOrigin: the browser says the request comes from another origin, also
+// another port of this host. Requests with neither header (curl, apps) pass.
+func crossOrigin(r *http.Request) bool {
+	if o := r.Header.Get("Origin"); o != "" {
+		u, err := url.Parse(o)
+		return err != nil || u.Host != r.Host
+	}
+	site := r.Header.Get("Sec-Fetch-Site")
+	return site == "same-site" || site == "cross-site"
 }
 
 func sameOrigin(r *http.Request) bool {
