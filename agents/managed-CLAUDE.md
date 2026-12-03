@@ -74,7 +74,8 @@ put everything into the compose files themselves), `COMPOSE_*` settings in the e
 or in a `.env`/`--env-file` (name compose files with `-f`), and `docker compose watch` are
 refused; so is a compose project that `docker compose config` cannot resolve. Every `docker compose` command asks the user first,
 in Claude's own permission prompt (before the gate's questions), so write it as
-`docker compose …` with no option before `compose`.
+`docker compose …` with no option before `compose`. Any command that mentions compose, or
+spells a docker subcommand through quotes, variables or `xargs`, asks the user too.
 
 Any `Error response from daemon` from the gate is a 403 naming `denied` or `docker-gate`.
 `denied: ...` is the user's answer and `... is not allowed through docker-gate` is the

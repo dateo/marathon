@@ -202,6 +202,8 @@ COPY agents/managed-CLAUDE.md /etc/claude-code/CLAUDE.md
 COPY agents/docker-wrapper.sh /usr/local/bin/docker
 # Its docker compose checks, which it sources (root-owned, not executable).
 COPY agents/docker-compose-check.sh /usr/local/lib/docker-agent/compose-check.sh
+# The PreToolUse hook that makes docker compose (and odd docker spellings) ask.
+COPY agents/docker-ask-hook.py /usr/local/bin/stack-docker-ask-hook
 
 RUN chmod +x \
     /usr/local/bin/agent-entrypoint \
@@ -211,6 +213,7 @@ RUN chmod +x \
     /usr/local/bin/stack-inbox-hook \
     /usr/local/bin/stack-turn-mcp \
     /usr/local/bin/stack-inbox-relay \
+    /usr/local/bin/stack-docker-ask-hook \
     /usr/local/bin/docker
 
 USER ${USER_NAME}

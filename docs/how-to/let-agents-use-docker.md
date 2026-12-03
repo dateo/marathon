@@ -236,7 +236,14 @@ After a change to `agent-mounts.yaml`, run `make up`.
     command shows up as a normal permission question with the whole command, and the gate's own
     questions (pulls, builds, new containers) follow after you allow it. The rule only matches a
     command that starts with `docker compose`, so the wrapper refuses `compose` after a global
-    option (`docker -D compose …`). The compose check below stays as an extra layer;
+    option (`docker -D compose …`). Claude Code matches that rule against the command text, so
+    `docker  compose` (two spaces), `docker "compose"` or `docker $C` would slip past it to the
+    allow rule. A PreToolUse hook on Bash (`stack-docker-ask-hook`) closes that: any command that
+    mentions compose in any spelling, names docker by a path (`/usr/bin/docker`), runs docker
+    with a subcommand that is not a plain word after a single space, or feeds docker its
+    arguments through `xargs` asks, also in auto mode. The hook never allows anything. In
+    `bypassPermissions` mode nothing asks, so that mode is not supported with Docker for the
+    agents. The compose check below stays as an extra layer;
   - checks a compose project before every compose subcommand except `ls` and `version`
     (`docker compose config` itself reads env files and prints them; an unknown subcommand is
     refused). Compose files come only from `-f` (the file must exist; with `--project-directory`
@@ -281,6 +288,10 @@ Left open in the wrapper, accepted:
 - **Check, then write.** The wrapper checks a local output path, then the CLI writes it. An
   agent that wins a symlink swap in between (for example through an approved container that
   mounts the repository) can still redirect a `docker cp` or `build -o` write.
+- **The physical working folder.** The wrapper hands every docker command the physical
+  folder as `$PWD` (it resolves symlinks first). Run from a symlinked folder, compose then
+  takes its default project name and `${PWD}` in compose files from the folder the link
+  leads to, not from the link's name.
 - **Check, then run, for compose.** Between the wrapper's `docker compose config` and the real
   command lie about 65 to 140 ms. An agent that swaps the compose file in that window (from a
   background process) gets the swapped file run, which can bring a provider again (a service

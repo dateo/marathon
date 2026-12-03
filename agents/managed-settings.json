@@ -12,7 +12,8 @@
     ],
     "PreToolUse": [
       {"matcher": "AskUserQuestion", "hooks": [{"type": "command", "command": "stack-inbox-hook", "timeout": 3600}]},
-      {"matcher": "*", "hooks": [{"type": "command", "command": "phei hook", "timeout": 10}]}
+      {"matcher": "*", "hooks": [{"type": "command", "command": "phei hook", "timeout": 10}]},
+      {"matcher": "Bash", "hooks": [{"type": "command", "command": "stack-docker-ask-hook", "timeout": 10}]}
     ],
     "PermissionRequest": [
       {"matcher": "*", "hooks": [{"type": "command", "command": "stack-inbox-hook", "timeout": 3600}, {"type": "command", "command": "phei hook --wait 55m", "timeout": 3600}]}

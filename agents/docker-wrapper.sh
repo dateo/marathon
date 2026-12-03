@@ -53,8 +53,11 @@ fi
 # Work from the physical folder, and tell the real CLI so: compose walks up
 # $PWD for compose.yaml and .env, and the checks below resolve the physical
 # path. With a symlinked $PWD the two would read different folders.
-cd -P .
-PWD=$(pwd -P)
+gone="the current folder is gone or unreadable; cd into a repository first."
+cd -P . 2>/dev/null || die "$gone"
+PWD=$(pwd -P 2>/dev/null) || die "$gone"
+# A deleted current folder can give "."; nothing can be checked against that.
+[[ $PWD == /* ]] || die "$gone"
 export PWD
 
 for var in DOCKER_CONTEXT DOCKER_CONFIG BUILDX_CONFIG BUILDX_BUILDER; do

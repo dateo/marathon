@@ -966,6 +966,12 @@ class DevToolingTests(unittest.TestCase):
         # user sees the whole command; the wrapper's compose check stays.
         self.assertEqual(settings['permissions']['ask'], ['Bash(docker compose:*)'])
         self.assertEqual(set(settings['permissions']), {'allow', 'ask'})
+        # A PreToolUse hook on Bash makes every command that mentions compose
+        # (or spells a docker subcommand oddly) ask; the other entries stay.
+        self.assertEqual(settings['hooks']['PreToolUse'], [
+            {'matcher': 'AskUserQuestion', 'hooks': [{'type': 'command', 'command': 'stack-inbox-hook', 'timeout': 3600}]},
+            {'matcher': '*', 'hooks': [{'type': 'command', 'command': 'phei hook', 'timeout': 10}]},
+            {'matcher': 'Bash', 'hooks': [{'type': 'command', 'command': 'stack-docker-ask-hook', 'timeout': 10}]}])
         self.assertEqual(settings['hooks']['PermissionRequest'],
                          [{'matcher': '*', 'hooks': [
                              {'type': 'command', 'command': 'stack-inbox-hook', 'timeout': 3600},
@@ -973,6 +979,55 @@ class DevToolingTests(unittest.TestCase):
         self.assertEqual(list(settings['hooks']),
                          ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PermissionRequest',
                           'PostToolUse', 'Stop', 'StopFailure', 'PreCompact', 'SessionEnd'])
+
+    def run_docker_hook(self, payload):
+        data = payload if isinstance(payload, str) else json.dumps(payload)
+        return subprocess.run(['python3', str(ROOT / 'agents/docker-ask-hook.py')], input=data,
+                              capture_output=True, text=True, timeout=10)
+
+    def test_docker_hook_asks_for_compose_and_odd_spellings(self):
+        # Claude Code matches Bash(docker compose:*) literally: these spellings
+        # would match Bash(docker:*) and run compose without a question.
+        for command in (
+            'docker compose up', 'docker  compose up', 'docker\tcompose up', 'docker "compose" up',
+            "docker 'compose' up", 'docker comp""ose up', 'docker \\compose up', 'docker \\\ncompose up',
+            'docker {compose,} up', 'docker ${HOME:+compose} up', 'docker $(echo compose) up',
+            'C=compose; docker $C up', 'echo compose up | xargs docker', 'docker-compose up',
+            "sh -c 'docker compose up'", 'env X=1 docker compose up', '/usr/bin/docker compose up',
+            'DOCKER COMPOSE up', 'docker -D compose up', 'cd x && docker $SUB', 'docker `echo ps`',
+            '/usr/bin/docker ps', '/bin/docker ps', 'X=1 docker "$c" up', 'docker \\ps',
+            'ls | xargs docker', 'env -i docker $C', 'docker -l debug $C', 'true; docker\t ps',
+            'echo x | xargs -I{} docker {} up', 'docker --log-level=debug "$C"',
+        ):
+            with self.subTest(command=command):
+                r = self.run_docker_hook({'tool_name': 'Bash', 'tool_input': {'command': command}})
+                self.assertEqual(r.returncode, 0, r.stderr)
+                out = json.loads(r.stdout)['hookSpecificOutput']
+                self.assertEqual(out['hookEventName'], 'PreToolUse')
+                self.assertEqual(out['permissionDecision'], 'ask')
+                self.assertTrue(out['permissionDecisionReason'])
+
+    def test_docker_hook_stays_out_of_ordinary_commands(self):
+        for command in ('docker ps', 'docker build -t x .', 'git status', 'docker container ls',
+                        'docker run --rm -v "$PWD":/src alpine id', 'docker -D ps', 'docker',
+                        'docker --log-level debug images', 'cd repo && docker ps -a', 'grep -r docker docs',
+                        'docker run --rm alpine sh -c "echo $HOME"', 'ls docker-gate'):
+            with self.subTest(command=command):
+                r = self.run_docker_hook({'tool_name': 'Bash', 'tool_input': {'command': command}})
+                self.assertEqual((r.returncode, r.stdout), (0, ''), r.stderr)
+        for payload in ('not json', '', '[]', '{"tool_input": 5}', {'tool_name': 'Bash'},
+                        {'tool_name': 'Bash', 'tool_input': {'command': None}}):
+            with self.subTest(payload=payload):
+                r = self.run_docker_hook(payload)
+                self.assertEqual((r.returncode, r.stdout), (0, ''), r.stderr)
+        # It never allows anything.
+        self.assertNotIn('"allow"', (ROOT / 'agents/docker-ask-hook.py').read_text())
+
+    def test_image_installs_the_docker_hook(self):
+        dockerfile = (ROOT / 'agents/Dockerfile').read_text()
+        self.assertRegex(dockerfile, r'(?m)^COPY agents/docker-ask-hook\.py /usr/local/bin/stack-docker-ask-hook$')
+        chmod = dockerfile[dockerfile.index('RUN chmod +x'):].split('\n\n')[0]
+        self.assertRegex(chmod, r'(?m)^\s+/usr/local/bin/stack-docker-ask-hook')
 
     def test_agents_told_about_the_gate(self):
         text = (ROOT / 'agents/managed-CLAUDE.md').read_text()
@@ -1673,6 +1728,15 @@ class DockerWrapperTests(unittest.TestCase):
         self.assertPasses('build', '.', cwd=logical, env={'PWD': str(logical)})
         self.assertEqual((self.tmp / 'pwd-seen').read_text().strip(), str(self.proj / 'sub'))
 
+    def test_working_folder_must_exist(self):
+        # A deleted current folder gives pwd -P "."; nothing is checked
+        # against that.
+        script = f'mkdir {self.tmp}/gone && cd {self.tmp}/gone && rmdir {self.tmp}/gone && exec {self.wrapper} ps'
+        r = subprocess.run(['bash', '-c', script], env={'PATH': os.environ['PATH'], 'DOCKER_HOST': self.GATE,
+                                                       'HOME': str(self.home)}, capture_output=True, text=True)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertNotIn('real ', r.stdout)
+
     def test_compose_bake_setting_refused(self):
         self.project({})
         for value in ('true', 'false', ''):
@@ -1918,12 +1982,15 @@ class DocsTests(unittest.TestCase):
                        # Fix wave 3, round 3: COMPOSE_* settings.
                        '`COMPOSE_*` settings', 'not supported for the agents (use `-f`)',
                        # Fix wave 3, round 4: compose asks in Claude first.
-                       'Bash(docker compose:*)', 'asks in Claude first', 'extra layer', '`COMPOSE_BAKE`'):
+                       'Bash(docker compose:*)', 'asks in Claude first', 'extra layer', '`COMPOSE_BAKE`',
+                       # Fix wave 3, round 5: the PreToolUse hook, auto mode, bypassPermissions, PWD.
+                       'stack-docker-ask-hook', 'also in auto mode', '`bypassPermissions`',
+                       'default project name'):
             self.assertIn(needle, text)
         spec = (ROOT / 'docs/superpowers/specs/2026-12-02-docker-in-docker-design.md').read_text()
         for needle in ('provider', 'symlink swap', 'copies into containers that bind a repository are refused',
                        '`include:`', 'docker load < file', 'provider again', '`COMPOSE_*` settings',
-                       'Bash(docker compose:*)'):
+                       'Bash(docker compose:*)', 'stack-docker-ask-hook', '`bypassPermissions`'):
             self.assertIn(needle, spec)
         self.assertIn('one daemon they all share', (ROOT / '.env.example').read_text())
         for path in ('docs/log.md', 'docs/architecture/security.md'):
@@ -1934,7 +2001,7 @@ class DocsTests(unittest.TestCase):
         self.assertIn('docker-gate/', (ROOT / 'SECURITY.md').read_text())
         managed = (ROOT / 'agents/managed-CLAUDE.md').read_text()
         for needle in ('docker login', 'copy there directly', 'dot folders', '--ssh', 'provider', 'reads',
-                       '`include:`', '`COMPOSE_*`', 'asks the user first'):
+                       '`include:`', '`COMPOSE_*`', 'asks the user first', 'mentions compose'):
             self.assertIn(needle, managed)
         log = (ROOT / 'docs/log.md').read_text()
         self.assertNotIn('`--project-directory`, `COMPOSE_FILE` and the `compose.yaml`', log)

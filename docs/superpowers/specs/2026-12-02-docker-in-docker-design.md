@@ -182,7 +182,16 @@ from the environment are refused. `docker compose` asks in Claude first: the
 managed settings add the ask rule `Bash(docker compose:*)`, which outranks the
 `Bash(docker:*)` allow rule (decided with the user after the third re-review);
 the wrapper refuses `compose` after a global option, which the rule would not
-match, and the compose check stays as an extra layer. Before every compose
+match. Because Claude Code matches rules against the command text, odd
+spellings (`docker  compose`, `docker "compose"`, `docker $C`) would hit the
+allow rule; a PreToolUse hook on Bash (`stack-docker-ask-hook`,
+`agents/docker-ask-hook.py`, decided with the user after the fourth re-review)
+returns "ask" for any command that mentions compose, names docker by a path,
+gives docker a non-literal subcommand or feeds it through xargs, also in auto
+mode; it never allows. `bypassPermissions` mode is not supported with Docker
+for the agents (nothing asks there). The wrapper exports the physical `$PWD`,
+so compose's default project name and `${PWD}` come from the folder a symlink
+leads to. The compose check stays as an extra layer. Before every compose
 subcommand except `ls`
 and `version` (config included: it prints env files) the wrapper reads the
 compose files compose will load (only `-f`, which must exist, or the default
