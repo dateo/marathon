@@ -79,8 +79,9 @@ export function EmptyState({ icon: Icon, title, children, action }) {
   );
 }
 
-// Re-render every interval so relative times stay current.
+// Re-render every interval so relative times stay current; returns the time of the last tick.
 export function useTick(ms = 30000) {
-  const [, set] = useState(0);
-  useEffect(() => { const t = setInterval(() => set((x) => x + 1), ms); return () => clearInterval(t); }, [ms]);
+  const [now, set] = useState(() => Date.now());
+  useEffect(() => { const t = setInterval(() => set(Date.now()), ms); return () => clearInterval(t); }, [ms]);
+  return now;
 }

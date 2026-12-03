@@ -67,6 +67,8 @@ export function SessionsPage({ activity, query, open, onSignedOut }) {
   const { data, error, reload } = useSessions(onSignedOut);
   const [ask, setAsk] = useState(null);
   const [busy, setBusy] = useState("");
+  const [doing, setDoing] = useState(null); // { action, s, at }: shown at once, until it is done
+  const [gone, setGone] = useState({}); // deleted sessions, hidden until the next list no longer has them
   const [failure, setFailure] = useState("");
   const q = query.get("q") || "", agent = query.get("agent") || "", liveOnly = query.get("live") === "1", byUsage = query.get("sort") === "usage";
   const href = (patch) => {
@@ -86,7 +88,18 @@ export function SessionsPage({ activity, query, open, onSignedOut }) {
     return m;
   }, [activity]);
 
-  const all = data?.report?.sessions || [];
+  // A deleted session stays hidden until a list without it arrives (the host
+  // lists every 30 s), at most 90 s (both times from this browser's clock).
+  const listed = data?.report?.sessions;
+  useEffect(() => {
+    if (!listed) return;
+    const keys = new Set(listed.map(keyOf));
+    setGone((g) => {
+      const keep = Object.entries(g).filter(([k, at]) => keys.has(k) && Date.now() - at < 90000);
+      return keep.length === Object.keys(g).length ? g : Object.fromEntries(keep);
+    });
+  }, [listed]);
+  const all = (listed || []).filter((s) => !gone[keyOf(s)]);
   const agents = [...new Set(all.map((s) => s.agent))].sort((a, b) => agentNumber(a) - agentNumber(b));
   const list = useMemo(() => {
     const needle = q.toLowerCase();
@@ -101,16 +114,19 @@ export function SessionsPage({ activity, query, open, onSignedOut }) {
   const current = open && all.find((s) => s.agent === open.agent && sid(s) === open.id);
 
   const op = async (action, s) => {
-    setBusy(`${action}:${keyOf(s)}`); setFailure("");
+    setBusy(`${action}:${keyOf(s)}`); setFailure(""); setDoing({ action, s });
     try {
       const { lines } = await runHostOp({ action, service: s.agent, session: s.id });
       toast(lines[0] || "Done.");
-      if (action === "session_delete" && open) location.hash = href({});
+      if (action === "session_delete") {
+        setGone((g) => ({ ...g, [keyOf(s)]: Date.now() }));
+        if (open) location.hash = href({});
+      }
       await reload();
     } catch (e) {
       if (e instanceof SignedOut) { onSignedOut(); return; }
       setFailure(e.message);
-    } finally { setBusy(""); }
+    } finally { setBusy(""); setDoing(null); }
   };
   const why = !worker?.connected ? "No host worker is connected" : undefined;
 
@@ -127,6 +143,12 @@ export function SessionsPage({ activity, query, open, onSignedOut }) {
         <Button asChild variant="primary"><a href={`#/sessions/new${agent ? `?agent=${encodeURIComponent(agent)}` : ""}`}><Plus />New session</a></Button>
       </header>
 
+      {doing && (
+        <p role="status" className="m-0 flex items-center gap-2 rounded-md bg-brand-soft px-3 py-2 text-table">
+          <LoaderCircle className="size-4 shrink-0 animate-spin text-brand" aria-hidden />
+          <span className="min-w-0">{doingText(doing)}</span>
+        </p>
+      )}
       {failure && <div className="flex"><ErrorLine>{failure}</ErrorLine></div>}
       {error && <ErrorLine>The broker did not answer ({error}). The page retries every few seconds.</ErrorLine>}
       {data && !worker?.connected && (
@@ -261,6 +283,15 @@ export function SessionsPage({ activity, query, open, onSignedOut }) {
   );
 }
 
+// What an operation is doing, said at once: the host worker takes a few
+// seconds (ending a running session's Claude first).
+function doingText({ action, s }) {
+  const name = `“${labelOf(s).slice(0, 60)}” on ${s.agent}`;
+  if (action === "session_delete") return s.live ? `Ending ${name}, then deleting it…` : `Deleting ${name}…`;
+  if (action === "session_resume") return `Resuming ${name} in a new tmux window…`;
+  return `Working on ${name}…`;
+}
+
 export function RowOps({ s, act, why, busy, op, onDelete, big }) {
   const size = big ? "default" : "sm";
   const running = (a) => busy === `${a}:${keyOf(s)}`;
@@ -278,7 +309,7 @@ export function RowOps({ s, act, why, busy, op, onDelete, big }) {
     <Button size={size} variant={big ? "danger" : "ghost"} disabled={!!why || !!busy}
       title={why || (s.live ? "End the running session, then delete transcript and file history" : "Delete transcript and file history")} onClick={onDelete}
       aria-label={big ? undefined : `Delete ${labelOf(s)}`}>
-      {running("session_delete") ? <LoaderCircle className="animate-spin" /> : <Trash2 />}{big ? "Delete" : ""}
+      {running("session_delete") ? <LoaderCircle className="animate-spin" /> : <Trash2 />}{running("session_delete") ? (s.live ? "Ending…" : "Deleting…") : big ? "Delete" : ""}
     </Button>
   );
   if (!reply && !resume && !del) return <span className="block text-right text-caption text-faint">{s.live ? "Running" : ""}</span>;

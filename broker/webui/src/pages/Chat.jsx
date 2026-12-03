@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { ArrowDown, ArrowUp, Check, ChevronDown, ChevronLeft, CircleX, Hand, LoaderCircle, SquareTerminal, TriangleAlert, Unplug } from "lucide-react";
+import { ArrowDown, ArrowUp, Check, ChevronDown, ChevronLeft, CircleX, Clock, Hand, LoaderCircle, SquareTerminal, TriangleAlert, Unplug } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { AgentChip, KindBadge, toast, useTick } from "@/components/common";
@@ -47,7 +47,35 @@ function useConversation(agent, session, interval, onSignedOut) {
     tick();
     return () => { stop = true; clearTimeout(t); };
   }, [load, interval]);
-  return state;
+  return { ...state, refresh: load };
+}
+
+// Sent messages until the transcript has them. A message typed while Claude
+// works waits in Claude Code's queue and reaches the transcript only when
+// Claude reads it (at the next step or after the turn), so it shows here at
+// once, marked as waiting. Matched by text, from a minute before it was sent.
+const norm = (t) => String(t || "").replace(/\s+/g, " ").trim();
+export const SENT_STALE_MS = 5 * 60 * 1000;
+export function unseen(sent, entries) {
+  return sent.filter((m) => !entries.some((e) => e.kind === "user" && norm(e.text) === norm(m.text)
+    && (!e.ts || Date.parse(e.ts) >= m.at - 60000)));
+}
+
+function SentTurn({ m, busy, now }) {
+  const stale = m.state === "sent" && now - m.at > SENT_STALE_MS;
+  const note = m.state === "sending" ? "Sending…"
+    : stale ? "Not in the conversation yet. Look in the terminal whether Claude got it."
+    : busy ? "Queued: Claude reads it after its current step."
+    : "Sent. Waiting for Claude to read it.";
+  return (
+    <div className="flex flex-col items-end gap-1" aria-label="Your message, not read yet">
+      <div className="max-w-[min(85%,44rem)] whitespace-pre-wrap break-words rounded-lg rounded-br-sm border border-dashed border-brand bg-brand-soft px-3 py-2 text-body text-fg">{m.text}</div>
+      <span className={`flex items-center gap-1 text-caption ${stale ? "text-warning" : "text-faint"}`} role="status">
+        {m.state === "sending" ? <LoaderCircle className="size-3 animate-spin" aria-hidden /> : stale ? <TriangleAlert className="size-3" aria-hidden /> : <Clock className="size-3" aria-hidden />}
+        {note}
+      </span>
+    </div>
+  );
 }
 
 // Turns: a user message, or an answer (the entries until the next user message),
@@ -150,6 +178,7 @@ function UserTurn({ e, agent, session }) {
           title={e.ts ? absFmt.format(new Date(e.ts)) : undefined}>{e.text}</div>
       )}
       {e.images?.length > 0 && <div className="max-w-[min(85%,44rem)]"><ChatImages agent={agent} session={session} images={e.images} label="Your picture" /></div>}
+      {e.midTurn && <span className="text-caption text-faint">Read while Claude worked</span>}
     </div>
   );
 }
@@ -201,7 +230,7 @@ export function Composer({ live, act, onSend }) {
   const send = async () => {
     if (!text.trim() || busy || outside) return;
     setBusy(true); setError("");
-    try { const r = await onSend(text); setText(""); toast(r.how === "resumed" ? "Session resumed with your message." : "Message sent."); }
+    try { const r = await onSend(text); setText(""); if (r?.how === "resumed") toast("Session resumed with your message."); }
     catch (e) { setError(e.message); } finally { setBusy(false); box.current?.focus(); }
   };
   const hint = outside ? "This session runs outside tmux; write in its terminal."
@@ -255,10 +284,16 @@ export function ChatPage({ agent, session, from, activity, inbox, onSignedOut })
   const onScreen = act?.status === "waiting"; // a question or dialog in its terminal
   const busy = !onScreen && (act?.status === "busy" || act?.shells > 0);
   const waiting = (inbox || []).filter((it) => it.sessionId === session && it.agent === agent && (it.kind !== "idle" || it.openItems?.length > 0));
-  const { entries, loaded, more, error } = useConversation(agent, session, busy || waiting.length ? 2000 : live ? 5000 : 15000, onSignedOut);
+  const { entries, loaded, more, error, refresh } = useConversation(agent, session, busy || waiting.length ? 2000 : live ? 5000 : 15000, onSignedOut);
   const turns = useMemo(() => turnsOf(entries), [entries]);
   const browser = useMemo(() => browserState(entries), [entries]);
   const title = act?.title || act?.prompt || entries.find((e) => e.kind === "user")?.text?.split("\n")[0] || "Conversation";
+  // Your messages, shown at once and until the transcript has them.
+  const [sent, setSent] = useState([]);
+  useEffect(() => { setSent([]); }, [agent, session]);
+  const pending = useMemo(() => unseen(sent, entries), [sent, entries]);
+  useEffect(() => { if (pending.length < sent.length) setSent(pending); }, [pending, sent.length]);
+  const now = useTick(pending.length ? 5000 : 60000);
 
   // Scroll: open at the last question; follow new text only while at the end.
   const scroller = useRef(null);
@@ -275,10 +310,23 @@ export function ChatPage({ agent, session, from, activity, inbox, onSignedOut })
       return;
     }
     if (atEnd) el.scrollTop = el.scrollHeight;
-  }, [entries, waiting.length, loaded, atEnd]);
+  }, [entries, waiting.length, pending.length, loaded, atEnd]);
   const onScroll = () => { const el = scroller.current; setAtEnd(el.scrollHeight - el.scrollTop - el.clientHeight < 40); };
 
-  const onSend = (text) => api("/api/chat/send", { agent, session, text });
+  const onSend = async (text) => {
+    const id = `${Date.now()}-${Math.random()}`;
+    setSent((xs) => [...xs, { id, text, at: Date.now(), state: "sending" }]);
+    try {
+      const r = await api("/api/chat/send", { agent, session, text });
+      setSent((xs) => xs.map((m) => (m.id === id ? { ...m, state: "sent" } : m)));
+      setAtEnd(true);
+      setTimeout(refresh, 1200);
+      return r;
+    } catch (e) {
+      setSent((xs) => xs.filter((m) => m.id !== id)); // the text stays in the box, with the error
+      throw e;
+    }
+  };
   const state = !live ? { tone: "neutral", word: "Ended" }
     : waiting.some((it) => it.kind === "interrupted") ? { tone: "danger", word: "Interrupted", Icon: Unplug }
     : waiting.length || onScreen ? { tone: "warning", word: "Needs you", Icon: Hand }
@@ -334,6 +382,7 @@ export function ChatPage({ agent, session, from, activity, inbox, onSignedOut })
                 {canStop && act.status === "busy" && act.pane && <StopButton agent={agent} session={session} className="shrink-0" />}
               </div>
             )}
+            {pending.map((m) => <SentTurn key={m.id} m={m} busy={live && busy} now={now} />)}
             {waiting.map((it) => <Waiting key={it.id} item={it} />)}
           </div>
         </div>
