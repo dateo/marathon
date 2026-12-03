@@ -4,6 +4,7 @@ import { render, screen, fireEvent, cleanup, waitFor } from "@testing-library/re
 // "New session" sends the form's action for the broker's new-session surface.
 
 const calls = [];
+let startedTeam = "";
 vi.mock("@/lib/api", () => ({
   SignedOut: class extends Error {},
   api: vi.fn(async (path, body) => {
@@ -23,13 +24,13 @@ vi.mock("@/lib/api", () => ({
           ] },
       }] };
     }
-    return { agent: "claude-1", pane: "%7" };
+    return { agent: "claude-1", pane: "%7", team: startedTeam };
   }),
 }));
 
 const { NewSessionPanel } = await import("@/pages/Panels");
 
-afterEach(() => { cleanup(); calls.length = 0; });
+afterEach(() => { cleanup(); calls.length = 0; startedTeam = ""; });
 
 describe("NewSessionPanel", () => {
   it("starts the session through the new-session surface", async () => {
@@ -38,7 +39,7 @@ describe("NewSessionPanel", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Start" }));
     await waitFor(() => expect(onClose).toHaveBeenCalled());
     // The page reloads what the agents do, and opens the new session's terminal.
-    expect(onStarted).toHaveBeenCalledWith({ agent: "claude-1", pane: "%7" });
+    expect(onStarted).toHaveBeenCalledWith({ agent: "claude-1", pane: "%7", team: "" });
     const sent = calls.find((c) => c.path === "/api/action");
     expect(sent.body.action.surfaceId).toBe("new-session");
     expect(sent.body.action.name).toBe("start");
@@ -50,5 +51,14 @@ describe("NewSessionPanel", () => {
     expect(calls.map((c) => c.path)).toContain("/api/new-session?agent=claude-1");
     fireEvent.click(screen.getByRole("radio", { name: "claude-2" }));
     await waitFor(() => expect(calls.map((c) => c.path)).toContain("/api/new-session?agent=claude-2"));
+  });
+  it("asks for the form with the team chosen on the Teams page, and says a team session runs on its own", async () => {
+    startedTeam = "t_0123456789abcdef";
+    const onStarted = vi.fn();
+    render(<NewSessionPanel agent="claude-1" team="t_0123456789abcdef" onClose={() => {}} onStarted={onStarted} onSignedOut={() => {}} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Start" }));
+    expect(calls.map((c) => c.path)).toContain("/api/new-session?agent=claude-1&team=t_0123456789abcdef");
+    // The page then stays where it is: no terminal to attach to.
+    await waitFor(() => expect(onStarted).toHaveBeenCalledWith({ agent: "claude-1", pane: "%7", team: "t_0123456789abcdef" }));
   });
 });

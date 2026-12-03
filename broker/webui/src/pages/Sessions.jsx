@@ -1,17 +1,19 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Hand, History, LoaderCircle, MessagesSquare, Play, Plus, Search, Server, SquareTerminal, Trash2, Unplug, ListChecks } from "lucide-react";
+import { Hand, History, LoaderCircle, MessagesSquare, MoreHorizontal, Play, Plus, Search, Server, SquareTerminal, Trash2, Unplug, ListChecks } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Table, TableHead, TableRow, TableCell } from "@/components/ui/table";
 import { ConfirmDialog } from "@/components/ui/dialog";
-import { AgentChip, EmptyState, ErrorLine, toast, useTick } from "@/components/common";
-import { currentStep } from "@/lib/sessions";
+import { AgentChip, EmptyState, ErrorLine, hideToast, showToast, toast, useTick } from "@/components/common";
+import { currentStep, toolFor, toolWords } from "@/lib/sessions";
 import { RenameTitle } from "@/components/rename";
 import { SidePanel, Facts } from "@/components/panel";
+import { isLocalAgent } from "@/lib/agentlooks";
 import { api, SignedOut } from "@/lib/api";
 import { runHostOp } from "@/lib/hostops";
+import { useEvent } from "@/lib/events";
 import { agentNumber, chatHash, compact, rel, absFmt, plural, shortPath, termLink } from "@/lib/format";
 
 // Sessions: the TUI's Sessions tab for the browser. Every agent's sessions,
@@ -53,6 +55,7 @@ function useSessions(onSignedOut) {
     }
   }, [onSignedOut]);
   useEffect(() => { load(); const t = setInterval(load, 10000); return () => clearInterval(t); }, [load]);
+  useEvent("sessions", load); // the host sent a new list
   return { data, error, reload: load };
 }
 
@@ -67,8 +70,9 @@ export function SessionsPage({ activity, query, open, onSignedOut }) {
   const { data, error, reload } = useSessions(onSignedOut);
   const [ask, setAsk] = useState(null);
   const [busy, setBusy] = useState("");
+  const [gone, setGone] = useState({}); // deleted sessions, hidden until the next list no longer has them
   const [failure, setFailure] = useState("");
-  const q = query.get("q") || "", agent = query.get("agent") || "", liveOnly = query.get("live") === "1", byUsage = query.get("sort") === "usage";
+  const q = query.get("q") || "", agent = query.get("agent") || "", liveOnly = query.get("live") === "1", byUsage = query.get("sort") === "usage", tokens = query.get("tokens") === "1";
   const href = (patch) => {
     const p = new URLSearchParams(query);
     for (const [k, v] of Object.entries(patch)) (v ? p.set(k, v) : p.delete(k));
@@ -86,7 +90,18 @@ export function SessionsPage({ activity, query, open, onSignedOut }) {
     return m;
   }, [activity]);
 
-  const all = data?.report?.sessions || [];
+  // A deleted session stays hidden until a list without it arrives (the host
+  // lists every 30 s), at most 90 s (both times from this browser's clock).
+  const listed = data?.report?.sessions;
+  useEffect(() => {
+    if (!listed) return;
+    const keys = new Set(listed.map(keyOf));
+    setGone((g) => {
+      const keep = Object.entries(g).filter(([k, at]) => keys.has(k) && Date.now() - at < 90000);
+      return keep.length === Object.keys(g).length ? g : Object.fromEntries(keep);
+    });
+  }, [listed]);
+  const all = (listed || []).filter((s) => !gone[keyOf(s)]);
   const agents = [...new Set(all.map((s) => s.agent))].sort((a, b) => agentNumber(a) - agentNumber(b));
   const list = useMemo(() => {
     const needle = q.toLowerCase();
@@ -102,20 +117,24 @@ export function SessionsPage({ activity, query, open, onSignedOut }) {
 
   const op = async (action, s) => {
     setBusy(`${action}:${keyOf(s)}`); setFailure("");
+    showToast("session-op", { text: doingText({ action, s }), spin: true });
     try {
       const { lines } = await runHostOp({ action, service: s.agent, session: s.id });
       toast(lines[0] || "Done.");
-      if (action === "session_delete" && open) location.hash = href({});
+      if (action === "session_delete") {
+        setGone((g) => ({ ...g, [keyOf(s)]: Date.now() }));
+        if (open) location.hash = href({});
+      }
       await reload();
     } catch (e) {
       if (e instanceof SignedOut) { onSignedOut(); return; }
       setFailure(e.message);
-    } finally { setBusy(""); }
+    } finally { setBusy(""); hideToast("session-op"); }
   };
   const why = !worker?.connected ? "No host worker is connected" : undefined;
 
   return (
-    <main id="main" className={`mx-auto flex w-full max-w-[1600px] flex-col gap-4 p-3 sm:p-6 ${open ? "min-[900px]:mr-[560px]" : ""}`}>
+    <main id="main" className={`mx-auto flex w-full max-w-[1600px] flex-col gap-4 p-3 sm:p-6`}>
       <header className="flex flex-wrap items-end gap-x-6 gap-y-3">
         <div className="min-w-0 flex-1">
           <h1 className="m-0 text-page-title">Sessions</h1>
@@ -156,6 +175,9 @@ export function SessionsPage({ activity, query, open, onSignedOut }) {
             </nav>
             <a href={href({ live: liveOnly ? "" : "1" })} aria-pressed={liveOnly} role="button"
               className={`flex items-center rounded-md border px-3 py-1.5 text-label no-underline pointer-coarse:min-h-10 ${liveOnly ? "border-brand bg-brand-soft text-brand" : "border-line bg-surface text-muted hover:bg-hover"}`}>Running only</a>
+            {/* Input, cache and context tokens: for a closer look; the side panel has them too. */}
+            <a href={href({ tokens: tokens ? "" : "1" })} aria-pressed={tokens} role="button" title="Show input, cached and context tokens"
+              className={`flex items-center rounded-md border px-3 py-1.5 text-label no-underline pointer-coarse:min-h-10 max-sm:hidden ${tokens ? "border-brand bg-brand-soft text-brand" : "border-line bg-surface text-muted hover:bg-hover"}`}>All tokens</a>
             <nav aria-label="Sort" className="inline-flex rounded-md border border-line bg-surface p-0.5">
               {[["", "Recent"], ["usage", "Most output"]].map(([k, v]) => (
                 <a key={v} href={href({ sort: k })} aria-current={(k === "usage") === byUsage ? "true" : undefined}
@@ -177,12 +199,15 @@ export function SessionsPage({ activity, query, open, onSignedOut }) {
                   {list.map((s) => {
                     const st = stateOf(s, acts.get(`${s.agent}/${sid(s)}`));
                     return (
-                      <li key={keyOf(s)} className="border-b border-line">
-                        <a href={s.id ? chatHash(s.agent, s.id) : `#/sessions/s/${s.agent}/${sid(s)}`} className="flex flex-col gap-1 px-4 py-3 text-fg no-underline">
+                      <li key={keyOf(s)} className="flex items-stretch border-b border-line">
+                        <a href={s.id ? chatHash(s.agent, s.id) : `#/sessions/s/${s.agent}/${sid(s)}`} className="flex min-w-0 flex-1 flex-col gap-1 py-3 pl-4 pr-1 text-fg no-underline">
                           <span className="flex items-center justify-between gap-2"><AgentChip agent={s.agent} /><StateBadge st={st} /></span>
                           <span className="line-clamp-2 font-medium">{labelOf(s)}</span>
                           <span className="text-caption text-faint">{shortPath(s.cwd)} · {rel(new Date(s.lastActivity * 1000))} ago · {compact(s.usage?.output || 0)} out</span>
                         </a>
+                        {/* Resume, Delete, tmux and the details: in the session's panel. */}
+                        <a href={`#/sessions/s/${s.agent}/${sid(s)}`} aria-label={`Actions for ${labelOf(s)}`} title="Details and actions"
+                          className="grid w-12 shrink-0 place-items-center text-muted no-underline hover:bg-hover"><MoreHorizontal className="size-5" aria-hidden /></a>
                       </li>
                     );
                   })}
@@ -192,8 +217,8 @@ export function SessionsPage({ activity, query, open, onSignedOut }) {
                     <thead><tr>
                       <TableHead>Agent</TableHead><TableHead>State</TableHead><TableHead>Session</TableHead><TableHead>Project</TableHead>
                       <TableHead className="text-right">Prompts</TableHead><TableHead className="text-right">Output</TableHead>
-                      <TableHead className="text-right">Input</TableHead><TableHead className="text-right">Cached</TableHead>
-                      <TableHead className="text-right">Context</TableHead><TableHead>Last active</TableHead><TableHead className="text-right">Operations</TableHead>
+                      {tokens && <><TableHead className="text-right">Input</TableHead><TableHead className="text-right">Cached</TableHead>
+                      <TableHead className="text-right">Context</TableHead></>}<TableHead>Last active</TableHead><TableHead className="text-right">Operations</TableHead>
                     </tr></thead>
                     <tbody>
                       {list.map((s) => {
@@ -214,9 +239,11 @@ export function SessionsPage({ activity, query, open, onSignedOut }) {
                             <TableCell className="max-w-[220px] truncate text-data text-muted" title={s.cwd} translate="no">{shortPath(s.cwd)}</TableCell>
                             <TableCell className="text-right tabular-nums">{s.prompts || 0}</TableCell>
                             <TableCell className="text-right tabular-nums" title={(s.usage?.output || 0).toLocaleString()}>{compact(s.usage?.output || 0)}</TableCell>
-                            <TableCell className="text-right tabular-nums">{compact(inTokens(s.usage))}</TableCell>
-                            <TableCell className="text-right tabular-nums">{compact(s.usage?.cacheRead || 0)}</TableCell>
-                            <TableCell className="text-right tabular-nums">{s.context ? compact(s.context) : "—"}</TableCell>
+                            {tokens && <>
+                              <TableCell className="text-right tabular-nums">{compact(inTokens(s.usage))}</TableCell>
+                              <TableCell className="text-right tabular-nums">{compact(s.usage?.cacheRead || 0)}</TableCell>
+                              <TableCell className="text-right tabular-nums">{s.context ? compact(s.context) : "—"}</TableCell>
+                            </>}
                             <TableCell className="whitespace-nowrap" title={absFmt.format(new Date(s.lastActivity * 1000))}>{rel(new Date(s.lastActivity * 1000))} ago</TableCell>
                             <TableCell onClick={(e) => e.stopPropagation()}>
                               <RowOps s={s} act={act} why={why} busy={busy} op={op} onDelete={() => setAsk(s)} />
@@ -230,9 +257,11 @@ export function SessionsPage({ activity, query, open, onSignedOut }) {
                         <td className="h-10 border-t border-line px-3" colSpan={4}>Total, {plural(list.length, "session")}</td>
                         <td className="h-10 border-t border-line px-3 text-right tabular-nums">{tot.prompts.toLocaleString()}</td>
                         <td className="h-10 border-t border-line px-3 text-right tabular-nums">{compact(tot.out)}</td>
-                        <td className="h-10 border-t border-line px-3 text-right tabular-nums">{compact(tot.in)}</td>
-                        <td className="h-10 border-t border-line px-3 text-right tabular-nums">{compact(tot.cr)}</td>
-                        <td className="h-10 border-t border-line px-3" colSpan={3} />
+                        {tokens && <>
+                          <td className="h-10 border-t border-line px-3 text-right tabular-nums">{compact(tot.in)}</td>
+                          <td className="h-10 border-t border-line px-3 text-right tabular-nums">{compact(tot.cr)}</td>
+                        </>}
+                        <td className="h-10 border-t border-line px-3" colSpan={tokens ? 3 : 2} />
                       </tr>
                     </tfoot>
                   </Table>
@@ -261,6 +290,15 @@ export function SessionsPage({ activity, query, open, onSignedOut }) {
   );
 }
 
+// What an operation is doing, said at once: the host worker takes a few
+// seconds (ending a running session's Claude first).
+function doingText({ action, s }) {
+  const name = `“${labelOf(s).slice(0, 60)}” on ${s.agent}`;
+  if (action === "session_delete") return s.live ? `Ending ${name}, then deleting it…` : `Deleting ${name}…`;
+  if (action === "session_resume") return `Resuming ${name} in a new tmux window…`;
+  return `Working on ${name}…`;
+}
+
 export function RowOps({ s, act, why, busy, op, onDelete, big }) {
   const size = big ? "default" : "sm";
   const running = (a) => busy === `${a}:${keyOf(s)}`;
@@ -278,7 +316,7 @@ export function RowOps({ s, act, why, busy, op, onDelete, big }) {
     <Button size={size} variant={big ? "danger" : "ghost"} disabled={!!why || !!busy}
       title={why || (s.live ? "End the running session, then delete transcript and file history" : "Delete transcript and file history")} onClick={onDelete}
       aria-label={big ? undefined : `Delete ${labelOf(s)}`}>
-      {running("session_delete") ? <LoaderCircle className="animate-spin" /> : <Trash2 />}{big ? "Delete" : ""}
+      {running("session_delete") ? <LoaderCircle className="animate-spin" /> : <Trash2 />}{running("session_delete") ? (s.live ? "Ending…" : "Deleting…") : big ? "Delete" : ""}
     </Button>
   );
   if (!reply && !resume && !del) return <span className="block text-right text-caption text-faint">{s.live ? "Running" : ""}</span>;
@@ -293,14 +331,14 @@ function SessionPanel({ s, act, why, busy, op, onDelete, onClose }) {
     <SidePanel title={s.id ? <RenameTitle agent={s.agent} session={s.id} title={labelOf(s)} /> : labelOf(s)} titleKey={`${s.agent}/${sid(s)}`} head={<><AgentChip agent={s.agent} /><StateBadge st={st} /></>} onClose={onClose}
       foot={<>
         {s.id && <Button asChild variant="primary"><a href={chatHash(s.agent, s.id)}><MessagesSquare />Open conversation</a></Button>}
-        {s.live && act?.pane && <Button asChild variant={s.id ? "default" : "primary"}><a href={termLink(s.agent, act.pane, `/#/sessions/s/${s.agent}/${sid(s)}`)}><SquareTerminal />Open tmux</a></Button>}
+        {s.live && act?.pane && !isLocalAgent(s.agent) && <Button asChild variant={s.id ? "default" : "primary"}><a href={termLink(s.agent, act.pane, `/#/sessions/s/${s.agent}/${sid(s)}`)}><SquareTerminal />Open tmux</a></Button>}
         <RowOps s={s} act={act} why={why} busy={busy} op={op} onDelete={onDelete} big />
         <Button asChild><a href={`#/sessions/new?agent=${encodeURIComponent(s.agent)}`}><Plus />New session on {s.agent}</a></Button>
       </>}>
       {currentStep(act) && <p className="m-0 text-table text-muted">Now: {currentStep(act)}</p>}
       {act?.tool && st.word === "Working" && (
         <p className="m-0 rounded-md border border-line bg-subtle px-3 py-2 text-table">
-          <b className="font-medium">{act.tool.name}</b>{act.tool.detail ? ` · ${act.tool.detail}` : ""}
+          {toolWords(act.tool)}{toolFor(act.tool) ? <span className="text-muted"> · {toolFor(act.tool)}</span> : null}
         </p>
       )}
       <Facts rows={[

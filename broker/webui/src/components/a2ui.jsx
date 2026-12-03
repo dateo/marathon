@@ -131,13 +131,13 @@ export function Surface({ id, messages, children, onChange }) {
   })}</Submit.Provider>;
 }
 
-export function FootButtons({ buttons, busy, onAct }) {
+export function FootButtons({ buttons, busy, onAct, busyLabel = "Sending…" }) {
   const submit = useContext(Submit);
   const primary = buttons.find((b) => b.primary);
   if (submit) submit.current = primary && !busy ? () => onAct(primary) : null;
   return buttons.map((b) => (
     <Button key={b.id} variant={b.primary ? "primary" : b.borderless ? "ghost" : "default"} disabled={!!busy} onClick={() => onAct(b)}>
-      {busy === b.id ? "Sending…" : b.label}
+      {busy === b.id ? busyLabel : b.label}
     </Button>
   ));
 }

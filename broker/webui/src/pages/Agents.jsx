@@ -1,15 +1,16 @@
 import { useState } from "react";
 import { ThinkingOrb } from "thinking-orbs";
-import { Hand, LoaderCircle, LogIn, Plus, PlugZap, Bot, SquareTerminal, RotateCcw, X } from "lucide-react";
+import { Hand, LoaderCircle, LogIn, Pencil, Plus, PlugZap, Bot, SquareTerminal, RotateCcw, X } from "lucide-react";
 import { Card, CardHeader, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { AgentChip, EmptyState, useTick } from "@/components/common";
+import { AgentChip, EmptyState, toast, useTick } from "@/components/common";
 import { StopButton } from "@/components/stop";
+import { AgentLookDialog } from "@/components/agentlook";
 import { AgentFace } from "@/components/agentface";
 import { agentNumber, chatHash, compact, rel, shortPath, absFmt, plural, termLink } from "@/lib/format";
 import { api } from "@/lib/api";
-import { currentStep } from "@/lib/sessions";
+import { currentStep, toolFor, toolWords } from "@/lib/sessions";
 
 // The title page: every agent as a room, every running Claude session as a bot
 // at its desk. Their faces show the work (thinking, waiting on shells, wary when
@@ -33,7 +34,7 @@ export function mood(s) {
 }
 
 function Bubble({ s, m }) {
-  const tool = s.tool && `${s.tool.name}${s.tool.detail ? ` · ${s.tool.detail}` : ""}`;
+  const tool = s.tool && [toolWords(s.tool), toolFor(s.tool)].filter(Boolean).join(" · ");
   let line, sub;
   switch (m) {
     case "waiting":
@@ -157,7 +158,10 @@ function Restarted({ agent, list }) {
   const [errors, setErrors] = useState({});
   const act = async (verb, s) => {
     setBusy((b) => ({ ...b, [s.sessionId]: verb })); setErrors((e) => ({ ...e, [s.sessionId]: "" }));
-    try { await api(`/api/restarted/${verb}`, { agent, session: s.sessionId }); }
+    try {
+      await api(`/api/restarted/${verb}`, { agent, session: s.sessionId });
+      toast(verb === "resume" ? `Resuming “${s.title || s.sessionId}” in a new tmux window.` : `Forgot “${s.title || s.sessionId}”.`);
+    }
     catch (e) { setErrors((x) => ({ ...x, [s.sessionId]: e.message })); }
     finally { setBusy((b) => ({ ...b, [s.sessionId]: "" })); }
   };
@@ -187,16 +191,23 @@ function Restarted({ agent, list }) {
   );
 }
 
-function Room({ a, theme }) {
+function Room({ a, theme, admin }) {
   const color = chartColor(a.agent);
   const sessions = a.sessions || [];
+  const [editing, setEditing] = useState(false);
   return (
     <Card className="flex flex-col">
       <CardHeader className="border-b border-line">
         <AgentChip agent={a.agent} className="text-section" />
-        {a.identity?.email && <span className="truncate text-table text-muted">{a.identity.email}</span>}
+        {a.look?.name && <span className="font-mono text-caption text-faint" translate="no">{a.agent}</span>}
+        {admin && (
+          <Button variant="ghost" size="icon" className="size-7 text-muted" aria-label={`Name and icon of ${a.agent}`} title="Name and icon"
+            onClick={() => setEditing(true)}><Pencil className="size-3.5" /></Button>
+        )}
+        {a.identity?.email && !a.local && <Badge tone="neutral" className="min-w-0 max-w-full" title="Logged in to Anthropic with this account"><span className="truncate">Anthropic · {a.identity.email}</span></Badge>}
         {/* A local agent runs on our vLLM through the broker: no Claude login. */}
-        {a.local && <Badge tone="info">Local model: {a.model || "unknown"}</Badge>}
+        {/* A local-model agent: Claude Code on your own model server; several agents can share one server. */}
+        {a.local && <Badge tone="info" title="Runs Claude Code on your own model server (Containers › Local models), not on Anthropic">Local agent · {a.model || "model unknown"}</Badge>}
         {a.connected && !a.local && !a.identity?.email && <Badge tone="warning">Not logged in</Badge>}
         <span className="flex-1" />
         {a.connected && !a.local && !a.identity?.email && (
@@ -205,9 +216,10 @@ function Room({ a, theme }) {
         {a.connected
           ? <Badge tone="success">{plural(sessions.length, "session")}</Badge>
           : <Badge tone="neutral">No reports</Badge>}
-        <Button asChild size="sm" variant="ghost"><a href={termLink(a.agent, "", "/#/agents")}><SquareTerminal />tmux</a></Button>
+        {!a.local && <Button asChild size="sm" variant="ghost"><a href={termLink(a.agent, "", "/#/agents")}><SquareTerminal />tmux</a></Button>}
         <Button asChild size="sm"><a href={`#/agents/new?agent=${encodeURIComponent(a.agent)}`}><Plus />New session</a></Button>
       </CardHeader>
+      {admin && <AgentLookDialog agent={a.agent} look={a.look} open={editing} onClose={() => setEditing(false)} />}
       <CardContent className="pt-4">
         {a.restarted?.length > 0 && <Restarted agent={a.agent} list={a.restarted} />}
         <Runs runs={a.runs} />
@@ -231,7 +243,7 @@ function Room({ a, theme }) {
   );
 }
 
-export function AgentsPage({ activity, theme }) {
+export function AgentsPage({ activity, theme, admin = false }) {
   useTick(15000);
   const agents = activity?.agents || [];
   const all = agents.flatMap((a) => a.sessions || []);
@@ -258,7 +270,7 @@ export function AgentsPage({ activity, theme }) {
         </EmptyState></Card>
       )}
       <div className="grid gap-4 [grid-template-columns:repeat(auto-fill,minmax(min(100%,620px),1fr))]">
-        {agents.map((a) => <Room key={a.agent} a={a} theme={theme} />)}
+        {agents.map((a) => <Room key={a.agent} a={a} theme={theme} admin={admin} />)}
       </div>
     </main>
   );

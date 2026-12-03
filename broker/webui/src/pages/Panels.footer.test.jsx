@@ -1,0 +1,46 @@
+import { describe, it, expect, afterEach, vi } from "vitest";
+import { render, screen, cleanup, within } from "@testing-library/react";
+
+// The inbox flyout always has Open chat and tmux in its footer, and every
+// flyout pushes the page aside instead of covering it.
+
+vi.mock("@/lib/api", () => ({ SignedOut: class extends Error {}, api: vi.fn(async () => ({})) }));
+const { ItemPanel } = await import("@/pages/Panels");
+const { setAgentLooks } = await import("@/lib/agentlooks");
+
+afterEach(() => { cleanup(); setAgentLooks([]); });
+
+const surface = (id) => [{ version: "1.0", createSurface: { surfaceId: id, catalogId: "https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json",
+  dataModel: {}, components: [
+    { id: "t", component: "Text", text: "Claude finished." },
+    { id: "root", component: "Card", child: "t" },
+  ] } }];
+const item = (over) => ({ id: "x1", kind: "idle", agent: "claude-2", sessionId: "aaaaaaaa-0000-4000-8000-000000000001", pane: "%3",
+  created: "2026-12-03T09:00:00Z", summary: "Done", a2ui: surface("x1"), ...over });
+const footer = () => screen.getByRole("link", { name: /Open chat/ }).closest("aside > div:last-child");
+const show = (it) => render(<ItemPanel item={it} onClose={() => {}} onDone={() => {}} onReplied={() => {}} onSignedOut={() => {}} />);
+
+describe("ItemPanel footer", () => {
+  it("links the session's conversation and its tmux pane, even without answer buttons", () => {
+    show(item());
+    const f = within(footer());
+    expect(f.getByRole("link", { name: /Open chat/ }).getAttribute("href")).toMatch(/^#\/chat\/claude-2\/aaaaaaaa-0000-4000-8000-000000000001/);
+    expect(f.getByRole("link", { name: /tmux/ }).getAttribute("href")).toBe("/terminal.html#agent=claude-2&back=%2F%23%2Finbox%2Fr%2Fx1&pane=%253");
+  });
+
+  it("keeps both buttons, switched off with the reason, when they cannot work", () => {
+    setAgentLooks([{ agent: "claude-local-1", local: true }]);
+    show(item({ agent: "claude-local-1", sessionId: "" }));
+    expect(screen.getByRole("button", { name: /Open chat/ }).disabled).toBe(true);
+    const tmux = screen.getByRole("button", { name: /tmux/ });
+    expect(tmux.disabled).toBe(true);
+    expect(tmux.title).toBe("A local-model agent has no tmux");
+  });
+
+  it("pushes the page aside while it is open", () => {
+    const { unmount } = show(item());
+    expect(document.documentElement.dataset.sidePanel).toBe("1");
+    unmount();
+    expect(document.documentElement.dataset.sidePanel).toBeUndefined();
+  });
+});

@@ -3,6 +3,7 @@ import { SessionRail, Switcher } from "@/components/switcher";
 import { flattenSessions, touchMru } from "@/lib/sessions";
 import { chatHash, termLink } from "@/lib/format";
 import { useTeams } from "@/lib/teams";
+import { isLocalAgent } from "@/lib/agentlooks";
 
 // The session switcher in the main app: a rail beside the chat view, and the
 // switch keys (Alt+`, Alt+K, Alt+↑/↓) on every page. A switch opens the chat
@@ -10,7 +11,7 @@ import { useTeams } from "@/lib/teams";
 
 export function openTarget(s, page, hash) {
   const chat = { hash: chatHash(s.agent, s.sessionId, hash) };
-  if (page === "chat" || !s.pane) return chat;
+  if (page === "chat" || !s.pane || isLocalAgent(s.agent)) return chat;
   return { href: termLink(s.agent, s.pane, `/${hash || "#/agents"}`) };
 }
 
@@ -31,8 +32,8 @@ export function ChatRail({ activity, agent, session }) {
   return (
     <SessionRail sessions={sessions} current={current}
       onPick={(s) => go(openTarget(s, "chat", location.hash))}
-      onAgent={(a) => { location.href = termLink(a, "", back); }}
-      termHref={(s) => (s.pane ? termLink(s.agent, s.pane, back) : "")}
+      onAgent={(a) => { location.href = isLocalAgent(a) ? "#/agents" : termLink(a, "", back); }}
+      termHref={(s) => (s.pane && !isLocalAgent(s.agent) ? termLink(s.agent, s.pane, back) : "")}
       teams={teams.teams} onAddToTeam={teams.add} onLeaveTeam={teams.leave} teamError={teams.error} />
   );
 }

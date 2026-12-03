@@ -66,7 +66,7 @@ def identity(home=None, environ=None):
         label = org or email or alias
     else:
         label = email or alias
-    return {"agent": agent, "label": label, "email": email, "organization": org, "mode": mode,
+    return {"agent": agent, "label": label, "alias": alias, "email": email, "organization": org, "mode": mode,
             "color": color(agent), "foreground": AGENT_FOREGROUND}
 
 

@@ -52,10 +52,11 @@ function StatusBadge({ s }) {
   return <Badge tone={st.tone} title={s?.detail || st.word}>{st.word}</Badge>;
 }
 
-// One server's status in every agent that gets the stack list: a local-model
-// agent never does (local-net, phei only), so it would show every server missing.
+// One server's status in every agent that gets the stack list: a fenced-in
+// local-model agent does not (local-net, phei only), so it would show every
+// server missing; one with LOCAL_AGENT_ACCESS=shared does (managed).
 function statusOf(agents, name, enabled) {
-  return agents.filter((a) => !a.local).map((a) => {
+  return agents.filter((a) => !a.local || a.managed).map((a) => {
     const s = (a.servers || []).find((x) => x.name === name);
     return { agent: a.agent, s: s || { status: enabled ? "missing" : "off" } };
   });
@@ -204,7 +205,7 @@ export function MCPPage({ onSignedOut }) {
   const lastCheck = agents.reduce((t, a) => Math.max(t, a.checkedAt || 0), 0);
 
   return (
-    <main id="main" className={`mx-auto flex w-full max-w-[1600px] flex-col gap-4 p-3 sm:p-6 ${edit ? "min-[900px]:mr-[560px]" : ""}`}>
+    <main id="main" className={`mx-auto flex w-full max-w-[1600px] flex-col gap-4 p-3 sm:p-6`}>
       <header className="flex flex-wrap items-end gap-x-6 gap-y-3">
         <div className="min-w-[min(100%,22rem)] flex-1">
           <h1 className="m-0 text-page-title">MCP servers</h1>

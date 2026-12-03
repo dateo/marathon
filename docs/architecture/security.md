@@ -66,7 +66,7 @@ flowchart LR
 
 | Listener | Reachable from | Authentication | Serves |
 |---|---|---|---|
-| `:8790` (hook) | `mcp-net` and `local-net`, never published | `Authorization: Bearer MCP_GATEWAY_KEY` | `/hook`, `/relay/*`, `/mcp` |
+| `:8790` (hook) | `mcp-net` and `local-net`, never published | `Authorization: Bearer MCP_GATEWAY_KEY` | `/hook`, `/relay/*`, `/mcp`, `/browser/*/mcp` (passed on to the browser MCP containers) |
 | | | `Bearer PHEI_SPAWN_TOKEN` (phei only; agents never get it) | `/hook/spawn`: phei starts a team leader's spawned session |
 | | | `Bearer DOCKER_GATE_TOKEN` (docker-gate only, with `DOCKER_FOR_AGENTS=on`; agents never get it) | `/hook/docker`: docker-gate asks before an agent's pull, load, build, new container, or exec into a container it did not approve |
 | | | Each local agent's own `LLM_TOKEN_LOCAL_<n>` (as Bearer or `X-Api-Key`, compared in constant time) | `/llm/v1/messages`, `/llm/v1/messages/count_tokens`: the gateway to vLLM |
@@ -162,6 +162,12 @@ more tightly than the other agents:
   MegaLinter, no browser containers. The broker reaches vLLM for it over `mcp-net`.
 - Its only work folder is `LOCAL_REPOS_DIR` (at `~/src/local`). It does not mount the shared
   repositories, `~/.ssh`, `~/.kube` or the stack MCP list.
+- With `LOCAL_AGENT_ACCESS=shared` in `.env` none of this holds: it uses the template
+  `local-agent-shared-base` and works like `claude-N` with your model. It is on `mcp-net`
+  (internet, the MCP bridges, the browsers), holds the Claude agents' tokens (GitLab,
+  SonarQube, …), gets the stack MCP list and mounts their folders (shared repositories,
+  `~/.ssh`, `~/.kube`, Go, `agent-mounts.yaml`). Its data can then leave your
+  infrastructure like the Claude agents' data; the vLLM key still stays in the broker.
 - It registers only the `phei` MCP server.
 - It holds `MCP_GATEWAY_KEY` like every agent, for its hooks and relay. That key also opens the
   MCP bridges, but they are not reachable from `local-net`.

@@ -52,6 +52,8 @@ type SessionActivity struct {
 	Tool    *struct {
 		Name   string `json:"name"`
 		Detail string `json:"detail"`
+		Title  string `json:"title,omitempty"` // the step in words ("Opened …", "Ran …"), from relays that know it
+		At     string `json:"at,omitempty"`    // when the step started (the transcript's timestamp)
 	} `json:"tool"`
 	Text    string `json:"text"`
 	Model   string `json:"model"`
@@ -72,16 +74,22 @@ type SessionActivity struct {
 type activityStore struct {
 	mu     sync.Mutex
 	agents map[string]*Activity
+	last   map[string]string // each agent's sessions as last reported, to tell a change
 }
 
-func (a *activityStore) put(act *Activity) {
+// put stores an agent's report and says whether its sessions changed.
+func (a *activityStore) put(act *Activity) bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.agents == nil {
-		a.agents = map[string]*Activity{}
+		a.agents, a.last = map[string]*Activity{}, map[string]string{}
 	}
 	act.Updated = time.Now()
 	a.agents[act.Agent] = act
+	raw, _ := json.Marshal(act.Sessions)
+	changed := a.last[act.Agent] != string(raw)
+	a.last[act.Agent] = string(raw)
+	return changed
 }
 
 func (b *Broker) handleRelayActivity(w http.ResponseWriter, r *http.Request) {
@@ -90,7 +98,9 @@ func (b *Broker) handleRelayActivity(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, "bad activity report")
 		return
 	}
-	b.activity.put(&act)
+	if b.activity.put(&act) {
+		b.events.publish("activity", act.Agent)
+	}
 	b.store.SyncInterrupted(act.Agent, act.Sessions)
 	b.store.SyncDialogs(act.Agent, act.Sessions)
 	b.restoreIdle(&act)
@@ -142,7 +152,8 @@ func (b *Broker) handleActivity(w http.ResponseWriter, r *http.Request) {
 		}
 		sort.SliceStable(sessions, func(i, j int) bool { return sessions[i].Since > sessions[j].Since })
 		row := map[string]any{"agent": act.Agent, "identity": act.Identity, "sessions": sessions, "features": act.Features, "restarted": act.Restarted,
-			"updated": act.Updated, "connected": time.Since(act.Updated) < time.Minute, "runs": b.RunsOf(act.Agent), "local": b.llm.IsLocal(act.Agent)}
+			"updated": act.Updated, "connected": time.Since(act.Updated) < time.Minute, "runs": b.RunsOf(act.Agent), "local": b.llm.IsLocal(act.Agent),
+			"look": b.lookOf(act.Agent, act.Identity)}
 		if row["local"] == true {
 			row["model"] = localModel[act.Agent]
 		}

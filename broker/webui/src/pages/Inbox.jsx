@@ -10,7 +10,7 @@ export function InboxPage({ items, updated, openId, panelOpen }) {
   useTick(30000);
   const blocking = items.filter((it) => it.kind !== "idle" || it.openItems?.length > 0).length;
   return (
-    <main id="main" className={`flex flex-col gap-4 p-3 sm:p-6 ${panelOpen ? "max-[899px]:hidden min-[900px]:mr-[560px]" : ""}`}>
+    <main id="main" className={`flex flex-col gap-4 p-3 sm:p-6 ${panelOpen ? "max-[899px]:hidden" : ""}`}>
       <Card>
         <CardHeader>
           <CardTitle>Waiting requests</CardTitle>
@@ -23,7 +23,9 @@ export function InboxPage({ items, updated, openId, panelOpen }) {
           {updated && <span className="text-caption text-faint" title={absFmt.format(updated)}>Updated {timeFmt.format(updated)}</span>}
           <Button asChild variant="primary" size="sm"><a href="#/inbox/new">New session</a></Button>
         </CardHeader>
-        {items.length === 0 ? (
+        {!updated ? (
+          <p className="m-0 px-4 py-6 text-table text-muted" role="status">Asking the broker for the requests…</p>
+        ) : items.length === 0 ? (
           <EmptyState icon={InboxIcon} title="No waiting requests">
             Permission prompts, questions and finished sessions with their “Still open:” points from all agents appear here.
           </EmptyState>

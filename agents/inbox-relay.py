@@ -632,7 +632,8 @@ def scan_transcript(path):
                             s["bg"].pop(next(iter(s["bg"])))
                         s["bg"][block.get("id", "")] = {"description": tool_detail("Bash", inp)}
                     step_of_tool(s, block.get("name", ""), inp, block.get("id", ""))
-                    s["tool"] = {"name": block.get("name", ""), "detail": tool_detail(block.get("name", ""), block.get("input"))}
+                    s["tool"] = {"name": block.get("name", ""), "detail": tool_detail(block.get("name", ""), block.get("input")),
+                                 "title": step_title(block.get("name", ""), inp), "at": d.get("timestamp") or ""}
                     s["last"] = "assistant_tool"
                 elif block.get("type") == "text" and block.get("text", "").strip():
                     s["text"] = " ".join(block["text"].split())[:200]
@@ -651,7 +652,7 @@ def identity():
     if time.time() - _identity["at"] > 60:
         try:
             out = subprocess.run(["claude-identity", "--json"], capture_output=True, text=True, timeout=10).stdout
-            _identity["data"] = {k: v for k, v in json.loads(out).items() if k in ("label", "email", "organization")}
+            _identity["data"] = {k: v for k, v in json.loads(out).items() if k in ("label", "alias", "email", "organization")}
         except (OSError, ValueError, subprocess.SubprocessError):
             pass
         _identity["at"] = time.time()
@@ -1077,6 +1078,14 @@ def conversation(sid, cursor=0, limit=400):
                 if pasted:
                     e["images"] = pasted
                 entries.append(e)
+        elif t == "attachment":
+            # A message typed while Claude worked and read within the running
+            # turn: Claude Code keeps it as an attachment, not a user message.
+            a = d.get("attachment") if isinstance(d.get("attachment"), dict) else {}
+            prompt = a.get("prompt")
+            text = (prompt if isinstance(prompt, str) else _text_of(prompt)).strip()
+            if a.get("type") == "queued_command" and a.get("commandMode") == "prompt" and text and not text.startswith("<"):
+                entries.append({"id": uid, "kind": "user", "ts": ts, "text": text[:20000], "midTurn": True})
         elif t == "assistant":
             mid = msg.get("id") or uid
             u = msg.get("usage") if isinstance(msg.get("usage"), dict) else None

@@ -8,6 +8,15 @@ import { Button } from "@/components/ui/button";
 // item; a title that is an element (new on every render) names the item by titleKey.
 export function SidePanel({ title, titleKey = title, head, onClose, children, foot }) {
   const titleRef = useRef(null);
+  // The page moves aside for the panel (index.css): both stay in view, side by side.
+  useEffect(() => {
+    const root = document.documentElement;
+    root.dataset.sidePanel = String(Number(root.dataset.sidePanel || 0) + 1);
+    return () => {
+      const n = Number(root.dataset.sidePanel || 1) - 1;
+      if (n > 0) root.dataset.sidePanel = String(n); else delete root.dataset.sidePanel;
+    };
+  }, []);
   useEffect(() => { titleRef.current?.focus(); }, [titleKey]);
   useEffect(() => {
     const onKey = (e) => { if (e.key === "Escape") onClose(); };
@@ -16,7 +25,7 @@ export function SidePanel({ title, titleKey = title, head, onClose, children, fo
   }, [onClose]);
   return (
     <aside aria-labelledby="panel-title"
-      className="fixed inset-x-0 bottom-0 top-[52px] z-20 flex flex-col overscroll-contain border-l border-line bg-surface shadow-lg min-[900px]:left-auto min-[900px]:w-[clamp(560px,40vw,960px)]">
+      className="fixed inset-x-0 bottom-0 top-[52px] z-20 flex flex-col overscroll-contain border-l border-line bg-surface shadow-lg min-[900px]:left-auto min-[900px]:w-(--side-panel-w)">
       <div className="flex flex-col gap-2 border-b border-line px-5 pb-4 pt-4">
         <div className="flex items-center justify-between gap-2">
           <div className="flex min-w-0 flex-wrap items-center gap-2">{head}</div>

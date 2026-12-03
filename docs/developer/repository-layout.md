@@ -79,7 +79,6 @@ generated: {by: claude-code/opus-5-5, at: "2026-11-30T11:21:00Z"}
 ├── megalinter/              MegaLinter image and its HTTP wrapper (server.py)
 ├── qemu-mcp/                QEMU VMs as MCP tools (Go), image of the qemu-mcp service
 ├── certs/                   optional company CA certificates (ignored by Git)
-├── claude-marketplace/      local plugin shared-browser-tools@docker-local
 ├── skills/                  example shared skills (SHARED_SKILLS_DIR default)
 ├── tests/test_stack.py      compose and script checks
 └── docs/                    this documentation (OKF bundle)

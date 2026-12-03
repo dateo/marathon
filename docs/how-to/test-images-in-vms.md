@@ -74,6 +74,12 @@ it on the **MCP** page (URL `http://qemu-mcp:8000/mcp`, header
 A Linux guest writes to the serial console only with `console=ttyS0` on its kernel command
 line. Without it, use `vm_screenshot`.
 
+You can watch a VM yourself: in the web UI's conversation, the panel button opens the **VM**
+tab with the VM's screen and serial console live (see
+[Use the web UI from your phone](use-the-web-ui-from-your-phone.md#how-do-i-watch-the-browser-and-vms-beside-the-conversation)).
+The broker reads them from `qemu-mcp`'s `/live/vms`, `/live/screen` and `/live/console`, which
+need the same gateway key as the tools.
+
 # How are drives and network cards set?
 
 Each drive is a file and the way the VM sees it (`as`):

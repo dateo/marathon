@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { CircleX, LogOut } from "lucide-react";
+import { LogOut } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Toaster, kindWord } from "@/components/common";
+import { Toaster, hideToast, kindWord, showToast, toast } from "@/components/common";
 import { AgentsPage } from "@/pages/Agents";
 import { InboxPage } from "@/pages/Inbox";
 import { ItemPanel, NewSessionPanel } from "@/pages/Panels";
@@ -13,18 +13,41 @@ import { SignInSettingsPage } from "@/pages/SignInSettings";
 import { AdminOnly, SettingsPage } from "@/pages/Settings";
 import { ChannelsPage } from "@/pages/Channels";
 import { TeamsPage } from "@/pages/Teams";
+import { TabBar } from "@/components/tabbar";
+import { HostJobBar } from "@/components/hostjob";
+import { eventsLive, useEvent } from "@/lib/events";
 import { AppSwitcher, ChatRail } from "@/components/appswitcher";
 import { SessionsPage } from "@/pages/Sessions";
 import { ChatPage } from "@/pages/Chat";
-import { termLink } from "@/lib/format";
+import { chatHash, termLink } from "@/lib/format";
 
 function ForwardToTerminal({ agent, pane, back }) {
-  useEffect(() => { location.replace(termLink(agent, pane, back.startsWith("#") ? `/${back}` : back)); }, [agent, pane, back]);
+  useEffect(() => {
+    // A local-model agent has no terminal: back to where the link came from.
+    if (isLocalAgent(agent)) { location.replace(back.startsWith("#") ? back : "#/agents"); return; }
+    location.replace(termLink(agent, pane, back.startsWith("#") ? `/${back}` : back));
+  }, [agent, pane, back]);
   return null;
 }
+
+// openChatWhenReady: a session just started on a local-model agent opens as a
+// conversation once its relay reports the session's id (it has no terminal).
+export async function openChatWhenReady({ agent, pane }, from, tries = 30, wait = sleep) {
+  for (let i = 0; i < tries; i++) {
+    try {
+      const d = await api("/api/activity");
+      const s = d?.agents?.find((a) => a.agent === agent)?.sessions?.find((x) => x.pane === pane && x.sessionId);
+      if (s) { location.hash = chatHash(agent, s.sessionId, from); return true; }
+    } catch { /* try again */ }
+    await wait(1000);
+  }
+  toast(`The session on ${agent} started; open it from the Agents page when it shows.`);
+  return false;
+}
+import { isLocalAgent, setAgentLooks } from "@/lib/agentlooks";
 import { api, signIn, sleep, SignedOut } from "@/lib/api";
 
-// Routes live in the URL (Interface rules): #/agents, #/agents/new?agent=…,
+// Routes live in the URL (Interface rules): #/agents, #/agents/new?agent=…, #/teams/new?agent=…&team=…,
 // #/inbox, #/inbox/r/<id>, #/inbox/new, #/usage?range=7d&metric=cost,
 // #/containers, #/containers/job/<id>, #/signin, #/settings, #/sessions?q=&agent=&live=1&sort=usage,
 // #/sessions/s/<agent>/<id>, #/chat/<agent>/<session id>?from=<page>, #/terminal/<agent>?pane=%3&back=….
@@ -35,7 +58,7 @@ export function parseRoute(hash) {
   const q = new URLSearchParams(query);
   let panel = null;
   if (parts[1] === "r" && parts[2]) panel = { type: "item", id: parts[2] };
-  if (parts[1] === "new") panel = { type: "new", agent: q.get("agent") || "" };
+  if (parts[1] === "new") panel = { type: "new", agent: q.get("agent") || "", team: q.get("team") || "" };
   if (parts[1] === "job" && parts[2]) panel = { type: "job", id: parts[2] };
   if (parts[1] === "s" && parts[2] && parts[3]) panel = { type: "session", agent: parts[2], id: parts[3] };
   if (page === "terminal") return { page, panel: null, query: q, terminal: { agent: parts[1] || "", pane: q.get("pane") || "", back: q.get("back") || "#/agents" } };
@@ -66,6 +89,8 @@ export default function App() {
   const theme = useTheme();
   const [auth, setAuth] = useState({ state: "checking", message: "" });
   const [route, setRoute] = useState(() => parseRoute(location.hash));
+  const routeNow = useRef(route); // for the inbox loop, which outlives renders
+  routeNow.current = route;
   const [inbox, setInbox] = useState({ items: [], version: 0, loaded: false, updated: null });
   const [activity, setActivity] = useState(null);
   const reloadActivity = useRef(() => {});
@@ -116,7 +141,13 @@ export default function App() {
           for (const it of items) {
             if (!seen.current.has(it.id)) {
               seen.current.add(it.id);
-              if (!first) setLive(`New request from ${it.agent}: ${kindWord(it.kind)}. ${it.summary}`);
+              if (!first) {
+                setLive(`New request from ${it.agent}: ${kindWord(it.kind)}. ${it.summary}`);
+                // Visible too, unless you are already where it shows.
+                const r = routeNow.current;
+                const here = r.page === "inbox" || (r.page === "chat" && r.chat?.id === it.sessionId);
+                if (!here) toast(`${it.agent} waits for you: ${it.summary || kindWord(it.kind)}`.slice(0, 140), { href: `#/inbox/r/${it.id}`, label: "Open" });
+              }
             }
           }
           first = false;
@@ -131,15 +162,25 @@ export default function App() {
     return () => { stop = true; };
   }, [auth.state, signedOut]);
 
+  // The broker not answering: a toast that stays until it answers again.
+  useEffect(() => {
+    if (auth.state === "in" && !connected) showToast("broker", { tone: "danger", closable: false, text: "The session broker does not answer. Requests still appear in the agents' terminals; this page retries every few seconds." });
+    else hideToast("broker");
+  }, [connected, auth.state]);
+  const loadActivity = useRef(() => {});
+  useEvent("activity", () => loadActivity.current(), 250);
   // Activity: what the sessions do, every few seconds.
   useEffect(() => {
     if (auth.state !== "in") return;
     let stop = false;
-    const load = () => api("/api/activity").then((d) => !stop && setActivity(d)).catch((e) => e instanceof SignedOut && signedOut());
+    const load = () => api("/api/activity").then((d) => { if (stop) return; setAgentLooks(d?.agents); setActivity(d); }).catch((e) => e instanceof SignedOut && signedOut());
     // After a new session: now, and again once its relay has reported it.
     reloadActivity.current = () => { load(); setTimeout(load, 1500); setTimeout(load, 4000); };
+    loadActivity.current = load;
     load();
-    const t = setInterval(load, 4000);
+    // Live updates say when a session changed; without them, every 4 s.
+    let n = 0;
+    const t = setInterval(() => { n++; if (!eventsLive() || n % 5 === 0) load(); }, 4000);
     return () => { stop = true; clearInterval(t); };
   }, [auth.state, signedOut]);
 
@@ -177,6 +218,14 @@ export default function App() {
   }, [inbox, route, afterAnswer]);
 
   const waiting = inbox.items.length;
+  const signOut = async () => {
+    const r = await fetch("/api/logout", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" } });
+    // An SSO session also ends at the provider, which sends the browser back here.
+    const out = r.status === 200 ? await r.json().catch(() => null) : null;
+    if (out?.redirect) location.assign(out.redirect); else location.reload();
+  };
+  // The phone's tab bar: not on the conversation (its composer sits there) or under an open panel.
+  const tabBar = auth.state === "in" && route.page !== "chat" && route.page !== "terminal" && !route.panel;
   const nav = (page, label, count) => {
     const on = route.page === page || (page === "sessions" && route.page === "chat");
     return (
@@ -197,20 +246,16 @@ export default function App() {
           <img src="/brand/marathon-wordmark-dark.svg" alt="" width="119" height="22" className="h-[22px] w-auto max-sm:hidden" />
           <img src="/brand/marathon-symbol-small-dark.svg" alt="" width="28" height="28" className="size-7 sm:hidden" />
         </a>
-        {auth.state === "in" && <nav className="flex min-w-0 shrink items-center overflow-x-auto [scrollbar-width:none]" aria-label="Pages">{nav("agents", "Agents")}{nav("sessions", "Sessions")}{nav("inbox", "Inbox", waiting)}{nav("usage", "Usage")}{nav("containers", "Containers")}{nav("mcp", "MCP")}{nav("teams", "Teams")}{nav("channels", "Channels")}{me?.admin && nav("signin", "Sign-in")}{me?.admin && nav("settings", "Settings")}</nav>}
+        {auth.state === "in" && <nav className="flex min-w-0 shrink items-center overflow-x-auto [scrollbar-width:none] max-sm:hidden" aria-label="Pages">{nav("agents", "Agents")}{nav("sessions", "Sessions")}{nav("inbox", "Inbox", waiting)}{nav("usage", "Usage")}{nav("containers", "Containers")}{nav("mcp", "MCP")}{nav("teams", "Teams")}{nav("channels", "Channels")}{me?.admin && nav("signin", "Sign-in")}{me?.admin && nav("settings", "Settings")}</nav>}
         <span className="flex-1" />
         {auth.state === "in" && (
           <>
             <span className="flex items-center gap-1.5 text-caption max-sm:hidden">
               <i className={`size-2 rounded-full ${connected ? "bg-success" : "bg-danger"}`} />{connected ? "Connected" : "Not connected"}
             </span>
-            <Button variant="ghost" className="text-nav-fg hover:bg-nav-hover hover:text-nav-active max-sm:px-2" aria-label="Sign out" title="Sign out"
-              onClick={async () => {
-                const r = await fetch("/api/logout", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" } });
-                // An SSO session also ends at the provider, which sends the browser back here.
-                const out = r.status === 200 ? await r.json().catch(() => null) : null;
-                if (out?.redirect) location.assign(out.redirect); else location.reload();
-              }}>
+            {/* On a phone, Sign out is under More in the tab bar; on the conversation, here. */}
+            <Button variant="ghost" className={`text-nav-fg hover:bg-nav-hover hover:text-nav-active max-sm:px-2 ${tabBar ? "max-sm:hidden" : ""}`} aria-label="Sign out" title="Sign out"
+              onClick={signOut}>
               <LogOut className="sm:hidden" aria-hidden /><span className="max-sm:hidden">Sign out</span>
             </Button>
           </>
@@ -221,13 +266,8 @@ export default function App() {
       {auth.state === "out" && <LoginPage message={auth.message} onSignedIn={() => setAuth({ state: "in", message: "" })} />}
       {auth.state === "in" && (
         <>
-          {!connected && (
-            <div role="alert" className="mx-3 mt-3 flex items-start gap-3 rounded-md border border-danger-soft bg-danger-soft px-4 py-3 text-table sm:mx-6">
-              <CircleX className="mt-0.5 size-4 shrink-0 text-danger" aria-hidden />
-              <p className="m-0"><b>The session broker does not answer.</b> Requests still appear in the terminals of the agents. This page retries every few seconds.</p>
-            </div>
-          )}
-          {route.page === "agents" && <AgentsPage activity={activity} theme={theme} />}
+          {route.page !== "chat" && route.page !== "terminal" && <HostJobBar page={route.page} />}
+          {route.page === "agents" && <AgentsPage activity={activity} theme={theme} admin={!!me?.admin} />}
           {route.page === "inbox" && <InboxPage items={inbox.items} updated={inbox.updated} openId={route.panel?.id} panelOpen={!!route.panel} />}
           {route.page === "usage" && <UsagePage range={route.range} metric={route.metric} onSignedOut={signedOut} />}
           {route.page === "terminal" && <ForwardToTerminal {...route.terminal} />}
@@ -244,11 +284,19 @@ export default function App() {
             <ItemPanel item={inbox.items.find((it) => it.id === route.panel.id)} onClose={closePanel} onDone={afterAnswer}
               onReplied={(id) => answered.current.add(id)} onSignedOut={signedOut} />
           )}
-          {route.panel?.type === "new" && <NewSessionPanel agent={route.panel.agent} onClose={closePanel} onStarted={(started) => {
+          {route.panel?.type === "new" && <NewSessionPanel agent={route.panel.agent} team={route.panel.team} onClose={closePanel} onStarted={(started) => {
             reloadActivity.current();
-            // Straight to the new session's terminal window (not tmux's active one).
-            if (started?.pane) location.assign(termLink(started.agent, started.pane, `/#/${route.page}`));
+            // Straight to the new session's terminal window (not tmux's active one);
+            // a local-model agent's to its conversation, as it has no terminal.
+            if (started?.pane && isLocalAgent(started.agent)) openChatWhenReady(started, `#/${route.page}`);
+            else if (started?.pane) location.assign(termLink(started.agent, started.pane, `/#/${route.page}`));
           }} onSignedOut={signedOut} />}
+        </>
+      )}
+      {tabBar && (
+        <>
+          <div className="h-[calc(64px+env(safe-area-inset-bottom))] sm:hidden" aria-hidden />
+          <TabBar page={route.page} waiting={waiting} admin={!!me?.admin} connected={connected} onSignOut={signOut} />
         </>
       )}
       <Toaster />

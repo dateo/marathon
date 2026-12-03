@@ -1,16 +1,19 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { ArrowDown, ArrowUp, Check, ChevronDown, ChevronLeft, CircleX, Hand, LoaderCircle, SquareTerminal, TriangleAlert, Unplug } from "lucide-react";
+import { ArrowDown, ArrowUp, Check, ChevronDown, ChevronLeft, CircleX, Clock, MessageSquareText, Hand, LoaderCircle, PanelRight, SquareTerminal, TriangleAlert, Unplug } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { AgentChip, KindBadge, toast, useTick } from "@/components/common";
 import { Markdown, Surface, FootButtons } from "@/components/a2ui";
 import { CodeBlock } from "@/components/code";
 import { BrowserBar, browserState, ChatImages } from "@/components/chatmedia";
-import { currentStep } from "@/lib/sessions";
+import { LivePane } from "@/components/livepane";
+import { currentStep, toolFor, toolWords } from "@/lib/sessions";
 import { RenameTitle } from "@/components/rename";
 import { StopButton } from "@/components/stop";
 import { sendAction, DONE } from "@/pages/Panels";
+import { isLocalAgent } from "@/lib/agentlooks";
 import { api, SignedOut } from "@/lib/api";
+import { eventsLive, useEvent } from "@/lib/events";
 import { absFmt, chatHash, compact, rel, shortPath, termLink } from "@/lib/format";
 
 // One session's conversation (dateo ConversationThread.Page): your messages as
@@ -47,7 +50,35 @@ function useConversation(agent, session, interval, onSignedOut) {
     tick();
     return () => { stop = true; clearTimeout(t); };
   }, [load, interval]);
-  return state;
+  return { ...state, refresh: load };
+}
+
+// Sent messages until the transcript has them. A message typed while Claude
+// works waits in Claude Code's queue and reaches the transcript only when
+// Claude reads it (at the next step or after the turn), so it shows here at
+// once, marked as waiting. Matched by text, from a minute before it was sent.
+const norm = (t) => String(t || "").replace(/\s+/g, " ").trim();
+export const SENT_STALE_MS = 5 * 60 * 1000;
+export function unseen(sent, entries) {
+  return sent.filter((m) => !entries.some((e) => e.kind === "user" && norm(e.text) === norm(m.text)
+    && (!e.ts || Date.parse(e.ts) >= m.at - 60000)));
+}
+
+function SentTurn({ m, busy, now }) {
+  const stale = m.state === "sent" && now - m.at > SENT_STALE_MS;
+  const note = m.state === "sending" ? "Sending…"
+    : stale ? "Not in the conversation yet. Look in the terminal whether Claude got it."
+    : busy ? "Queued: Claude reads it after its current step."
+    : "Sent. Waiting for Claude to read it.";
+  return (
+    <div className="flex flex-col items-end gap-1" aria-label="Your message, not read yet">
+      <div className="max-w-[min(85%,44rem)] whitespace-pre-wrap break-words rounded-lg rounded-br-sm border border-dashed border-brand bg-brand-soft px-3 py-2 text-body text-fg">{m.text}</div>
+      <span className={`flex items-center gap-1 text-caption ${stale ? "text-warning" : "text-faint"}`} role="status">
+        {m.state === "sending" ? <LoaderCircle className="size-3 animate-spin" aria-hidden /> : stale ? <TriangleAlert className="size-3" aria-hidden /> : <Clock className="size-3" aria-hidden />}
+        {note}
+      </span>
+    </div>
+  );
 }
 
 // Turns: a user message, or an answer (the entries until the next user message),
@@ -56,11 +87,12 @@ function turnsOf(entries) {
   const results = new Map();
   for (const e of entries) if (e.kind === "result") results.set(e.tool, e);
   const turns = [];
-  let answer = null;
+  let answer = null, asked = "";
   for (const e of entries) {
-    if (e.kind === "result") continue;
-    if (e.kind === "user" || e.kind === "marker") { answer = null; turns.push(e); continue; }
-    if (!answer) { answer = { kind: "answer", id: `a-${e.id}`, parts: [], model: "", tokens: { in: 0, out: 0 }, ts: e.ts }; turns.push(answer); }
+    if (e.kind === "result") { if (answer && e.ts) answer.end = e.ts; continue; }
+    if (e.kind === "user" || e.kind === "marker") { answer = null; if (e.kind === "user") asked = e.ts || ""; turns.push(e); continue; }
+    if (!answer) { answer = { kind: "answer", id: `a-${e.id}`, parts: [], model: "", tokens: { in: 0, out: 0 }, ts: e.ts, start: asked || e.ts, end: e.ts }; turns.push(answer); }
+    if (e.ts) answer.end = e.ts;
     if (e.usage) { answer.tokens.in += e.usage.in; answer.tokens.out += e.usage.out; answer.model = e.model || answer.model; }
     if (e.kind === "tool") {
       const last = answer.parts[answer.parts.length - 1];
@@ -119,7 +151,14 @@ function Steps({ steps, live, agent, session }) {
   );
 }
 
-function AnswerTurn({ turn, live, agent, session }) {
+// took: how long Claude worked on an answer, from your message to its last step.
+export function took(turn) {
+  const s = (Date.parse(turn.end) - Date.parse(turn.start)) / 1000;
+  if (!Number.isFinite(s) || s < 1) return "";
+  return s < 60 ? `${Math.round(s)}\u00a0s` : s < 3600 ? `${Math.round(s / 60)}\u00a0min` : `${Math.floor(s / 3600)}\u00a0h ${Math.round((s % 3600) / 60)}\u00a0min`;
+}
+
+function AnswerTurn({ turn, live, ongoing, agent, session }) {
   const [details, setDetails] = useState(false);
   return (
     <div className="flex flex-col gap-3">
@@ -128,7 +167,7 @@ function AnswerTurn({ turn, live, agent, session }) {
         <div>
           <button type="button" aria-expanded={details} onClick={() => setDetails((d) => !d)}
             className="flex items-center gap-1.5 text-caption text-faint hover:text-muted pointer-coarse:min-h-10">
-            Details <ChevronDown className={`size-3 transition-transform ${details ? "rotate-180" : ""}`} aria-hidden />
+            {took(turn) && !ongoing ? `Took ${took(turn)} · ` : ""}Details <ChevronDown className={`size-3 transition-transform ${details ? "rotate-180" : ""}`} aria-hidden />
           </button>
           {details && (
             <p className="m-0 mt-1 text-caption text-faint tabular-nums">
@@ -150,6 +189,7 @@ function UserTurn({ e, agent, session }) {
           title={e.ts ? absFmt.format(new Date(e.ts)) : undefined}>{e.text}</div>
       )}
       {e.images?.length > 0 && <div className="max-w-[min(85%,44rem)]"><ChatImages agent={agent} session={session} images={e.images} label="Your picture" /></div>}
+      {e.midTurn && <span className="text-caption text-faint">Read while Claude worked</span>}
     </div>
   );
 }
@@ -201,7 +241,7 @@ export function Composer({ live, act, onSend }) {
   const send = async () => {
     if (!text.trim() || busy || outside) return;
     setBusy(true); setError("");
-    try { const r = await onSend(text); setText(""); toast(r.how === "resumed" ? "Session resumed with your message." : "Message sent."); }
+    try { const r = await onSend(text); setText(""); if (r?.how === "resumed") toast("Session resumed with your message."); }
     catch (e) { setError(e.message); } finally { setBusy(false); box.current?.focus(); }
   };
   const hint = outside ? "This session runs outside tmux; write in its terminal."
@@ -246,6 +286,8 @@ function StepDetail({ step: s }) {
   );
 }
 
+const PANE_KEY = "marathon.chat.pane";
+
 export function ChatPage({ agent, session, from, activity, inbox, onSignedOut }) {
   useTick(15000);
   const agentAct = (activity?.agents || []).find((a) => a.agent === agent);
@@ -255,10 +297,23 @@ export function ChatPage({ agent, session, from, activity, inbox, onSignedOut })
   const onScreen = act?.status === "waiting"; // a question or dialog in its terminal
   const busy = !onScreen && (act?.status === "busy" || act?.shells > 0);
   const waiting = (inbox || []).filter((it) => it.sessionId === session && it.agent === agent && (it.kind !== "idle" || it.openItems?.length > 0));
-  const { entries, loaded, more, error } = useConversation(agent, session, busy || waiting.length ? 2000 : live ? 5000 : 15000, onSignedOut);
+  // Live updates say when this session changed; polling stays as the fallback.
+  const { entries, loaded, more, error, refresh } = useConversation(agent, session, busy || waiting.length ? (eventsLive() ? 5000 : 2000) : live ? 5000 : 15000, onSignedOut);
+  useEvent("activity", (who) => { if (who === agent) refresh(); }, 200);
   const turns = useMemo(() => turnsOf(entries), [entries]);
   const browser = useMemo(() => browserState(entries), [entries]);
+  // The pane beside the chat (live browser and VM, the session's pictures and
+  // files); open or closed as last time.
+  const [pane, setPane] = useState(() => { try { return localStorage.getItem(PANE_KEY) === "1"; } catch { return false; } });
+  const togglePane = (on) => { setPane(on); try { localStorage.setItem(PANE_KEY, on ? "1" : "0"); } catch { /* private mode */ } };
+  const liveTools = live && !!browser && !browser.closed && busy;
   const title = act?.title || act?.prompt || entries.find((e) => e.kind === "user")?.text?.split("\n")[0] || "Conversation";
+  // Your messages, shown at once and until the transcript has them.
+  const [sent, setSent] = useState([]);
+  useEffect(() => { setSent([]); }, [agent, session]);
+  const pending = useMemo(() => unseen(sent, entries), [sent, entries]);
+  useEffect(() => { if (pending.length < sent.length) setSent(pending); }, [pending, sent.length]);
+  const now = useTick(pending.length || busy ? 5000 : 60000);
 
   // Scroll: open at the last question; follow new text only while at the end.
   const scroller = useRef(null);
@@ -275,17 +330,31 @@ export function ChatPage({ agent, session, from, activity, inbox, onSignedOut })
       return;
     }
     if (atEnd) el.scrollTop = el.scrollHeight;
-  }, [entries, waiting.length, loaded, atEnd]);
+  }, [entries, waiting.length, pending.length, loaded, atEnd]);
   const onScroll = () => { const el = scroller.current; setAtEnd(el.scrollHeight - el.scrollTop - el.clientHeight < 40); };
 
-  const onSend = (text) => api("/api/chat/send", { agent, session, text });
+  const onSend = async (text) => {
+    const id = `${Date.now()}-${Math.random()}`;
+    setSent((xs) => [...xs, { id, text, at: Date.now(), state: "sending" }]);
+    try {
+      const r = await api("/api/chat/send", { agent, session, text });
+      setSent((xs) => xs.map((m) => (m.id === id ? { ...m, state: "sent" } : m)));
+      setAtEnd(true);
+      setTimeout(refresh, 1200);
+      return r;
+    } catch (e) {
+      setSent((xs) => xs.filter((m) => m.id !== id)); // the text stays in the box, with the error
+      throw e;
+    }
+  };
   const state = !live ? { tone: "neutral", word: "Ended" }
     : waiting.some((it) => it.kind === "interrupted") ? { tone: "danger", word: "Interrupted", Icon: Unplug }
     : waiting.length || onScreen ? { tone: "warning", word: "Needs you", Icon: Hand }
     : busy ? { tone: "info", word: "Working", Icon: LoaderCircle } : { tone: "success", word: "Idle" };
 
   return (
-    <main id="main" className="mx-auto flex h-[calc(100dvh-52px)] w-full max-w-[960px] flex-col">
+    <main id="main" className={`mx-auto flex h-[calc(100dvh-52px)] w-full ${pane ? "max-w-[1760px]" : "max-w-[960px]"}`}>
+     <div className="mx-auto flex h-full min-w-0 max-w-[960px] flex-1 flex-col">
       <header className="flex items-center gap-2 border-b border-line px-2 py-1.5 sm:flex-wrap sm:gap-x-3 sm:gap-y-1 sm:px-6 sm:py-2.5">
         <Button asChild variant="ghost" size="icon" className="shrink-0">
           {/* Back to where the conversation was opened from; without that, its session's details. */}
@@ -302,12 +371,17 @@ export function ChatPage({ agent, session, from, activity, inbox, onSignedOut })
           </span>
         </div>
         <Badge tone={state.tone} className="shrink-0">{state.Icon && <state.Icon className={state.word === "Working" ? "animate-spin" : ""} aria-hidden />}<span className="max-[380px]:sr-only">{state.word}</span></Badge>
-        {act?.pane && (
+        {act?.pane && !isLocalAgent(agent) && (
           <Button asChild size="icon" variant="ghost" className="shrink-0 sm:hidden"><a href={termLink(agent, act.pane, `/${chatHash(agent, session, from)}`)} aria-label="Terminal" title="Terminal"><SquareTerminal /></a></Button>
         )}
-        {act?.pane && (
+        {act?.pane && !isLocalAgent(agent) && (
           <Button asChild size="sm" className="shrink-0 max-sm:hidden"><a href={termLink(agent, act.pane, `/${chatHash(agent, session, from)}`)}><SquareTerminal />Terminal</a></Button>
         )}
+        <Button size="icon" variant={pane ? "primary" : "ghost"} className="relative shrink-0" aria-pressed={pane} aria-label="Live view and session" title="Live view and session: browser, VM, pictures, files"
+          onClick={() => togglePane(!pane)}>
+          <PanelRight />
+          {liveTools && !pane && <span className="absolute right-1 top-1 size-2 animate-pulse rounded-full bg-success" aria-hidden />}
+        </Button>
         {act?.cwd && <span className="basis-full truncate text-data text-faint max-sm:hidden" translate="no">{shortPath(act.cwd)}</span>}
       </header>
 
@@ -324,32 +398,52 @@ export function ChatPage({ agent, session, from, activity, inbox, onSignedOut })
             )}
             {loaded && !error && entries.length === 0 && <p className="m-0 text-table text-muted">No messages yet. Write the first one below.</p>}
             {more && <Marker text={LIMIT_NOTE} />}
-            {turns.map((t) => t.kind === "user" ? <UserTurn key={t.id} e={t} agent={agent} session={session} />
+            {turns.map((t, i) => t.kind === "user" ? <UserTurn key={t.id} e={t} agent={agent} session={session} />
               : t.kind === "marker" ? <Marker key={t.id} text={t.text} />
-              : <AnswerTurn key={t.id} turn={t} live={live && busy} agent={agent} session={session} />)}
+              : <AnswerTurn key={t.id} turn={t} live={live && busy} ongoing={live && busy && i === turns.length - 1} agent={agent} session={session} />)}
             {live && busy && !waiting.length && (
               <div className="flex items-center gap-2 text-caption text-muted">
                 <LoaderCircle className="size-3.5 shrink-0 animate-spin text-brand" aria-hidden />
-                <span className="shimmer min-w-0 flex-1 truncate">{act.tool ? `${act.tool.name}${act.tool.detail ? ` · ${act.tool.detail}` : ""}…` : act.shells > 0 ? "Waiting for background shells…" : "Thinking…"}</span>
+                <span className="shimmer min-w-0 flex-1 truncate">{act.tool ? `${toolWords(act.tool)}…${toolFor(act.tool, now) ? ` ${toolFor(act.tool, now)}` : ""}` : act.shells > 0 ? "Waiting for background shells…" : "Thinking…"}</span>
                 {canStop && act.status === "busy" && act.pane && <StopButton agent={agent} session={session} className="shrink-0" />}
               </div>
             )}
+            {pending.map((m) => <SentTurn key={m.id} m={m} busy={live && busy} now={now} />)}
             {waiting.map((it) => <Waiting key={it.id} item={it} />)}
           </div>
         </div>
-        {!atEnd && (
-          <Button size="icon" aria-label="Jump to the latest message" title="Jump to the latest message"
-            className="absolute bottom-3 left-1/2 -translate-x-1/2 rounded-md bg-surface shadow-md"
-            onClick={() => { const el = scroller.current; el.scrollTop = el.scrollHeight; }}>
-            <ArrowDown />
-          </Button>
-        )}
+        <div className="absolute bottom-3 right-3 flex flex-col gap-2 sm:right-6">
+          {/* Back to your previous message (above what is on screen), and down to the latest. */}
+          {turns.filter((t) => t.kind === "user").length > 1 && <Button size="icon" aria-label="Your previous message" title="Your previous message"
+            className="rounded-md bg-surface shadow-md" onClick={() => {
+              const el = scroller.current;
+              const top = el.scrollTop + el.offsetTop - 8;
+              const mine = [...el.querySelectorAll("[data-anchor]")].filter((a) => a.offsetTop < top);
+              const prev = mine[mine.length - 1];
+              if (prev) el.scrollTop = Math.max(0, prev.offsetTop - el.offsetTop - 16);
+            }}>
+            <MessageSquareText />
+          </Button>}
+          {!atEnd && (
+            <Button size="icon" aria-label="Jump to the latest message" title="Jump to the latest message"
+              className="rounded-md bg-surface shadow-md"
+              onClick={() => { const el = scroller.current; el.scrollTop = el.scrollHeight; }}>
+              <ArrowDown />
+            </Button>
+          )}
+        </div>
       </div>
 
       <div className="border-t border-line px-3 pt-3 pb-safe sm:px-6">
         <Composer live={live} act={act} onSend={onSend} />
         {act?.since && <p className="m-0 mt-1 text-right text-caption text-faint max-sm:hidden">Last activity {rel(new Date(act.since * 1000))} ago</p>}
       </div>
+     </div>
+      {pane && (
+        <div className="border-line max-lg:fixed max-lg:inset-x-0 max-lg:bottom-0 max-lg:top-[52px] max-lg:z-40 lg:w-[min(46vw,780px)] lg:shrink-0 lg:border-l">
+          <LivePane key={`${agent}/${session}`} agent={agent} session={session} entries={entries} live={live} cwd={act?.cwd || ""} onClose={() => togglePane(false)} />
+        </div>
+      )}
     </main>
   );
 }

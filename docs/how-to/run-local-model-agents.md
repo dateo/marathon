@@ -48,7 +48,8 @@ stack-wide instructions, `agents/managed-CLAUDE.md`).
    |---|---|
    | `VLLM_URL` | Base URL of your vLLM server (for example `http://vllm.example.com:8000`). The gateway adds `/v1/models` and `/v1/messages`; a trailing `/v1` is ignored. vLLM must serve the Anthropic-style `/v1/messages` endpoint. |
    | `VLLM_API_KEY` | vLLM's key. Only the broker gets it; the agent never sees it. |
-   | `LOCAL_REPOS_DIR` | Optional: the agent's only work folder on the host (default `~/src/local`), mounted at `~/src/local`. |
+   | `LOCAL_REPOS_DIR` | Optional: the agent's own work folder on the host (default `~/src/local`), mounted at `~/src/local`. |
+   | `LOCAL_AGENT_ACCESS` | `isolated` (default): the local agents see only `LOCAL_REPOS_DIR`. `shared`: they work like `claude-N`, only with your model: the Claude agents' network (internet, the MCP servers such as GitLab, the browsers), their tokens and stack MCP list, and their folders (shared repositories, SSH, kube, Go, `agent-mounts.yaml`), so you can share files with them. Their data is then no longer kept on your infrastructure: use `shared` only when the local agents do not handle data that must stay there. `make up` applies a change. |
 
 2. **Create the tokens and the folder.** `./scripts/setup.sh` and `./scripts/up.sh` (also
    `make up`) run `scripts/agents-config.py`. It adds `LLM_TOKEN_LOCAL_<n>`, each local agent's
@@ -61,8 +62,11 @@ stack-wide instructions, `agents/managed-CLAUDE.md`).
    0 switches them off. The broker must be recreated too (`make up` does that), because it
    reads the tokens and the vLLM settings at start.
 5. **Choose the model** on the Containers page (next section).
-6. **Work with it** like any other agent: **New session** on its card on the Agents page, the
-   web terminal, or stackctl. Put the files it needs into `LOCAL_REPOS_DIR`. `make agent-N`
+6. **Work with it** in its conversation: **New session** on its card on the Agents page opens
+   the new session as a conversation once it has started. The web UI has no terminal for a
+   local agent (no **tmux** button, no **Terminal** in the conversation; the broker refuses
+   `/api/term` for it), so answer and write to it there. Put the files it needs into
+   `LOCAL_REPOS_DIR`. `make agent-N`
    and `make agents` cover only `claude-1` … `claude-N`.
 
 # Which model servers can I use?
@@ -99,10 +103,40 @@ model is gone, the agent uses the first model of the first server.
 
 ![Containers page with the Local model card and the containers](../images/containers.png)
 
-The Agents page marks each local agent with a **Local model: …** badge, its own model,
+The Agents page marks each local agent with a **Local agent · …** badge (with its model), its own model,
 instead of an account.
 
+# How fast does it answer?
+
+The Containers page, **Local models** card, **How fast they answer**, shows for each local agent
+the medians of its last 50 requests since the broker started: the time to the first token, the
+whole answer, the prompt size, how fast the server reads the prompt and writes the answer
+(tokens per second), and how much of the prompt came from the server's prefix cache. Below the
+numbers it says what they suggest, for example that prefix caching seems off or that writing is
+slow. Each request is also in the broker's log:
+
+```text
+llm: claude-local-1 /llm/v1/messages server=vllm model=qwen status=200 first=2140ms total=6930ms in=17842 cached=16384 out=212
+```
+
+What helps where:
+
+- **First token slow, little from the cache:** Claude Code sends a long system prompt and tool
+  list each time. With prefix caching (`--enable-prefix-caching`, on by default in vLLM's V1
+  engine) the server reads it once; give it GPU memory for the cache (`--gpu-memory-utilization`).
+- **Writing slow:** a smaller or quantized model (FP8, AWQ), more GPUs (`--tensor-parallel-size`)
+  or speculative decoding on the server.
+- **Many compactions:** a larger `max_model_len`, if the GPU has room. The local agents assume
+  32,768 tokens.
+
+The numbers come from the answers the broker passes on, so they also cover servers whose
+OpenAI-style answers the broker translates. A server that does not report cached tokens shows
+**not reported**.
+
 # What can it reach, and what not?
+
+The table is the default, `LOCAL_AGENT_ACCESS=isolated`. With `shared` a local agent is like
+`claude-N` in every row except the model and the context window.
 
 | | `claude-1` … `claude-N` | `claude-local-1` … `claude-local-M` |
 |---|---|---|
@@ -140,7 +174,7 @@ Look at the broker's log first: `docker compose logs session-broker | grep llm:`
 
 | What you see | What it means | What to do |
 |---|---|---|
-| The agent's sessions fail with **bad token** (401), and the Agents page shows **Not logged in** instead of **Local model** | `LLM_TOKEN_LOCAL_1` is empty, or the broker started before it was set. | Run `make up` (it adds the token), so both the broker and the agent are recreated with it. |
+| The agent's sessions fail with **bad token** (401), and the Agents page shows **Not logged in** instead of **Local agent** | `LLM_TOKEN_LOCAL_1` is empty, or the broker started before it was set. | Run `make up` (it adds the token), so both the broker and the agent are recreated with it. |
 | `.env` has `LLM_TOKEN_LOCAL_1` twice | An install from before the fix: the script appended the value after the empty line from `.env.example`. It now fills the empty line in. | Nothing needed, the line with the value counts; you can delete the empty one. |
 | **no local model configured** (503); on the Containers page "No model server yet" | No server: `VLLM_URL` or `VLLM_API_KEY` is empty and none was added on the page. | Add a server on the Containers page, or set both in `.env`, then `make up`. |
 | A server shows **Not reachable** | The broker cannot reach its URL, or its `/v1/models` fails (a wrong key, a wrong path). | Check the URL and key from the host: `curl -H 'Authorization: Bearer <key>' <url>/v1/models`. The broker's log has the reason. |

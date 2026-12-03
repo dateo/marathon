@@ -91,8 +91,8 @@ only those two; the broker talks to vLLM over `mcp-net`.
 | `github-mcp` | GitHub's `github-mcp-server` (pinned v2.1.0), bridged from stdio to HTTP | GitHub tools; the token stays in this container. |
 | `sentry-mcp` | `srcgrp/sentry-mcp-server`, bridged to HTTP | Tools for a self-hosted Sentry. |
 | `sonarqube-mcp` | `mcp/sonarqube` | SonarQube tools. |
-| `playwright-mcp` | Microsoft Playwright MCP, headless Chromium | Browser automation. |
-| `chrome-devtools-mcp` | Google Chrome DevTools MCP, headless Chromium | Browser debugging. |
+| `playwright-mcp` | Microsoft Playwright MCP, headless Chromium | Browser automation; the agents reach it through the broker, which shows each session's browser live in the web UI. |
+| `chrome-devtools-mcp` | Google Chrome DevTools MCP, headless Chromium | Browser debugging, through the broker like Playwright. |
 | `megalinter` | MegaLinter v10 with a small HTTP wrapper | Linting of the shared repositories, started by `megalint` in an agent. |
 | `qemu-mcp` | QEMU, qemu-img and OVMF with a small Go MCP server (`qemu-mcp/`) | VMs for testing Linux images, with `/dev/kvm` when the host has it. See [Test images in VMs](../how-to/test-images-in-vms.md). |
 
@@ -125,7 +125,9 @@ stack's own scripts:
 Each agent keeps its home directory and its `~/.claude` in its own named volumes, so logins,
 history and plugins are per agent. The shared repositories are one bind mount that the agents
 `claude-1` … `claude-N` and MegaLinter use. `claude-local-1` does not see them: its only work
-folder is `LOCAL_REPOS_DIR`, mounted at `~/src/local`.
+folder is `LOCAL_REPOS_DIR`, mounted at `~/src/local`, unless `LOCAL_AGENT_ACCESS=shared`
+makes it work like the Claude agents, with their network, MCP servers and folders (template
+`local-agent-shared-base`).
 
 # What does stackctl do?
 

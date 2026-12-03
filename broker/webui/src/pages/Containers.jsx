@@ -10,6 +10,7 @@ import { AgentChip, EmptyState, ErrorLine, useTick } from "@/components/common";
 import { SidePanel, Facts } from "@/components/panel";
 import { ModelsSection } from "@/components/models";
 import { api, SignedOut } from "@/lib/api";
+import { eventsLive, useEvent } from "@/lib/events";
 import { rel, absFmt, plural } from "@/lib/format";
 
 // Containers: the TUI's Containers tab for the browser. The broker cannot touch
@@ -29,8 +30,10 @@ function useContainers(onSignedOut) {
   }, [onSignedOut]);
   const busy = !!data?.jobs?.some((j) => ["queued", "running"].includes(j.job.state));
   useEffect(() => { load(); }, [load]);
+  useEvent("host", load, 200);
   useEffect(() => {
-    const t = setInterval(load, busy ? 1500 : 5000); // faster while an operation runs
+    // Live updates say when the host reported or an operation moved on; polling stays as the fallback.
+    const t = setInterval(() => { if (!eventsLive() || !busy) load(); }, busy ? 1500 : 5000);
     return () => clearInterval(t);
   }, [load, busy]);
   return { data, error, reload: load };
@@ -108,7 +111,7 @@ export function ContainersPage({ activity, admin, jobId, onSignedOut }) {
   const why = !worker?.connected ? "No host worker is connected" : active ? `“${active.title}” is running` : undefined;
 
   return (
-    <main id="main" className={`mx-auto flex w-full max-w-[1600px] flex-col gap-4 p-3 sm:p-6 ${jobId ? "min-[900px]:mr-[560px]" : ""}`}>
+    <main id="main" className={`mx-auto flex w-full max-w-[1600px] flex-col gap-4 p-3 sm:p-6`}>
       <header className="flex flex-wrap items-end gap-x-6 gap-y-3">
         <div className="min-w-0 flex-1">
           <h1 className="m-0 text-page-title">Containers</h1>

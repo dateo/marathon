@@ -51,3 +51,24 @@ func TestTermLoginMode(t *testing.T) {
 		t.Fatalf("request for the worker: %v", got)
 	}
 }
+
+// TestTermRefusesLocalAgents: a local-model agent has no terminal in the web
+// UI, only its conversation.
+func TestTermRefusesLocalAgents(t *testing.T) {
+	h, _ := llmHarness(t, "qwen")
+	h.b.host.mu.Lock()
+	h.b.host.polledAt = time.Now()
+	h.b.host.mu.Unlock()
+	req, _ := http.NewRequest(http.MethodGet, h.ui.URL+"/api/term?agent=claude-local-1&pane=%253", nil)
+	req.Header.Set("Authorization", "Bearer ui")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var body map[string]string
+	_ = json.NewDecoder(resp.Body).Decode(&body)
+	if resp.StatusCode != http.StatusConflict || !strings.Contains(body["error"], "conversation") {
+		t.Fatalf("local agent terminal: %d %v", resp.StatusCode, body)
+	}
+}

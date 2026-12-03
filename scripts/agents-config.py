@@ -222,7 +222,19 @@ def kvm_group():
         return None
 
 
-def compose_text(agents, local, mounts, qemu=(), docker=(), roots=''):
+LOCAL_ACCESS = ('isolated', 'shared')
+
+
+def local_access(values):
+    """LOCAL_AGENT_ACCESS: isolated (default, only LOCAL_REPOS_DIR) or shared
+    (the Claude agents' folders: shared repositories, SSH, kube, Go)."""
+    v = values.get('LOCAL_AGENT_ACCESS', '').strip().lower() or 'isolated'
+    if v not in LOCAL_ACCESS:
+        raise ValueError(f'LOCAL_AGENT_ACCESS must be isolated or shared, not {v!r}')
+    return v
+
+
+def compose_text(agents, local, mounts, qemu=(), docker=(), roots='', access='isolated'):
     out = ['# Written by scripts/agents-config.py from AGENT_COUNT and LOCAL_AGENT_COUNT in .env.',
            '# Do not edit: change the numbers (stackctl, the web UI or .env) and run make up.',
            'services:']
@@ -252,7 +264,7 @@ def compose_text(agents, local, mounts, qemu=(), docker=(), roots=''):
         out += [f'  claude-local-{i}:',
                 '    extends:',
                 '      file: compose.yaml',
-                '      service: local-agent-base',
+                f'      service: {"local-agent-shared-base" if access == "shared" else "local-agent-base"}',
                 f'    hostname: claude-local-{i}',
                 f'    profiles: [{PROFILE}]',
                 '    environment:',
@@ -264,6 +276,8 @@ def compose_text(agents, local, mounts, qemu=(), docker=(), roots=''):
                 '    volumes:',
                 f'      - claude_local_{i}_home:{HOME}',
                 f'      - claude_local_{i}_state:{HOME}/.claude']
+        if mounts and access == 'shared':
+            out.append(mounts.rstrip('\n'))
     if local:
         # The broker checks each local agent's gateway token (broker/llm.go).
         out += ['  session-broker:', '    environment:']
@@ -303,6 +317,42 @@ def override_problems(root, agents, local):
     return [n for n in named if n not in running]
 
 
+# The browser MCP servers go through the broker, which shows a session's browser
+# live in the web UI (broker/live.go). An install's own MCP list from before has
+# them straight to their containers: entries left as marathon shipped them move.
+BROWSER_MCPS = {
+    'playwright': ('http://playwright-mcp:8931/mcp', 'http://session-broker:8790/browser/playwright/mcp'),
+    'chrome-devtools': ('http://chrome-devtools-mcp:8000/mcp', 'http://session-broker:8790/browser/chrome-devtools/mcp'),
+}
+
+
+def move_browser_mcps(root):
+    """Point the unchanged browser entries of config/mcp-servers.json at the
+    broker. Returns the names moved."""
+    path = root / 'config' / 'mcp-servers.json'
+    try:
+        data = json.loads(path.read_text())
+    except (OSError, ValueError):
+        return []
+    moved = []
+    for s in data.get('servers') or []:
+        old_new = BROWSER_MCPS.get(s.get('name'))
+        cfg = s.get('config') or {}
+        if not old_new or cfg.get('url') != old_new[0] or set(cfg) - {'type', 'url', 'headers'}:
+            continue
+        headers = cfg.get('headers') or {}
+        if set(headers) - {'Authorization'} or headers.get('Authorization', 'Bearer ${MCP_GATEWAY_KEY}') != 'Bearer ${MCP_GATEWAY_KEY}':
+            continue
+        s['config'] = {'headers': {'Authorization': 'Bearer ${MCP_GATEWAY_KEY}'}, 'headersHelper': 'phei mcp-headers',
+                       'type': 'http', 'url': old_new[1]}
+        moved.append(s['name'])
+    if moved:
+        tmp = path.with_suffix('.json.tmp')
+        tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False) + '\n')
+        tmp.replace(path)
+    return moved
+
+
 def main(env_path):
     root = env_path.resolve().parent
     data = env_path.read_text() if env_path.exists() else ''
@@ -310,6 +360,7 @@ def main(env_path):
     values = env_values(data)
     try:
         agents, local = agent_counts(values)
+        access = local_access(values)
     except ValueError as e:
         sys.exit(str(e))
 
@@ -362,11 +413,16 @@ def main(env_path):
     mounts = extra_mounts(root)
     docker_lines = docker_text(mounts, env_values(data)) if docker else []
     roots = bind_roots(mounts, env_values(data)) if docker else ''
-    text = compose_text(agents, local, mounts, qemu_text(mounts, env_values(data), kvm_group()), docker_lines, roots)
+    text = compose_text(agents, local, mounts, qemu_text(mounts, env_values(data), kvm_group()), docker_lines, roots, access)
     out = root / AGENTS_FILE
     if not out.exists() or out.read_text() != text:
         out.write_text(text)
-        print(f'Wrote {AGENTS_FILE}: {agents} agent(s), {local} local-model agent(s)')
+        print(f'Wrote {AGENTS_FILE}: {agents} agent(s), {local} local-model agent(s)'
+              + (', local agents with the shared folders' if local and access == 'shared' else ''))
+
+    moved = move_browser_mcps(root)
+    if moved:
+        print('Moved ' + ', '.join(moved) + ' in config/mcp-servers.json to the broker (live view in the web UI)')
 
     stale = override_problems(root, agents, local)
     if stale:

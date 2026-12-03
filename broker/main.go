@@ -73,6 +73,7 @@ func main() {
 		log.Print("WARNING: BROKER_UI_TOKEN is empty; the inbox API is disabled")
 	}
 	b := &Broker{cfg: cfg, store: NewStore()}
+	b.host.hub = &b.events
 	b.oidc = newOIDCAuth(oidcConfigFromEnv())
 	if b.oidc != nil {
 		mode := "besides the token"
@@ -97,6 +98,8 @@ func main() {
 		log.Print("BROKER_STATE_DIR is empty: registered push devices are kept in memory only")
 	}
 	b.push = newPusher(apnsConfigFromEnv(), stateDir)
+	b.looks = newAgentLooks(stateDir)
+	b.browsers = newBrowserLive()
 	b.store.onAdd = b.push.itemAdded
 	go b.push.run()
 	llmState := "" // the local model choice; with no state dir it lasts until a restart
@@ -122,6 +125,7 @@ type Broker struct {
 	cfg      Config
 	store    *Store
 	activity activityStore
+	events   eventHub // live updates for the web UI (events.go)
 	usage    usageStore
 	host     hostStore
 	asks     askStore
@@ -134,6 +138,8 @@ type Broker struct {
 	push     *pusher      // APNs notifications for new items (push.go)
 	llm      *llmGateway  // the local agents' model gateway (llm.go); nil: off
 	turns    turnReports  // report_turn of each session's current turn (turnreport.go)
+	looks    *agentLooks  // the agents' names and icons in the web UI (agentlook.go)
+	browsers *browserLive // the agents' browser MCP sessions, for the live view (live.go)
 }
 
 func bearer(r *http.Request, token string) bool {
@@ -184,6 +190,8 @@ func (b *Broker) hookMux() http.Handler {
 	// The stack's MCP server for the agents (ask_user, notify_*), see mcp.go.
 	mcpH := b.mcpHandler()
 	mux.Handle("/mcp", auth(mcpH.ServeHTTP))
+	// The browser MCP servers, through the broker for the live view (live.go).
+	mux.HandleFunc("/browser/{name}/mcp", auth(b.handleBrowserMCP))
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
 	return mux
 }
@@ -540,6 +548,10 @@ func (b *Broker) uiMux() http.Handler {
 	mux.HandleFunc("GET /api/session", b.authUI(b.handleSession))
 	mux.HandleFunc("GET /api/new-session", b.authUI(b.handleNewSessionSurface))
 	mux.HandleFunc("GET /api/activity", b.authUI(b.handleActivity))
+	mux.HandleFunc("PUT /api/agents/look", b.adminUI(b.handleAgentLook))
+	mux.HandleFunc("GET /api/live/browser", b.authUI(b.handleLiveBrowser))
+	mux.HandleFunc("GET /api/live/vm/{what}", b.authUI(b.handleLiveVM))
+	mux.HandleFunc("GET /api/events", b.authUI(b.handleEvents))
 	mux.HandleFunc("GET /api/chat", b.authUI(b.handleChat))
 	mux.HandleFunc("GET /api/chat/image", b.authUI(b.handleChatImage))
 	mux.HandleFunc("POST /api/chat/send", b.authUI(b.handleChatSend))
@@ -866,7 +878,8 @@ func (b *Broker) handleNewSessionSurface(w http.ResponseWriter, r *http.Request)
 	if chosen != "" {
 		teams, _ = b.pheiTeamsOf(r.Context(), chosen) // phei away: the form just has no team field
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"agents": agents, "agent": chosen, "a2ui": NewSessionSurface(agents, past, chosen, note, teams)})
+	writeJSON(w, http.StatusOK, map[string]any{"agents": agents, "agent": chosen,
+		"a2ui": NewSessionSurface(agents, past, chosen, note, teams, r.URL.Query().Get("team"))})
 }
 
 // pastSessions are the n most recent finished sessions of the given agents, as
@@ -976,7 +989,7 @@ func (b *Broker) handleStartSession(w http.ResponseWriter, r *http.Request, name
 			fail(w, http.StatusBadGateway, res.Error)
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "agent": agent, "pane": res.Pane})
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "agent": agent, "pane": res.Pane, "team": team})
 	case <-time.After(40 * time.Second):
 		fail(w, http.StatusGatewayTimeout, "the relay in "+agent+" did not answer")
 	case <-r.Context().Done():

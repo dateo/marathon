@@ -51,8 +51,12 @@ describe("TeamsPage", () => {
     expect(within(card).getByText(/Leader: claude-3/)).toBeTruthy();
     expect(within(card).getAllByText("claude-2").length).toBeGreaterThan(0);
     expect(within(card).getByRole("button", { name: "Edit" })).toBeTruthy();
+    // A session starts for the team on its leader, without an existing one.
+    expect(within(card).getByRole("link", { name: "Start session" }).getAttribute("href"))
+      .toBe("#/teams/new?agent=claude-3&team=t_0123456789abcdef");
     const other = screen.getByText("adhoc").closest("[data-team]");
     expect(within(other).queryByRole("button", { name: "Edit" })).toBeNull();
+    expect(within(other).queryByRole("link", { name: "Start session" })).toBeNull();
     expect(within(other).getByText(/formed by its agents/)).toBeTruthy();
   });
 

@@ -140,6 +140,25 @@ authentication, `✗` failed, `–` not applied yet) and the agents' own servers
 stackctl writes `config/mcp-servers.json` directly. If the file was changed elsewhere since it
 was loaded (for example in the web UI), the save is refused and the tab reloads.
 
+# Why do the browsers go through the broker?
+
+The entries `playwright` and `chrome-devtools` point at the broker
+(`http://session-broker:8790/browser/<name>/mcp`), not at the browser containers. The broker
+passes every request on unchanged and notes which Claude process (`X-Phei-Proc`, set by
+`headersHelper: "phei mcp-headers"`) uses which browser session. That is how the web UI can
+show a session's browser live: it asks the broker for a screenshot on that session's own
+browser, and the answer goes only to the web UI.
+
+`make up` (`scripts/agents-config.py`) moves `playwright` and `chrome-devtools` in your
+`config/mcp-servers.json` to the broker when they still have the old address and nothing of
+your own; an entry you changed stays as it is (and has no live view). The agents no longer
+install the `shared-browser-tools` plugin, which reached the browsers directly; an agent that
+has it from before removes it at its next start.
+
+Each live picture is a Playwright screenshot, so Playwright may keep a file for it in its
+output folder inside `playwright-mcp`. The broker takes at most one every 1.5 seconds per
+browser, and only while someone watches.
+
 # What do the agents need?
 
 The relay and the mount come with the agent image and `compose.yaml`: rebuild and recreate the

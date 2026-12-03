@@ -2,6 +2,7 @@ import { describe, it, expect, afterEach, beforeEach } from "vitest";
 import { render, screen, cleanup, fireEvent, act } from "@testing-library/react";
 import { AppSwitcher, ChatRail, openTarget } from "@/components/appswitcher";
 import { termLink } from "@/lib/format";
+import { setAgentLooks } from "@/lib/agentlooks";
 
 // The main app: a rail beside the chat view, and the switch keys on every page.
 
@@ -43,6 +44,12 @@ describe("openTarget", () => {
     expect(openTarget(noPane, "inbox", "#/inbox")).toEqual({ hash: "#/chat/claude-1/a2?from=%23%2Finbox" });
     // Switching between conversations keeps where the first one was opened from.
     expect(openTarget(withPane, "chat", "#/chat/claude-2/b1?from=%23%2Fagents")).toEqual({ hash: "#/chat/claude-1/a1?from=%23%2Fagents" });
+  });
+  it("a local-model agent's session always opens as its conversation (no terminal)", () => {
+    setAgentLooks([{ agent: "claude-local-1", local: true }]);
+    try {
+      expect(openTarget({ agent: "claude-local-1", sessionId: "l1", pane: "%1" }, "inbox", "#/inbox")).toEqual({ hash: "#/chat/claude-local-1/l1?from=%23%2Finbox" });
+    } finally { setAgentLooks([]); }
   });
 });
 

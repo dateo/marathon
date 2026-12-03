@@ -64,23 +64,28 @@
     },
     {
       "name": "playwright",
-      "description": "Browser automation, headless Chromium (service playwright-mcp)",
-      "enabled": true,
-      "config": {
-        "type": "http",
-        "url": "http://playwright-mcp:8931/mcp"
-      }
-    },
-    {
-      "name": "chrome-devtools",
-      "description": "Chrome DevTools, shared headless Chromium (service chrome-devtools-mcp)",
+      "description": "Browser automation, headless Chromium (service playwright-mcp, through the broker for the live view)",
       "enabled": true,
       "config": {
         "headers": {
           "Authorization": "Bearer ${MCP_GATEWAY_KEY}"
         },
+        "headersHelper": "phei mcp-headers",
         "type": "http",
-        "url": "http://chrome-devtools-mcp:8000/mcp"
+        "url": "http://session-broker:8790/browser/playwright/mcp"
+      }
+    },
+    {
+      "name": "chrome-devtools",
+      "description": "Chrome DevTools, shared headless Chromium (service chrome-devtools-mcp, through the broker for the live view)",
+      "enabled": true,
+      "config": {
+        "headers": {
+          "Authorization": "Bearer ${MCP_GATEWAY_KEY}"
+        },
+        "headersHelper": "phei mcp-headers",
+        "type": "http",
+        "url": "http://session-broker:8790/browser/chrome-devtools/mcp"
       }
     },
     {
