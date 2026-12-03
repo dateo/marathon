@@ -1,6 +1,7 @@
 package main
 
 import (
+	"path/filepath"
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -26,7 +27,12 @@ func (m *model) openTerm(agent, title string, args ...string) tea.Cmd {
 		return nil
 	}
 	rows, cols := m.termSize()
-	p, cmd, err := startTerm(m.stack.Root, agent, title, rows, cols, args...)
+	// read .env afresh: m.env may hold edits that are not saved yet
+	var links linkConfig
+	if env, err := LoadEnv(filepath.Join(m.stack.Root, ".env")); err == nil {
+		links = linkConfigFromEnv(env)
+	}
+	p, cmd, err := startTerm(m.stack.Root, agent, title, rows, cols, links, args...)
 	if err != nil {
 		m.setFlash("could not open terminal: "+err.Error(), true)
 		return nil
