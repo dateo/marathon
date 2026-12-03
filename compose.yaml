@@ -417,6 +417,8 @@ services:
       BROKER_HOOK_TOKEN: ${MCP_GATEWAY_KEY:?Set MCP_GATEWAY_KEY}
       BROKER_UI_TOKEN: ${BROKER_TOKEN:-}
       BROKER_QUESTION_WAIT: ${BROKER_QUESTION_WAIT:-300}
+      # Dictation in the iPhone app (on the phone itself); off hides its microphone.
+      SPEECH_TO_TEXT_APP: ${SPEECH_TO_TEXT_APP:-on}
       # Who may use the web inbox besides this machine (IPs and CIDR networks).
       BROKER_ALLOW: ${BROKER_ALLOW:-}
       BROKER_BIND: ${BROKER_BIND:-127.0.0.1}

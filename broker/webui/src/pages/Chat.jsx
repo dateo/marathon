@@ -356,7 +356,7 @@ export function ChatPage({ agent, session, from, activity, inbox, onSignedOut })
     : busy ? { tone: "info", word: "Working", Icon: LoaderCircle } : { tone: "success", word: "Idle" };
 
   return (
-    <main id="main" className={`mx-auto flex h-[calc(100dvh-52px)] w-full ${pane ? "max-w-[1760px]" : "max-w-[960px]"}`}>
+    <main id="main" className={`mx-auto flex h-[calc(100dvh-var(--top-h))] w-full ${pane ? "max-w-[1760px]" : "max-w-[960px]"}`}>
      <div className="mx-auto flex h-full min-w-0 max-w-[960px] flex-1 flex-col">
       <header className="flex items-center gap-2 border-b border-line px-2 py-1.5 sm:flex-wrap sm:gap-x-3 sm:gap-y-1 sm:px-6 sm:py-2.5">
         <Button asChild variant="ghost" size="icon" className="shrink-0">
@@ -443,7 +443,7 @@ export function ChatPage({ agent, session, from, activity, inbox, onSignedOut })
       </div>
      </div>
       {pane && (
-        <div className="border-line max-lg:fixed max-lg:inset-x-0 max-lg:bottom-0 max-lg:top-[52px] max-lg:z-40 lg:w-[min(46vw,780px)] lg:shrink-0 lg:border-l">
+        <div className="border-line max-lg:fixed max-lg:right-0 max-lg:left-(--nav-w) max-lg:bottom-0 max-lg:top-(--top-h) max-lg:z-40 lg:w-[min(46vw,780px)] lg:shrink-0 lg:border-l">
           <LivePane key={`${agent}/${session}`} agent={agent} session={session} entries={entries} live={live} cwd={act?.cwd || ""} onClose={() => togglePane(false)} />
         </div>
       )}

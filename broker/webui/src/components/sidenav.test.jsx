@@ -1,0 +1,57 @@
+import { describe, it, expect, afterEach, vi } from "vitest";
+import { render, screen, cleanup, fireEvent, within } from "@testing-library/react";
+
+vi.mock("@/lib/api", () => ({ api: vi.fn(() => Promise.resolve([])) }));
+const { SideNav, readCollapsed } = await import("@/components/sidenav");
+
+afterEach(() => { cleanup(); localStorage.clear(); location.hash = ""; });
+
+const activity = { agents: [
+  { agent: "claude-1", sessions: [
+    { sessionId: "a1", pane: "%1", title: "Spec freeze", status: "busy", step: "Running tests", since: 1 },
+    { sessionId: "a2", pane: "%2", title: "Fix the login", status: "idle", waiting: "permission", since: 2 },
+  ] },
+] };
+const nav = (props = {}) => render(<SideNav page="agents" chat={null} activity={activity} waiting={2} admin={false} connected onSignOut={() => {}} {...props} />);
+
+describe("SideNav", () => {
+  it("lists the pages with the inbox count, the admin pages only for admins", () => {
+    localStorage.setItem("stack.nav.collapsed", "0");
+    nav({ page: "inbox" });
+    const pages = screen.getByRole("navigation", { name: "Pages" });
+    expect(within(pages).getAllByRole("link").map((a) => a.textContent)).toEqual(["Agents", "Sessions", "Inbox2", "Usage", "Containers", "MCP", "Teams", "Channels"]);
+    expect(within(pages).getByRole("link", { name: /Inbox/ }).getAttribute("aria-current")).toBe("page");
+    cleanup();
+    nav({ admin: true });
+    expect(screen.getByRole("link", { name: "Settings" })).toBeTruthy();
+  });
+  it("shows the running sessions on every page: a row opens the conversation, the icon the tmux window", () => {
+    localStorage.setItem("stack.nav.collapsed", "0");
+    location.hash = "#/usage";
+    nav({ page: "usage" });
+    const run = screen.getByRole("region", { name: "Running sessions" });
+    expect(within(run).getByText("1 waiting")).toBeTruthy();
+    expect(within(run).getByText("Running tests")).toBeTruthy();
+    fireEvent.click(within(run).getByText("Spec freeze"));
+    expect(location.hash).toBe("#/chat/claude-1/a1?from=%23%2Fusage");
+    const term = within(run).getByRole("link", { name: "Fix the login in the terminal" });
+    expect(term.getAttribute("href")).toContain("pane=%252");
+  });
+  it("collapses to icons and dots, and keeps the choice", () => {
+    localStorage.setItem("stack.nav.collapsed", "0");
+    const { container } = nav();
+    fireEvent.click(screen.getByRole("button", { name: "Collapse the navigation" }));
+    expect(localStorage.getItem("stack.nav.collapsed")).toBe("1");
+    expect(document.documentElement.dataset.nav).toBe("collapsed");
+    expect(screen.queryByText("Spec freeze")).toBeNull();
+    expect(container.querySelectorAll("[data-session]")).toHaveLength(2);
+    expect(screen.getByRole("link", { name: "Inbox, 2 waiting" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Expand the navigation" })).toBeTruthy();
+  });
+  it("starts collapsed on narrow screens unless chosen", () => {
+    expect(readCollapsed({ innerWidth: 900, localStorage })).toBe(true);
+    expect(readCollapsed({ innerWidth: 1440, localStorage })).toBe(false);
+    localStorage.setItem("stack.nav.collapsed", "0");
+    expect(readCollapsed({ innerWidth: 900, localStorage })).toBe(false);
+  });
+});

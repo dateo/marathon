@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import { Bot, History, Inbox, LogOut, Menu, X } from "lucide-react";
+import { Bot, History, Inbox, LogOut, Menu, SquareTerminal, X } from "lucide-react";
+import { flattenSessions } from "@/lib/sessions";
+import { agentNumber, chatHash, termLink } from "@/lib/format";
+import { isLocalAgent } from "@/lib/agentlooks";
 
 // TabBar: the phone's navigation, at the bottom where the thumb reaches. The
 // three pages used most are tabs; More opens the others in a sheet. Shown
@@ -10,7 +13,7 @@ export const MORE_PAGES = [
 ];
 const ADMIN_PAGES = [["signin", "Sign-in"], ["settings", "Settings"]];
 
-export function TabBar({ page, waiting, admin, connected, onSignOut }) {
+export function TabBar({ page, waiting, admin, connected, onSignOut, activity }) {
   const [more, setMore] = useState(false);
   const sheet = useRef(null);
   useEffect(() => { setMore(false); }, [page]);
@@ -56,6 +59,7 @@ export function TabBar({ page, waiting, admin, connected, onSignOut }) {
                 className={`flex min-h-12 items-center rounded-md px-3 text-body no-underline ${p === page ? "bg-brand-soft text-brand" : "text-fg hover:bg-hover"}`}>{label}</a>
             </li>
           ))}
+          <RunningSessions activity={activity} />
           <li className="col-span-2">
             <button type="button" onClick={onSignOut} className="flex min-h-12 w-full items-center gap-2 rounded-md px-3 text-body text-danger hover:bg-hover">
               <LogOut className="size-4" aria-hidden />Sign out
@@ -64,5 +68,34 @@ export function TabBar({ page, waiting, admin, connected, onSignOut }) {
         </ul>
       </dialog>
     </>
+  );
+}
+
+// RunningSessions: the sheet's list of running sessions, so a conversation or
+// its tmux window opens from every page on the phone too.
+function RunningSessions({ activity }) {
+  const sessions = flattenSessions(activity);
+  if (!sessions.length) return null;
+  const back = `/${location.hash || "#/agents"}`;
+  return (
+    <li className="col-span-2 border-t border-line pt-2">
+      <h2 className="m-0 px-3 pb-1 text-caption font-medium uppercase tracking-wide text-muted">Running sessions</h2>
+      <ul className="m-0 flex max-h-[40vh] list-none flex-col gap-0.5 overflow-y-auto p-0">
+        {sessions.map((s) => (
+          <li key={s.key} className="flex items-center gap-1">
+            <a href={chatHash(s.agent, s.sessionId, location.hash)} className="flex min-h-12 min-w-0 flex-1 items-center gap-2 rounded-md px-3 text-body text-fg no-underline hover:bg-hover">
+              <i className="size-2.5 shrink-0 rounded-[2px]" style={{ background: `var(--chart-${agentNumber(s.agent)})` }} aria-hidden />
+              <span className="min-w-0 flex-1 truncate">{s.title}</span>
+              {s.waiting && <span className="text-caption text-warning">waiting</span>}
+            </a>
+            {s.pane && !isLocalAgent(s.agent) && (
+              <a href={termLink(s.agent, s.pane, back)} aria-label={`${s.title} in the terminal`} className="grid size-12 shrink-0 place-items-center rounded-md text-muted hover:bg-hover">
+                <SquareTerminal className="size-5" aria-hidden />
+              </a>
+            )}
+          </li>
+        ))}
+      </ul>
+    </li>
   );
 }

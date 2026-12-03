@@ -5,6 +5,10 @@ const field = "w-full rounded-md border border-line-strong bg-surface px-2.5 tex
 export function Input({ className, invalid, ...props }) {
   return <input className={cn(field, "h-8", invalid && "border-danger", className)} autoComplete="off" {...props} />;
 }
+// Select: a native drop-down, drawn like Input (the phone shows its own picker).
+export function Select({ className, invalid, ...props }) {
+  return <select className={cn(field, "h-8 pr-7", invalid && "border-danger", className)} {...props} />;
+}
 export function Textarea({ className, ...props }) {
   return <textarea className={cn(field, "min-h-24 resize-y py-2", className)} autoComplete="off" {...props} />;
 }

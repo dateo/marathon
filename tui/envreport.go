@@ -26,6 +26,8 @@ type hostEnvRow struct {
 	Description string `json:"description,omitempty"`
 	Group       string `json:"group,omitempty"`
 	Default     string `json:"default,omitempty"`
+	// Input: the field the Settings page draws (envinput.go); none: text.
+	Input *envInput `json:"input,omitempty"`
 }
 
 type hostEnvReport struct {
@@ -70,7 +72,8 @@ func envReport(root string, env *EnvFile) hostEnvReport {
 	add := func(k string, present bool) {
 		v, _ := env.Get(k)
 		row := hostEnvRow{Key: k, Secret: isSecret(k), Set: v != "", Missing: !present,
-			Description: meta[k].Description, Group: meta[k].Group, Default: meta[k].Default}
+			Description: meta[k].Description, Group: meta[k].Group, Default: meta[k].Default,
+			Input: envInputFor(k, meta[k].Default)}
 		if present {
 			row.Problem = Validate(root, k, v)
 		}

@@ -25,7 +25,7 @@ export function SidePanel({ title, titleKey = title, head, onClose, children, fo
   }, [onClose]);
   return (
     <aside aria-labelledby="panel-title"
-      className="fixed inset-x-0 bottom-0 top-[52px] z-20 flex flex-col overscroll-contain border-l border-line bg-surface shadow-lg min-[900px]:left-auto min-[900px]:w-(--side-panel-w)">
+      className="fixed right-0 left-(--nav-w) bottom-0 top-(--top-h) z-20 flex flex-col overscroll-contain border-l border-line bg-surface shadow-lg min-[900px]:left-auto min-[900px]:w-(--side-panel-w)">
       <div className="flex flex-col gap-2 border-b border-line px-5 pb-4 pt-4">
         <div className="flex items-center justify-between gap-2">
           <div className="flex min-w-0 flex-wrap items-center gap-2">{head}</div>
