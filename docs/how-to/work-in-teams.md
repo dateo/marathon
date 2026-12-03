@@ -37,36 +37,40 @@ is not configured for the broker (PHEI_URL, PHEI_TOKEN)".
 
 # What does the Teams page show?
 
-One card per team, reloaded every 10 seconds:
+One tab per team, with how many sessions it has and how many work; **All messages** shows the
+whole conversation. The page keeps the chosen tab in its address (`#/teams?team=…`). Each team
+is a board, reloaded every 10 seconds (the conversation every 5):
 
 | Part | What it says |
 |---|---|
-| **Standing** | A team you made from agents. It lists its agents, its leader and how the leader may start sessions. You can **Edit** and **Delete** it. |
-| **formed by its agents** | A team the sessions formed themselves. It is shown read-only. |
-| Leader | The agent that leads whenever it has a session in the team, or "none chosen". "(acting: claude-2)" means another member leads right now. |
-| Open tasks | How many tasks of the team are open or assigned. |
-| Members | Each session with its agent, its role (**leader** or **member**), its state in phei and its title. A session a leader started shows **spawned** and the task it was started for. |
+| Head | The team's name, **Standing** (a team you made from agents: **Start session**, **Edit**, **Delete**) or **formed by its agents** (read-only), its leader ("(acting: claude-2)" when another member leads right now) and how the leader may start sessions. |
+| **Sessions** | The team's sessions as a tree: the leader first, the sessions it started (**spawned**) indented under it with the task they were started for, then the other members. Each shows its agent in its colour, a dot for its state (green: working, amber: waits for you, grey: idle, hollow: not running), its title, **Now:** with its current step, how many messages it sent and received, and a button to open its chat. |
+| **Open tasks** | The team's open and assigned tasks, with the agent working on each. |
+| **Who talks to whom** | Every pair that wrote to each other (you included), newest first, with how many of which kind and when last. |
+| **Conversation** | The team's messages, oldest first; each names the sender and the receiver with their session's title, its kind and whether it was delivered. |
 
 # How do I follow what the agents tell each other?
 
-Below the teams, the **Conversation** card shows the messages the agents send each other through
-phei, oldest first, reloaded every 5 seconds:
+On a team's board, **Conversation** shows the messages the agents send each other through phei,
+and each one has a coloured bar in the sender's agent colour:
 
-- **Who to whom**: the sending and the receiving agent, or **You** for your own messages.
+- **Who to whom**: the sending and the receiving session (agent, **leader** if it leads, and its
+  title), or **You** for your own messages.
 - **What kind**: **Task** (a task handed on with `team_task`), **Result** (its result),
   **Note** (`team_message`), **Instruction**, **Status request** and **Stop** (from the leader or
   from you), and **Question** (a member's question waiting with its leader).
 - **delivered** or **waiting**: whether the agent has picked the message up yet. An agent picks
   up messages with its next step, through phei's hooks.
 
-**Team** narrows the card to one team: the messages of its sessions and, for a standing team, of
-its agents, also after their sessions ended.
+Tap a session under **Sessions** to see only its messages (and make it the receiver of your
+next message), or a line under **Who talks to whom** to see only that pair's; **Show all** goes
+back. A standing team's board also keeps the messages of its agents after their sessions ended.
 
-To write to an agent yourself, choose its session under **To**, type the message and **Send**.
-The agent takes it as an instruction, as if you had typed it in its conversation. Only sessions
-connected to phei are offered.
+To write to a session yourself, choose it under **To**, type the message and **Send**. The agent
+takes it as an instruction, as if you had typed it in its conversation. Only the team's sessions
+connected to phei are offered; **All messages** offers every session.
 
-phei keeps the messages in memory for a day: a phei restart empties the card.
+phei keeps the messages in memory for a day: a phei restart empties the conversation.
 
 # How do I make a team?
 
