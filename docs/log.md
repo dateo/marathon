@@ -2,6 +2,7 @@
 
 ## 2026-12-03
 
+* **Update**: The web UI updates live and gives feedback on every action. The broker streams what changed (`GET /api/events`, Server-Sent Events) and the pages fetch at once; a host operation shows on every page while it runs; a new request shows as a message with **Open**. Phones get a bottom tab bar (Agents, Inbox, Sessions, More). The working line says the current step in words and how long it runs (the relay reports the step's title and start). The Sessions table hides input, cached and context tokens behind **All tokens**; an answer says how long it took; a button goes back to your previous message; Inbox and Teams say they are loading ([Use the web UI from your phone](how-to/use-the-web-ui-from-your-phone.md), [broker API](developer/broker-api.md)).
 * **Fix**: A message you typed in the conversation while Claude worked could stay missing: Claude Code keeps a message it reads within the running turn as a `queued_command` attachment, which the relay skipped. The relay now lists it as your message (`midTurn`), and the conversation shows a sent message at once, marked **Queued** until the transcript has it. **Stop** says "Stopping…" until the session stops, and deleting a session says at once what happens and drops its row without waiting for the next list ([Use the web UI from your phone](how-to/use-the-web-ui-from-your-phone.md)).
 
 ## 2026-12-02

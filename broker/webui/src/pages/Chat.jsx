@@ -156,7 +156,7 @@ export function took(turn) {
   return s < 60 ? `${Math.round(s)}\u00a0s` : s < 3600 ? `${Math.round(s / 60)}\u00a0min` : `${Math.floor(s / 3600)}\u00a0h ${Math.round((s % 3600) / 60)}\u00a0min`;
 }
 
-function AnswerTurn({ turn, live, agent, session }) {
+function AnswerTurn({ turn, live, ongoing, agent, session }) {
   const [details, setDetails] = useState(false);
   return (
     <div className="flex flex-col gap-3">
@@ -165,7 +165,7 @@ function AnswerTurn({ turn, live, agent, session }) {
         <div>
           <button type="button" aria-expanded={details} onClick={() => setDetails((d) => !d)}
             className="flex items-center gap-1.5 text-caption text-faint hover:text-muted pointer-coarse:min-h-10">
-            {took(turn) && !live ? `Took ${took(turn)} · ` : ""}Details <ChevronDown className={`size-3 transition-transform ${details ? "rotate-180" : ""}`} aria-hidden />
+            {took(turn) && !ongoing ? `Took ${took(turn)} · ` : ""}Details <ChevronDown className={`size-3 transition-transform ${details ? "rotate-180" : ""}`} aria-hidden />
           </button>
           {details && (
             <p className="m-0 mt-1 text-caption text-faint tabular-nums">
@@ -383,9 +383,9 @@ export function ChatPage({ agent, session, from, activity, inbox, onSignedOut })
             )}
             {loaded && !error && entries.length === 0 && <p className="m-0 text-table text-muted">No messages yet. Write the first one below.</p>}
             {more && <Marker text={LIMIT_NOTE} />}
-            {turns.map((t) => t.kind === "user" ? <UserTurn key={t.id} e={t} agent={agent} session={session} />
+            {turns.map((t, i) => t.kind === "user" ? <UserTurn key={t.id} e={t} agent={agent} session={session} />
               : t.kind === "marker" ? <Marker key={t.id} text={t.text} />
-              : <AnswerTurn key={t.id} turn={t} live={live && busy} agent={agent} session={session} />)}
+              : <AnswerTurn key={t.id} turn={t} live={live && busy} ongoing={live && busy && i === turns.length - 1} agent={agent} session={session} />)}
             {live && busy && !waiting.length && (
               <div className="flex items-center gap-2 text-caption text-muted">
                 <LoaderCircle className="size-3.5 shrink-0 animate-spin text-brand" aria-hidden />

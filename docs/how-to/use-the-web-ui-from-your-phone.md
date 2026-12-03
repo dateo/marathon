@@ -85,7 +85,22 @@ not use the stack inbox" instead, the phone's address is not in `BROKER_ALLOW`.
 | **Settings** | Admins only. **Connect a phone**: the address, who may connect and the sign-in QR code (shown on request). **Environment (.env)**: every key of `.env` and `.env.example` with its description and stackctl's check; secrets show only whether they are set | Copy the sign-in link; change values (a secret only by typing a new one), **Save** (the host worker writes `.env`), then **Apply to the containers** (as Containers › Apply) |
 
 The pages are built for touch: inputs use 16-pixel text so the phone does not zoom, buttons are
-large enough to tap, and wide tables scroll sideways instead of squeezing.
+large enough to tap, and wide tables scroll sideways instead of squeezing. On a phone the pages
+sit in a tab bar at the bottom: **Agents**, **Inbox** (with the number waiting), **Sessions**,
+and **More** for the others, the connection state and Sign out. On the Sessions page, the **⋯**
+next to a session opens its details with Resume, Delete and tmux.
+
+The pages update as soon as something changes: the broker tells the browser (live updates) when
+a session works on, the host reports, or an operation moves on, and the page fetches it at
+once. An operation on the host (an update, a restart, saving `.env`) shows in a bar under the
+top bar on every page while it runs, with its step and how long it takes, and briefly after it
+ended; **Details** opens its output. A new request from an agent shows as a message at the
+bottom with **Open**, unless you are on the inbox or that session's conversation.
+
+On the Sessions page, **All tokens** adds the input, cached and context columns. In a
+conversation, an answer says how long Claude worked on it, the working line says what Claude
+does now in words and for how long, and the speech-bubble button goes back to your previous
+message.
 
 # How do I switch between sessions?
 
