@@ -5,7 +5,7 @@ description: "How marathon meets each control of the OpenSSF Open Source Project
 tags: [security, openssf, baseline, governance, ci]
 aliases: [osps baseline, security baseline]
 status: stable
-timestamp: "2026-11-28T16:00:00Z"
+timestamp: "2026-12-03T10:50:00Z"
 generated: {by: claude-code/opus-5-5, at: "2026-11-28T16:00:00Z"}
 sources:
   - .github/workflows/ci.yml
@@ -35,6 +35,12 @@ Most controls are met by files in the repository. Some depend on GitHub settings
 written down as code (`.github/rulesets/main.json`) and applied by `scripts/github-settings.sh`
 (see "Which settings does GitHub need?" below).
 
+> **Note (2026-12-03):** an audit of the live repository found that these settings are not
+> applied yet: there is no active ruleset (OSPS-AC-03.01, OSPS-AC-03.02) and private
+> vulnerability reporting is off (OSPS-VM-02.01), so SECURITY.md's contact does not work until
+> it is on. An admin still has to run `scripts/github-settings.sh` and upload the social preview.
+> Until then those three controls are not met, and no Baseline scanner run is recorded below.
+
 # How is each control met?
 
 | Control | What it asks | How marathon meets it |
@@ -52,7 +58,7 @@ written down as code (`.github/rulesets/main.json`) and applied by `scripts/gith
 | OSPS-DO-02.01 | A guide for reporting defects | [CONTRIBUTING.md](../../CONTRIBUTING.md) "Reporting a bug" and the bug report form in `.github/ISSUE_TEMPLATE/`. |
 | OSPS-GV-02.01 | Public discussion of changes and usage problems | [GitHub issues](https://github.com/dateo/marathon/issues), named in CONTRIBUTING.md. |
 | OSPS-GV-03.01 | The contribution process is documented | [CONTRIBUTING.md](../../CONTRIBUTING.md) "Making a change". |
-| OSPS-LE-02.01 | Source licence meets the OSI or FSF definition | AGPL-3.0-only, approved by both. |
+| OSPS-LE-02.01 | Source licence meets the OSI or FSF definition | Apache-2.0, approved by both. |
 | OSPS-LE-02.02 | Released assets under such a licence | Releases are tags of this repository: the same source under the same licence. |
 | OSPS-LE-03.01 | Licence in the repository's LICENSE file | [LICENSE](../../LICENSE) at the repository root. |
 | OSPS-LE-03.02 | Licence included with released assets | Every tag and source archive contains LICENSE at its root. |

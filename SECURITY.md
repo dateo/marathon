@@ -7,8 +7,12 @@ bug here can hand someone that access.
 ## Reporting a vulnerability
 
 Please don't open a public issue. Report it privately through GitHub instead, under
-**Security › Report a vulnerability** on this repository. Tell us which commit or version is
+**Security › Report a vulnerability** on this repository
+(<https://github.com/dateo/marathon/security/advisories/new>). Tell us which commit or version is
 affected, how to reproduce the problem and what you think an attacker could do with it.
+
+If GitHub doesn't offer **Report a vulnerability**, or you cannot use GitHub, e-mail
+<info+security@dateo.io> instead.
 
 We'll confirm we got the report and tell you how the fix is going. If you want credit in the
 advisory, you'll get it.
@@ -26,4 +30,5 @@ that only occur when the web UI is published beyond loopback or a VPN without an
 
 ## Supported versions
 
-Until the first tagged release, only the `main` branch receives fixes.
+Fixes land on the `main` branch. Tags (v1.0.0 and later) are snapshots of `main` and get no
+backports: update to the current `main` or the newest tag.

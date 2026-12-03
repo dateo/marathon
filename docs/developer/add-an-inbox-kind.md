@@ -4,7 +4,7 @@ title: "How do I add a new kind of inbox item?"
 description: "The checklist for a new inbox item kind across the broker, the A2UI surface, the web UI, stackctl, tests and docs, using the interrupted kind as the worked example."
 tags: [developer, inbox, a2ui, session-broker, stackctl]
 status: stable
-timestamp: "2026-11-27T18:00:00Z"
+timestamp: "2026-12-03T10:50:00Z"
 generated: {by: claude-code/opus-5-5, at: "2026-11-27T18:00:00Z"}
 sources:
   - broker/inbox.go
@@ -64,3 +64,12 @@ Add a field to the relay's activity report or a new delivery kind in `agents/inb
 A new delivery kind must also be listed in the relay's `features`, and the broker must offer it
 only for relays that announce it: an older relay treats an unknown kind as a reply. Agent
 changes reach the stack only with an agent rebuild, which ends tmux sessions.
+
+# Citations
+
+1. `broker/inbox.go`: `Item`, the inbox and the relay queue.
+2. `broker/a2ui.go`: the A2UI surface per item.
+3. `broker/main.go`: the hook listener the relay talks to.
+4. `broker/interrupted.go`: an example of a kind of its own.
+5. `broker/webui/src/components/common.jsx`: shared web UI components.
+6. `tui/inboxtab.go`: stackctl's answer form.
