@@ -10,6 +10,7 @@ import { LivePane } from "@/components/livepane";
 import { currentStep, toolFor, toolWords } from "@/lib/sessions";
 import { RenameTitle } from "@/components/rename";
 import { StopButton } from "@/components/stop";
+import { DictateButton } from "@/components/dictate";
 import { sendAction, DONE } from "@/pages/Panels";
 import { isLocalAgent } from "@/lib/agentlooks";
 import { api, SignedOut } from "@/lib/api";
@@ -259,6 +260,8 @@ export function Composer({ live, act, onSend }) {
             if (e.ctrlKey || e.metaKey || !touch) { e.preventDefault(); send(); }
           }}
           className="min-h-12 flex-1 resize-none border-0 bg-transparent px-1.5 py-1 text-body text-fg outline-none placeholder:text-faint" />
+        <DictateButton disabled={outside || busy} onError={setError}
+          onText={(t) => { setText((cur) => (cur.trim() ? `${cur.replace(/\s+$/, "")} ${t}` : t)); box.current?.focus(); }} />
         <Button variant="primary" size="icon" aria-label={live ? "Send" : "Resume and send"} title={live ? "Send (Enter or Ctrl+Enter)" : "Resume and send (Enter or Ctrl+Enter)"}
           disabled={busy || outside || !text.trim()} onClick={send}>
           {busy ? <LoaderCircle className="animate-spin" /> : <ArrowUp />}

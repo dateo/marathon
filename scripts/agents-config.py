@@ -37,6 +37,9 @@ resolve symlinks), DOCKER_BIND_ROOTS and, with a DOCKER_REGISTRY other than
 docker.io, dind's registry mirror. Off,
 compose.docker.yaml leaves COMPOSE_FILE and none of it is written.
 
+SPEECH_TO_TEXT=on adds compose.speech.yaml to COMPOSE_FILE: whisper.cpp for
+the web UI's microphone button, reachable by the broker only. Off, it leaves.
+
 Idempotent: nothing is written when nothing changes.
 
 usage: agents-config.py [path/to/.env]
@@ -50,6 +53,7 @@ from pathlib import Path
 
 AGENTS_FILE = 'compose.agents.yaml'
 DOCKER_FILE = 'compose.docker.yaml'
+SPEECH_FILE = 'compose.speech.yaml'
 MOUNTS_FILE = 'agent-mounts.yaml'
 OVERRIDE_FILE = 'compose.override.yaml'
 PROFILE = 'agents'
@@ -293,14 +297,17 @@ def compose_text(agents, local, mounts, qemu=(), docker=(), roots='', access='is
     return '\n'.join(out) + '\n'
 
 
-def compose_files(current, root, docker=False):
+def compose_files(current, root, docker=False, speech=False):
     parts = [p for p in current.split(os.pathsep) if p] or ['compose.yaml']
     if AGENTS_FILE not in parts:
         parts.insert(1 if parts[0] == 'compose.yaml' else len(parts), AGENTS_FILE)
-    if docker and DOCKER_FILE not in parts:
-        parts.insert(parts.index(AGENTS_FILE) + 1, DOCKER_FILE)  # right after the agents, before the override
-    elif not docker:
-        parts = [p for p in parts if p != DOCKER_FILE]
+    # The switched files come right after the agents (Docker first), before the override.
+    for name, on in ((DOCKER_FILE, docker), (SPEECH_FILE, speech)):
+        if on and name not in parts:
+            after = DOCKER_FILE if name == SPEECH_FILE and DOCKER_FILE in parts else AGENTS_FILE
+            parts.insert(parts.index(after) + 1, name)
+        elif not on:
+            parts = [p for p in parts if p != name]
     if (root / OVERRIDE_FILE).exists() and OVERRIDE_FILE not in parts:
         parts.append(OVERRIDE_FILE)  # COMPOSE_FILE switches off its automatic merge
     return os.pathsep.join(parts)
@@ -380,7 +387,11 @@ def main(env_path):
     if switch not in ('', 'on', 'off'):
         print(f'warning: DOCKER_FOR_AGENTS={values["DOCKER_FOR_AGENTS"].strip()} is neither on nor off; '
               'Docker for the agents stays off.', file=sys.stderr)
-    files = compose_files(values.get('COMPOSE_FILE', ''), root, docker)
+    speech_switch = values.get('SPEECH_TO_TEXT', '').strip().lower()
+    if speech_switch not in ('', 'on', 'off'):
+        print(f'warning: SPEECH_TO_TEXT={values["SPEECH_TO_TEXT"].strip()} is neither on nor off; '
+              'speech to text stays off.', file=sys.stderr)
+    files = compose_files(values.get('COMPOSE_FILE', ''), root, docker, speech_switch == 'on')
     if values.get('COMPOSE_FILE', '') != files:
         data = set_key(data, 'COMPOSE_FILE', files, ['Compose reads the generated agents too (scripts/agents-config.py).'])
 

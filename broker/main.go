@@ -552,6 +552,8 @@ func (b *Broker) uiMux() http.Handler {
 	mux.HandleFunc("GET /api/live/browser", b.authUI(b.handleLiveBrowser))
 	mux.HandleFunc("GET /api/live/vm/{what}", b.authUI(b.handleLiveVM))
 	mux.HandleFunc("GET /api/live/docker/{what}", b.authUI(b.handleLiveDocker))
+	mux.HandleFunc("GET /api/transcribe", b.authUI(b.handleTranscribeInfo))
+	mux.HandleFunc("POST /api/transcribe", b.authUI(b.handleTranscribe))
 	mux.HandleFunc("GET /api/events", b.authUI(b.handleEvents))
 	mux.HandleFunc("GET /api/chat", b.authUI(b.handleChat))
 	mux.HandleFunc("GET /api/chat/image", b.authUI(b.handleChatImage))
