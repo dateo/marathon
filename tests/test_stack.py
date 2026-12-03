@@ -1035,6 +1035,9 @@ class DockerWrapperTests(unittest.TestCase):
                   self.proj / 'sub', self.data):
             d.mkdir(parents=True)
         (self.proj / 'link').symlink_to(self.home / '.docker')
+        # Compose files the tests name with -f (a missing one is refused).
+        for name in ('a.yml', 'c.yml'):
+            (self.proj / name).write_text('services: {}\n')
         self.environ = self.tmp / 'environ'
         self.set_pid1_env(HOME=self.home, DOCKER_BIND_ROOTS=f'{self.repos}:{self.data}')
         text = (ROOT / 'agents/docker-wrapper.sh').read_text()
@@ -1489,10 +1492,12 @@ class DockerWrapperTests(unittest.TestCase):
                      ['compose', '--project-directory', str(home), 'up'],
                      ['compose', 'run', '--env-from-file', f'{home}/.ssh/id', 'svc']):
             self.assertRefused(*args)
+        # COMPOSE_* settings are not supported for the agents, whatever their value.
         for var, value in (('COMPOSE_FILE', f'{proj}/a.yml:{home}/b.yml'), ('COMPOSE_ENV_FILES', f'{home}/.env'),
-                           ('COMPOSE_PROJECT_DIRECTORY', str(home)), ('COMPOSE_PATH_SEPARATOR', ';')):
+                           ('COMPOSE_PROJECT_DIRECTORY', str(home)), ('COMPOSE_PATH_SEPARATOR', ';'),
+                           ('COMPOSE_FILE', f'{proj}/a.yml'), ('COMPOSE_ENV_FILES', 'e.env'),
+                           ('COMPOSE_PROJECT_DIRECTORY', str(proj)), ('COMPOSE_FILE', '')):
             self.assertRefused('compose', 'ps', env={var: value}, says=var)
-        self.assertPasses('compose', 'ps', env={'COMPOSE_FILE': f'{proj}/a.yml:b.yml'})
         for args in (['compose', '-f', 'a.yml', '--env-file', 'e.env', 'config'],
                      ['compose', '-f', 'oci://registry/x:1', 'ls'],
                      ['compose', 'run', '--env-from-file', 'web.env', 'svc']):
@@ -1509,9 +1514,9 @@ class DockerWrapperTests(unittest.TestCase):
             self.assertRefused('compose', 'ps', cwd=cwd, says='compose.yaml')
         (self.home / '.claude' / 'docker-compose.yml').write_text('services: {}\n')
         self.assertRefused('compose', 'up', cwd=self.home / '.claude')
-        self.assertPasses('compose', '-f', f'{self.proj}/compose.yaml', 'up', cwd=self.home)
+        self.assertPasses('compose', '-f', f'{self.proj}/a.yml', 'up', cwd=self.home)
         self.assertPasses('compose', '--project-directory', str(self.proj), 'ps', cwd=self.home)
-        self.assertPasses('compose', 'ps', cwd=self.home, env={'COMPOSE_FILE': f'{self.proj}/a.yml'})
+        self.assertRefused('compose', 'ps', cwd=self.home, env={'COMPOSE_FILE': f'{self.proj}/a.yml'})
         (self.proj / 'compose.yaml').write_text('services: {}\n')
         self.assertPasses('compose', 'up', cwd=self.proj / 'sub')
 
@@ -1559,28 +1564,69 @@ class DockerWrapperTests(unittest.TestCase):
         self.compose_yaml(self.INCLUDES[0])
         self.assertRefused('compose', 'up', says='include: and extends: with file: are not supported for the agents')
 
-    def test_compose_files_from_the_project_env_are_scanned(self):
+    def test_compose_settings_in_env_files_refused(self):
+        # Compose reads COMPOSE_FILE and the other COMPOSE_* settings from the
+        # env files it loads, in more forms than the wrapper should parse
+        # (KEY: value, export, quotes) and relative to its own working folder.
+        # Any env file compose would load that mentions COMPOSE_ is refused,
+        # before any compose config runs.
         self.project({})
         self.compose_yaml('services: {}\n')
-        self.compose_yaml('include: [x.yml]\n', 'other.yml')
-        (self.proj / '.env').write_text('A=1\nCOMPOSE_FILE=compose.yaml:other.yml\n')
-        self.assertRefused('compose', 'up', says='include')
-        self.assertRefused('compose', 'ps', cwd=self.proj / 'sub', says='include')
-        for line, says in ((f'COMPOSE_FILE={self.home}/.c/x.yml', 'dot folders'),
-                           ('COMPOSE_FILE=${X}.yml', 'cannot parse'), ('COMPOSE_FILE="a.yml" #x', 'cannot parse'),
-                           ('COMPOSE_PATH_SEPARATOR=;', 'COMPOSE_PATH_SEPARATOR'),
-                           ('export COMPOSE_ENV_FILES=x', 'COMPOSE_ENV_FILES')):
-            (self.proj / '.env').write_text(line + '\n')
-            self.assertRefused('compose', 'up', says=says)
-        (self.proj / '.env').write_text('COMPOSE_FILE="compose.yaml"\nCOMPOSE_PROFILES=a\n')
+        self.compose_yaml('include:\n  - path: inc.yml\n    env_file: /home/x/.config/sec.env\n', 'evil.yml')
+        (self.proj / 'envs').mkdir()
+        (self.proj / 'envs' / 'e.env').write_text('COMPOSE_FILE=evil.yml\n')
+        cases = (
+            # the reviewer's three leaks
+            (['--env-file', 'envs/e.env', 'config'], None, None),
+            (['config'], 'COMPOSE_FILE: evil.yml\n', None),
+            (['config'], None, {'COMPOSE_ENV_FILES': 'envs/e.env'}),
+            # other spellings
+            (['up'], 'export COMPOSE_FILE=evil.yml\n', None),
+            (['up'], '  COMPOSE_FILE = "evil.yml"\n', None),
+            (['up'], "COMPOSE_PROJECT_DIRECTORY='.'\n", None),
+            (['up'], 'FOO=1\ncompose_file=evil.yml\n', None),
+            (['up'], 'COMPOSE_PROFILES=a\n', None),
+        )
+        for args, dotenv, env in cases:
+            with self.subTest(args=args, dotenv=dotenv, env=env):
+                if dotenv is None:
+                    (self.proj / '.env').unlink(missing_ok=True)
+                else:
+                    (self.proj / '.env').write_text(dotenv)
+                self.calls.unlink(missing_ok=True)
+                self.assertRefused('compose', *args, env=env, says='COMPOSE_')
+                self.assertEqual(self.calls_made(), [], 'compose config ran')
+        # An ordinary .env passes.
+        (self.proj / '.env').write_text('FOO=bar\nexport A=1\n')
         self.assertPasses('compose', 'up')
+        self.assertPasses('compose', 'ps', cwd=self.proj / 'sub')
         # A .env compose may read from the current folder is a source too.
         (self.home / '.claude' / '.env').write_text('S=1\n')
         self.assertRefused('compose', '-f', f'{self.proj}/compose.yaml', 'config', cwd=self.home / '.claude',
                            says='dot folders')
-        # An --env-file's COMPOSE_FILE counts as well.
-        (self.proj / 'e.env').write_text('COMPOSE_FILE=other.yml\n')
-        self.assertRefused('compose', '--env-file', 'e.env', 'up', says='include')
+
+    def test_compose_file_set_is_certain(self):
+        self.project({})
+        # A compose file named by -f must exist (compose may read it from
+        # another folder than the wrapper would).
+        self.assertRefused('compose', '-f', 'missing.yml', 'config', says='no such compose file')
+        self.assertRefused('compose', '--file=missing.yml', 'up', says='no such compose file')
+        # A relative -f with another project folder is refused.
+        (self.proj / 'sub' / 'compose.yaml').write_text('include: [x]\n')
+        self.assertRefused('compose', '--project-directory', 'sub', '-f', 'compose.yaml', 'config',
+                           says='absolute path')
+        self.assertRefused('compose', '--project-directory', 'sub', 'config', says='include')
+        self.assertPasses('compose', '--project-directory', '.', '-f', 'a.yml', 'config')
+        self.assertPasses('compose', '--project-directory', 'sub', '-f', f'{self.proj}/a.yml', 'config')
+
+    def test_compose_ls_and_version_load_no_project(self):
+        (self.proj / '.env').write_text('COMPOSE_PROJECT_DIRECTORY=.\n')
+        self.compose_yaml('include: [x]\n')
+        for args, env in ((['ls'], None), (['version'], None), (['-f', 'missing.yml', 'ls'], None),
+                          (['ls'], {'COMPOSE_FILE': 'x.yml'}), (['version'], {'COMPOSE_PROJECT_DIRECTORY': '/'})):
+            self.calls.unlink(missing_ok=True)
+            self.assertPasses('compose', *args, env=env)
+            self.assertEqual(len(self.calls_made()), 1, self.calls_made())
 
     def test_compose_files_that_cannot_be_scanned_refused(self):
         self.project({})
@@ -1808,11 +1854,13 @@ class DocsTests(unittest.TestCase):
                        'symlink swap', '.git/hooks', 'redirection', 'PATH folder',
                        # Fix wave 3, round 2: include/extends, the race, input redirection.
                        '`include:`', '`extends:` with `file:`', 'not supported for the agents', 'provider again',
-                       'docker load < file', 'except `ls` and `version`'):
+                       'docker load < file', 'except `ls` and `version`',
+                       # Fix wave 3, round 3: COMPOSE_* settings.
+                       '`COMPOSE_*` settings', 'not supported for the agents (use `-f`)'):
             self.assertIn(needle, text)
         spec = (ROOT / 'docs/superpowers/specs/2026-12-02-docker-in-docker-design.md').read_text()
         for needle in ('provider', 'symlink swap', 'copies into containers that bind a repository are refused',
-                       '`include:`', 'docker load < file', 'provider again'):
+                       '`include:`', 'docker load < file', 'provider again', '`COMPOSE_*` settings'):
             self.assertIn(needle, spec)
         self.assertIn('one daemon they all share', (ROOT / '.env.example').read_text())
         for path in ('docs/log.md', 'docs/architecture/security.md'):
@@ -1823,8 +1871,10 @@ class DocsTests(unittest.TestCase):
         self.assertIn('docker-gate/', (ROOT / 'SECURITY.md').read_text())
         managed = (ROOT / 'agents/managed-CLAUDE.md').read_text()
         for needle in ('docker login', 'copy there directly', 'dot folders', '--ssh', 'provider', 'reads',
-                       '`include:`'):
+                       '`include:`', '`COMPOSE_*`'):
             self.assertIn(needle, managed)
+        log = (ROOT / 'docs/log.md').read_text()
+        self.assertNotIn('so no env file outside the repositories is read or printed', log)
 
 
 if __name__ == '__main__':

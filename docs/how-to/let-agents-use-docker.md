@@ -226,16 +226,20 @@ After a change to `agent-mounts.yaml`, run `make up`.
     environment, `env=` or one without `src=`, is refused), `--cache-from type=local,src=`,
     `--policy filename=`, `--env-file` and `--label-file` of `run`, `create` and `exec`,
     `--security-opt seccomp=`, `docker load -i`, `docker import` (URLs and `-` are fine), and
-    for compose `-f`, `--env-file`, `--project-directory`, `run --env-from-file`, `COMPOSE_FILE`,
-    `COMPOSE_ENV_FILES`, `COMPOSE_PROJECT_DIRECTORY` and the `compose.yaml` it finds on its own.
+    for compose `-f`, `--env-file`, `--project-directory`, `run --env-from-file`, the `.env`
+    compose reads and the `compose.yaml` it finds on its own.
     `--ssh` is refused: it would hand the build the agent's SSH keys. Dot files inside a
     repository may be read (`--env-file .env`, `env_file: .env`, `.devcontainer/Dockerfile`):
     the agent reads them anyway;
   - checks a compose project before every compose subcommand except `ls` and `version`
     (`docker compose config` itself reads env files and prints them; an unknown subcommand is
-    refused). First it reads the compose files compose will load (`-f`, `COMPOSE_FILE` from the
-    environment or the project's `.env`, or `compose.yaml` and its override found on its own)
-    and refuses a project that uses `include:` or `extends:` with `file:`: those pull in more
+    refused). Compose files come only from `-f` (the file must exist; with `--project-directory`
+    a relative one is refused) or the default `compose.yaml` and its override found on its own.
+    `COMPOSE_*` settings (`COMPOSE_FILE`, `COMPOSE_ENV_FILES`, `COMPOSE_PROJECT_DIRECTORY`,
+    `COMPOSE_PATH_SEPARATOR`) in the environment are refused, and so is any env file compose
+    would load (the project's `.env`, every `--env-file`) that mentions `COMPOSE_`: those
+    settings are not supported for the agents (use `-f`). It reads those compose files and
+    refuses a project that uses `include:` or `extends:` with `file:`: those pull in more
     files and env files unseen, so they are not supported for the agents. A remote compose file
     (`oci://`, git) is refused for the same reason. Then it runs `docker compose config` with
     the same options and every profile, first without interpolation (that run names the env

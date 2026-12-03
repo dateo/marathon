@@ -11,8 +11,10 @@
 # subcommand but ls and version the wrapper finds the compose files compose
 # will load (compose_files), refuses include: and extends: file: in them, and
 # resolves the project with the real CLI (compose_project). Compose files,
-# env files and the project folder named on the command line, in COMPOSE_* or
-# in the project's .env follow the rule for local sources.
+# env files and the project folder named on the command line follow the rule
+# for local sources. Compose files come only from -f or the default names:
+# COMPOSE_FILE and the other COMPOSE_* settings, from the environment or an
+# env file, are not supported for the agents.
 compose_globals=()
 compose_stdin=
 compose_named=
@@ -20,6 +22,7 @@ compose_remote=
 compose_dir=
 compose_files=()
 compose_envs=()
+compose_pending=()
 
 # compose_file WHAT VALUE: a compose file is "-" (stdin), remote (oci://,
 # git URLs) or a file in the repositories.
@@ -30,6 +33,7 @@ compose_file() {
 	*://*) compose_remote=1 ;;
 	*)
 		check_src "$1" "$2"
+		[ -f "$2" ] || die "$1 $2: no such compose file."
 		compose_files+=("$(realpath -m -- "$2")")
 		;;
 	esac
@@ -41,70 +45,36 @@ compose_env_file() {
 	compose_envs+=("$(realpath -m -- "$2")")
 }
 
+# compose_env: COMPOSE_FILE, COMPOSE_ENV_FILES, COMPOSE_PATH_SEPARATOR and
+# COMPOSE_PROJECT_DIRECTORY would pick compose and env files this wrapper
+# would have to follow; they are not supported, -f and --env-file are.
 compose_env() {
-	local var sep part parts
-	[ -z "${COMPOSE_PATH_SEPARATOR+set}" ] || die "COMPOSE_PATH_SEPARATOR is set; unset it (COMPOSE_FILE is split at \":\")."
-	for var in COMPOSE_FILE:: COMPOSE_ENV_FILES:, COMPOSE_PROJECT_DIRECTORY:; do
-		sep=${var#*:}
-		var=${var%%:*}
-		[ -n "${!var:-}" ] || continue
-		if [ -n "$sep" ]; then
-			IFS=$sep read -r -a parts <<<"${!var}"
-		else
-			parts=("${!var}")
-		fi
-		for part in "${parts[@]}"; do
-			[ -n "$part" ] || continue
-			[ "$part" != - ] || die "$var: \"-\" (stdin) is not allowed here."
-			case $var in
-			COMPOSE_FILE) compose_file "$var" "$part" ;;
-			COMPOSE_ENV_FILES) compose_env_file "$var" "$part" ;;
-			*)
-				check_src "$var" "$part"
-				compose_dir=${compose_dir:-$part}
-				;;
-			esac
-		done
+	local var
+	for var in COMPOSE_FILE COMPOSE_ENV_FILES COMPOSE_PATH_SEPARATOR COMPOSE_PROJECT_DIRECTORY; do
+		[ -z "${!var+set}" ] || die "$var is set; COMPOSE_* settings are not supported for the agents' docker compose: unset it and use -f, --env-file or --project-directory."
 	done
 }
 
-# compose_dotenv FILE: compose takes COMPOSE_FILE from the env files it
-# reads, too. A plain a.yml:b.yml value is followed; anything else (quotes
-# with more in them, $, \, #, COMPOSE_PATH_SEPARATOR, COMPOSE_ENV_FILES,
-# COMPOSE_PROJECT_DIRECTORY) is refused.
+# compose_dotenv FILE: compose also takes COMPOSE_* settings from the env
+# files it reads, in more forms than this wrapper should parse (KEY: value,
+# export, quotes). An env file that mentions COMPOSE_ anywhere is refused.
 compose_dotenv() {
-	local file=$1 line value part parts
+	local file=$1
 	[ -f "$file" ] || return 0
-	while IFS= read -r line || [ -n "$line" ]; do
-		[[ $line =~ ^[[:space:]]*(export[[:space:]]+)?COMPOSE_([A-Z_]+)[[:space:]]*=(.*)$ ]] || continue
-		case ${BASH_REMATCH[2]} in
-		FILE) value=${BASH_REMATCH[3]} ;;
-		PATH_SEPARATOR | ENV_FILES | PROJECT_DIRECTORY) die "$file sets COMPOSE_${BASH_REMATCH[2]}; this docker command does not follow that, set it on the command line." ;;
-		*) continue ;;
-		esac
-		value=${value%"${value##*[![:space:]]}"}
-		value=${value#"${value%%[![:space:]]*}"}
-		if [[ $value =~ ^\"(.*)\"$ || $value =~ ^\'(.*)\'$ ]]; then
-			value=${BASH_REMATCH[1]}
-		fi
-		case $value in
-		*[\$\\\#\"\'\`]*) die "$file: cannot parse COMPOSE_FILE=$value; write the files plainly (a.yml:b.yml)." ;;
-		esac
-		IFS=: read -r -a parts <<<"$value"
-		for part in "${parts[@]}"; do
-			[ -n "$part" ] || continue
-			[[ $part == /* || $part == *://* ]] || part=$(dirname -- "$file")/$part
-			compose_file "$file COMPOSE_FILE" "$part"
-		done
-	done <"$file"
+	if LC_ALL=C grep -qaP '\x00' "$file"; then
+		die "docker compose: $file is not UTF-8 text."
+	fi
+	if LC_ALL=C grep -qai 'compose_' "$file"; then
+		die "docker compose: $file mentions COMPOSE_; COMPOSE_* settings in env files are not supported for the agents (use -f)."
+	fi
 }
 
 # compose_found: the env files and compose files compose will load. Every
 # .env it may read (the project folder's, the current folder's, the first
-# compose file's folder's) must be a local source too; their COMPOSE_FILE
-# counts. Without -f or COMPOSE_FILE compose reads compose.yaml (or
-# compose.yml, docker-compose.y*ml, and the override files beside it) from
-# the project folder or the nearest folder above it.
+# compose file's folder's) must be a local source too, and none may set
+# COMPOSE_*. Without -f compose reads compose.yaml (or compose.yml,
+# docker-compose.y*ml, and the override files beside it) from the project
+# folder or the nearest folder above it.
 compose_found() {
 	local dir name env
 	if [ -z "$compose_named" ]; then
@@ -152,7 +122,7 @@ compose_scan() {
 	local f word='(^|[^A-Za-z0-9_-])%s([^A-Za-z0-9_-]|$)' why='include: and extends: with file: are not supported for the agents'
 	[ -z "$compose_remote" ] || die "docker compose: a remote compose file cannot be checked; $why, and so this docker command needs local compose files."
 	for f in "${compose_files[@]}"; do
-		[ -e "$f" ] || continue
+		[ -e "$f" ] || die "docker compose: $f: no such compose file."
 		[ -f "$f" ] && [ -r "$f" ] || die "docker compose: cannot read $f."
 		if LC_ALL=C grep -qaP '\x00' "$f"; then
 			die "docker compose: $f is not UTF-8 text."
@@ -200,34 +170,28 @@ compose_project() {
 	done
 }
 
+# check_compose parses the global options first and checks the files they
+# name only once it knows the subcommand: ls and version load no project.
 check_compose() {
-	local arg sub= value
-	compose_env
+	local arg sub= value i
 	while [ $# -gt 0 ]; do
 		arg=$1
 		case $arg in
 		-f | --file | -p | --project-name | --project-directory | --env-file | --profile | --ansi | --progress | --parallel)
 			[ $# -gt 1 ] || die "$arg needs a value."
 			case $arg in
-			-f | --file) compose_file "$arg" "$2" ;;
-			--project-directory) check_src "$arg" "$2" ;;
-			--env-file) compose_env_file "$arg" "$2" ;;
+			-f | --file | --project-directory | --env-file) compose_pending+=("$arg" "$2") ;;
 			esac
-			[ "$arg" != --project-directory ] || compose_dir=$2
 			compose_globals+=("$arg" "$2")
 			shift 2
 			continue
 			;;
-		--file=*) compose_file --file "${arg#*=}" ;;
+		--file=*) compose_pending+=(--file "${arg#*=}") ;;
 		-f?*)
 			value=${arg#-f}
-			compose_file -f "${value#=}"
+			compose_pending+=(-f "${value#=}")
 			;;
-		--project-directory=*)
-			check_src --project-directory "${arg#*=}"
-			compose_dir=${arg#*=}
-			;;
-		--env-file=*) compose_env_file --env-file "${arg#*=}" ;;
+		--project-directory=* | --env-file=*) compose_pending+=("${arg%%=*}" "${arg#*=}") ;;
 		--project-name=* | --profile=* | --ansi=* | --progress=* | --parallel=* | -p?*) ;;
 		--all-resources | --compatibility | --dry-run) ;;
 		-h | --help)
@@ -244,10 +208,32 @@ check_compose() {
 		compose_globals+=("$arg")
 		shift
 	done
-	compose_found
 	[ -n "$sub" ] || return 0
 	case $sub in
 	ls | version) return 0 ;;
+	esac
+	compose_env
+	for ((i = 0; i < ${#compose_pending[@]}; i += 2)); do
+		[ "${compose_pending[i]}" != --project-directory ] || compose_dir=${compose_pending[i + 1]}
+	done
+	for ((i = 0; i < ${#compose_pending[@]}; i += 2)); do
+		arg=${compose_pending[i]} value=${compose_pending[i + 1]}
+		case $arg in
+		--project-directory) check_src "$arg" "$value" ;;
+		--env-file) compose_env_file "$arg" "$value" ;;
+		*)
+			# Which folder a relative -f is read from with another project
+			# folder is not something this wrapper should guess.
+			if [ -n "$compose_dir" ] && [[ $value != /* && $value != *://* && $value != - ]] &&
+				[ "$(realpath -m -- "$compose_dir")" != "$(realpath -m -- .)" ]; then
+				die "$arg $value: with --project-directory, name the compose file by its absolute path."
+			fi
+			compose_file "$arg" "$value"
+			;;
+		esac
+	done
+	compose_found
+	case $sub in
 	attach | build | commit | config | convert | cp | create | down | events | exec | export | images | kill | logs | pause | port | ps | publish | pull | push | restart | rm | run | scale | start | stats | stop | top | unpause | up | volumes | wait) ;;
 	watch) die "docker compose watch is not allowed: it copies and syncs local files outside docker-gate." ;;
 	*) die "docker compose $sub is not known to this docker command." ;;
