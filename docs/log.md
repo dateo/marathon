@@ -2,6 +2,8 @@
 
 ## 2026-12-03
 
+* **Update**: Repository audit fixes. Every code-derived page now ends with `# Citations`; the agents' working notes moved from `docs/superpowers/` to `notes/superpowers/`, outside the documentation ([Repository layout](developer/repository-layout.md)); [Run local-model agents](how-to/run-local-model-agents.md) has a one-sentence description. [OpenSSF Baseline Level 1](developer/openssf-baseline.md) notes that the ruleset and private vulnerability reporting still have to be applied by an admin.
+
 * **Update**: A standing team's card on the Teams page has **Start session**: it opens New session with the team chosen and its leader as the agent, so a team starts with a new session instead of an existing one. `GET /api/new-session` takes `team`, and starting a session answers with `team` ([Work in teams](how-to/work-in-teams.md)).
 * **Update**: The inbox flyout always has **Open chat** and **tmux** in its footer, next to the answer buttons; one that cannot work (no session id yet, a local-model agent) stays there switched off and says why. Flyouts (inbox, New session, a session's details, MCP, Teams, Containers) push the page aside from 900 pixels instead of covering it, at their full width ([Use the web UI from your phone](how-to/use-the-web-ui-from-your-phone.md)).
 
