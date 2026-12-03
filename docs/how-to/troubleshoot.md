@@ -5,7 +5,7 @@ description: "Symptom, cause and fix for the problems seen most: the web UI not 
 tags: [troubleshooting, logs, inbox, web-ui, mcp, teams, local-model]
 aliases: [fehlersuche, debugging, problems]
 status: stable
-timestamp: "2026-11-30T12:06:00Z"
+timestamp: "2026-12-03T10:50:00Z"
 generated: {by: claude-code/opus-5-5, at: "2026-11-30T11:21:00Z"}
 sources:
   - agents/inbox-relay.py
@@ -126,3 +126,15 @@ reach the broker. See [Run the host worker](run-the-host-worker.md).
 | `bind source path does not exist` | A host path from `compose.yaml` is missing | Create it, see [Set up the stack](get-started.md) |
 | HTTP 429 while pulling | Docker Hub rate limit | Set `DOCKER_REGISTRY` to a pull-through cache |
 | TLS errors to internal services | The company CA is not trusted | Mount the CA certificate into the affected services; `NODE_EXTRA_CA_CERTS` covers Node processes only, not Java (SonarQube) or Chromium |
+
+# Citations
+
+1. `agents/inbox-relay.py`: the relay's errors and its log.
+2. `broker/main.go`: the broker's start and its settings.
+3. `broker/access.go`: the access list (`BROKER_ALLOW`).
+4. `broker/chat.go`: the conversation view.
+5. `broker/spawn.go`: starting sessions for teams.
+6. `broker/phei.go`: phei beside the broker.
+7. `broker/llm.go`: the local agents' model gateway.
+8. `broker/webui/src/lib/clipboard.js`: copying text outside a secure context.
+9. `scripts/smoke.sh`: `make check` and its messages.

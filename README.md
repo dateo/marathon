@@ -13,7 +13,7 @@
   <a href="docs/developer/openssf-baseline.md"><img src="https://img.shields.io/badge/OpenSSF%20Baseline-Level%201-1f5fd1" alt="OpenSSF Baseline Level 1"></a>
 </p>
 
-marathon runs one to five Claude Code agents in Docker, each with its own Claude login, tmux and
+marathon runs Claude Code agents in Docker, each with its own Claude login, tmux and
 history, all working on the same repositories. Shared MCP services (GitLab, GitHub, Sentry,
 SonarQube, Playwright, Chrome DevTools) and MegaLinter run in their own containers, so their tokens
 stay out of the agents. Everything the agents wait for lands in one inbox that you answer from a

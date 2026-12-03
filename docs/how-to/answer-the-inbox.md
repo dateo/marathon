@@ -5,7 +5,7 @@ description: "Answer permission prompts, questions, finished turns with open poi
 tags: [howto, inbox, open-points, web-ui, stackctl]
 aliases: [approve, freigeben, open points, still open]
 status: stable
-timestamp: "2026-11-30T11:21:00Z"
+timestamp: "2026-12-03T10:50:00Z"
 generated: {by: claude-code/opus-5-5, at: "2026-11-30T11:21:00Z"}
 sources:
   - broker/a2ui.go
@@ -126,3 +126,12 @@ for agents whose relay supports it.
 | "Not delivered: that Claude session is no longer running in pane %3" | The session ended or was restarted after the request was made | Resume the session, or answer in the terminal |
 | "No stack-inbox-relay is running in claude-1" | The agent's relay is down or the image predates it | Check `/tmp/stack-inbox-relay.log` in the agent; rebuild the agent image |
 | "This session does not run in tmux" | The session was started outside tmux | Answer in its terminal |
+
+# Citations
+
+1. `broker/a2ui.go`: the A2UI surface built for each inbox item (the answer form).
+2. `broker/openpoints.go`: the shape of an open point and the control the inbox offers for it.
+3. `broker/interrupted.go`: interrupted sessions and their inbox items.
+4. `broker/webui/src/components/a2ui.jsx`: how the web UI renders an inbox item.
+5. `broker/webui/src/pages/Agents.jsx`: the Agents page.
+6. `agents/managed-CLAUDE.md`: what the agents are told about `report_turn` and the `Still open:` list.

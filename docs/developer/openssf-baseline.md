@@ -5,7 +5,7 @@ description: "How marathon meets each control of the OpenSSF Open Source Project
 tags: [security, openssf, baseline, governance, ci]
 aliases: [osps baseline, security baseline]
 status: stable
-timestamp: "2026-11-28T16:00:00Z"
+timestamp: "2026-12-03T10:50:00Z"
 generated: {by: claude-code/opus-5-5, at: "2026-11-28T16:00:00Z"}
 sources:
   - .github/workflows/ci.yml
@@ -34,6 +34,12 @@ repositories, the security policy and contact, the user guides, the licence and 
 Most controls are met by files in the repository. Some depend on GitHub settings: those are
 written down as code (`.github/rulesets/main.json`) and applied by `scripts/github-settings.sh`
 (see "Which settings does GitHub need?" below).
+
+> **Note (2026-12-03):** an audit of the live repository found that these settings are not
+> applied yet: there is no active ruleset (OSPS-AC-03.01, OSPS-AC-03.02) and private
+> vulnerability reporting is off (OSPS-VM-02.01), so SECURITY.md's contact does not work until
+> it is on. An admin still has to run `scripts/github-settings.sh` and upload the social preview.
+> Until then those three controls are not met, and no Baseline scanner run is recorded below.
 
 # How is each control met?
 
