@@ -11,8 +11,8 @@ Please don't open a public issue. Report it privately through GitHub instead, un
 (<https://github.com/dateo/marathon/security/advisories/new>). Tell us which commit or version is
 affected, how to reproduce the problem and what you think an attacker could do with it.
 
-If GitHub doesn't offer **Report a vulnerability**, open an issue that only asks a maintainer to
-contact you, without any details of the problem.
+If GitHub doesn't offer **Report a vulnerability**, or you cannot use GitHub, e-mail
+<info+security@dateo.io> instead.
 
 We'll confirm we got the report and tell you how the fix is going. If you want credit in the
 advisory, you'll get it.
