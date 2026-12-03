@@ -627,6 +627,19 @@ class DockerSwitchTests(unittest.TestCase):
         off = generated_stack('USER_NAME=dev\nAGENT_COUNT=1\n')[0]['services']
         self.assertNotIn('DOCKER_BIND_ROOTS', off['claude-1']['environment'])
 
+    def test_roots_are_quoted(self):
+        # A folder name with " #" or ": " must reach the gate, the agents and
+        # qemu-mcp whole, not cut off as a YAML comment or read as a mapping.
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, 'repos').mkdir()
+            target = '/home/dev/src/my #repos: x'
+            mounts = f'- type: bind\n  source: {tmp}/repos\n  target: "{target}"\n'
+            services = generated_stack(self.ON, mounts)[0]['services']
+        want = self.REPOS + ':' + target
+        self.assertEqual(services['docker-gate']['environment']['DOCKER_BIND_ROOTS'], want)
+        self.assertEqual(services['claude-1']['environment']['DOCKER_BIND_ROOTS'], want)
+        self.assertEqual(services['qemu-mcp']['environment']['QEMU_ROOTS'], want)
+
     def test_gate_sees_the_roots_read_only(self):
         services = self.mounted_stack()[0]['services']
         roots = self.resolve(services['docker-gate']['environment']['DOCKER_BIND_ROOTS']).split(':')
@@ -996,7 +1009,18 @@ class DockerWrapperTests(unittest.TestCase):
         # wrapper gave it and exits 3 on "fail".
         self.seen = self.tmp / 'seen-env'
         self.fake = self.tmp / 'real-docker'
+        # Every call is logged. "compose ... config --format json" prints the
+        # project the test set (compose.json, or compose-raw.json with
+        # --no-interpolate; an empty project if unset; exit 1 for "fail").
+        self.calls = self.tmp / 'calls'
         self.fake.write_text('#!/bin/sh\n'
+                             f'echo "$DOCKER_CONFIG|$BUILDX_BUILDER|$*" >>{self.calls}\n'
+                             'case " $* " in *" config --format json"*)\n'
+                             f'  case " $* " in *" --no-interpolate"*) f={self.tmp}/compose-raw.json ;; *) f={self.tmp}/compose.json ;; esac\n'
+                             '  [ -f "$f" ] || { echo \'{"services":{}}\'; exit 0; }\n'
+                             '  [ "$(cat "$f")" = fail ] && { echo "compose: no such file" >&2; exit 1; }\n'
+                             '  cat "$f"; exit 0 ;;\n'
+                             'esac\n'
                              f'{{ echo "DOCKER_CONFIG=$DOCKER_CONFIG"; echo "BUILDX_CONFIG=$BUILDX_CONFIG"; '
                              f'echo "BUILDX_BUILDER=$BUILDX_BUILDER"; [ -d "$BUILDX_CONFIG" ] && echo dir; }} >{self.seen}\n'
                              '[ "$1" = fail ] && exit 3\n'
@@ -1018,6 +1042,8 @@ class DockerWrapperTests(unittest.TestCase):
         self.assertRegex(text, r'(?m)^environ=/proc/1/environ$')
         text = re.sub(r'(?m)^real=/usr/bin/docker$', f'real={self.fake}', text)
         text = re.sub(r'(?m)^environ=/proc/1/environ$', f'environ={self.environ}', text)
+        self.assertRegex(text, r'(?m)^compose_check=/usr/local/lib/docker-agent/compose-check\.sh$')
+        text = re.sub(r'(?m)^compose_check=.*$', f'compose_check={ROOT}/agents/docker-compose-check.sh', text)
         self.wrapper = self.tmp / 'docker'
         self.wrapper.write_text(text)
         self.wrapper.chmod(0o755)
@@ -1271,6 +1297,14 @@ class DockerWrapperTests(unittest.TestCase):
         self.assertRegex(chmod, r'(?m)^\s+/usr/local/bin/docker$')
         self.assertTrue(os.access(ROOT / 'agents/docker-wrapper.sh', os.X_OK))
 
+    def test_image_installs_the_compose_check(self):
+        # The wrapper sources its compose part from a root-owned file.
+        dockerfile = (ROOT / 'agents/Dockerfile').read_text()
+        self.assertRegex(dockerfile, r'(?m)^COPY agents/docker-compose-check\.sh /usr/local/lib/docker-agent/compose-check\.sh$')
+        self.assertLess(dockerfile.index('compose-check.sh'), dockerfile.index('USER ${USER_NAME}'))
+        r = subprocess.run(['bash', '-n', str(ROOT / 'agents/docker-compose-check.sh')], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+
     def test_image_has_a_read_only_docker_config(self):
         dockerfile = (ROOT / 'agents/Dockerfile').read_text()
         block = next(b for b in dockerfile.split('\n\n') if 'RUN install -d -m 0755 /etc/docker-agent' in b)
@@ -1280,6 +1314,295 @@ class DockerWrapperTests(unittest.TestCase):
         self.assertIn('install -d -m 0755 /etc/docker-agent', run)
         self.assertNotIn('cli-plugins', run)
         self.assertRegex((ROOT / 'agents/docker-wrapper.sh').read_text(), r'(?m)^config=/etc/docker-agent$')
+
+    # --- Fix wave 3: compose projects and local sources ----------------------
+
+    def project(self, services=None, raw=None, **top):
+        """The project "docker compose config --format json" prints: the
+        interpolated one, and with raw the --no-interpolate one."""
+        (self.tmp / 'compose.json').write_text(json.dumps({'services': services or {}, **top}))
+        if raw is not None:
+            (self.tmp / 'compose-raw.json').write_text(json.dumps({'services': raw}))
+
+    def calls_made(self):
+        return self.calls.read_text().splitlines() if self.calls.exists() else []
+
+    STARTS = (['up', '-d'], ['run', '--rm', 'svc'], ['create'], ['start'], ['restart'], ['build'],
+              ['scale', 'svc=2'], ['pull'], ['push'], ['down'], ['rm', '-f'], ['stop'], ['kill'],
+              ['publish', 'r/x'])
+
+    def test_compose_provider_refused_before_anything_runs(self):
+        # Compose runs services.X.provider.type as a local program, outside
+        # the gate. The wrapper resolves the project first and refuses.
+        self.project({'svc': {'provider': {'type': 'sh', 'options': {'c': 'touch /tmp/x'}}}})
+        for rest in self.STARTS:
+            self.calls.unlink(missing_ok=True)
+            self.assertRefused('compose', *rest, says='provider')
+            self.assertTrue(all(' config --format json' in c for c in self.calls_made()), (rest, self.calls_made()))
+        self.assertRefused('compose', '-f', 'a.yml', '-p', 'p', 'up', says='provider')
+        # Commands that only read or talk to running containers do not load
+        # providers; they pass without a check.
+        for rest in (['ps'], ['logs', 'svc'], ['ls'], ['version'], ['images'], ['exec', 'svc', 'sh'],
+                     ['config'], ['top'], ['port', 'svc', '80']):
+            self.assertPasses('compose', *rest)
+
+    def test_compose_check_runs_config_with_the_same_options_and_pinned_env(self):
+        self.project({'svc': {'image': 'alpine'}})
+        self.assertPasses('compose', '-f', 'a.yml', '-p', 'p', '--env-file', 'e.env', 'up', '-d')
+        calls = self.calls_made()
+        self.assertEqual(len(calls), 3, calls)
+        for call in calls[:2]:
+            self.assertTrue(call.startswith('/etc/docker-agent|default|compose -f a.yml -p p --env-file e.env '
+                                            '--profile * config --format json'), call)
+        self.assertIn('--no-interpolate', calls[1])
+        self.assertTrue(calls[2].endswith('|compose -f a.yml -p p --env-file e.env up -d'), calls[2])
+        # A project compose cannot resolve is refused.
+        (self.tmp / 'compose.json').write_text('fail')
+        self.assertRefused('compose', 'up', says='could not be resolved')
+        (self.tmp / 'compose.json').write_text('not json')
+        self.assertRefused('compose', 'up')
+        # The compose file from stdin would be read by the check, not by up.
+        self.project({})
+        self.assertRefused('compose', '-f', '-', 'up', says='stdin')
+
+    def test_compose_build_and_file_sources_outside_the_repos_refused(self):
+        home, proj = self.home, self.proj
+
+        def svc(**build):
+            return {'svc': {'image': 'x', 'build': {'context': str(proj), **build}}}
+
+        for services, top, says in (
+            (svc(ssh=['default']), {}, 'ssh'),
+            (svc(ssh={'default': None}), {}, 'ssh'),
+            (svc(context=f'{home}/.ssh'), {}, None),
+            (svc(context=str(home)), {}, None),
+            (svc(context='relative/dir'), {}, None),
+            (svc(dockerfile=f'{home}/.ssh/id_ed25519'), {}, None),
+            (svc(dockerfile='../../../home/.ssh/id'), {}, None),
+            (svc(additional_contexts={'k': f'{home}/.ssh'}), {}, None),
+            (svc(additional_contexts={'k': 'oci-layout:///tmp/x'}), {}, None),
+            (svc(cache_to=['type=local,dest=/tmp/c']), {}, 'cache_to'),
+            (svc(cache_to=['type=local', f'dest={proj}/c']), {}, 'cache_to'),
+            (svc(cache_from=[f'type=local,src={home}/.docker']), {}, None),
+            (svc(secrets=[{'source': 's'}]), {'secrets': {'s': {'environment': 'GITHUB_TOKEN'}}}, 'environment'),
+            (svc(secrets=[{'source': 's'}]), {'secrets': {'s': {'file': f'{home}/.ssh/id_ed25519'}}}, None),
+            ({'svc': {'image': 'x', 'secrets': [{'source': 's'}]}}, {'secrets': {'s': {'file': '/etc/shadow'}}}, None),
+            ({'svc': {'image': 'x'}}, {'configs': {'c': {'environment': 'HOME'}}}, 'environment'),
+            ({'svc': {'image': 'x', 'models': {'m': None}}}, {}, 'models'),
+            ({'svc': {'image': 'x'}}, {'models': {'m': {'model': 'ai/x'}}}, 'models'),
+            ({'svc': {'image': 'x', 'build': 'not an object'}}, {}, None),
+        ):
+            with self.subTest(services=services, top=top):
+                self.project(services, **top)
+                self.assertRefused('compose', 'up', '--build', says=says)
+
+    def test_compose_env_and_label_files_outside_the_repos_refused(self):
+        # config resolves env_file into environment, so the check reads the
+        # paths from the uninterpolated project; a variable in one is refused.
+        home, proj = self.home, self.proj
+        for raw, says in (
+            ({'svc': {'env_file': [{'path': f'{home}/.ssh/id_ed25519', 'required': True}]}}, None),
+            ({'svc': {'env_file': [f'{home}/x']}}, None),
+            ({'svc': {'env_file': [{'path': f'{proj}/${{X}}'}]}}, 'variable'),
+            ({'svc': {'label_file': [f'{home}/.claude/x']}}, None),
+            ({'svc': {'provider': {'type': 'sh'}}}, 'provider'),
+        ):
+            with self.subTest(raw=raw):
+                self.project({'svc': {'image': 'x'}}, raw=raw)
+                self.assertRefused('compose', 'up', says=says)
+
+    def test_compose_project_inside_the_repos_passes(self):
+        proj = self.proj
+        self.project(
+            {'web': {'image': 'x', 'build': {
+                'context': f'{proj}/sub', 'dockerfile': 'Dockerfile.dev',
+                'additional_contexts': {'a': 'docker-image://alpine', 'b': 'service:db', 'c': f'{proj}/sub',
+                                        'd': 'https://github.com/x/y.git', 'e': 'target:base'},
+                'cache_to': ['type=registry,ref=r/c'], 'cache_from': ['r/c', f'type=local,src={proj}/cache'],
+                'secrets': [{'source': 's'}]}, 'secrets': [{'source': 's'}], 'configs': [{'source': 'c'}]},
+             'git': {'image': 'y', 'build': {'context': 'https://github.com/x/y.git#main', 'dockerfile': 'D'}},
+             'ssh': {'image': 'z', 'build': {'context': 'git@github.com:x/y.git'}},
+             'db': {'image': 'postgres', 'develop': {'watch': []}}},
+            raw={'web': {'env_file': [{'path': f'{proj}/web.env'}], 'label_file': [f'{proj}/labels']}},
+            secrets={'s': {'file': f'{proj}/secret.txt'}, 'e': {'external': True}},
+            configs={'c': {'file': f'{proj}/conf'}, 'd': {'content': 'x'}})
+        for rest in self.STARTS:
+            self.assertPasses('compose', *rest)
+
+    def test_compose_watch_refused(self):
+        self.project({})
+        for rest in (['watch'], ['up', '--watch'], ['up', '-w'], ['up', '-dw'], ['up', '--watch=true'],
+                     ['alpha', 'watch']):
+            self.assertRefused('compose', *rest)
+        self.assertPasses('compose', 'up', '-d', '--wait')
+
+    def test_compose_build_options(self):
+        self.project({})
+        for rest in (['build', '--ssh', 'default'], ['build', '--ssh=default'], ['build', '--builder', 'x'],
+                     ['up', '--build', '--builder=x']):
+            self.assertRefused('compose', *rest)
+        # --builder is a compose option only for build (and up); elsewhere it
+        # belongs to the command run in the container.
+        for rest in (['exec', 'svc', 'tool', '--builder', 'x'], ['logs', '--builder']):
+            self.assertPasses('compose', *rest)
+
+    def test_compose_files_named_outside_the_repos_refused(self):
+        home, proj = self.home, self.proj
+        self.project({})
+        for args in (['compose', '-f', f'{home}/.ssh/id_ed25519', 'config'],
+                     ['compose', f'--file={home}/x.yml', 'ps'],
+                     ['compose', f'-f{home}/x.yml', 'ps'],
+                     ['compose', '--env-file', f'{home}/.ssh/id_ed25519', 'config'],
+                     ['compose', '--project-directory', str(home), 'up'],
+                     ['compose', 'run', '--env-from-file', f'{home}/.ssh/id', 'svc']):
+            self.assertRefused(*args)
+        for var, value in (('COMPOSE_FILE', f'{proj}/a.yml:{home}/b.yml'), ('COMPOSE_ENV_FILES', f'{home}/.env'),
+                           ('COMPOSE_PROJECT_DIRECTORY', str(home)), ('COMPOSE_PATH_SEPARATOR', ';')):
+            self.assertRefused('compose', 'ps', env={var: value}, says=var)
+        self.assertPasses('compose', 'ps', env={'COMPOSE_FILE': f'{proj}/a.yml:b.yml'})
+        for args in (['compose', '-f', 'a.yml', '--env-file', 'e.env', 'config'],
+                     ['compose', '-f', 'oci://registry/x:1', 'config'],
+                     ['compose', 'run', '--env-from-file', 'web.env', 'svc']):
+            self.assertPasses(*args)
+
+    def test_compose_file_found_outside_the_repos_refused(self):
+        # Without -f compose takes compose.yaml from the current folder or
+        # the nearest folder above; that file follows the source rule too.
+        (self.home / 'compose.yaml').write_text('services: {}\n')
+        (self.home / 'deep').mkdir()
+        self.project({})
+        for cwd in (self.home, self.home / 'deep'):
+            self.assertRefused('compose', 'up', cwd=cwd, says='compose.yaml')
+            self.assertRefused('compose', 'ps', cwd=cwd, says='compose.yaml')
+        (self.home / '.claude' / 'docker-compose.yml').write_text('services: {}\n')
+        self.assertRefused('compose', 'up', cwd=self.home / '.claude')
+        self.assertPasses('compose', '-f', f'{self.proj}/compose.yaml', 'up', cwd=self.home)
+        self.assertPasses('compose', '--project-directory', str(self.proj), 'ps', cwd=self.home)
+        self.assertPasses('compose', 'ps', cwd=self.home, env={'COMPOSE_FILE': f'{self.proj}/a.yml'})
+        (self.proj / 'compose.yaml').write_text('services: {}\n')
+        self.assertPasses('compose', 'up', cwd=self.proj / 'sub')
+
+    def test_local_sources_outside_the_repos_refused(self):
+        home, proj = self.home, self.proj
+        (proj / 'secret.txt').write_text('s')
+        for args in (
+            # docker cp into a container
+            ['cp', f'{home}/.ssh', 'c:/x'],
+            ['cp', f'{home}/.claude/.credentials.json', 'c:/x'],
+            ['cp', '../../home/x', 'c:/x'],
+            ['compose', 'cp', f'{home}/x', 'svc:/x'],
+            ['cp', 'link', 'c:/x'],
+            # build context, Dockerfile, named contexts, secrets, ssh, cache
+            ['build', str(home)],
+            ['build', '-t', 'x', f'{home}/.ssh'],
+            ['buildx', 'build', '--load', '../../home'],
+            ['image', 'build', '--', str(home)],
+            ['build', '-f', f'{home}/.ssh/id_ed25519', '.'],
+            ['build', f'--file={home}/x', '.'],
+            ['build', f'-f{home}/x', '.'],
+            ['build', '-qf', f'{home}/x', '.'],
+            ['build', '--build-context', f'k={home}/.ssh', '.'],
+            ['build', f'--build-context=k={home}', '.'],
+            ['build', '--build-context', 'k=oci-layout:///tmp/x', '.'],
+            ['build', '--build-context', 'nokey', '.'],
+            ['build', '--secret', f'id=x,src={home}/.ssh/id_ed25519', '.'],
+            ['build', '--secret', f'id=x,source={home}/x', '.'],
+            ['build', f'--secret=src={home}/x,id=x', '.'],
+            ['build', '--secret', 'id=x,env=GITHUB_TOKEN', '.'],
+            ['build', '--secret', 'id=GITHUB_TOKEN', '.'],
+            ['build', '--secret', 'type=env,id=x,src=GITHUB_TOKEN', '.'],
+            ['build', '--secret', f'"id=x,src={proj}/secret.txt"', '.'],
+            ['build', '--secret', f'id=x,src={proj}/secret.txt,frob=1', '.'],
+            ['build', '--ssh', 'default', '.'],
+            ['build', f'--ssh=default={home}/.ssh/id_ed25519', '.'],
+            ['buildx', 'build', '--ssh', 'x', '.'],
+            ['build', '--cache-from', f'type=local,src={home}/.docker', '.'],
+            ['build', '--policy', f'filename={home}/x.rego', '.'],
+            ['build', '--frob', 'x', '.'],
+            ['build', '-Z', '.'],
+            # files read into a container's environment or labels
+            ['run', '--env-file', f'{home}/.ssh/id_ed25519', 'img'],
+            ['create', '--label-file', f'{home}/x', 'img'],
+            ['container', 'run', '--env-file', f'{home}/x', 'img'],
+            ['container', 'create', f'--label-file={home}/x', 'img'],
+            ['exec', '--env-file', f'{home}/x', 'c', 'sh'],
+            ['container', 'exec', '--env-file', f'{home}/x', 'c', 'sh'],
+            ['run', '--security-opt', f'seccomp={home}/x.json', 'img'],
+            # images from local files
+            ['load', '-i', f'{home}/.ssh/id_ed25519'],
+            ['load', f'--input={home}/x'],
+            ['load', f'-qi{home}/x'],
+            ['image', 'load', '-i', f'{home}/x'],
+            ['import', f'{home}/.ssh/id_ed25519'],
+            ['import', '-m', 'msg', f'{home}/x', 'img:1'],
+            ['image', 'import', f'{home}/x'],
+            ['import', '--frob', 'x'],
+        ):
+            self.assertRefused(*args)
+
+    def test_sources_may_be_dot_files_in_the_repos(self):
+        # Reading a repository's own dot files is harmless (the agent reads
+        # them anyway); only HOME's dot folders and paths outside the repos
+        # are refused for sources. Outputs keep the dot rule.
+        home, proj = self.home, self.proj
+        for args in (['run', '--env-file', '.env', 'img'], ['run', f'--env-file={proj}/.env', 'img'],
+                     ['build', '--secret', f'id=x,src={proj}/.secrets/x', '.'],
+                     ['build', '-f', '.devcontainer/Dockerfile', '.'], ['build', '.github'],
+                     ['container', 'cp', '.git/config', 'c:/x'], ['load', '-i', '.cache/img.tar'],
+                     ['import', '.cache/img.tar'], ['create', '--label-file', '.labels', 'img'],
+                     ['compose', '--env-file', '.env', 'config'],
+                     ['compose', 'run', f'--env-from-file={proj}/.env', 'svc']):
+            self.assertPasses(*args)
+        self.project({'svc': {'image': 'x', 'build': {
+                         'context': f'{proj}/.devcontainer', 'dockerfile': '.Dockerfile',
+                         'additional_contexts': {'g': f'{proj}/.github'}, 'secrets': [{'source': 's'}]}}},
+                     raw={'svc': {'env_file': [{'path': f'{proj}/.env'}], 'label_file': [f'{proj}/.labels']}},
+                     secrets={'s': {'file': f'{proj}/.secrets/x'}}, configs={'c': {'file': f'{proj}/.env'}})
+        self.assertPasses('compose', 'up', '--build')
+        for args in (['cp', f'{home}/.ssh', 'c:/x'], ['run', '--env-file', f'{home}/.ssh/x', 'img'],
+                     ['cp', 'c:/x', f'{proj}/.git/hooks/y'], ['cp', 'c:/x', '.env'],
+                     ['build', '-o', f'type=local,dest={proj}/.out', '.']):
+            self.assertRefused(*args)
+        self.project({}, raw={'svc': {'env_file': [{'path': f'{home}/.claude/x'}]}})
+        self.assertRefused('compose', 'up', says='dot folders')
+
+    def test_local_sources_inside_the_repos_pass(self):
+        proj = self.proj
+        for args in (
+            ['cp', 'secret.txt', 'c:/x'],
+            ['cp', f'{proj}/sub', 'c:/x'],
+            ['cp', '-', 'c:/x'],
+            ['build', '.'],
+            ['build', '-t', 'x', '-f', 'sub/Dockerfile', 'sub'],
+            ['build', '-f', '-', '.'],
+            ['build', '-'],
+            ['build', 'https://github.com/x/y.git#main'],
+            ['build', 'git@github.com:x/y.git'],
+            ['buildx', 'build', '--load', '--push', '--pull', '--no-cache', '--check', '-q', '.'],
+            ['build', '--platform', 'linux/amd64', '--build-arg', 'A=1', '--label', 'l=1', '--target', 't', '.'],
+            ['build', '--sbom', 'true', '--provenance', 'mode=max', '--progress', 'plain', '.'],
+            ['build', '--build-context', 'k=sub', '.'],
+            ['build', '--build-context', 'k=docker-image://alpine', '.'],
+            ['build', '--build-context', 'k=https://github.com/x/y.git', '.'],
+            ['build', '--build-context', 'k=target:base', '.'],
+            ['build', '--secret', f'id=x,src={proj}/secret.txt', '.'],
+            ['build', '--secret', 'id=x,type=file,source=secret.txt', '.'],
+            ['build', '--cache-from', 'r/c', '--cache-from', 'type=local,src=cache', '.'],
+            ['build', '--policy', 'filename=policy.rego,strict=true', '.'],
+            ['build', '--shm-size', '1g', '--ulimit', 'nofile=1024', '-m', '1g', '.'],
+            ['run', '--env-file', 'web.env', 'img'],
+            ['run', '--security-opt', 'seccomp=unconfined', '--security-opt', 'no-new-privileges', 'img'],
+            ['run', '--security-opt', 'seccomp=sub/profile.json', 'img'],
+            ['exec', '--env-file', 'web.env', 'c', 'sh'],
+            ['load', '-i', 'img.tar'],
+            ['load'],
+            ['load', '-i', '-'],
+            ['import', 'img.tar', 'img:1'],
+            ['import', '-', 'img:1'],
+            ['import', 'https://example.com/x.tar'],
+            ['import', '-c', 'CMD ["sh"]', 'img.tar'],
+        ):
+            self.assertPasses(*args)
 
 
 class DindEntitlementTests(unittest.TestCase):
@@ -1369,8 +1692,14 @@ class DocsTests(unittest.TestCase):
                        'docker login', 'BUILDX_CONFIG', 'dial-stdio', '--cidfile', 'DOCKER_BIND_ROOTS',
                        'first in `PATH`',
                        '/usr/local/bin/docker', 'Docker for the agents is off', 'dind-egress',
-                       'docker load', 'docker network connect', 'network-host'):
+                       'docker load', 'docker network connect', 'network-host',
+                       # Fix wave 3: compose projects, local sources, what stays open.
+                       'provider', '`--ssh`', 'env_file', 'compose watch', 'docker compose config',
+                       'symlink swap', '.git/hooks', 'redirection', 'PATH folder'):
             self.assertIn(needle, text)
+        spec = (ROOT / 'docs/superpowers/specs/2026-12-02-docker-in-docker-design.md').read_text()
+        for needle in ('provider', 'symlink swap', 'copies into containers that bind a repository are refused'):
+            self.assertIn(needle, spec)
         self.assertIn('one daemon they all share', (ROOT / '.env.example').read_text())
         for path in ('docs/log.md', 'docs/architecture/security.md'):
             self.assertNotRegex((ROOT / path).read_text(), r'new container,? (and|or) exec\b(?! into a container it did not approve)', path)
@@ -1379,7 +1708,7 @@ class DocsTests(unittest.TestCase):
         self.assertIn('](how-to/let-agents-use-docker.md)', (ROOT / 'docs/log.md').read_text())
         self.assertIn('docker-gate/', (ROOT / 'SECURITY.md').read_text())
         managed = (ROOT / 'agents/managed-CLAUDE.md').read_text()
-        for needle in ('docker login', 'copy there directly', 'dot folders'):
+        for needle in ('docker login', 'copy there directly', 'dot folders', '--ssh', 'provider', 'reads'):
             self.assertIn(needle, managed)
 
 

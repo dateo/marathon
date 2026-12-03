@@ -200,6 +200,8 @@ COPY agents/managed-CLAUDE.md /etc/claude-code/CLAUDE.md
 # The docker command Bash(docker:*) allows: it only talks to docker-gate. It
 # comes before the real CLI (/usr/bin/docker) in PATH.
 COPY agents/docker-wrapper.sh /usr/local/bin/docker
+# Its docker compose checks, which it sources (root-owned, not executable).
+COPY agents/docker-compose-check.sh /usr/local/lib/docker-agent/compose-check.sh
 
 RUN chmod +x \
     /usr/local/bin/agent-entrypoint \

@@ -170,7 +170,7 @@ def qemu_text(mounts, values, kvm=None):
     out = ['  qemu-mcp:']
     if folders:
         roots = ':'.join([REPOS_TARGET] + [t for _, _, t in folders])
-        out += ['    environment:', f'      QEMU_ROOTS: {roots}', '    volumes:']
+        out += ['    environment:', f'      QEMU_ROOTS: {json.dumps(roots)}', '    volumes:']
         out += [e.rstrip('\n') for e, _, _ in folders]
     if kvm is not None:
         out += ['    devices:', '      - /dev/kvm:/dev/kvm', '    group_add:', f'      - "{kvm}"']
@@ -201,7 +201,7 @@ def docker_text(mounts, values):
             out += [e.rstrip('\n') for e, _, _ in folders]
         if registry != 'docker.io':
             out.append(f'    command: ["--registry-mirror=https://{registry}"]')
-    out += ['  docker-gate:', '    environment:', f'      DOCKER_BIND_ROOTS: {bind_roots(mounts, values)}']
+    out += ['  docker-gate:', '    environment:', f'      DOCKER_BIND_ROOTS: {json.dumps(bind_roots(mounts, values))}']
     if folders:
         out.append('    volumes:')
         for _, source, target in folders:
@@ -242,7 +242,7 @@ def compose_text(agents, local, mounts, qemu=(), docker=(), roots=''):
                 f'      PHEI_TOKEN: ${{PHEI_TOKEN_{i}:-}}']
         if docker:
             out += [f'      {k}: {v}' for k, v in DOCKER_AGENT_ENV]
-            out.append(f'      DOCKER_BIND_ROOTS: {roots}')
+            out.append(f'      DOCKER_BIND_ROOTS: {json.dumps(roots)}')
         out += ['    volumes:',
                 f'      - claude_{i}_home:{HOME}',
                 f'      - claude_{i}_state:{HOME}/.claude']

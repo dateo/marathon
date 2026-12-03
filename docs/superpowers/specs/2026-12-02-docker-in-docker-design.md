@@ -173,14 +173,38 @@ the gate: no other hosts, contexts, configs or builders (`DOCKER_CONFIG` pinned
 to a read-only config, the default builder only), only the buildx/builder
 subcommands that build, read or prune, and local file outputs (`cp` out,
 `build -o`, `save -o`, `--cidfile`, …) only inside the repos, never below a dot
-folder. An argument form it cannot parse is refused. `docker login` and private
-registries are not supported.
+folder. Local files the CLI reads and hands on (`cp` into a container, build
+contexts, `-f`, `--build-context`, `--secret src=`, `--env-file`, `load -i`,
+`import`, compose `-f`/`--env-file`) must be inside the repos and never below a
+dot folder of HOME, but may be dot files inside a repo (the agent reads those
+anyway; decided by the controller after fix wave 3); `--ssh` and secrets
+from the environment are refused. Before a compose subcommand that builds,
+starts or stops services the wrapper runs `docker compose config` (same options,
+every profile) and refuses a `provider` (Compose runs it as a local program),
+`models`, `build.ssh`, a local `cache_to`, secrets/configs from `environment:`,
+and contexts, Dockerfiles, secret/config files, `env_file` and `label_file`
+outside the repos or below HOME's dot folders; `compose watch` and `up --watch` are refused. The compose part
+lives in `agents/docker-compose-check.sh`, sourced by the wrapper. An argument
+form it cannot parse is refused. `docker login` and private registries are not
+supported.
+
+Left open in the wrapper, accepted (fix wave 3): the check-then-write race (a
+symlink swap through an approved repo container can redirect a `docker cp` or
+`build -o` write, and a compose file can change between `config` and the
+command); dot entries inside a copied or built tree (`cp ctr:/p/. <repo>/sub`
+can place `sub/.git/…`); exec into an approved repo container can write anything
+in the repos, `.git/hooks` too; shell redirection (`docker … > ~/file`) is not
+seen by the wrapper, and whether `Bash(docker:*)` covers it is Claude Code's
+decision; a folder in `agent-mounts.yaml` that contains a PATH folder lets
+`docker cp` write there; compose's own reads (the project `.env`, `include:`,
+`extends: file:`) are not checked.
 
 **testcontainers.** Supported: agents get `TESTCONTAINERS_RYUK_DISABLED=true`
 (Ryuk needs the raw socket, which the refuse list blocks) and
 `TESTCONTAINERS_HOST_OVERRIDE=dind`; leftovers are cleaned with prune, which
 passes. Each container a test creates is still asked once; execs and file copies
-into it are not.
+into it are not, except that copies into containers that bind a repository are refused
+(see above).
 
 The gate must proxy hijacked/upgraded connections (attach, exec start, BuildKit
 `/session`, `/grpc`) byte for byte after the decision.
@@ -213,7 +237,8 @@ already behaves on a slow registry.
 - Every download and start is approved by the user.
 - BuildKit builds: ask once per build; base-image pulls inside it are covered.
 - testcontainers is a goal: execs and file copies into approved containers
-  pass, prune passes, Ryuk is off.
+  pass (copies into containers that bind a repository are refused), prune passes,
+  Ryuk is off.
 - Repo bind mounts without a user run as `HOST_UID:HOST_GID`; explicit non-root users
   are kept and shown; root with a repo bind is refused (final review).
 

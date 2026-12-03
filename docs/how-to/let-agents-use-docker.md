@@ -143,7 +143,8 @@ offered for Docker items.
 Yes. Every agent has `TESTCONTAINERS_RYUK_DISABLED=true` (Ryuk needs the raw Docker socket,
 which the refuse list blocks) and `TESTCONTAINERS_HOST_OVERRIDE=dind`, so tests reach their
 containers' ports on `dind`. Each container a test creates is asked once; the execs and file
-copies into it are not. Without Ryuk, nothing removes the containers after a test run: clean up
+copies into it are not, except that copies into a container that binds a repository are refused.
+Without Ryuk, nothing removes the containers after a test run: clean up
 with `docker container prune`, which passes.
 
 # Pulls through a private CA or registry mirror
@@ -201,7 +202,8 @@ After a change to `agent-mounts.yaml`, run `make up`.
     `docker builder` `install`, `uninstall`, `create`, `use`, `rm`, `stop`, `dial-stdio`,
     `bake`, `inspect` with a name or `--bootstrap`, and any subcommand other than `build`, `ls`,
     `du`, `prune`, `version`, `imagetools`, `inspect` and `history` `ls`/`inspect`/`logs`/`rm`
-    are refused; so is `--builder` in `build`, `buildx`, `builder`, `image build` and `compose`.
+    are refused; so is `--builder` in `build`, `buildx`, `builder`, `image build` and `compose build`/`up`
+    (`docker compose exec svc tool --builder x` passes).
     buildx gets a state folder made for each call, so a builder file written there beforehand
     is never read;
   - lets the CLI write local files only inside the repositories and the folders of
@@ -216,6 +218,29 @@ After a change to `agent-mounts.yaml`, run `make up`.
     must not be the top of a repository or a root: name a subfolder. `-` (stdout) is fine.
     An option form the wrapper cannot parse (quotes in `-o`, `-xo` with an unknown `-x`,
     unknown `docker cp` or compose options) is refused.
+  - lets the CLI read local files it hands to the daemon, a build or a container only inside
+    the repositories and never below a dot folder of the agent's home (`~/.ssh`, `~/.claude`,
+    `~/.docker`): the source of `docker cp`/`container cp`/`compose cp` into a container (`-` is
+    fine), the build context, `-f`/`--file` (`-` and URLs are fine), `--build-context` (images,
+    targets and URLs are fine, `oci-layout://` is refused), `--secret` `src=` (a secret from the
+    environment, `env=` or one without `src=`, is refused), `--cache-from type=local,src=`,
+    `--policy filename=`, `--env-file` and `--label-file` of `run`, `create` and `exec`,
+    `--security-opt seccomp=`, `docker load -i`, `docker import` (URLs and `-` are fine), and
+    for compose `-f`, `--env-file`, `--project-directory`, `run --env-from-file`, `COMPOSE_FILE`,
+    `COMPOSE_ENV_FILES`, `COMPOSE_PROJECT_DIRECTORY` and the `compose.yaml` it finds on its own.
+    `--ssh` is refused: it would hand the build the agent's SSH keys. Dot files inside a
+    repository may be read (`--env-file .env`, `env_file: .env`, `.devcontainer/Dockerfile`):
+    the agent reads them anyway;
+  - checks a compose project before compose builds, starts or stops it (`up`, `run`, `create`,
+    `start`, `restart`, `build`, `scale`, `pull`, `push`, `down`, `rm`, `stop`, `kill`,
+    `publish`): it runs `docker compose config` with the same options and every profile and
+    refuses a service with a `provider` (Compose runs its `type` as a program in the agent,
+    outside the gate), `models`, `build.ssh`, `build.cache_to` to a local folder, secrets or
+    configs from `environment:`, and a build context, Dockerfile, additional context,
+    `cache_from` `src=`, secret or config `file:`, `env_file` or `label_file` outside the
+    repositories or below a dot folder of the agent's home. A project that `config` cannot resolve is refused, and
+    so is `-f -` (stdin). `docker compose watch` and `up --watch` are refused: watch syncs local
+    folders into containers.
 
   Calling `/usr/bin/docker` directly is not covered by the rule, so Claude asks you first, as
   for any other command.
@@ -235,6 +260,26 @@ Also left, by design:
   internet, your LAN and the host's published ports.
 - One approved BuildKit connection that an agent keeps open carries any number of builds for as
   long as it stays open; the gate cannot see the builds inside it.
+
+Left open in the wrapper, accepted:
+
+- **Check, then write.** The wrapper checks a local output path, then the CLI writes it. An
+  agent that wins a symlink swap in between (for example through an approved container that
+  mounts the repository) can still redirect a `docker cp` or `build -o` write. The same holds
+  for a compose file changed between the wrapper's `docker compose config` and the command.
+- **Dot entries inside a tree.** The wrapper sees the folder a copy or build output lands in,
+  not the names inside it: `docker cp ctr:/p/. <repo>/sub` can place `sub/.git/…`, and a copy
+  or build context that contains `.env` sends it along.
+- **Exec into an approved repository container** can write anything in the repositories,
+  `.git/hooks` too.
+- **Shell redirection** (`docker … > ~/file`) is done by the shell, not the wrapper. Whether
+  Claude Code's `Bash(docker:*)` rule covers a command with a redirect is Claude Code's
+  decision.
+- **A PATH folder in `agent-mounts.yaml`.** A site that lists a folder containing a PATH folder
+  of the agents (or such a folder itself) lets `docker cp` write there.
+- **Files compose reads on its own:** the `.env` of the project folder, and files named by
+  `include:` and `extends: file:`, which `docker compose config` resolves without showing
+  their paths.
 
 The agents share one daemon: they see, and can stop or remove, each other's containers and
 images.

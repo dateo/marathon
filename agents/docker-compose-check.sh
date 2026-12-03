@@ -1,0 +1,240 @@
+# shellcheck shell=bash
+# The docker compose part of the agents' docker command (docker-wrapper.sh),
+# installed as /usr/local/lib/docker-agent/compose-check.sh and sourced by it:
+# it uses the wrapper's die, check_src, check_out, check_cp, check_save, scan,
+# in_file, no_builder, no_ssh and $real.
+
+# docker compose. Compose runs a service's provider.type as a local program
+# and reads build contexts, Dockerfiles, secrets, env and label files from
+# local paths, all named in compose files this wrapper does not parse. So
+# before a subcommand that can build, start or stop services it resolves the
+# project with the real CLI (compose_project); compose files, env files and
+# the project folder named on the command line or in COMPOSE_* follow the
+# rule for local sources.
+compose_globals=()
+compose_stdin=
+compose_named=
+compose_dir=
+
+# compose_file WHAT VALUE: a compose file is "-" (stdin), remote (oci://,
+# git URLs) or a file in the repositories.
+compose_file() {
+	compose_named=1
+	case $2 in
+	-) compose_stdin=1 ;;
+	*://*) ;;
+	*) check_src "$1" "$2" ;;
+	esac
+}
+
+compose_env() {
+	local var sep part parts
+	[ -z "${COMPOSE_PATH_SEPARATOR+set}" ] || die "COMPOSE_PATH_SEPARATOR is set; unset it (COMPOSE_FILE is split at \":\")."
+	for var in COMPOSE_FILE:: COMPOSE_ENV_FILES:, COMPOSE_PROJECT_DIRECTORY:; do
+		sep=${var#*:}
+		var=${var%%:*}
+		[ -n "${!var:-}" ] || continue
+		if [ -n "$sep" ]; then
+			IFS=$sep read -r -a parts <<<"${!var}"
+		else
+			parts=("${!var}")
+		fi
+		for part in "${parts[@]}"; do
+			[ -n "$part" ] || continue
+			[ "$part" != - ] || die "$var: \"-\" (stdin) is not allowed here."
+			if [ "$var" = COMPOSE_FILE ]; then
+				compose_file "$var" "$part"
+			else
+				check_src "$var" "$part"
+			fi
+		done
+	done
+}
+
+# compose_found: without -f or COMPOSE_FILE, compose reads compose.yaml (or
+# compose.yml, docker-compose.y*ml) from the project folder or the nearest
+# folder above it. That file follows the rule for local sources too.
+compose_found() {
+	local dir name
+	[ -z "$compose_named" ] || return 0
+	dir=$(realpath -m -- "${compose_dir:-${COMPOSE_PROJECT_DIRECTORY:-$PWD}}")
+	while :; do
+		for name in compose.yaml compose.yml docker-compose.yaml docker-compose.yml; do
+			if [ -e "$dir/$name" ]; then
+				check_src "docker compose (the compose file it would read)" "$dir/$name"
+				return 0
+			fi
+		done
+		[ "$dir" != / ] || return 0
+		dir=$(dirname -- "$dir")
+	done
+}
+
+# compose_project resolves the project as the subcommand will see it (the
+# same global options, every profile, this wrapper's pinned environment) and
+# refuses what compose_jq below reports. The env and label files are read
+# from the uninterpolated project: compose config reads env files into
+# environment.
+compose_project() {
+	local mode json out kind what path
+	[ -z "$compose_stdin" ] || die "docker compose -f - (stdin) would be read by this docker command's check, not by the command; write the file into the repository."
+	for mode in full raw; do
+		local extra=()
+		[ "$mode" = full ] || extra=(--no-interpolate)
+		json=$("$real" compose "${compose_globals[@]}" --profile '*' config --format json "${extra[@]}") ||
+			die "the compose project could not be resolved (docker compose config failed), so this docker command does not run it."
+		out=$(jq -r --arg mode "$mode" "$compose_jq" <<<"$json") ||
+			die "the compose project could not be read, so this docker command does not run it."
+		while IFS=$'\t' read -r kind what path; do
+			case $kind in
+			"") ;;
+			refuse) die "docker compose: $what" ;;
+			src) check_src "docker compose: $what" "$path" ;;
+			*) die "docker compose: cannot read the project check's result." ;;
+			esac
+		done <<<"$out"
+	done
+}
+
+check_compose() {
+	local arg sub= value
+	compose_env
+	while [ $# -gt 0 ]; do
+		arg=$1
+		case $arg in
+		-f | --file | -p | --project-name | --project-directory | --env-file | --profile | --ansi | --progress | --parallel)
+			[ $# -gt 1 ] || die "$arg needs a value."
+			case $arg in
+			-f | --file) compose_file "$arg" "$2" ;;
+			--project-directory | --env-file) check_src "$arg" "$2" ;;
+			esac
+			[ "$arg" != --project-directory ] || compose_dir=$2
+			compose_globals+=("$arg" "$2")
+			shift 2
+			continue
+			;;
+		--file=*) compose_file --file "${arg#*=}" ;;
+		-f?*)
+			value=${arg#-f}
+			compose_file -f "${value#=}"
+			;;
+		--project-directory=* | --env-file=*)
+			check_src "${arg%%=*}" "${arg#*=}"
+			[[ $arg != --project-directory=* ]] || compose_dir=${arg#*=}
+			;;
+		--project-name=* | --profile=* | --ansi=* | --progress=* | --parallel=* | -p?*) ;;
+		--all-resources | --compatibility | --dry-run) ;;
+		-h | --help)
+			shift
+			continue
+			;;
+		-*) die "the compose option $arg is not known to this docker command." ;;
+		*)
+			sub=$arg
+			shift
+			break
+			;;
+		esac
+		compose_globals+=("$arg")
+		shift
+	done
+	compose_found
+	[ -n "$sub" ] || return 0
+	case $sub in
+	attach | commit | events | exec | images | logs | ls | pause | port | ps | stats | top | unpause | version | volumes | wait) ;;
+	build | up)
+		for arg in "$@"; do
+			case $arg in
+			--builder | --builder=*) no_builder --builder ;;
+			--ssh | --ssh=*) no_ssh "docker compose $sub $arg" ;;
+			--watch | --watch=* | -w* | -[!-]*w*) die "docker compose $sub --watch is not allowed: it copies and syncs local files outside docker-gate." ;;
+			esac
+		done
+		compose_project
+		;;
+	run)
+		reset_scan
+		out_opts=([--env-from-file]=in_file)
+		scan "$@"
+		compose_project
+		;;
+	create | down | kill | publish | pull | push | restart | rm | scale | start | stop) compose_project ;;
+	watch) die "docker compose watch is not allowed: it copies and syncs local files outside docker-gate." ;;
+	cp) check_cp compose "$@" ;;
+	config | convert)
+		reset_scan
+		out_opts=([--output]=out_file)
+		short_opts=([o]=out_file)
+		bools=q
+		scan "$@"
+		;;
+	export) check_save "$@" ;;
+	*) die "docker compose $sub is not known to this docker command." ;;
+	esac
+}
+
+# compose_jq reads the project compose config printed and prints one line
+# per finding: "refuse<TAB>why" or "src<TAB>what<TAB>local path" (checked
+# with check_src). --arg mode: "full" for the interpolated project, "raw" for
+# the uninterpolated one, where only the env and label files are read (and a
+# variable in their paths is refused). Everything it cannot read is refused.
+# jq 1.6 (the image's).
+compose_jq=$(
+	cat <<'JQ'
+def clean: tostring | gsub("[\u0000-\u001f]"; "?");
+def path(what):
+  if type != "string" then "refuse\t\(what): cannot parse \(tojson | clean)."
+  elif test("[\u0000-\u001f]") then "refuse\t\(what): a path with control characters is not allowed."
+  elif startswith("/") then "src\t\(what)\t\(.)"
+  else "refuse\t\(what) \(clean): not an absolute path, so it cannot be checked." end;
+def remote: type == "string" and test("^(https?|git|ssh)://|^git@");
+def context(what; named):
+  if remote then empty
+  elif named and type == "string" and test("^(docker-image://|service:|target:)") then empty
+  elif type == "string" and test("^[A-Za-z][A-Za-z0-9+.-]*://") then
+    "refuse\t\(what) \(clean): this kind of context is not allowed (only URLs and folders in the repositories)."
+  else path(what) end;
+def filepath(what):
+  if type == "string" and test("\\$") then "refuse\t\(what) \(clean): a variable in the path is not allowed here."
+  else path(what) end;
+def items: if type == "array" then .[] elif . == null then empty else . end;
+def models:
+  if (.models // {}) != {} then "refuse\tmodels: Compose runs the model runner as a local program; not allowed." else empty end;
+
+if $mode == "raw" then
+  models,
+  (.services // {} | to_entries[] | .key as $s | .value
+   | (if .provider != null then "refuse\tservice \($s | clean): provider runs a local program outside docker-gate; not allowed." else empty end),
+     models,
+     (.env_file | items | (if type == "object" then .path else . end) | filepath("service \($s | clean) env_file")),
+     (.label_file | items | filepath("service \($s | clean) label_file")))
+else
+  models,
+  (["secrets", "configs"][] as $k | (.[$k] // {}) | to_entries[] | .key as $n | .value
+   | (if .environment != null then "refuse\t\($k) \($n | clean): environment: hands the container the docker command's environment variable; not allowed." else empty end),
+     (if .file != null then .file | path("\($k) \($n | clean) file") else empty end)),
+  (.services // {} | to_entries[] | .key as $s | .value | "service \($s | clean)" as $w
+   | (if .provider != null then "refuse\t\($w): provider runs a local program outside docker-gate; not allowed." else empty end),
+     models,
+     (if .build == null then empty
+      elif (.build | type) != "object" then "refuse\t\($w): cannot parse build."
+      else .build
+      | (if .ssh != null then "refuse\t\($w): build.ssh hands the build the agent's SSH keys or agent; not allowed." else empty end),
+        (.context as $c
+         | ($c | context("\($w) build.context"; false)),
+           (if .dockerfile != null and ($c | type) == "string" and ($c | remote | not) then
+              .dockerfile | (if type == "string" and (startswith("/") | not) then "\($c)/\(.)" else . end)
+              | path("\($w) build.dockerfile")
+            else empty end)),
+        (.additional_contexts // {} | to_entries[] | .key as $k | .value
+         | context("\($w) build.additional_contexts.\($k | clean)"; true)),
+        (.cache_to | items | clean
+         | if test("dest\\s*=|type\\s*=\\s*local"; "i") then "refuse\t\($w): build.cache_to \(.) writes a local cache; use a registry cache." else empty end),
+        (.cache_from | items | clean
+         | if test("\"") then "refuse\t\($w): build.cache_from \(.): quotes are not allowed here."
+           else split(",")[] | select(test("^\\s*src\\s*="; "i")) | sub("^\\s*src\\s*="; ""; "i")
+           | path("\($w) build.cache_from") end)
+      end))
+end
+JQ
+)

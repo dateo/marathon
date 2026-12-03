@@ -66,6 +66,11 @@ so those commands can wait a long time: give them `timeout: 900000` or run them 
 `docker context`, other builders, `buildx bake` and `docker login` are refused, so don't
 reach for another daemon or a private registry. Files it writes (`docker cp` out, `-o`,
 `--cidfile`, ...) must go inside the repositories, outside `.git` and other dot folders.
+Files it reads (build contexts, `-f`, `--secret src=`, `--env-file`, `docker cp` into a
+container, compose `env_file`, ...) must be inside the repositories, never in your home's
+dot folders (`~/.ssh`, `~/.claude`); a repository's own `.env` or `.devcontainer` is fine. `--ssh`, secrets from the environment, a compose
+`provider` or `models`, and `docker compose watch` are refused; so is a compose project that
+`docker compose config` cannot resolve.
 
 Any `Error response from daemon` from the gate is a 403 naming `denied` or `docker-gate`.
 `denied: ...` is the user's answer and `... is not allowed through docker-gate` is the
