@@ -9,8 +9,9 @@ import (
 )
 
 const (
-	osc8Open  = "\x1b]8;;http://10.0.0.4:8800/\x1b\\"
-	osc8Close = "\x1b]8;;\x1b\\"
+	osc8CloseSeq = "\x1b]8;;\x1b\\"
+	osc8Open     = "\x1b]8;;http://10.0.0.4:8800/\x1b\\"
+	osc8Close    = "\x1b]8;;\x1b\\"
 )
 
 func plainLine(s string, f midterm.Format) midterm.Line {
@@ -89,8 +90,27 @@ func TestPaneRendersLinks(t *testing.T) {
 
 // the cursor is drawn with reverse video; links must not disturb it
 func TestPaneLinkKeepsCursor(t *testing.T) {
-	p := paneWith(t, testLinkConfig(), "http://localhost:3001/x")
-	if got := p.View(); !strings.Contains(got, "]8;;http://10.0.0.4:8801/x") || ansi.Strip(got) != ansi.Strip(paneWith(t, linkConfig{}, "http://localhost:3001/x").View()) {
+	text := "http://localhost:3001/x\x1b[1;5H" // cursor inside the link
+	p := paneWith(t, testLinkConfig(), text)
+	p.vt.CursorVisible = true
+	got := p.View()
+	plain := paneWith(t, linkConfig{}, text)
+	plain.vt.CursorVisible = true
+	want := plain.View()
+	if !strings.Contains(want, "\x1b[7m") {
+		t.Fatalf("test setup: cursor not drawn in %q", want)
+	}
+	if !strings.Contains(got, "\x1b[7m") || !strings.Contains(got, "]8;;http://10.0.0.4:8801/x") || ansi.Strip(got) != ansi.Strip(want) {
 		t.Fatalf("got %q", got)
+	}
+}
+
+// the production path: RenderLine ends a row with a reset; the link closes before it
+func TestPaneLinkClosesBeforeReset(t *testing.T) {
+	p := paneWith(t, testLinkConfig(), "see http://localhost:3001/x")
+	line := p.renderLine(0)
+	i, j := strings.LastIndex(line, osc8CloseSeq), strings.LastIndex(line, "\x1b[0m")
+	if i < 0 || j < 0 || i > j {
+		t.Fatalf("close at %d, reset at %d in %q", i, j, line)
 	}
 }

@@ -38,8 +38,8 @@ stackctl makes the same links, see [In stackctl](#in-stackctl).
 
 # In stackctl
 
-The terminal that stackctl opens on an agent underlines the same two kinds of text and turns
-them into links your terminal program can open. In iTerm2, hold Cmd and click. While stackctl's
+The terminal that stackctl opens on an agent finds the same two kinds of text and turns
+them into links your terminal program can open (iTerm2 underlines one when you hold Cmd over it). In iTerm2, hold Cmd and click. While stackctl's
 mouse mode is on, hold Option and Cmd. Other terminals that support hyperlinks (OSC 8) work
 the same way with their own key.
 

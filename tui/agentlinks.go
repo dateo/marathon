@@ -118,6 +118,16 @@ func findLinks(cfg linkConfig, agent string, row []rune) []linkSpan {
 	if cfg.Base == "" || len(row) == 0 {
 		return nil
 	}
+	hasSlash := false
+	for _, r := range row {
+		if r == '/' {
+			hasSlash = true
+			break
+		}
+	}
+	if !hasSlash { // every URL and path has one
+		return nil
+	}
 	line := string(row)
 	// byte offset -> rune index, so spans index row
 	idx := make([]int, len(line)+1)
