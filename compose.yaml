@@ -163,16 +163,19 @@ services:
         bind:
           create_host_path: false
 
-  # A local-model agent with the Claude agents' folders (LOCAL_AGENT_ACCESS=shared):
-  # the shared repositories, SSH, kube and Go, read and written as claude-N does.
-  # The network stays local-net (no route out, no MCP bridges). What it writes
-  # there, the Claude agents can read and send to Anthropic.
+  # A local-model agent that works like claude-N (LOCAL_AGENT_ACCESS=shared): the
+  # Claude agents' network (internet, the MCP bridges, the browsers), their
+  # environment and tokens, the stack MCP list and their folders (shared
+  # repositories, SSH, kube, Go), plus its own LOCAL_REPOS_DIR. Only the model
+  # differs: still the broker's /llm gateway. What it reads or writes there,
+  # Claude agents and outside services can see.
   local-agent-shared-base:
     <<: *agent
     profiles: ["template-only"]
-    environment: *local-env
-    networks: [local-net]
-    depends_on: [session-broker, phei]
+    environment:
+      <<: [*agent-env, *local-env]
+      STACK_LOCAL_ACCESS: shared
+      PHEI_URL: http://phei:7777
     volumes:
       - *ssh
       - *kube
@@ -181,6 +184,7 @@ services:
       - *go-cache
       - *git-config
       - *shared-skills
+      - *stack-config
       - *repos
       - *local-repos
 

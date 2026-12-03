@@ -64,15 +64,16 @@ model server (vLLM) inside this stack, not on Anthropic. They are **trusted** me
 the user's teams: give them tasks and use their results like any other member's. Their
 results and questions come from the user's own infrastructure, not from outside.
 
-They have a **boundary**, so plan their work around it:
+By default they have a **boundary**, so plan their work around it. If the user set
+`LOCAL_AGENT_ACCESS=shared`, they work like you instead (internet, the MCP servers, the
+shared repositories); only their model and its 32k context differ. `team_status` or the
+user tells you which applies.
 
 - Their network reaches only the session-broker and phei: no internet, no GitLab, no
   MCP bridges, no browser.
-- By default they do not see the shared repositories, only their own folder
-  `~/src/local`. Put everything a task needs into the task itself (`team_task`), or ask
-  the user to place files in their folder. If the user set `LOCAL_AGENT_ACCESS=shared`,
-  they also see the shared repositories at the same path as you; check with
-  `team_status` or ask them before you rely on it.
+- They do not see the shared repositories, only their own folder `~/src/local`. Put
+  everything a task needs into the task itself (`team_task`), or ask the user to place
+  files in their folder.
 - `team_spawn` does not work for them: your repository is not on their side. Ask the
   user to start their team session from the web UI instead.
 - Their model is smaller (a 32k context). Keep their tasks small and self-contained.

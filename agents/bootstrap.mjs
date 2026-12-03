@@ -3,14 +3,30 @@ import os from 'node:os';
 import path from 'node:path';
 
 const home = process.env.HOME || '/home/node';
+const filename = path.join(home, '.claude.json');
 // With the stack MCP list mounted, the inbox relay applies it (and owns those
 // entries); writing ~/.claude.json here as well would race with it.
 const stackList = process.env.STACK_MCP_FILE || '/etc/claude-stack/mcp-servers.json';
 if (fs.existsSync(stackList)) {
   console.log(`[bootstrap] MCP servers come from the stack list (${stackList}); the inbox relay applies it.`);
+  // A local-model agent with the stack list (LOCAL_AGENT_ACCESS=shared) has no
+  // Claude login: only mark onboarding done, and again if the relay's write of
+  // the MCP list (read, change, rename) took it away meanwhile.
+  if (process.env.STACK_LOCAL_MODEL === '1') {
+    for (let i = 0; i < 5; i++) {
+      let cur = {};
+      try { cur = JSON.parse(fs.readFileSync(filename, 'utf8')); } catch { /* missing or mid-write */ }
+      if (cur.hasCompletedOnboarding !== true) {
+        cur.hasCompletedOnboarding = true;
+        const temp = `${filename}.tmp-${process.pid}`;
+        fs.writeFileSync(temp, `${JSON.stringify(cur, null, 2)}\n`, { mode: 0o600 });
+        fs.renameSync(temp, filename);
+      }
+      await new Promise((r) => setTimeout(r, i < 4 ? 1000 : 0));
+    }
+  }
   process.exit(0);
 }
-const filename = path.join(home, '.claude.json');
 let settings = {};
 if (fs.existsSync(filename)) {
   try {
@@ -63,15 +79,18 @@ const fallbackBrowsers = {
     type: 'http', url: 'http://chrome-devtools-mcp:8000/mcp', headers: withBridgeAuth,
   },
 };
-// A local-model agent (claude-local-N) reaches only the broker and phei: it gets
-// phei and none of the other managed servers, and no login or onboarding.
+// A local-model agent (claude-local-N) needs no login or onboarding. Fenced in
+// (the default) it reaches only the broker and phei, so it gets phei and none of
+// the other managed servers; with LOCAL_AGENT_ACCESS=shared (STACK_LOCAL_ACCESS)
+// it is on the Claude agents' network and gets their servers.
 const local = process.env.STACK_LOCAL_MODEL === '1';
-if (local) {
+const fenced = local && process.env.STACK_LOCAL_ACCESS !== 'shared';
+if (local) settings.hasCompletedOnboarding = true;
+if (fenced) {
   for (const name of [...Object.keys(managed), ...Object.keys(fallbackBrowsers)]) {
     if (name !== 'phei') delete mcps[name];
   }
   if (!Object.hasOwn(mcps, 'phei')) mcps.phei = managed.phei;
-  settings.hasCompletedOnboarding = true;
 } else {
   for (const [name, value] of Object.entries(managed)) {
     // Do not clobber user modifications after first bootstrap.
@@ -79,7 +98,7 @@ if (local) {
   }
 }
 const installedPlugin = fs.existsSync(path.join(home, '.claude', '.docker-browser-plugin-installed'));
-if (local) {
+if (fenced) {
   // no browser MCPs
 } else if (!installedPlugin) {
   for (const [name, value] of Object.entries(fallbackBrowsers)) {
@@ -99,4 +118,4 @@ const temp = `${filename}.tmp-${process.pid}`;
 fs.writeFileSync(temp, `${JSON.stringify(settings, null, 2)}\n`, { mode: 0o600 });
 fs.renameSync(temp, filename);
 fs.chmodSync(filename, 0o600);
-console.log(local ? '[bootstrap] Local-model agent: registered phei and marathon only.' : `[bootstrap] Registered phei, marathon, GitLab, Sentry, SonarQube, local Chrome DevTools (${installedPlugin ? 'browser plugin' : 'browser MCP fallback'}).`);
+console.log(fenced ? '[bootstrap] Local-model agent: registered phei and marathon only.' : `[bootstrap] Registered phei, marathon, GitLab, Sentry, SonarQube, local Chrome DevTools (${installedPlugin ? 'browser plugin' : 'browser MCP fallback'}).`);

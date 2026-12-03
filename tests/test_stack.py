@@ -354,18 +354,23 @@ class LocalAgentComposeTests(unittest.TestCase):
         for name in ('session-broker', 'phei'):
             self.assertEqual(sorted(services[name]['networks']), ['local-net', 'mcp-net'], name)
         on_local = sorted(n for n, s in services.items() if 'local-net' in (s.get('networks') or []))
-        self.assertEqual(on_local, ['claude-local-1', 'local-agent-base', 'local-agent-shared-base', 'phei', 'session-broker'])
+        self.assertEqual(on_local, ['claude-local-1', 'local-agent-base', 'phei', 'session-broker'])
 
-    def test_shared_local_template_has_the_agents_folders_but_no_route_out(self):
-        base = self.compose()['services']['local-agent-shared-base']
-        self.assertEqual(base['networks'], ['local-net'])
+    def test_shared_local_template_works_like_the_agents(self):
+        services = self.compose()['services']
+        base = services['local-agent-shared-base']
+        self.assertEqual(base['networks'], services['agent-base']['networks'])  # mcp-net: internet, bridges
         # Short entries carry ${VAR:?…} with colons: match the whole entry.
         entries = [m['target'] if isinstance(m, dict) else m for m in base['volumes']]
         for want in ('/.ssh', '/.kube', '/src/local', '/src/repos'):
             self.assertTrue([e for e in entries if want in e], want)
-        self.assertFalse([e for e in entries if '/etc/claude-stack' in e])  # the Claude agents' MCP list
-        self.assertNotIn('VLLM_API_KEY', base['environment'])
-        self.assertEqual(base['environment']['ANTHROPIC_BASE_URL'], 'http://session-broker:8790/llm')
+        self.assertTrue([e for e in entries if '/etc/claude-stack' in e])  # the stack MCP list
+        env = base['environment']
+        self.assertNotIn('VLLM_API_KEY', env)
+        self.assertEqual(env['ANTHROPIC_BASE_URL'], 'http://session-broker:8790/llm')
+        self.assertEqual(env['STACK_LOCAL_ACCESS'], 'shared')
+        self.assertEqual(str(env['STACK_LOCAL_MODEL']), '1')
+        self.assertIn('GITLAB_PERSONAL_ACCESS_TOKEN', env)
 
     def test_local_agent_environment(self):
         env = self.local()['environment']
@@ -1034,6 +1039,20 @@ class PheiAgentTests(unittest.TestCase):
     def test_stack_mcp_list_links_phei_mcp_to_the_hook_session(self):
         servers = {s['name']: s for s in json.loads((ROOT / 'config/mcp-servers.default.json').read_text())['servers']}
         self.assertEqual(servers['phei']['config']['headersHelper'], 'phei mcp-headers')
+
+    def test_bootstrap_shared_local_agent_skips_onboarding_with_the_stack_list(self):
+        import shutil
+        if not shutil.which('node'):
+            self.skipTest('node not installed')
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / '.claude.json').write_text(json.dumps({'mcpServers': {'gitlab': {'type': 'http'}}}))
+            (Path(tmp) / 'list.json').write_text('{}')
+            env = dict(os.environ, HOME=tmp, STACK_MCP_FILE=str(Path(tmp) / 'list.json'),
+                       STACK_LOCAL_MODEL='1', STACK_LOCAL_ACCESS='shared')
+            subprocess.run(['node', str(ROOT / 'agents/bootstrap.mjs')], env=env, check=True, capture_output=True)
+            settings = json.loads((Path(tmp) / '.claude.json').read_text())
+        self.assertIs(settings['hasCompletedOnboarding'], True)
+        self.assertEqual(sorted(settings['mcpServers']), ['gitlab'])  # the relay owns the list
 
     def test_bootstrap_local_registers_only_phei_and_marathon(self):
         import shutil

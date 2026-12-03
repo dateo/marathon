@@ -28,8 +28,9 @@ type mcpReport struct {
 	Agent     string `json:"agent"`
 	CheckedAt int64  `json:"checkedAt"`
 	Managed   bool   `json:"managed"` // the agent sees the stack list
-	// Local is set by the broker, not the relay: a local-model agent never gets
-	// the stack list (it is on local-net, phei only), so unmanaged is expected.
+	// Local is set by the broker, not the relay: a fenced-in local-model agent
+	// does not get the stack list (local-net, phei only), so unmanaged is
+	// expected; with LOCAL_AGENT_ACCESS=shared it does, and reports managed.
 	Local     bool              `json:"local"`
 	SyncError string            `json:"syncError"`
 	Error     string            `json:"error"`

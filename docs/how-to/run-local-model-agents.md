@@ -49,7 +49,7 @@ stack-wide instructions, `agents/managed-CLAUDE.md`).
    | `VLLM_URL` | Base URL of your vLLM server (for example `http://vllm.example.com:8000`). The gateway adds `/v1/models` and `/v1/messages`; a trailing `/v1` is ignored. vLLM must serve the Anthropic-style `/v1/messages` endpoint. |
    | `VLLM_API_KEY` | vLLM's key. Only the broker gets it; the agent never sees it. |
    | `LOCAL_REPOS_DIR` | Optional: the agent's own work folder on the host (default `~/src/local`), mounted at `~/src/local`. |
-   | `LOCAL_AGENT_ACCESS` | `isolated` (default): the local agents see only `LOCAL_REPOS_DIR`. `shared`: also the Claude agents' folders (shared repositories, SSH, kube, Go, `agent-mounts.yaml`), read and written like `claude-N`, so you can share files with them. Their network stays without a route out. What they write there, the Claude agents can read and send to Anthropic: use `shared` only when the local agents do not handle data that must stay on your infrastructure. `make up` applies a change. |
+   | `LOCAL_AGENT_ACCESS` | `isolated` (default): the local agents see only `LOCAL_REPOS_DIR`. `shared`: they work like `claude-N`, only with your model: the Claude agents' network (internet, the MCP servers such as GitLab, the browsers), their tokens and stack MCP list, and their folders (shared repositories, SSH, kube, Go, `agent-mounts.yaml`), so you can share files with them. Their data is then no longer kept on your infrastructure: use `shared` only when the local agents do not handle data that must stay there. `make up` applies a change. |
 
 2. **Create the tokens and the folder.** `./scripts/setup.sh` and `./scripts/up.sh` (also
    `make up`) run `scripts/agents-config.py`. It adds `LLM_TOKEN_LOCAL_<n>`, each local agent's
@@ -134,6 +134,9 @@ OpenAI-style answers the broker translates. A server that does not report cached
 **not reported**.
 
 # What can it reach, and what not?
+
+The table is the default, `LOCAL_AGENT_ACCESS=isolated`. With `shared` a local agent is like
+`claude-N` in every row except the model and the context window.
 
 | | `claude-1` … `claude-N` | `claude-local-1` … `claude-local-M` |
 |---|---|---|
