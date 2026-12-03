@@ -31,6 +31,7 @@ Idempotent: nothing is written when nothing changes.
 
 usage: agents-config.py [path/to/.env]
 """
+import json
 import os
 import re
 import secrets
@@ -251,6 +252,42 @@ def override_problems(root, agents, local):
     return [n for n in named if n not in running]
 
 
+# The browser MCP servers go through the broker, which shows a session's browser
+# live in the web UI (broker/live.go). An install's own MCP list from before has
+# them straight to their containers: entries left as marathon shipped them move.
+BROWSER_MCPS = {
+    'playwright': ('http://playwright-mcp:8931/mcp', 'http://session-broker:8790/browser/playwright/mcp'),
+    'chrome-devtools': ('http://chrome-devtools-mcp:8000/mcp', 'http://session-broker:8790/browser/chrome-devtools/mcp'),
+}
+
+
+def move_browser_mcps(root):
+    """Point the unchanged browser entries of config/mcp-servers.json at the
+    broker. Returns the names moved."""
+    path = root / 'config' / 'mcp-servers.json'
+    try:
+        data = json.loads(path.read_text())
+    except (OSError, ValueError):
+        return []
+    moved = []
+    for s in data.get('servers') or []:
+        old_new = BROWSER_MCPS.get(s.get('name'))
+        cfg = s.get('config') or {}
+        if not old_new or cfg.get('url') != old_new[0] or set(cfg) - {'type', 'url', 'headers'}:
+            continue
+        headers = cfg.get('headers') or {}
+        if set(headers) - {'Authorization'} or headers.get('Authorization', 'Bearer ${MCP_GATEWAY_KEY}') != 'Bearer ${MCP_GATEWAY_KEY}':
+            continue
+        s['config'] = {'headers': {'Authorization': 'Bearer ${MCP_GATEWAY_KEY}'}, 'headersHelper': 'phei mcp-headers',
+                       'type': 'http', 'url': old_new[1]}
+        moved.append(s['name'])
+    if moved:
+        tmp = path.with_suffix('.json.tmp')
+        tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False) + '\n')
+        tmp.replace(path)
+    return moved
+
+
 def main(env_path):
     root = env_path.resolve().parent
     data = env_path.read_text() if env_path.exists() else ''
@@ -303,6 +340,10 @@ def main(env_path):
         out.write_text(text)
         print(f'Wrote {AGENTS_FILE}: {agents} agent(s), {local} local-model agent(s)'
               + (', local agents with the shared folders' if local and access == 'shared' else ''))
+
+    moved = move_browser_mcps(root)
+    if moved:
+        print('Moved ' + ', '.join(moved) + ' in config/mcp-servers.json to the broker (live view in the web UI)')
 
     stale = override_problems(root, agents, local)
     if stale:

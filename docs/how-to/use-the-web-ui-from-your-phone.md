@@ -74,7 +74,7 @@ not use the stack inbox" instead, the phone's address is not in `BROKER_ALLOW`.
 | **Agents** | Every Claude session as a face in the agent's colour that works, waits for you, idles or sleeps, with the current tool, its current step (the to-do item in progress or its latest progress report), runs from `notify_*` and the account per agent. A session with a question or dialog on its screen says "Waits for you in the terminal". Each agent shows by its name and icon (see [Manage agents](manage-agents-and-accounts.md)) and its login as **Anthropic · e-mail**. An agent without a Claude login shows **Not logged in**; a local agent shows **Local agent · <model>** (several local agents can share one model server) and has no tmux: its sessions open as conversations. Sessions a container restart stopped are listed under **Stopped by restart** | Answer or continue a waiting session, **Stop** a working one, open the conversation or tmux, start a new session, **Log in** an agent, set an agent's name and icon (pencil, admins), **Resume** (or **Resume all**) sessions stopped by a restart |
 | **Sessions** | All sessions, running and ended, with tokens, context, search and filters; a running session's side panel shows "Now:" and its current step | Resume, delete, rename, open the conversation; a waiting session links to its request. Delete also works for a running session whose turn has finished: it ends the session first. The page says at once what it does ("Ending … then deleting it…") and drops the row when done |
 | **Inbox** | The same requests as stackctl's Inbox tab | Answer, see [Answer the inbox](answer-the-inbox.md) |
-| **Conversation** | Your messages, Claude's answers (Markdown with tables, code highlighted in its language with a Copy button), its steps in words (a step's command and output as copyable code), the screenshots of its steps (Playwright, Chrome DevTools, a QEMU VM) and pictures you pasted, small under the steps without opening them, waiting requests, and the session's current step under its title. The [session rail](#how-do-i-switch-between-sessions) sits at the left edge | Tap a picture to see it large and download it. While the session uses a browser (Playwright or Chrome DevTools), a bar under the title says **Playwright at work** or **open**, with the current step, the page and its latest screenshot; it goes away when the browser is closed or after ten idle minutes. Write into the session: your message shows at once, marked **Queued** while Claude works, until Claude reads it (a message it reads within the running turn says "Read while Claude worked") (on a phone Enter adds a line and Ctrl+Enter or the button sends; on a computer Enter sends); resumes an ended session with your message; rename the session with the pencil next to its title |
+| **Conversation** | Your messages, Claude's answers (Markdown with tables, code highlighted in its language with a Copy button), its steps in words (a step's command and output as copyable code), the screenshots of its steps (Playwright, Chrome DevTools, a QEMU VM) and pictures you pasted, small under the steps without opening them, waiting requests, and the session's current step under its title. The [session rail](#how-do-i-switch-between-sessions) sits at the left edge | Tap a picture to see it large and download it. While the session uses a browser (Playwright or Chrome DevTools), a bar under the title says **Playwright at work** or **open**, with the current step, the page and its latest screenshot; it goes away when the browser is closed or after ten idle minutes. The panel button opens the [live view and the session tree](#how-do-i-watch-the-browser-and-vms-beside-the-conversation) beside the conversation. Write into the session: your message shows at once, marked **Queued** while Claude works, until Claude reads it (a message it reads within the running turn says "Read while Claude worked") (on a phone Enter adds a line and Ctrl+Enter or the button sends; on a computer Enter sends); resumes an ended session with your message; rename the session with the pencil next to its title |
 | **Terminal** | The agent's tmux in the browser, with a key bar for Esc, Tab, Ctrl, arrows and the tmux prefix, and the session rail. Links in the output open in a new tab; what you copy in tmux, and what Claude Code copies, lands in your phone's or computer's clipboard | Detach ends only the view. **New session** opens the new session's window here; **Log in** opens `claude auth login` here |
 | **Usage** | Tokens per day, hour, agent, model and session, plan limits per account, and an API-price estimate | |
 | **Containers** | State, image freshness, config sync and Claude Code version per service; the **Local model** card lists the models the local model server offers | Check, update, restart, logs, update all, apply configuration; choose the local agents' model |
@@ -102,6 +102,25 @@ On the Sessions page, **All tokens** adds the input, cached and context columns.
 conversation, an answer says how long Claude worked on it, the working line says what Claude
 does now in words and for how long, and the speech-bubble button goes back to your previous
 message.
+
+# How do I watch the browser and VMs beside the conversation?
+
+The panel button at the top right of a conversation opens a pane beside it (on a phone, over
+it). A green dot on the button means the session's browser works right now. The pane has three
+tabs:
+
+- **Browser**: while the session has a Playwright or Chrome DevTools browser open, its page
+  live, about every 1.5 seconds, with the page's title and address. The broker takes these
+  pictures on the session's own browser, so they never show up in Claude's conversation. Below
+  are the screenshots the session took, with back and forward; a tap shows one large. Without
+  an open browser the tab shows only these screenshots.
+- **VM**: the QEMU VMs that run, the ones this session started first (others are marked "other
+  session"). The chosen VM's screen live, about every 2 seconds, and its serial console.
+- **Session**: what the session worked with: all its pictures, the files it read, wrote and
+  edited as a tree (relative to its folder, each file marked read, written or edited), the pages
+  its browser visited and the VMs it started.
+
+The pane remembers whether it was open. It asks for pictures only while the page is visible.
 
 # How do I switch between sessions?
 

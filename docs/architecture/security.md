@@ -63,7 +63,7 @@ flowchart LR
 
 | Listener | Reachable from | Authentication | Serves |
 |---|---|---|---|
-| `:8790` (hook) | `mcp-net` and `local-net`, never published | `Authorization: Bearer MCP_GATEWAY_KEY` | `/hook`, `/relay/*`, `/mcp` |
+| `:8790` (hook) | `mcp-net` and `local-net`, never published | `Authorization: Bearer MCP_GATEWAY_KEY` | `/hook`, `/relay/*`, `/mcp`, `/browser/*/mcp` (passed on to the browser MCP containers) |
 | | | `Bearer PHEI_SPAWN_TOKEN` (phei only; agents never get it) | `/hook/spawn`: phei starts a team leader's spawned session |
 | | | Each local agent's own `LLM_TOKEN_LOCAL_<n>` (as Bearer or `X-Api-Key`, compared in constant time) | `/llm/v1/messages`, `/llm/v1/messages/count_tokens`: the gateway to vLLM |
 | `:8791` (UI) | `BROKER_BIND:BROKER_PORT` on the host, `127.0.0.1:8791` by default | Access list first, then `BROKER_TOKEN` as Bearer (stackctl, host worker) or a signed session cookie (browser, after the token or an OIDC sign-in) | Web UI, `/api/*`, `/host/*` |

@@ -387,12 +387,7 @@ func (g *manager) toolScreenshot(_ context.Context, _ *mcp.CallToolRequest, in N
 	if !m.running() {
 		return nil, nil, fmt.Errorf("VM %q has ended", in.Name)
 	}
-	file := filepath.Join(m.dir, "screen.png")
-	_ = os.Remove(file)
-	if _, err := m.qmp.run("screendump", map[string]any{"filename": file, "format": "png"}, 15*time.Second); err != nil {
-		return nil, nil, err
-	}
-	png, err := os.ReadFile(file)
+	png, err := m.screen()
 	if err != nil {
 		return nil, nil, err
 	}

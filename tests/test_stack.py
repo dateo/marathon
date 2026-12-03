@@ -420,10 +420,20 @@ class LocalAgentComposeTests(unittest.TestCase):
     def test_broker_state_volume(self):
         self.assertIn('broker_state:/var/lib/session-broker', self.compose()['services']['session-broker']['volumes'])
 
-    def test_entrypoint_skips_browser_plugin_for_local_agents(self):
+    def test_entrypoint_removes_the_old_browser_plugin_and_installs_none(self):
+        # The browsers come from the stack MCP list, through the broker's live view.
         text = (ROOT / 'agents/agent-entrypoint.sh').read_text()
-        guard = text.index('STACK_LOCAL_MODEL')
-        self.assertLess(guard, text.index('claude plugin marketplace add'))
+        self.assertIn('claude plugin uninstall shared-browser-tools@docker-local', text)
+        self.assertNotIn('claude plugin install', text)
+        self.assertNotIn('claude-marketplace', (ROOT / 'agents/Dockerfile').read_text())
+
+    def test_browser_mcps_go_through_the_broker(self):
+        servers = {s['name']: s for s in json.loads((ROOT / 'config/mcp-servers.default.json').read_text())['servers']}
+        for name in ('playwright', 'chrome-devtools'):
+            cfg = servers[name]['config']
+            self.assertEqual(cfg['url'], f'http://session-broker:8790/browser/{name}/mcp')
+            self.assertEqual(cfg['headersHelper'], 'phei mcp-headers')  # names the Claude process
+            self.assertEqual(cfg['headers']['Authorization'], 'Bearer ${MCP_GATEWAY_KEY}')
 
     def test_setup_and_up_prepare_the_agents(self):
         # Without LOCAL_REPOS_DIR the bind mount fails, and without compose.agents.yaml
@@ -447,6 +457,28 @@ class LocalAgentComposeTests(unittest.TestCase):
                 self.assertEqual(len(re.findall(rf'(?m)^LLM_TOKEN_LOCAL_{i}=llm_\S{{20,}}$', text)), 1)
             self.assertEqual(env.stat().st_mode & 0o777, 0o600)
             self.assertTrue(repos.is_dir())
+
+    def test_agents_config_moves_unchanged_browser_mcps_to_the_broker(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / 'config').mkdir()
+            lst = Path(tmp) / 'config' / 'mcp-servers.json'
+            lst.write_text(json.dumps({'servers': [
+                {'name': 'playwright', 'enabled': True, 'config': {'type': 'http', 'url': 'http://playwright-mcp:8931/mcp'}},
+                {'name': 'chrome-devtools', 'enabled': False, 'config': {'type': 'http', 'url': 'http://chrome-devtools-mcp:8000/mcp',
+                                                                          'headers': {'X-Mine': '1'}}},
+                {'name': 'gitlab', 'enabled': True, 'config': {'type': 'http', 'url': 'http://gitlab-mcp:8000/mcp'}}]}))
+            env = Path(tmp) / '.env'
+            env.write_text(f'USER_NAME=dev\nAGENT_COUNT=1\nLOCAL_AGENT_COUNT=0\n')
+            out = subprocess.run(['python3', str(ROOT / 'scripts/agents-config.py'), str(env)], capture_output=True, text=True, check=True)
+            self.assertIn('Moved playwright in config/mcp-servers.json', out.stdout)
+            servers = {s['name']: s for s in json.loads(lst.read_text())['servers']}
+            self.assertEqual(servers['playwright']['config']['url'], 'http://session-broker:8790/browser/playwright/mcp')
+            self.assertTrue(servers['playwright']['enabled'])
+            # Changed by the user: left alone.
+            self.assertEqual(servers['chrome-devtools']['config']['url'], 'http://chrome-devtools-mcp:8000/mcp')
+            self.assertEqual(servers['gitlab']['config']['url'], 'http://gitlab-mcp:8000/mcp')
+            again = subprocess.run(['python3', str(ROOT / 'scripts/agents-config.py'), str(env)], capture_output=True, text=True, check=True)
+            self.assertNotIn('Moved', again.stdout)
 
     def test_agents_config_local_access(self):
         with tempfile.TemporaryDirectory() as tmp:

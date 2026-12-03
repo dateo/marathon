@@ -1,6 +1,0 @@
-{
-  "name": "shared-browser-tools",
-  "version": "1.0.0",
-  "description": "Playwright and Chrome DevTools MCP tools backed by headless browser sidecars",
-  "author": { "name": "Local Docker Stack" }
-}

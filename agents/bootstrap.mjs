@@ -73,10 +73,14 @@ if (JSON.stringify(mcps.stack) === JSON.stringify(oldStack)) delete mcps.stack;
 // The phei entry from before the headers helper, unchanged by the user: update it.
 const { headersHelper: _, ...earlierPhei } = managed.phei;
 if (JSON.stringify(mcps.phei) === JSON.stringify(earlierPhei)) mcps.phei = managed.phei;
+// Through the broker, which shows the session's browser live in the web UI
+// (broker/live.go); phei mcp-headers names the Claude process for it.
 const fallbackBrowsers = {
-  playwright: { type: 'http', url: 'http://playwright-mcp:8931/mcp' },
+  playwright: {
+    type: 'http', url: 'http://session-broker:8790/browser/playwright/mcp', headers: withBridgeAuth, headersHelper: 'phei mcp-headers',
+  },
   'chrome-devtools': {
-    type: 'http', url: 'http://chrome-devtools-mcp:8000/mcp', headers: withBridgeAuth,
+    type: 'http', url: 'http://session-broker:8790/browser/chrome-devtools/mcp', headers: withBridgeAuth, headersHelper: 'phei mcp-headers',
   },
 };
 // A local-model agent (claude-local-N) needs no login or onboarding. Fenced in
@@ -97,17 +101,15 @@ if (fenced) {
     if (!Object.hasOwn(mcps, name)) mcps[name] = value;
   }
 }
-const installedPlugin = fs.existsSync(path.join(home, '.claude', '.docker-browser-plugin-installed'));
-if (fenced) {
-  // no browser MCPs
-} else if (!installedPlugin) {
+// The fallback entries of older images went straight to the browser containers:
+// unchanged by the user, they move to the broker too.
+const olderBrowsers = {
+  playwright: { type: 'http', url: 'http://playwright-mcp:8931/mcp' },
+  'chrome-devtools': { type: 'http', url: 'http://chrome-devtools-mcp:8000/mcp', headers: withBridgeAuth },
+};
+if (!fenced) {
   for (const [name, value] of Object.entries(fallbackBrowsers)) {
-    if (!Object.hasOwn(mcps, name)) mcps[name] = value;
-  }
-} else {
-  // Remove entries inserted by a previous fallback if we now have the plugin.
-  for (const [name, value] of Object.entries(fallbackBrowsers)) {
-    if (JSON.stringify(mcps[name]) === JSON.stringify(value)) delete mcps[name];
+    if (!Object.hasOwn(mcps, name) || JSON.stringify(mcps[name]) === JSON.stringify(olderBrowsers[name])) mcps[name] = value;
   }
 }
 // marathon: report_turn at the end of a turn (agents/turn-mcp.py, read by the
@@ -118,4 +120,4 @@ const temp = `${filename}.tmp-${process.pid}`;
 fs.writeFileSync(temp, `${JSON.stringify(settings, null, 2)}\n`, { mode: 0o600 });
 fs.renameSync(temp, filename);
 fs.chmodSync(filename, 0o600);
-console.log(fenced ? '[bootstrap] Local-model agent: registered phei and marathon only.' : `[bootstrap] Registered phei, marathon, GitLab, Sentry, SonarQube, local Chrome DevTools (${installedPlugin ? 'browser plugin' : 'browser MCP fallback'}).`);
+console.log(fenced ? '[bootstrap] Local-model agent: registered phei and marathon only.' : '[bootstrap] Registered phei, marathon, GitLab, Sentry, SonarQube, local Chrome DevTools, Playwright and Chrome DevTools through the broker.');

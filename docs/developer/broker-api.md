@@ -45,6 +45,7 @@ All need `Authorization: Bearer <BROKER_HOOK_TOKEN>` (in compose: `MCP_GATEWAY_K
 | `/mcp` | Claude Code | The stack MCP server (streamable HTTP), with `X-Agent`. |
 | `POST /hook/spawn` | phei | A team leader's spawned session: `{agent, team, task, prompt, root}`. Checks the IDs and the folder, that the team lists the agent (asking phei) and that the agent's relay announces `spawn`, then starts the session in a new worktree and waits up to 40 s; answers `{ok, agent, pane}`. 503 without `PHEI_SPAWN_TOKEN`, 409 for an older relay. See [teams](../how-to/work-in-teams.md). |
 | `POST /llm/v1/messages`, `POST /llm/v1/messages/count_tokens` | local agents | The local model gateway: the request goes to `VLLM_URL` with `VLLM_API_KEY`, the chosen model and system-role messages moved into `system`; streamed answers are passed on event by event. 503 without vLLM settings, 502 when vLLM does not answer. Any other `/llm/` path is 404. |
+| `/browser/{playwright,chrome-devtools}/mcp` | Claude Code | The browser MCP servers through the broker: passed on unchanged to `PLAYWRIGHT_MCP_URL` (default `http://playwright-mcp:8931`) or `CHROME_DEVTOOLS_MCP_URL` (default `http://chrome-devtools-mcp:8000`), streamed. The broker notes the MCP session (`Mcp-Session-Id`), the Claude process (`X-Phei-Proc`, `agent:pid`) and whether a browser is open (`browser_close` and `close_page` close it), for the live view. `X-Phei-*` headers are not passed on, nor `Authorization` to Playwright. |
 | `GET /healthz` | Docker | Health check. |
 
 # Which endpoints serve the web UI and stackctl?
@@ -89,6 +90,8 @@ sign-in is never an admin's (`broker/admin.go`).
 | `PUT /api/llm/server` | Admins. `{id?, name, type, url, key?, keepKey?}`: adds a server (no id; the id is made from the name) or changes one; `type` is `vllm`, `ollama` or `openai`; an empty `key` with `keepKey` keeps the saved key. `{id}`. The server from `.env` (`vllm`) is refused. |
 | `DELETE /api/llm/server?id=…` | Admins. Removes a server added in the web UI; choices of it are dropped. 204. |
 | `GET /api/chat?agent=&session=&cursor=` | A session's conversation from a byte position, read through the relay. |
+| `GET /api/live/browser?agent=&session=[&info=1]` | The session's open browser now, as a PNG taken on its own MCP session (cached 1.5 s); 204 when it has none. With `info=1`: `{live, backend, since}`. |
+| `GET /api/live/vm/vms`, `/api/live/vm/screen?name=`, `/api/live/vm/console?name=&bytes=` | `qemu-mcp`'s live view, with the gateway key: the VMs `{vms: [{name, running, started}]}`, a VM's screen as PNG, its serial console's end `{text, end, running}` (at most 64 KiB). |
 | `GET /api/chat/image?agent=&session=&ref=` | One picture of a conversation (a tool's screenshot, a pasted picture), read through the relay; `ref` is the picture's reference from `/api/chat` (`images[].ref`). png, jpeg, gif or webp only, sent with `nosniff` and a sandbox CSP; 400 for a bad reference, 502 when the relay sends no picture (an agent image from before pictures). |
 | `POST /api/chat/send` | `{agent, session, text}`: typed into the running session, or resumes an ended one. |
 | `POST /api/chat/interrupt` | `{agent, session}`: Esc into the session's pane (Stop). |

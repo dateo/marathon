@@ -161,7 +161,6 @@ COPY agents/bootstrap.mjs /opt/claude-stack/bootstrap.mjs
 COPY agents/agent-entrypoint.sh /usr/local/bin/agent-entrypoint
 COPY agents/megalint.sh /usr/local/bin/megalint
 COPY agents/profile.sh /etc/profile.d/10-claude-stack.sh
-COPY claude-marketplace /opt/claude-marketplace
 # phei, for its Claude Code hooks (`phei hook`); from the phei image.
 COPY --from=phei /usr/local/bin/phei /usr/local/bin/phei
 # Session inbox: hooks hand permission prompts, questions and idle sessions to
