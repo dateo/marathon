@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { CircleX, LogOut } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Toaster, kindWord } from "@/components/common";
+import { Toaster, kindWord, toast } from "@/components/common";
 import { AgentsPage } from "@/pages/Agents";
 import { InboxPage } from "@/pages/Inbox";
 import { ItemPanel, NewSessionPanel } from "@/pages/Panels";
@@ -69,6 +69,8 @@ export default function App() {
   const theme = useTheme();
   const [auth, setAuth] = useState({ state: "checking", message: "" });
   const [route, setRoute] = useState(() => parseRoute(location.hash));
+  const routeNow = useRef(route); // for the inbox loop, which outlives renders
+  routeNow.current = route;
   const [inbox, setInbox] = useState({ items: [], version: 0, loaded: false, updated: null });
   const [activity, setActivity] = useState(null);
   const reloadActivity = useRef(() => {});
@@ -119,7 +121,13 @@ export default function App() {
           for (const it of items) {
             if (!seen.current.has(it.id)) {
               seen.current.add(it.id);
-              if (!first) setLive(`New request from ${it.agent}: ${kindWord(it.kind)}. ${it.summary}`);
+              if (!first) {
+                setLive(`New request from ${it.agent}: ${kindWord(it.kind)}. ${it.summary}`);
+                // Visible too, unless you are already where it shows.
+                const r = routeNow.current;
+                const here = r.page === "inbox" || (r.page === "chat" && r.chat?.id === it.sessionId);
+                if (!here) toast(`${it.agent} waits for you: ${it.summary || kindWord(it.kind)}`.slice(0, 140), { href: `#/inbox/r/${it.id}`, label: "Open" });
+              }
             }
           }
           first = false;

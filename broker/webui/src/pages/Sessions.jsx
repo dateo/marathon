@@ -72,7 +72,7 @@ export function SessionsPage({ activity, query, open, onSignedOut }) {
   const [doing, setDoing] = useState(null); // { action, s, at }: shown at once, until it is done
   const [gone, setGone] = useState({}); // deleted sessions, hidden until the next list no longer has them
   const [failure, setFailure] = useState("");
-  const q = query.get("q") || "", agent = query.get("agent") || "", liveOnly = query.get("live") === "1", byUsage = query.get("sort") === "usage";
+  const q = query.get("q") || "", agent = query.get("agent") || "", liveOnly = query.get("live") === "1", byUsage = query.get("sort") === "usage", tokens = query.get("tokens") === "1";
   const href = (patch) => {
     const p = new URLSearchParams(query);
     for (const [k, v] of Object.entries(patch)) (v ? p.set(k, v) : p.delete(k));
@@ -180,6 +180,9 @@ export function SessionsPage({ activity, query, open, onSignedOut }) {
             </nav>
             <a href={href({ live: liveOnly ? "" : "1" })} aria-pressed={liveOnly} role="button"
               className={`flex items-center rounded-md border px-3 py-1.5 text-label no-underline pointer-coarse:min-h-10 ${liveOnly ? "border-brand bg-brand-soft text-brand" : "border-line bg-surface text-muted hover:bg-hover"}`}>Running only</a>
+            {/* Input, cache and context tokens: for a closer look; the side panel has them too. */}
+            <a href={href({ tokens: tokens ? "" : "1" })} aria-pressed={tokens} role="button" title="Show input, cached and context tokens"
+              className={`flex items-center rounded-md border px-3 py-1.5 text-label no-underline pointer-coarse:min-h-10 max-sm:hidden ${tokens ? "border-brand bg-brand-soft text-brand" : "border-line bg-surface text-muted hover:bg-hover"}`}>All tokens</a>
             <nav aria-label="Sort" className="inline-flex rounded-md border border-line bg-surface p-0.5">
               {[["", "Recent"], ["usage", "Most output"]].map(([k, v]) => (
                 <a key={v} href={href({ sort: k })} aria-current={(k === "usage") === byUsage ? "true" : undefined}
@@ -219,8 +222,8 @@ export function SessionsPage({ activity, query, open, onSignedOut }) {
                     <thead><tr>
                       <TableHead>Agent</TableHead><TableHead>State</TableHead><TableHead>Session</TableHead><TableHead>Project</TableHead>
                       <TableHead className="text-right">Prompts</TableHead><TableHead className="text-right">Output</TableHead>
-                      <TableHead className="text-right">Input</TableHead><TableHead className="text-right">Cached</TableHead>
-                      <TableHead className="text-right">Context</TableHead><TableHead>Last active</TableHead><TableHead className="text-right">Operations</TableHead>
+                      {tokens && <><TableHead className="text-right">Input</TableHead><TableHead className="text-right">Cached</TableHead>
+                      <TableHead className="text-right">Context</TableHead></>}<TableHead>Last active</TableHead><TableHead className="text-right">Operations</TableHead>
                     </tr></thead>
                     <tbody>
                       {list.map((s) => {
@@ -241,9 +244,11 @@ export function SessionsPage({ activity, query, open, onSignedOut }) {
                             <TableCell className="max-w-[220px] truncate text-data text-muted" title={s.cwd} translate="no">{shortPath(s.cwd)}</TableCell>
                             <TableCell className="text-right tabular-nums">{s.prompts || 0}</TableCell>
                             <TableCell className="text-right tabular-nums" title={(s.usage?.output || 0).toLocaleString()}>{compact(s.usage?.output || 0)}</TableCell>
-                            <TableCell className="text-right tabular-nums">{compact(inTokens(s.usage))}</TableCell>
-                            <TableCell className="text-right tabular-nums">{compact(s.usage?.cacheRead || 0)}</TableCell>
-                            <TableCell className="text-right tabular-nums">{s.context ? compact(s.context) : "—"}</TableCell>
+                            {tokens && <>
+                              <TableCell className="text-right tabular-nums">{compact(inTokens(s.usage))}</TableCell>
+                              <TableCell className="text-right tabular-nums">{compact(s.usage?.cacheRead || 0)}</TableCell>
+                              <TableCell className="text-right tabular-nums">{s.context ? compact(s.context) : "—"}</TableCell>
+                            </>}
                             <TableCell className="whitespace-nowrap" title={absFmt.format(new Date(s.lastActivity * 1000))}>{rel(new Date(s.lastActivity * 1000))} ago</TableCell>
                             <TableCell onClick={(e) => e.stopPropagation()}>
                               <RowOps s={s} act={act} why={why} busy={busy} op={op} onDelete={() => setAsk(s)} />
@@ -257,9 +262,11 @@ export function SessionsPage({ activity, query, open, onSignedOut }) {
                         <td className="h-10 border-t border-line px-3" colSpan={4}>Total, {plural(list.length, "session")}</td>
                         <td className="h-10 border-t border-line px-3 text-right tabular-nums">{tot.prompts.toLocaleString()}</td>
                         <td className="h-10 border-t border-line px-3 text-right tabular-nums">{compact(tot.out)}</td>
-                        <td className="h-10 border-t border-line px-3 text-right tabular-nums">{compact(tot.in)}</td>
-                        <td className="h-10 border-t border-line px-3 text-right tabular-nums">{compact(tot.cr)}</td>
-                        <td className="h-10 border-t border-line px-3" colSpan={3} />
+                        {tokens && <>
+                          <td className="h-10 border-t border-line px-3 text-right tabular-nums">{compact(tot.in)}</td>
+                          <td className="h-10 border-t border-line px-3 text-right tabular-nums">{compact(tot.cr)}</td>
+                        </>}
+                        <td className="h-10 border-t border-line px-3" colSpan={tokens ? 3 : 2} />
                       </tr>
                     </tfoot>
                   </Table>

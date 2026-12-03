@@ -36,24 +36,26 @@ export function WaitingBadge() {
   return <Badge tone="warning"><Hand aria-hidden />Needs you</Badge>;
 }
 
-// Toasts (dateo Toast): bottom left, fg ground with surface text, 5 s, held on hover.
+// Toasts (dateo Toast): bottom left, fg ground with surface text, 5 s. An
+// action ({href, label}) adds a link and keeps the toast for 10 s.
 let push = () => {};
-export function toast(text) { push(text); }
+export function toast(text, action) { push(text, action); }
 export function Toaster() {
   const [items, setItems] = useState([]);
   const seq = useRef(0);
   useEffect(() => {
-    push = (text) => {
+    push = (text, action) => {
       const id = ++seq.current;
-      setItems((xs) => [...xs, { id, text }]);
-      setTimeout(() => setItems((xs) => xs.filter((x) => x.id !== id)), 5000);
+      setItems((xs) => [...xs.slice(-3), { id, text, action }]);
+      setTimeout(() => setItems((xs) => xs.filter((x) => x.id !== id)), action ? 10000 : 5000);
     };
   }, []);
   return (
     <div aria-live="polite" className="fixed bottom-4 left-4 z-50 max-sm:bottom-[calc(72px+env(safe-area-inset-bottom))] flex max-w-[calc(100%-2rem)] flex-col gap-2">
       {items.map((t) => (
         <div key={t.id} role="status" className="flex items-center gap-2 rounded-md bg-fg px-4 py-2.5 text-table text-surface shadow-md">
-          <CircleCheck className="size-4 shrink-0" aria-hidden />{t.text}
+          <CircleCheck className="size-4 shrink-0" aria-hidden /><span className="min-w-0">{t.text}</span>
+          {t.action && <a href={t.action.href} className="shrink-0 font-semibold text-surface underline underline-offset-2">{t.action.label}</a>}
         </div>
       ))}
     </div>

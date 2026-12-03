@@ -62,3 +62,12 @@ describe("ChatPage sending", () => {
     expect(box.value).toBe("fail");
   });
 });
+
+describe("took", () => {
+  it("says how long Claude worked on an answer", async () => {
+    const { took } = await import("@/pages/Chat");
+    expect(took({ start: "2026-12-03T10:00:00Z", end: "2026-12-03T10:00:42Z" })).toBe("42 s");
+    expect(took({ start: "2026-12-03T10:00:00Z", end: "2026-12-03T10:07:20Z" })).toBe("7 min");
+    expect(took({ start: "2026-12-03T10:00:00Z", end: "2026-12-03T10:00:00Z" })).toBe("");
+  });
+});
