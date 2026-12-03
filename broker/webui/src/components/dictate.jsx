@@ -21,7 +21,7 @@ export function DictateButton({ onText, onError, disabled }) {
   const [state, setState] = useState("idle"); // idle | recording | working
   const [secs, setSecs] = useState(0);
   const rec = useRef(null);
-  useEffect(() => { let stop = false; speechInfo().then((d) => !stop && setOn(!!d?.on)); return () => { stop = true; }; }, []);
+  useEffect(() => { let stop = false; speechInfo().then((d) => !stop && setOn(!!(d?.web ?? d?.on))); return () => { stop = true; }; }, []);
   useEffect(() => () => { // leaving the page ends a recording and frees the microphone
     rec.current?.stream?.getTracks().forEach((t) => t.stop());
     clearInterval(rec.current?.timer);

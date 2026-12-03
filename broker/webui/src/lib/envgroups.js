@@ -18,6 +18,10 @@ export const ENV_GROUPS = [
     test: (k) => /^(GITLAB_|GITHUB_|SENTRY_|SONARQUBE_|MEGALINTER_|MCP_|QEMU_|BROWSER_)/.test(k) },
   { id: "host", title: "Host and folders", hint: "Your user, repositories, Go, SSH, kube, certificates",
     test: (k) => /^(HOST_|SHARED_REPOS_DIR|REPOS_TARGET|NODE_EXTRA_CA_CERTS|DOCKER_REGISTRY)/.test(k) },
+  { id: "speech", title: "Speech to text", hint: "Dictation in the web UI (whisper on the stack) and in the iPhone app",
+    test: (k) => /^(SPEECH_TO_TEXT|WHISPER_)/.test(k) },
+  { id: "docker", title: "Docker for agents", hint: "Containers the agents start, each one confirmed by you",
+    test: (k) => /^(DOCKER_FOR_AGENTS|DOCKER_GATE_)/.test(k) },
   { id: "other", title: "Other", hint: "", test: () => true },
 ];
 

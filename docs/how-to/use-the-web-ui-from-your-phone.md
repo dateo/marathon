@@ -5,7 +5,7 @@ description: "Publish the web UI on a VPN interface, allow your phone's address,
 tags: [howto, web-ui, phone, vpn, access, sessions]
 aliases: [mobile, handy, wireguard, qr code, session switcher, rename]
 status: stable
-timestamp: "2026-12-03T15:00:00Z"
+timestamp: "2026-12-03T17:00:00Z"
 generated: {by: claude-code/opus-5-5, at: "2026-11-30T11:21:00Z"}
 sources:
   - broker/webui/src/components/dictate.jsx
@@ -97,7 +97,9 @@ large enough to tap, and wide tables scroll sideways instead of squeezing. On a 
 wide or more, a flyout (a request, New session, a session's details) sits beside the page and
 pushes it aside instead of covering it; on a phone it takes the screen. On a phone the pages
 sit in a tab bar at the bottom: **Agents**, **Inbox** (with the number waiting), **Sessions**,
-and **More** for the others, the connection state and Sign out. On the Sessions page, the **⋯**
+and **More** for the others, the running sessions (a tap opens the conversation, the terminal
+icon its tmux window), the connection state and Sign out. On a wider screen the pages and the
+running sessions sit in a navigation on the left, which collapses to icons. On the Sessions page, the **⋯**
 next to a session opens its details with Resume, Delete and tmux.
 
 The pages update as soon as something changes: the broker tells the browser (live updates) when

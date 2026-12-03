@@ -115,3 +115,12 @@
 @media (min-width: 900px) {
   html[data-side-panel] #main { margin-right: var(--side-panel-w); width: auto; }
 }
+
+/* The top bar is the phone's only (52px); from 640px the side navigation
+   (components/sidenav.jsx, data-nav) replaces it, so full-height views and
+   panels start at the top and toasts sit right of the navigation. */
+:root { --top-h: 52px; --nav-w: 0px; }
+@media (min-width: 640px) {
+  html[data-nav] { --top-h: 0px; --nav-w: 240px; }
+  html[data-nav="collapsed"] { --nav-w: 56px; }
+}

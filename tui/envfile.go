@@ -296,6 +296,11 @@ func Validate(root, key, value string) string {
 			return p
 		}
 	}
+	if value != "" {
+		if p := choiceProblem(key, value); p != "" {
+			return p
+		}
+	}
 	if isPlaceholder(value) {
 		return "placeholder value"
 	}

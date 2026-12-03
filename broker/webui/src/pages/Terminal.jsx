@@ -125,7 +125,7 @@ export function TerminalPage({ agent, pane, back, mode, standalone, keyHandler, 
   const detach = () => { ws.current?.close(1000, "detached"); location.href = back; };
 
   return (
-    <main id="main" className={`flex ${standalone ? "h-dvh" : "h-[calc(100dvh-52px)]"} flex-col bg-nav`}>
+    <main id="main" className={`flex ${standalone ? "h-dvh" : "h-[calc(100dvh-var(--top-h))]"} flex-col bg-nav`}>
       <header className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-white/10 px-3 py-2 text-nav-fg sm:px-4">
         <a href={back} className="flex items-center gap-0.5 text-label text-nav-fg no-underline hover:text-nav-active"><ChevronLeft className="size-4" aria-hidden />Back</a>
         <span className="rounded-sm bg-surface px-1.5 py-0.5"><AgentChip agent={agent} /></span>
