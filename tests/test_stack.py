@@ -339,6 +339,24 @@ class ComposeTests(unittest.TestCase):
             self.assertIn('COMPOSE_FILE=compose.yaml:compose.agents.yaml:compose.override.yaml\n', text)
 
 
+class AgentWorkingDirTests(unittest.TestCase):
+    """The image's WORKDIR is the default repos path; with another REPOS_TARGET it
+    is an empty folder owned by root, and a session started there cannot write."""
+
+    def test_agents_start_where_their_work_is_mounted(self):
+        try:
+            import yaml  # noqa: F401
+        except ImportError:
+            self.skipTest('PyYAML not installed')
+        compose, _ = generated_stack('USER_NAME=dev\nAGENT_COUNT=1\nLOCAL_AGENT_COUNT=1\n')
+        repos = compose['services']['claude-1']
+        target = next(v['target'] for v in repos['volumes'] if isinstance(v, dict) and v.get('target', '').endswith('src/repos}'))
+        self.assertEqual(repos['working_dir'], target)
+        local = compose['services']['claude-local-1']
+        workspace = next(v['target'] for v in local['volumes'] if isinstance(v, dict) and v.get('target', '').endswith('/src/local'))
+        self.assertEqual(local['working_dir'], workspace)
+
+
 class LocalAgentComposeTests(unittest.TestCase):
     """claude-local-1 runs Claude Code on our vLLM through the broker, on a network
     with no route out; it reaches only the broker and phei (phase 1)."""
