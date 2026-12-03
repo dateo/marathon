@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Table, TableHead, TableRow, TableCell } from "@/components/ui/table";
 import { ConfirmDialog } from "@/components/ui/dialog";
 import { AgentChip, EmptyState, ErrorLine, toast, useTick } from "@/components/common";
-import { currentStep } from "@/lib/sessions";
+import { currentStep, toolFor, toolWords } from "@/lib/sessions";
 import { RenameTitle } from "@/components/rename";
 import { SidePanel, Facts } from "@/components/panel";
 import { api, SignedOut } from "@/lib/api";
@@ -331,7 +331,7 @@ function SessionPanel({ s, act, why, busy, op, onDelete, onClose }) {
       {currentStep(act) && <p className="m-0 text-table text-muted">Now: {currentStep(act)}</p>}
       {act?.tool && st.word === "Working" && (
         <p className="m-0 rounded-md border border-line bg-subtle px-3 py-2 text-table">
-          <b className="font-medium">{act.tool.name}</b>{act.tool.detail ? ` · ${act.tool.detail}` : ""}
+          {toolWords(act.tool)}{toolFor(act.tool) ? <span className="text-muted"> · {toolFor(act.tool)}</span> : null}
         </p>
       )}
       <Facts rows={[

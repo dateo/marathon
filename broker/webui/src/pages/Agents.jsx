@@ -9,7 +9,7 @@ import { StopButton } from "@/components/stop";
 import { AgentFace } from "@/components/agentface";
 import { agentNumber, chatHash, compact, rel, shortPath, absFmt, plural, termLink } from "@/lib/format";
 import { api } from "@/lib/api";
-import { currentStep } from "@/lib/sessions";
+import { currentStep, toolFor, toolWords } from "@/lib/sessions";
 
 // The title page: every agent as a room, every running Claude session as a bot
 // at its desk. Their faces show the work (thinking, waiting on shells, wary when
@@ -33,7 +33,7 @@ export function mood(s) {
 }
 
 function Bubble({ s, m }) {
-  const tool = s.tool && `${s.tool.name}${s.tool.detail ? ` · ${s.tool.detail}` : ""}`;
+  const tool = s.tool && [toolWords(s.tool), toolFor(s.tool)].filter(Boolean).join(" · ");
   let line, sub;
   switch (m) {
     case "waiting":

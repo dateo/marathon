@@ -6,7 +6,7 @@ import { AgentChip, KindBadge, toast, useTick } from "@/components/common";
 import { Markdown, Surface, FootButtons } from "@/components/a2ui";
 import { CodeBlock } from "@/components/code";
 import { BrowserBar, browserState, ChatImages } from "@/components/chatmedia";
-import { currentStep } from "@/lib/sessions";
+import { currentStep, toolFor, toolWords } from "@/lib/sessions";
 import { RenameTitle } from "@/components/rename";
 import { StopButton } from "@/components/stop";
 import { sendAction, DONE } from "@/pages/Panels";
@@ -293,7 +293,7 @@ export function ChatPage({ agent, session, from, activity, inbox, onSignedOut })
   useEffect(() => { setSent([]); }, [agent, session]);
   const pending = useMemo(() => unseen(sent, entries), [sent, entries]);
   useEffect(() => { if (pending.length < sent.length) setSent(pending); }, [pending, sent.length]);
-  const now = useTick(pending.length ? 5000 : 60000);
+  const now = useTick(pending.length || busy ? 5000 : 60000);
 
   // Scroll: open at the last question; follow new text only while at the end.
   const scroller = useRef(null);
@@ -378,7 +378,7 @@ export function ChatPage({ agent, session, from, activity, inbox, onSignedOut })
             {live && busy && !waiting.length && (
               <div className="flex items-center gap-2 text-caption text-muted">
                 <LoaderCircle className="size-3.5 shrink-0 animate-spin text-brand" aria-hidden />
-                <span className="shimmer min-w-0 flex-1 truncate">{act.tool ? `${act.tool.name}${act.tool.detail ? ` · ${act.tool.detail}` : ""}…` : act.shells > 0 ? "Waiting for background shells…" : "Thinking…"}</span>
+                <span className="shimmer min-w-0 flex-1 truncate">{act.tool ? `${toolWords(act.tool)}…${toolFor(act.tool, now) ? ` ${toolFor(act.tool, now)}` : ""}` : act.shells > 0 ? "Waiting for background shells…" : "Thinking…"}</span>
                 {canStop && act.status === "busy" && act.pane && <StopButton agent={agent} session={session} className="shrink-0" />}
               </div>
             )}

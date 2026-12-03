@@ -52,6 +52,8 @@ type SessionActivity struct {
 	Tool    *struct {
 		Name   string `json:"name"`
 		Detail string `json:"detail"`
+		Title  string `json:"title,omitempty"` // the step in words ("Opened …", "Ran …"), from relays that know it
+		At     string `json:"at,omitempty"`    // when the step started (the transcript's timestamp)
 	} `json:"tool"`
 	Text    string `json:"text"`
 	Model   string `json:"model"`
