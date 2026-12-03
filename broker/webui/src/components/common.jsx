@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Clock, Hand, Hourglass, ListChecks, LoaderCircle, MessageCircleQuestion, CircleX, CircleCheck, Unplug, X } from "lucide-react";
+import { Clock, Hand, Sparkles, Hourglass, ListChecks, LoaderCircle, MessageCircleQuestion, CircleX, CircleCheck, Unplug, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { agentNumber } from "@/lib/format";
 import { useAgentLook } from "@/lib/agentlooks";
@@ -23,6 +23,7 @@ export function AgentChip({ agent, className = "" }) {
 export function BrandIcon({ id, className = "" }) {
   const icon = BRAND_ICONS[id];
   if (!icon) return null;
+  if (icon.generic) return <Sparkles role="img" aria-label={icon.title} className={className} />;
   return (
     <svg viewBox="0 0 24 24" role="img" aria-label={icon.title} className={className} style={{ color: icon.color === "currentColor" ? undefined : icon.color }}>
       <path d={icon.path} fill="currentColor" />

@@ -26,7 +26,7 @@ func TestAgentLookSaveAndShow(t *testing.T) {
 	if got := newAgentLooks(dir).get("claude-1"); got.Name != "Ops Bot" {
 		t.Fatalf("reloaded: %+v", got)
 	}
-	for _, bad := range []string{`{"agent":"claude-1","icon":"openai"}`, `{"agent":"claude-1","name":"<b>x</b>"}`,
+	for _, bad := range []string{`{"agent":"claude-1","icon":"openai"}`, `{"agent":"claude-1","icon":"ai "}`, `{"agent":"claude-1","name":"<b>x</b>"}`,
 		`{"agent":"../x","name":"x"}`, `{"agent":"claude-1","name":"` + strings.Repeat("a", 41) + `"}`} {
 		if w := put(bad); w.Code != http.StatusBadRequest {
 			t.Errorf("%s: %d", bad, w.Code)

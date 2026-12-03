@@ -35,7 +35,7 @@ export function AgentLookDialog({ agent, look, open, onClose }) {
   return (
     <dialog ref={ref} aria-labelledby={`${id}-t`} onCancel={(e) => { e.preventDefault(); onClose(); }}
       onClick={(e) => { if (e.target === ref.current) onClose(); }}
-      className="m-auto w-[min(440px,calc(100vw-32px))] rounded-lg border border-line bg-surface p-0 text-fg shadow-lg backdrop:bg-[color-mix(in_srgb,var(--nav-bg)_45%,transparent)]">
+      className="m-auto w-[min(500px,calc(100vw-32px))] rounded-lg border border-line bg-surface p-0 text-fg shadow-lg backdrop:bg-[color-mix(in_srgb,var(--nav-bg)_45%,transparent)]">
       {open && (
         <form onSubmit={save} className="flex flex-col gap-4 p-5">
           <h2 id={`${id}-t`} className="m-0 text-section">Name and icon of {agent}</h2>
@@ -44,7 +44,7 @@ export function AgentLookDialog({ agent, look, open, onClose }) {
           </Field>
           <fieldset className="m-0 flex flex-col gap-1.5 border-0 p-0">
             <legend className="mb-1.5 p-0 text-label">Icon</legend>
-            <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">
+            <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
               {choices.map(([k, title]) => (
                 <label key={k || "none"} className={`flex min-h-16 cursor-pointer flex-col items-center justify-center gap-1 rounded-md border text-caption ${icon === k ? "border-brand bg-brand-soft text-brand" : "border-line hover:bg-hover"}`}>
                   <input type="radio" name={`${id}-i`} value={k} checked={icon === k} onChange={() => setIcon(k)} className="sr-only" />

@@ -20,8 +20,8 @@ import (
 const agentLooksFile = "agent-looks.json"
 
 // agentIcons are the icons the web UI bundles (webui/src/lib/brandicons.js);
-// "" is the plain coloured square.
-var agentIcons = map[string]bool{"": true, "claude": true, "anthropic": true, "nvidia": true, "amd": true}
+// "" is the plain coloured square, "ai" a generic sparkle (no logo).
+var agentIcons = map[string]bool{"": true, "claude": true, "anthropic": true, "nvidia": true, "amd": true, "ai": true}
 
 // agentNameRe: letters, digits, spaces and a few marks; no markup, no controls.
 var agentNameRe = regexp.MustCompile(`^[\p{L}\p{N} ._@+()-]*$`)
