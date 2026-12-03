@@ -75,6 +75,20 @@ describe("TerminalPage", () => {
     api.mockImplementation(async () => activity);
   });
 
+  it("a local URL clicked before the ports are known gives a notice, not a dead tab", async () => {
+    const { api } = await import("@/lib/api");
+    api.mockImplementation(() => new Promise(() => {})); // never answers
+    const opened = vi.spyOn(window, "open").mockImplementation(() => null);
+    render(<TerminalPage agent="claude-1" pane="%4" back="/#/agents" standalone />);
+    const links = last().addons.find((a) => a.kind === "links");
+    act(() => links.open({}, "http://localhost:3000/"));
+    expect(opened).not.toHaveBeenCalled();
+    expect((await screen.findByRole("status")).textContent).toMatch(/not loaded/);
+    act(() => links.open({}, "https://example.org/"));
+    expect(opened).toHaveBeenCalledTimes(1);
+    api.mockImplementation(async () => activity);
+  });
+
   it("an absolute path in the terminal opens the viewer in a new tab", () => {
     const opened = vi.spyOn(window, "open").mockImplementation(() => null);
     render(<TerminalPage agent="claude-1" pane="%4" back="/#/agents" standalone />);

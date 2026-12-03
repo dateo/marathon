@@ -32,8 +32,10 @@ export function Viewer({ agent, path, line, onSignedOut }) {
           out = { kind: "error", status: r.status, message: msg };
         } else if (r.headers.get("x-stack-file-grant")) {
           out = { kind: "html", grant: r.headers.get("x-stack-file-grant") };
+          r.body?.cancel?.(); // the page itself opens from the grant, not from here
         } else if (type.startsWith("image/")) {
           out = { kind: "image" };
+          r.body?.cancel?.(); // the <img> fetches it itself (the CSP has no blob: for images)
         } else if (type === "text/plain") {
           out = { kind: "text", text: await r.text() };
         } else {

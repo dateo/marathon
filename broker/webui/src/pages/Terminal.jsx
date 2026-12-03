@@ -10,7 +10,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { AgentChip } from "@/components/common";
 import { SessionRail, Switcher } from "@/components/switcher";
-import { api } from "@/lib/api";
+import { api, SignedOut } from "@/lib/api";
 import { findPaths, rewriteAgentURL, viewerHref } from "@/lib/agentlinks";
 import { flattenSessions, touchMru } from "@/lib/sessions";
 import { chatHash } from "@/lib/format";
@@ -40,10 +40,12 @@ const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v
 
 // openLink opens a link in a new tab. A URL to one of the agent's own ports goes
 // through the forwarded host port; a local URL on another port gives a notice
-// (onNotice) instead of a dead tab. ports: the agent's [{port, host}].
+// (onNotice) instead of a dead tab. ports: the agent's [{port, host}], or null.
 export function openLink(uri, agent, ports, onNotice) {
   if (!/^https?:\/\//i.test(uri)) return;
-  const r = rewriteAgentURL(uri, agent, ports, location);
+  // ports null: not loaded (yet). A local URL must not open a dead tab then.
+  const r = rewriteAgentURL(uri, agent, ports || [{ port: -1, host: 0 }], location);
+  if (!ports && r) { onNotice?.("Ports are not loaded yet; try the link again in a moment"); return; }
   if (r?.notice) { onNotice?.(r.notice); return; }
   window.open(r?.url || uri, "_blank", "noopener");
 }
@@ -67,15 +69,15 @@ export function TerminalPage({ agent, pane, back, mode, standalone, keyHandler, 
   const ctrlRef = useRef(false);
   const [copied, setCopied] = useState(false);
   const [notice, setNotice] = useState("");
-  const portsRef = useRef([]);
+  const portsRef = useRef(null);
   ctrlRef.current = ctrl;
 
   // The agent's forwarded ports, once per agent: the links to them need the map.
   useEffect(() => {
-    portsRef.current = [];
+    portsRef.current = null;
     api(`/api/ports?agent=${encodeURIComponent(agent)}`)
-      .then((d) => { if (Array.isArray(d?.agents?.[agent])) portsRef.current = d.agents[agent]; })
-      .catch(() => { /* no ports: URLs stay as they are */ });
+      .then((d) => { portsRef.current = Array.isArray(d?.agents?.[agent]) ? d.agents[agent] : []; })
+      .catch((e) => { if (e instanceof SignedOut) location.replace("/#/agents"); }); // other errors: ports stay unknown
   }, [agent]);
   useEffect(() => {
     if (!notice) return;

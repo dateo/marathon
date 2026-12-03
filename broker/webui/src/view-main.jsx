@@ -14,6 +14,9 @@ function params() {
 
 const signIn = () => location.replace("/#/agents"); // signs in there
 
+// Same set as the broker's stackAgentRe.
+export const validTarget = (agent, path) => /^claude-(local-)?\d+$/.test(agent) && path.startsWith("/");
+
 function ViewApp() {
   const [p] = useState(params);
   const [ok, setOk] = useState(null);
@@ -25,10 +28,11 @@ function ViewApp() {
   useEffect(() => { document.title = `${p.agent} ${p.path} · marathon`; }, [p.agent, p.path]);
   if (ok === false) { signIn(); return null; }
   if (ok === null) return null;
-  if (!/^claude-\d+$/.test(p.agent) || !p.path.startsWith("/")) {
+  if (!validTarget(p.agent, p.path)) {
     return <main className="grid h-dvh place-items-center bg-page p-6 text-table text-muted">No agent or absolute path given. <a href="/#/agents">Back to the agents</a></main>;
   }
   return <Viewer agent={p.agent} path={p.path} line={p.line} onSignedOut={signIn} />;
 }
 
-createRoot(document.getElementById("root")).render(<StrictMode><ViewApp /></StrictMode>);
+const root = document.getElementById("root");
+if (root) createRoot(root).render(<StrictMode><ViewApp /></StrictMode>);
