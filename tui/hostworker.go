@@ -153,6 +153,7 @@ func (w *hostWorker) Run(ctx context.Context) {
 	go w.reportLoop(ctx)
 	go w.sessionsLoop(ctx)
 	go w.termLoop(ctx)
+	go w.fileLoop(ctx)
 	lost := false // the last poll failed (broker restarted?): report as soon as it answers again
 	for ctx.Err() == nil {
 		c, problem := newBrokerClient(w.env())
