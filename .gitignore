@@ -15,6 +15,7 @@ broker/web/
 tui/stackctl
 phei/phei.yaml
 broker/stackbroker
+qemu-mcp/qemumcp
 # Per-install files
 config/mcp-servers.json
 compose.override.yaml

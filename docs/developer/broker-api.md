@@ -4,7 +4,7 @@ title: "session-broker HTTP API"
 description: "Every endpoint of the session-broker's two listeners: hook and relay endpoints for the agents, the web and stackctl API, and the host worker endpoints, with authentication and purpose."
 tags: [developer, api, session-broker, reference]
 status: stable
-timestamp: "2026-11-30T11:21:00Z"
+timestamp: "2026-12-03T12:39:00Z"
 generated: {by: claude-code/opus-5-5, at: "2026-11-30T11:21:00Z"}
 sources:
   - broker/main.go
@@ -20,6 +20,8 @@ sources:
   - broker/phei.go
   - broker/spawn.go
   - broker/llm.go
+  - broker/live.go
+  - broker/a2ui.go
 ---
 
 # session-broker HTTP API
@@ -215,3 +217,18 @@ curl -s -H "Authorization: Bearer $BROKER_TOKEN" http://127.0.0.1:8791/api/inbox
 ```
 
 Use a test broker and test tokens for experiments, see [Run a test broker](test-broker.md).
+
+# Citations
+
+1. `broker/main.go`: the routes and listeners.
+2. `broker/web.go`, `broker/oidc.go` and `broker/oidcapp.go`: sign-in and sessions.
+3. `broker/chat.go`: the conversation endpoints.
+4. `broker/containers.go`: container operations through the host worker.
+5. `broker/term.go`: terminals.
+6. `broker/usage.go`: usage and plan limits.
+7. `broker/push.go`: push notifications.
+8. `broker/activity.go`: the relays' activity reports.
+9. `broker/phei.go` and `broker/spawn.go`: phei and team sessions.
+10. `broker/llm.go`: the local-model gateway and its settings.
+11. `broker/live.go`: `/browser/{name}/mcp`, `/api/live/browser` and `/api/live/vm/…`.
+12. `broker/a2ui.go`: the New session form and its `team` choice.

@@ -5,7 +5,7 @@ description: "Give the agents Docker without the host's Docker: switch on DOCKER
 tags: [howto, docker, dind, docker-gate, security, testcontainers]
 aliases: [docker-in-docker, dind, docker-gate, DOCKER_FOR_AGENTS, DOCKER_HOST, testcontainers]
 status: stable
-timestamp: "2026-12-02T23:59:00Z"
+timestamp: "2026-12-03T13:30:00Z"
 generated: {by: claude-code/opus-5-5, at: "2026-12-02T22:00:00Z"}
 sources:
   - compose.docker.yaml
@@ -21,7 +21,7 @@ sources:
   - scripts/agents-config.py
   - agents/managed-CLAUDE.md
   - .env.example
-  - docs/superpowers/specs/2026-12-02-docker-in-docker-design.md
+  - notes/superpowers/specs/2026-12-02-docker-in-docker-design.md
 ---
 
 # How do I let the agents use Docker?
@@ -377,4 +377,7 @@ The logs: `docker compose logs docker-gate` (every question, answer and refusal)
 * `docker-gate/gate.go`: asking, the timeout and the refusals.
 * `broker/docker.go`: the inbox item for a Docker question.
 * `scripts/agents-config.py`: the switch, the agents' settings and the folders.
-* [Design](../superpowers/specs/2026-12-02-docker-in-docker-design.md).
+* `docker-gate/agent.go`: which agent a request comes from, by its compose service name.
+* `agents/managed-CLAUDE.md`: what the agents are told about Docker.
+* `.env.example`: `DOCKER_FOR_AGENTS` and `DOCKER_GATE_WAIT`.
+* [Design](../../notes/superpowers/specs/2026-12-02-docker-in-docker-design.md).

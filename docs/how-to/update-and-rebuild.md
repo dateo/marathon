@@ -5,7 +5,7 @@ description: "Update Claude Code, the agent image, the broker and the MCP servic
 tags: [howto, update, rebuild, containers]
 aliases: [upgrade, aktualisieren, rebuild agents]
 status: stable
-timestamp: "2026-11-30T11:21:00Z"
+timestamp: "2026-12-03T10:50:00Z"
 generated: {by: claude-code/opus-5-5, at: "2026-11-30T11:21:00Z"}
 sources:
   - Makefile
@@ -70,3 +70,10 @@ volumes, so their logins return when you raise the number again. See
 
 `docker compose down -v`: it deletes every agent's home and state volume, with logins and
 history. `make down` stops all profiles and keeps the volumes.
+
+# Citations
+
+1. `Makefile`: `make build`, `make up` and `make down`.
+2. `scripts/up.sh`: starting and recreating the containers.
+3. `tui/stackops.go`: the container operations of stackctl and the web UI.
+4. `compose.yaml`: the services and the named volumes.

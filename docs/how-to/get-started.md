@@ -5,7 +5,7 @@ description: "First setup from a fresh checkout: prerequisites, the .env file, b
 tags: [howto, setup, install, env]
 aliases: [installation, einrichten, quick start]
 status: stable
-timestamp: "2026-11-30T11:21:00Z"
+timestamp: "2026-12-03T10:50:00Z"
 generated: {by: claude-code/opus-5-5, at: "2026-11-30T11:21:00Z"}
 sources:
   - scripts/setup.sh
@@ -120,3 +120,13 @@ More symptoms: [Troubleshoot the stack](troubleshoot.md).
 
 - The Docker builds, the private MCP backends and the Claude login cannot be checked without
   your Docker host and network; `make check` is the live check.
+
+# Citations
+
+1. `scripts/setup.sh`: creating `.env` and keeping existing secrets on a rerun.
+2. `scripts/up.sh`: `make up`.
+3. `scripts/phei-config.py`: phei's configuration.
+4. `scripts/agents-config.py`: the agents in `compose.agents.yaml`.
+5. `.env.example`: the settings.
+6. `compose.yaml`: the services.
+7. `Makefile`: the make targets.

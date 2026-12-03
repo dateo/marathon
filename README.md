@@ -9,16 +9,16 @@
 
 <p align="center">
   <a href="https://github.com/dateo/marathon/actions/workflows/ci.yml"><img src="https://github.com/dateo/marathon/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0--only-1f5fd1" alt="License: AGPL-3.0-only"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-1f5fd1" alt="License: Apache-2.0"></a>
   <a href="docs/developer/openssf-baseline.md"><img src="https://img.shields.io/badge/OpenSSF%20Baseline-Level%201-1f5fd1" alt="OpenSSF Baseline Level 1"></a>
 </p>
 
-marathon runs one to five Claude Code agents in Docker, each with its own Claude login, tmux and
+marathon runs Claude Code agents in Docker, each with its own Claude login, tmux and
 history, all working on the same repositories. Shared MCP services (GitLab, GitHub, Sentry,
 SonarQube, Playwright, Chrome DevTools) and MegaLinter run in their own containers, so their tokens
 stay out of the agents. Everything the agents wait for lands in one inbox that you answer from a
 web UI built for the phone, or from stackctl in the terminal. It is self-hosted and open source
-(AGPL-3.0): it runs on your own Linux machine, and the web UI, its fonts and scripts are served
+(Apache-2.0): it runs on your own Linux machine, and the web UI, its fonts and scripts are served
 from there.
 
 <table>
@@ -211,9 +211,9 @@ screenshots above. The interface follows the dateo Design System, see
 
 ## License
 
-marathon is free software under the [GNU Affero General Public License v3.0](LICENSE)
-(AGPL-3.0-only). If you run a modified version as a network service, its users are entitled to
-its source code.
+marathon is licensed under the [Apache License 2.0](LICENSE) (Apache-2.0). [NOTICE](NOTICE) lists
+the third-party code and fonts it includes and their licences. Versions up to v1.0.0 were released
+under AGPL-3.0-only.
 
 marathon is a dateo project. It is independent of Anthropic and not affiliated with or endorsed by
 Anthropic. Claude and Claude Code are trademarks of Anthropic.

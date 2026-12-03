@@ -4,7 +4,7 @@ title: "Security model"
 description: "Who can reach what in the stack: the two broker listeners and their tokens, the web access list, browser protections, secrets in .env, the local-model agent's boundary, and the limits of agent isolation."
 tags: [architecture, security, tokens, access, csp]
 status: stable
-timestamp: "2026-11-30T11:21:00Z"
+timestamp: "2026-12-03T12:40:00Z"
 generated: {by: claude-code/opus-5-5, at: "2026-11-30T11:21:00Z"}
 sources:
   - compose.yaml
@@ -22,6 +22,7 @@ sources:
   - scripts/setup.sh
   - scripts/phei-config.py
   - scripts/agents-config.py
+  - broker/live.go
 ---
 
 # Security model
@@ -211,6 +212,10 @@ See [Run local-model agents](../how-to/run-local-model-agents.md).
 5. `broker/main.go`: listeners and `bearerOnly` for `/host/*`.
 6. `broker/llm.go`: the `/llm` gateway, its per-agent tokens and the vLLM key.
 7. `broker/spawn.go`: `/hook/spawn` and `PHEI_SPAWN_TOKEN`.
-8. `broker/docker.go`, `docker-gate/`, `compose.docker.yaml`: `/hook/docker`, the gate and `dind`.
+8. `broker/docker.go`, `docker-gate/` (`docker-gate/policy.go`: the refuse list and bind checks), `compose.docker.yaml`: `/hook/docker`, the gate and `dind`.
 9. `agents/inbox-relay.py`: `make_worktree`, the repository roots and the git safety options.
 10. `scripts/phei-config.py`: phei's tokens and which may change teams.
+11. `broker/live.go`: the browser MCP traffic through the hook port, without the `X-Phei-*` headers.
+12. `broker/oidcapp.go`: the iOS app's sign-in: its redirect and the PKCE challenge.
+13. `scripts/setup.sh`: `.env` with mode 0600 and a random gateway key.
+14. `scripts/agents-config.py`: each local agent's own gateway token, `LLM_TOKEN_LOCAL_<n>`.

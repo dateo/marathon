@@ -4,7 +4,7 @@ title: "The session inbox"
 description: "How permission prompts, questions, finished turns, MCP questions and interrupted sessions travel from Claude Code through the session-broker to stackctl and the web UI, and how answers travel back."
 tags: [architecture, inbox, hooks, a2ui, session-broker]
 status: stable
-timestamp: "2026-11-30T11:21:00Z"
+timestamp: "2026-12-03T12:40:00Z"
 generated: {by: claude-code/opus-5-5, at: "2026-11-30T11:21:00Z"}
 sources:
   - agents/inbox-hook.py
@@ -177,3 +177,5 @@ against the vendored A2UI v1.0 schemas in `broker/testdata/a2ui/v1_0`.
 3. `broker/openpoints.go`: open point classification.
 4. `broker/interrupted.go`: interrupted sessions and the continue text.
 5. `broker/a2ui.go`: surfaces per kind.
+6. `broker/inbox.go`: `Item`, the store and the relay's `Delivery`.
+7. `agents/managed-settings.json`: the hooks that report to the broker and phei, and `report_turn` allowed.

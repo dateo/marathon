@@ -5,7 +5,7 @@ description: "Publish the web UI on a VPN interface, allow your phone's address,
 tags: [howto, web-ui, phone, vpn, access, sessions]
 aliases: [mobile, handy, wireguard, qr code, session switcher, rename]
 status: stable
-timestamp: "2026-11-30T11:21:00Z"
+timestamp: "2026-12-03T12:39:00Z"
 generated: {by: claude-code/opus-5-5, at: "2026-11-30T11:21:00Z"}
 sources:
   - broker/access.go
@@ -18,6 +18,12 @@ sources:
   - broker/webui/src/components/rename.jsx
   - broker/webui/src/pages/Terminal.jsx
   - broker/webui/src/components/chatmedia.jsx
+  - broker/webui/src/components/livepane.jsx
+  - broker/webui/src/lib/sessionmedia.js
+  - broker/live.go
+  - broker/webui/src/components/panel.jsx
+  - broker/webui/src/pages/Panels.jsx
+  - broker/webui/src/components/teamboard.jsx
 ---
 
 # How do I use the web UI from my phone?
@@ -79,7 +85,7 @@ not use the stack inbox" instead, the phone's address is not in `BROKER_ALLOW`.
 | **Usage** | Tokens per day, hour, agent, model and session, plan limits per account, and an API-price estimate | |
 | **Containers** | State, image freshness, config sync and Claude Code version per service; the **Local model** card lists the models the local model server offers | Check, update, restart, logs, update all, apply configuration; choose the local agents' model |
 | **MCP** | The stack's MCP servers with their status in each agent, and servers agents added themselves | Add, edit, switch off, delete for all agents; check now; remove an agent's own server |
-| **Teams** | phei's teams: standing teams you made from agents, with their leader and how the leader may start sessions, and teams the agents formed themselves; each team's sessions and open tasks | Make, edit and delete standing teams, see [Work in teams](work-in-teams.md) |
+| **Teams** | phei's teams, one tab each: standing teams you made from agents and teams the agents formed themselves. Each team's board shows its sessions as a tree (leader, spawned sessions under it, members) with what each does now, its open tasks, who talks to whom and its conversation | Make, edit and delete standing teams, see [Work in teams](work-in-teams.md) |
 | **Channels** | The channels phei reaches you on (inbox, Matrix, mail, …), internal or external cloud, and what each can do | Read how to add another channel; nothing is changed from here |
 | **Sign-in** | How people sign in to the web UI (admins only) | See [Sign in with OIDC](sign-in-with-oidc.md) |
 | **Settings** | Admins only. **Connect a phone**: the address, who may connect and the sign-in QR code (shown on request). **Environment (.env)**: the keys of `.env` and `.env.example` in folding groups (Agents, Local models, Web UI and access, Sign-in, iPhone push, phei, MCP servers, Host and folders, Other) with their description and stackctl's check; a group with a wrong value opens by itself, the filter opens the groups that match. Keys the stack sets itself (`AGENT_COUNT` and `LOCAL_AGENT_COUNT`, set with + and − on Containers › Agents, the local agents' tokens, the compose settings) show under **Show N more keys** or when wrong; secrets show only whether they are set | Copy the sign-in link; change values (a secret only by typing a new one), **Save** (the host worker writes `.env`), then **Apply to the containers** (as Containers › Apply) |
@@ -175,3 +181,21 @@ the field empty to go back to Claude Code's own title. Ended sessions can be ren
 
 - The broker speaks plain HTTP. Keep it on loopback or a VPN; anyone with network access and the
   token can approve commands and open a shell in your agents.
+
+# Citations
+
+1. `broker/access.go`: who may reach the web UI (`BROKER_ALLOW`).
+2. `broker/web.go`: the web UI's sign-in, cookie and pages.
+3. `broker/oidc.go`: sign-in through an OpenID Connect provider.
+4. `tui/webpanel.go`: stackctl's web panel with address, sign-in link and QR code.
+5. `tui/wizard.go`: the setup wizard that writes `.env`.
+6. `broker/webui/src/components/switcher.jsx` and `broker/webui/src/lib/switchkeys.js`: the session switcher and its keys.
+7. `broker/webui/src/components/rename.jsx`: renaming a session in place.
+8. `broker/webui/src/pages/Terminal.jsx`: an agent's tmux in the browser.
+9. `broker/webui/src/components/chatmedia.jsx`: pictures in a conversation.
+10. `broker/webui/src/components/livepane.jsx`: the live view beside a conversation: the Browser, VM and Session tabs.
+11. `broker/webui/src/lib/sessionmedia.js`: a session's pictures, files, pages and VMs, and the file tree.
+12. `broker/live.go`: `/api/live/browser` and `/api/live/vm/…`, the pictures the live view shows.
+13. `broker/webui/src/components/panel.jsx`: the flyouts and how they push the page aside.
+14. `broker/webui/src/pages/Panels.jsx`: the inbox flyout with Open chat and tmux in its footer, and New session.
+15. `broker/webui/src/components/teamboard.jsx`: a team's board on the Teams page.

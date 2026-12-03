@@ -5,7 +5,7 @@ description: "Keep the web UI's Containers page, session operations and browser 
 tags: [howto, host-worker, systemd, stackctl]
 aliases: [stackctl serve, systemd service]
 status: stable
-timestamp: "2026-11-27T18:00:00Z"
+timestamp: "2026-12-03T10:50:00Z"
 generated: {by: claude-code/opus-5-5, at: "2026-11-27T18:00:00Z"}
 sources:
   - Makefile
@@ -53,3 +53,9 @@ To run it by hand instead: `./bin/stackctl serve` in the project folder.
 - The worker runs only the fixed operations of the stack, for services that exist in it.
 - After pulling a new version of the project, run `make serve-install` again and restart the
   service so it uses the new binary.
+
+# Citations
+
+1. `Makefile`: the `serve-install` target.
+2. `scripts/stackctl-serve.service`: the systemd user service.
+3. `tui/main.go`: `stackctl serve`.

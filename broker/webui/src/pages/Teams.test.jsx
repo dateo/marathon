@@ -47,14 +47,18 @@ describe("TeamsPage", () => {
   it("lists standing teams with agents, chosen leader and members; agent-formed teams read-only", async () => {
     teams = [shop, adhoc];
     render(<TeamsPage activity={activity} onSignedOut={() => {}} />);
-    const card = (await screen.findByText("shop")).closest("[data-team]");
+    // One tab per team; the first one shows.
+    expect((await screen.findAllByRole("tab")).map((t) => t.textContent)).toEqual(["shop2 sessions", "adhoc1 session", "All messages"]);
+    const card = document.querySelector("[data-team]");
+    expect(card.dataset.team).toBe("t_0123456789abcdef");
     expect(within(card).getByText(/Leader: claude-3/)).toBeTruthy();
     expect(within(card).getAllByText("claude-2").length).toBeGreaterThan(0);
     expect(within(card).getByRole("button", { name: "Edit" })).toBeTruthy();
     // A session starts for the team on its leader, without an existing one.
     expect(within(card).getByRole("link", { name: "Start session" }).getAttribute("href"))
       .toBe("#/teams/new?agent=claude-3&team=t_0123456789abcdef");
-    const other = screen.getByText("adhoc").closest("[data-team]");
+    fireEvent.click(screen.getByRole("tab", { name: /adhoc/ }));
+    const other = document.querySelector("[data-team]");
     expect(within(other).queryByRole("button", { name: "Edit" })).toBeNull();
     expect(within(other).queryByRole("link", { name: "Start session" })).toBeNull();
     expect(within(other).getByText(/formed by its agents/)).toBeTruthy();
@@ -105,10 +109,11 @@ describe("TeamsPage", () => {
       peers: [{ sessionId: "cc-a", agent: "claude-3", role: "leader", label: "claude-3", info: { state: "working" }, run: { title: "Port the API" } }],
       tasks: [{ status: "open" }, { status: "assigned" }, { status: "done" }] }];
     render(<TeamsPage activity={activity} onSignedOut={() => {}} />);
-    const card = (await screen.findByText("shop")).closest("[data-team]");
+    await screen.findAllByRole("tab");
+    const card = document.querySelector("[data-team]");
     expect(within(card).getByText(/Port the API/)).toBeTruthy();
     expect(within(card).getByText("working")).toBeTruthy();
-    expect(within(card).getByText(/2 open tasks/)).toBeTruthy();
+    expect(within(card).getByRole("heading", { name: "Open tasks" }).nextElementSibling.children.length).toBe(2);
     expect(spy.mock.calls.some((c) => c[1] === 10000)).toBe(true);
     spy.mockRestore();
   });
@@ -116,8 +121,9 @@ describe("TeamsPage", () => {
   it("sets how the leader may start sessions", async () => {
     teams = [{ team: { ...shop.team, spawn: { mode: "ask", max: 3 } } }];
     render(<TeamsPage activity={activity} onSignedOut={() => {}} />);
-    const card = (await screen.findByText("shop")).closest("[data-team]");
-    expect(within(card).getByText(/The leader starts sessions: after you allow each, at most 3 at a time/)).toBeTruthy();
+    await screen.findAllByRole("tab");
+    const card = document.querySelector("[data-team]");
+    expect(within(card).getByText(/starts sessions after you allow each, at most 3/)).toBeTruthy();
     fireEvent.click(within(card).getByRole("button", { name: "Edit" }));
     expect(screen.getByRole("radio", { name: "Ask me first" }).checked).toBe(true);
     fireEvent.click(screen.getByRole("radio", { name: "Without asking" }));
@@ -130,9 +136,12 @@ describe("TeamsPage", () => {
   it("marks sessions the leader spawned, with their task", async () => {
     teams = [{ ...shop, tasks: [{ id: "k_1", title: "Fix the tests", spawnAgent: "claude-2", assignee: "cc-b", status: "assigned" }] }];
     render(<TeamsPage activity={activity} onSignedOut={() => {}} />);
-    const card = (await screen.findByText("shop")).closest("[data-team]");
-    const row = within(card).getByText("member").closest("li");
-    expect(row.textContent).toContain("spawned");
-    expect(row.textContent).toContain("Fix the tests");
+    await screen.findAllByRole("tab");
+    // Right under its leader, indented, with its task.
+    const rows = [...document.querySelectorAll("[data-session]")];
+    expect(rows.map((r) => r.dataset.session)).toEqual(["cc-a", "cc-b"]);
+    expect(rows[1].closest("li").className).toContain("ml-5");
+    expect(rows[1].textContent).toContain("spawned");
+    expect(rows[1].textContent).toContain("Task: Fix the tests");
   });
 });

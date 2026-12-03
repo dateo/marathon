@@ -4,7 +4,7 @@ title: "Architecture overview"
 description: "The services of the stack, how they connect, and which part does what: agents, the local-model agent, session-broker, phei, MCP services, MegaLinter and the stackctl host tool."
 tags: [architecture, compose, overview]
 status: stable
-timestamp: "2026-11-30T11:21:00Z"
+timestamp: "2026-12-03T12:39:00Z"
 generated: {by: claude-code/opus-5-5, at: "2026-11-30T11:21:00Z"}
 sources:
   - compose.yaml
@@ -13,6 +13,7 @@ sources:
   - broker/llm.go
   - agents/bootstrap.mjs
   - tui/main.go
+  - broker/live.go
 ---
 
 # Architecture overview
@@ -156,3 +157,4 @@ operations that the web UI asks for, because the broker has no Docker access.
 3. `tui/main.go`: the `serve` subcommand of stackctl.
 4. `broker/llm.go`: the `/llm` gateway between the local agent and vLLM.
 5. `agents/bootstrap.mjs`: local mode registers only phei.
+6. `broker/live.go`: the browsers through the broker and the live view.

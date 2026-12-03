@@ -5,7 +5,7 @@ description: "Run a second session-broker on local ports with test tokens, feed 
 tags: [developer, testing, session-broker, web-ui]
 aliases: [local broker, dev server]
 status: stable
-timestamp: "2026-11-28T12:00:00Z"
+timestamp: "2026-12-03T10:50:00Z"
 generated: {by: claude-code/opus-5-5, at: "2026-11-28T12:00:00Z"}
 sources:
   - broker/main.go
@@ -105,3 +105,8 @@ no sideways scroll, inputs use at least 16-pixel text, and tap targets are large
 - Terminals and container operations need a host worker; the test broker has none unless you run
   `stackctl serve` against it.
 - Never use the real `BROKER_TOKEN` or `MCP_GATEWAY_KEY` for tests.
+
+# Citations
+
+1. `broker/main.go`: the broker's settings and listeners.
+2. `broker/webui/vite.config.js`: the web UI's dev server and build.

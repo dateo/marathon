@@ -2083,7 +2083,7 @@ class DocsTests(unittest.TestCase):
                        'stack-docker-ask-hook', 'also in auto mode', '`bypassPermissions`',
                        'default project name'):
             self.assertIn(needle, text)
-        spec = (ROOT / 'docs/superpowers/specs/2026-12-02-docker-in-docker-design.md').read_text()
+        spec = (ROOT / 'notes/superpowers/specs/2026-12-02-docker-in-docker-design.md').read_text()
         for needle in ('provider', 'symlink swap', 'copies into containers that bind a repository are refused',
                        '`include:`', 'docker load < file', 'provider again', '`COMPOSE_*` settings',
                        'Bash(docker compose:*)', 'stack-docker-ask-hook', '`bypassPermissions`'):

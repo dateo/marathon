@@ -5,7 +5,7 @@ description: "The stackctl terminal UI tab by tab: containers, accounts, session
 tags: [howto, stackctl, tui, keys]
 aliases: [terminal ui, tui keys, tastenkürzel]
 status: stable
-timestamp: "2026-11-30T11:21:00Z"
+timestamp: "2026-12-03T10:50:00Z"
 generated: {by: claude-code/opus-5-5, at: "2026-11-30T11:21:00Z"}
 sources:
   - tui/model.go
@@ -72,3 +72,10 @@ window, and the view ends when its browser tab closes.
   web UI.
 - While stackctl is open it also acts as the host worker for the web UI. For the web UI without
   stackctl open, see [Run the host worker](run-the-host-worker.md).
+
+# Citations
+
+1. `tui/model.go`: stackctl's tabs and keys.
+2. `tui/inboxtab.go`: the Inbox tab and its answer form.
+3. `tui/sessionstab.go`: the Sessions tab and its filters.
+4. `Makefile`: `make tui` and `make tui-build`.
