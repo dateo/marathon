@@ -2995,3 +2995,86 @@ class RelayProcessTests(unittest.TestCase):
         self.assertTrue(r.under_claude_helper(601, info))
         self.assertFalse(r.under_claude_helper(132, info))
         self.assertFalse(r.under_claude_helper(700, info))
+
+
+class AgentPortTests(unittest.TestCase):
+    """The forwarded ports scripts/agents-config.py computes and writes."""
+
+    @classmethod
+    def setUpClass(cls):
+        spec = importlib.util.spec_from_file_location('agents_config', ROOT / 'scripts/agents-config.py')
+        cls.mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cls.mod)
+
+    def compose(self, ports, local=1, public_url=''):
+        return self.mod.compose_text(2, local, '', ports=ports, public_url=public_url)
+
+    def test_port_map_default(self):
+        m = self.mod.port_map(2, 1, 5, 8800)
+        self.assertEqual(m[0], ('claude-1', 3000, 8800))
+        self.assertIn(('claude-2', 3004, 8814), m)
+        self.assertIn(('claude-local-1', 3000, 9300), m)
+        self.assertEqual(len(m), 15)
+
+    def test_port_numbers_stable_across_counts(self):
+        small = self.mod.port_map(1, 0, 5, 8800)
+        self.assertEqual(self.mod.port_map(4, 0, 5, 8800)[:len(small)], small)
+
+    def test_ports_off(self):
+        self.assertEqual(self.mod.port_map(3, 1, 0, 8800), [])
+        text = self.compose([])
+        self.assertNotIn('STACK_PORTS', text)
+        self.assertNotIn('AGENT_PORT_MAP', text)
+        self.assertNotIn('BROKER_BIND', text)
+
+    def test_compose_publishes_range_on_broker_bind(self):
+        text = self.compose(self.mod.port_map(2, 1, 5, 8800))
+        self.assertIn('"${BROKER_BIND:-127.0.0.1}:8800:8800"', text)
+        self.assertIn('AGENT_PORT_MAP: claude-1:3000=8800,claude-1:3001=8801,', text)
+        self.assertIn('claude-local-1:3004=9304', text)
+
+    def test_agent_env(self):
+        ports = self.mod.port_map(2, 1, 5, 8800)
+        text = self.compose(ports)
+        self.assertIn('STACK_PORTS: 3000 3001 3002 3003 3004', text)
+        self.assertIn("STACK_PORT_URLS: ''", text)
+        text = self.compose(ports, public_url='http://10.0.0.4:8791')
+        self.assertIn('STACK_PORT_URLS: 3000=http://10.0.0.4:8800 3001=http://10.0.0.4:8801', text)
+        self.assertIn('claude-2', text)
+        self.assertIn('3000=http://10.0.0.4:8810', text)
+        self.assertEqual(self.mod.port_urls(ports[:2], 'https://web.example.org/x'),
+                         {'claude-1': '3000=https://web.example.org:8800 3001=https://web.example.org:8801'})
+
+    def test_port_problems(self):
+        p = self.mod.port_problems
+        self.assertEqual(p(2, 1, 5, 8800, 8791), [])
+        self.assertTrue(p(2, 1, 11, 8800, 8791))
+        self.assertTrue(p(51, 0, 5, 8800, 8791))
+        self.assertTrue(p(0, 51, 5, 8800, 8791))
+        self.assertIn('AGENT_PORT_BASE', ' '.join(p(2, 1, 5, 8790, 8791)))
+        self.assertEqual(p(60, 60, 0, 8790, 8791), [])  # off: nothing is published
+
+    def test_port_settings_must_be_numbers(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            env = Path(tmp) / '.env'
+            env.write_text('AGENT_PORTS=many\n')
+            run = subprocess.run(['python3', str(ROOT / 'scripts/agents-config.py'), str(env)], capture_output=True, text=True)
+            self.assertEqual(run.returncode, 1)
+            self.assertIn('AGENT_PORTS', run.stdout + run.stderr)
+
+    def test_session_broker_block_merges(self):
+        text = self.compose(self.mod.port_map(2, 1, 5, 8800))
+        self.assertEqual(text.count('  session-broker:'), 1)
+        block = text.split('  session-broker:')[1]
+        self.assertLess(block.index('LLM_TOKEN_LOCAL_1'), block.index('AGENT_PORT_MAP'))
+        self.assertIn('    ports:', block)
+        # Without local agents the block still appears once, for the ports.
+        text = self.compose(self.mod.port_map(2, 0, 5, 8800), local=0)
+        self.assertEqual(text.count('  session-broker:'), 1)
+        self.assertNotIn('LLM_TOKEN_LOCAL', text)
+
+    def test_env_example_has_the_keys(self):
+        values = self.mod.env_values((ROOT / '.env.example').read_text())
+        self.assertEqual(values['AGENT_PORTS'], '5')
+        self.assertEqual(values['AGENT_PORT_BASE'], '8800')
+        self.assertEqual(values['BROKER_PUBLIC_URL'], '')
