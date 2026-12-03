@@ -1,6 +1,7 @@
 {
   "permissions": {
-    "allow": ["mcp__marathon__report_turn", "Bash(docker:*)"]
+    "allow": ["mcp__marathon__report_turn", "Bash(docker:*)"],
+    "ask": ["Bash(docker compose:*)"]
   },
   "hooks": {
     "SessionStart": [

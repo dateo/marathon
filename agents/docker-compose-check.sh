@@ -23,6 +23,7 @@ compose_dir=
 compose_files=()
 compose_envs=()
 compose_pending=()
+compose_first=
 
 # compose_file WHAT VALUE: a compose file is "-" (stdin), remote (oci://,
 # git URLs) or a file in the repositories.
@@ -34,6 +35,7 @@ compose_file() {
 	*)
 		check_src "$1" "$2"
 		[ -f "$2" ] || die "$1 $2: no such compose file."
+		compose_first=${compose_first:-$2}
 		compose_files+=("$(realpath -m -- "$2")")
 		;;
 	esac
@@ -50,7 +52,7 @@ compose_env_file() {
 # would have to follow; they are not supported, -f and --env-file are.
 compose_env() {
 	local var
-	for var in COMPOSE_FILE COMPOSE_ENV_FILES COMPOSE_PATH_SEPARATOR COMPOSE_PROJECT_DIRECTORY; do
+	for var in COMPOSE_FILE COMPOSE_ENV_FILES COMPOSE_PATH_SEPARATOR COMPOSE_PROJECT_DIRECTORY COMPOSE_BAKE; do
 		[ -z "${!var+set}" ] || die "$var is set; COMPOSE_* settings are not supported for the agents' docker compose: unset it and use -f, --env-file or --project-directory."
 	done
 }
@@ -60,7 +62,9 @@ compose_env() {
 # export, quotes). An env file that mentions COMPOSE_ anywhere is refused.
 compose_dotenv() {
 	local file=$1
-	[ -f "$file" ] || return 0
+	[ -e "$file" ] || return 0
+	# A FIFO or device could answer this check one way and compose another.
+	[ -f "$file" ] || die "docker compose: $file is not a regular file."
 	if LC_ALL=C grep -qaP '\x00' "$file"; then
 		die "docker compose: $file is not UTF-8 text."
 	fi
@@ -81,6 +85,9 @@ compose_found() {
 		compose_default
 	fi
 	local dirs=("${compose_dir:-$PWD}" "$PWD")
+	# The first compose file's folder, as compose sees it (the path as
+	# given) and where its symlink leads.
+	[ -z "$compose_first" ] || dirs+=("$(dirname -- "$(realpath -ms -- "$compose_first")")")
 	[ ${#compose_files[@]} -eq 0 ] || dirs+=("$(dirname -- "${compose_files[0]}")")
 	for dir in "${dirs[@]}"; do
 		if [ -e "$dir/.env" ]; then

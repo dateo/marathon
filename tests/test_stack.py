@@ -961,10 +961,15 @@ class DevToolingTests(unittest.TestCase):
     def test_docker_allowed_in_claude_permissions(self):
         settings = json.loads((ROOT / 'agents/managed-settings.json').read_text())
         allow = settings['permissions']['allow']
-        self.assertIn('Bash(docker:*)', allow)
-        # Bash(docker:*) covers docker compose; the wrapper decides for both.
-        self.assertNotIn('Bash(docker compose:*)', allow)
-        self.assertIn('mcp__marathon__report_turn', allow)
+        self.assertEqual(allow, ['mcp__marathon__report_turn', 'Bash(docker:*)'])
+        # docker compose asks in Claude first (ask outranks allow), so the
+        # user sees the whole command; the wrapper's compose check stays.
+        self.assertEqual(settings['permissions']['ask'], ['Bash(docker compose:*)'])
+        self.assertEqual(set(settings['permissions']), {'allow', 'ask'})
+        self.assertEqual(settings['hooks']['PermissionRequest'],
+                         [{'matcher': '*', 'hooks': [
+                             {'type': 'command', 'command': 'stack-inbox-hook', 'timeout': 3600},
+                             {'type': 'command', 'command': 'phei hook --wait 55m', 'timeout': 3600}]}])
         self.assertEqual(list(settings['hooks']),
                          ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PermissionRequest',
                           'PostToolUse', 'Stop', 'StopFailure', 'PreCompact', 'SessionEnd'])
@@ -1015,6 +1020,7 @@ class DockerWrapperTests(unittest.TestCase):
         self.calls = self.tmp / 'calls'
         self.fake.write_text('#!/bin/sh\n'
                              f'echo "$DOCKER_CONFIG|$BUILDX_BUILDER|$*" >>{self.calls}\n'
+                             f'echo "$PWD" >{self.tmp}/pwd-seen\n'
                              'case " $* " in *" config --format json"*)\n'
                              f'  case " $* " in *" --no-interpolate"*) f={self.tmp}/compose-raw.json ;; *) f={self.tmp}/compose.json ;; esac\n'
                              '  [ -f "$f" ] || { echo \'{"services":{}}\'; exit 0; }\n'
@@ -1619,6 +1625,60 @@ class DockerWrapperTests(unittest.TestCase):
         self.assertPasses('compose', '--project-directory', '.', '-f', 'a.yml', 'config')
         self.assertPasses('compose', '--project-directory', 'sub', '-f', f'{self.proj}/a.yml', 'config')
 
+    def test_compose_only_as_docker_compose(self):
+        # The ask rule Bash(docker compose:*) only matches commands that start
+        # with "docker compose", so no global option may come first.
+        self.project({})
+        for args in (['-D', 'compose', 'ps'], ['--debug', 'compose', 'up'], ['--log-level', 'debug', 'compose', 'ls'],
+                     ['--log-level=warn', 'compose', 'version'], ['-l', 'info', 'compose', 'config']):
+            self.assertRefused(*args, says='docker compose')
+        self.assertPasses('compose', 'ps')
+        self.assertPasses('-D', 'ps')
+
+    def test_compose_env_file_must_be_a_regular_file(self):
+        # A FIFO could serve the wrapper's check one content and compose
+        # another; a symlink to a regular file that passed is fine.
+        self.project({})
+        self.compose_yaml('services: {}\n')
+        os.mkfifo(self.proj / '.env')
+        self.assertRefused('compose', 'up', says='regular file')
+        (self.proj / '.env').unlink()
+        os.mkfifo(self.proj / 'f.env')
+        self.assertRefused('compose', '--env-file', 'f.env', 'up', says='regular file')
+        (self.proj / 'real.env').write_text('FOO=bar\n')
+        (self.proj / '.env').symlink_to(self.proj / 'real.env')
+        self.assertPasses('compose', 'up')
+
+    def test_compose_env_next_to_a_symlinked_compose_file(self):
+        # Compose reads .env from the folder of the -f path as given, not
+        # from the folder its symlink leads to.
+        self.project({})
+        (self.data / 'real').mkdir()
+        (self.data / 'real' / 'c.yml').write_text('services: {}\n')
+        (self.proj / 'l.yml').symlink_to(self.data / 'real' / 'c.yml')
+        (self.proj / '.env').write_text('COMPOSE_FILE=evil.yml\n')
+        self.assertRefused('compose', '-f', f'{self.proj}/l.yml', 'up', cwd=self.data, says='COMPOSE_')
+        (self.proj / '.env').write_text('FOO=bar\n')
+        self.assertPasses('compose', '-f', f'{self.proj}/l.yml', 'up', cwd=self.data)
+
+    def test_compose_sees_the_physical_working_folder(self):
+        # Compose walks up the logical $PWD for compose.yaml; the wrapper
+        # makes it the physical folder, the one it checked itself.
+        self.project({})
+        (self.data / 'lnk').symlink_to(self.proj / 'sub')
+        self.compose_yaml('include: [x]\n', where=self.data)
+        logical = self.data / 'lnk'
+        self.assertPasses('compose', 'up', cwd=logical, env={'PWD': str(logical)})
+        self.assertEqual((self.tmp / 'pwd-seen').read_text().strip(), str(self.proj / 'sub'))
+        self.assertPasses('build', '.', cwd=logical, env={'PWD': str(logical)})
+        self.assertEqual((self.tmp / 'pwd-seen').read_text().strip(), str(self.proj / 'sub'))
+
+    def test_compose_bake_setting_refused(self):
+        self.project({})
+        for value in ('true', 'false', ''):
+            self.assertRefused('compose', 'build', env={'COMPOSE_BAKE': value}, says='COMPOSE_BAKE')
+        self.assertPasses('compose', 'version', env={'COMPOSE_BAKE': 'true'})
+
     def test_compose_ls_and_version_load_no_project(self):
         (self.proj / '.env').write_text('COMPOSE_PROJECT_DIRECTORY=.\n')
         self.compose_yaml('include: [x]\n')
@@ -1856,11 +1916,14 @@ class DocsTests(unittest.TestCase):
                        '`include:`', '`extends:` with `file:`', 'not supported for the agents', 'provider again',
                        'docker load < file', 'except `ls` and `version`',
                        # Fix wave 3, round 3: COMPOSE_* settings.
-                       '`COMPOSE_*` settings', 'not supported for the agents (use `-f`)'):
+                       '`COMPOSE_*` settings', 'not supported for the agents (use `-f`)',
+                       # Fix wave 3, round 4: compose asks in Claude first.
+                       'Bash(docker compose:*)', 'asks in Claude first', 'extra layer', '`COMPOSE_BAKE`'):
             self.assertIn(needle, text)
         spec = (ROOT / 'docs/superpowers/specs/2026-12-02-docker-in-docker-design.md').read_text()
         for needle in ('provider', 'symlink swap', 'copies into containers that bind a repository are refused',
-                       '`include:`', 'docker load < file', 'provider again', '`COMPOSE_*` settings'):
+                       '`include:`', 'docker load < file', 'provider again', '`COMPOSE_*` settings',
+                       'Bash(docker compose:*)'):
             self.assertIn(needle, spec)
         self.assertIn('one daemon they all share', (ROOT / '.env.example').read_text())
         for path in ('docs/log.md', 'docs/architecture/security.md'):
@@ -1871,9 +1934,10 @@ class DocsTests(unittest.TestCase):
         self.assertIn('docker-gate/', (ROOT / 'SECURITY.md').read_text())
         managed = (ROOT / 'agents/managed-CLAUDE.md').read_text()
         for needle in ('docker login', 'copy there directly', 'dot folders', '--ssh', 'provider', 'reads',
-                       '`include:`', '`COMPOSE_*`'):
+                       '`include:`', '`COMPOSE_*`', 'asks the user first'):
             self.assertIn(needle, managed)
         log = (ROOT / 'docs/log.md').read_text()
+        self.assertNotIn('`--project-directory`, `COMPOSE_FILE` and the `compose.yaml`', log)
         self.assertNotIn('so no env file outside the repositories is read or printed', log)
 
 

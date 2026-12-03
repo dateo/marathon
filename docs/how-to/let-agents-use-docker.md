@@ -231,12 +231,18 @@ After a change to `agent-mounts.yaml`, run `make up`.
     `--ssh` is refused: it would hand the build the agent's SSH keys. Dot files inside a
     repository may be read (`--env-file .env`, `env_file: .env`, `.devcontainer/Dockerfile`):
     the agent reads them anyway;
+  - **`docker compose` asks in Claude first.** `agents/managed-settings.json` has the ask rule
+    `Bash(docker compose:*)`, which outranks the `Bash(docker:*)` allow rule: every compose
+    command shows up as a normal permission question with the whole command, and the gate's own
+    questions (pulls, builds, new containers) follow after you allow it. The rule only matches a
+    command that starts with `docker compose`, so the wrapper refuses `compose` after a global
+    option (`docker -D compose …`). The compose check below stays as an extra layer;
   - checks a compose project before every compose subcommand except `ls` and `version`
     (`docker compose config` itself reads env files and prints them; an unknown subcommand is
     refused). Compose files come only from `-f` (the file must exist; with `--project-directory`
     a relative one is refused) or the default `compose.yaml` and its override found on its own.
     `COMPOSE_*` settings (`COMPOSE_FILE`, `COMPOSE_ENV_FILES`, `COMPOSE_PROJECT_DIRECTORY`,
-    `COMPOSE_PATH_SEPARATOR`) in the environment are refused, and so is any env file compose
+    `COMPOSE_PATH_SEPARATOR`, and `COMPOSE_BAKE`) in the environment are refused, and so is any env file compose
     would load (the project's `.env`, every `--env-file`) that mentions `COMPOSE_`: those
     settings are not supported for the agents (use `-f`). It reads those compose files and
     refuses a project that uses `include:` or `extends:` with `file:`: those pull in more

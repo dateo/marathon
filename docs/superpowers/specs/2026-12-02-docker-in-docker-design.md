@@ -178,7 +178,12 @@ contexts, `-f`, `--build-context`, `--secret src=`, `--env-file`, `load -i`,
 `import`, compose `-f`/`--env-file`) must be inside the repos and never below a
 dot folder of HOME, but may be dot files inside a repo (the agent reads those
 anyway; decided by the controller after fix wave 3); `--ssh` and secrets
-from the environment are refused. Before every compose subcommand except `ls`
+from the environment are refused. `docker compose` asks in Claude first: the
+managed settings add the ask rule `Bash(docker compose:*)`, which outranks the
+`Bash(docker:*)` allow rule (decided with the user after the third re-review);
+the wrapper refuses `compose` after a global option, which the rule would not
+match, and the compose check stays as an extra layer. Before every compose
+subcommand except `ls`
 and `version` (config included: it prints env files) the wrapper reads the
 compose files compose will load (only `-f`, which must exist, or the default
 names; `COMPOSE_*` settings in the environment or in any env file compose loads

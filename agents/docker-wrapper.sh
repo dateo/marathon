@@ -50,6 +50,13 @@ fi
 if [ "$DOCKER_HOST" != "$gate" ]; then
 	die "DOCKER_HOST is $DOCKER_HOST; this docker command only talks to docker-gate ($gate)."
 fi
+# Work from the physical folder, and tell the real CLI so: compose walks up
+# $PWD for compose.yaml and .env, and the checks below resolve the physical
+# path. With a symlinked $PWD the two would read different folders.
+cd -P .
+PWD=$(pwd -P)
+export PWD
+
 for var in DOCKER_CONTEXT DOCKER_CONFIG BUILDX_CONFIG BUILDX_BUILDER; do
 	if [ -n "${!var+set}" ]; then
 		die "$var is set; this docker command only talks to docker-gate with its own settings, unset it."
@@ -619,16 +626,17 @@ check_buildx() {
 
 # check ARGS: global options, then the command.
 check() {
-	local cmd sub
+	local cmd sub globals=
 	# Global options come before the command. Only those that cannot change
 	# the daemon are let through; everything else (-H, --host, -c,
 	# --context, --config, the TLS options, combined short flags such as
 	# -DH) is refused.
 	while [ $# -gt 0 ]; do
 		case $1 in
-		-D | --debug | -v | --version | -h | --help | --log-level=*) ;;
+		-D | --debug | -v | --version | -h | --help | --log-level=*) globals=1 ;;
 		-l | --log-level)
 			[ $# -gt 1 ] || die "$1 needs a value."
+			globals=1
 			shift
 			;;
 		-*) die "the global option $1 is not allowed: this docker command only talks to docker-gate." ;;
@@ -650,7 +658,12 @@ check() {
 	run | create | exec) check_runlike "$@" ;;
 	load) check_load "$@" ;;
 	import) check_import "$@" ;;
-	compose) check_compose "$@" ;;
+	compose)
+		# Claude asks before every command that starts with "docker compose"
+		# (managed-settings.json); with an option in between it would not.
+		[ -z "$globals" ] || die "write docker compose ... with no option before compose, so that Claude asks the user first."
+		check_compose "$@"
+		;;
 	container | image)
 		while [ $# -gt 0 ]; do
 			case $1 in
