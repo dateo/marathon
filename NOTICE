@@ -1,0 +1,18 @@
+marathon
+Copyright 2026 Noah Zeumer and Carsten Zeumer
+
+This product includes software from the following projects:
+
+phei (https://github.com/dateo/phei)
+  broker/mcprevive.go is ported from phei's internal/mcpserver/revive.go.
+  Licensed under the Apache License, Version 2.0.
+
+A2UI (https://github.com/google/A2UI)
+  The A2UI v1.0 JSON Schemas in broker/testdata/a2ui/v1_0/ are copied unchanged
+  from commit 24d1bf9c830071f74c9c908433e73cc6cbe0aa33 (see SOURCE.md there).
+  Licensed under the Apache License, Version 2.0.
+
+IBM Plex Sans and IBM Plex Mono
+  Copyright 2019 IBM Corp. All rights reserved.
+  The fonts in broker/webui/public/vendor/dateo/fonts/ are licensed under the
+  SIL Open Font License, Version 1.1; see OFL-IBM-Plex.txt in that folder.

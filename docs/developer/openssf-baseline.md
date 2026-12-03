@@ -52,7 +52,7 @@ written down as code (`.github/rulesets/main.json`) and applied by `scripts/gith
 | OSPS-DO-02.01 | A guide for reporting defects | [CONTRIBUTING.md](../../CONTRIBUTING.md) "Reporting a bug" and the bug report form in `.github/ISSUE_TEMPLATE/`. |
 | OSPS-GV-02.01 | Public discussion of changes and usage problems | [GitHub issues](https://github.com/dateo/marathon/issues), named in CONTRIBUTING.md. |
 | OSPS-GV-03.01 | The contribution process is documented | [CONTRIBUTING.md](../../CONTRIBUTING.md) "Making a change". |
-| OSPS-LE-02.01 | Source licence meets the OSI or FSF definition | AGPL-3.0-only, approved by both. |
+| OSPS-LE-02.01 | Source licence meets the OSI or FSF definition | Apache-2.0, approved by both. |
 | OSPS-LE-02.02 | Released assets under such a licence | Releases are tags of this repository: the same source under the same licence. |
 | OSPS-LE-03.01 | Licence in the repository's LICENSE file | [LICENSE](../../LICENSE) at the repository root. |
 | OSPS-LE-03.02 | Licence included with released assets | Every tag and source archive contains LICENSE at its root. |

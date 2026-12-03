@@ -1,5 +1,5 @@
 {
-  "description": "Run up to five Claude Code agents in Docker and answer them from your phone: one inbox for permission prompts, questions and open points, shared MCP servers, usage and plan limits, containers. Self-hosted, phone-first web UI and terminal UI. AGPL-3.0.",
+  "description": "Run up to five Claude Code agents in Docker and answer them from your phone: one inbox for permission prompts, questions and open points, shared MCP servers, usage and plan limits, containers. Self-hosted, phone-first web UI and terminal UI.",
   "homepage": "https://github.com/dateo/marathon#readme",
   "topics": [
     "claude-code",
@@ -20,7 +20,6 @@
     "a2ui",
     "golang",
     "react",
-    "openssf-baseline",
-    "agpl"
+    "openssf-baseline"
   ]
 }
