@@ -57,5 +57,5 @@ by `make web` and by the broker image.
 
 ## Licence
 
-marathon is licensed under the [GNU Affero General Public License v3.0](LICENSE) (AGPL-3.0-only).
+marathon is licensed under the [Apache License 2.0](LICENSE) (Apache-2.0).
 By contributing you agree that your contribution is licensed under the same terms.

@@ -2,6 +2,8 @@
 
 ## 2026-12-03
 
+* **Update**: marathon is relicensed under the Apache License 2.0 (Apache-2.0) with the agreement of both copyright holders; a new `NOTICE` names the ported phei code, the vendored A2UI schemas and the IBM Plex fonts (OFL-1.1). Versions up to v1.0.0 stay under AGPL-3.0-only ([OpenSSF Baseline](developer/openssf-baseline.md)).
+
 * **Update**: Repository audit fixes. Every code-derived page now ends with `# Citations`; the agents' working notes moved from `docs/superpowers/` to `notes/superpowers/`, outside the documentation ([Repository layout](developer/repository-layout.md)); [Run local-model agents](how-to/run-local-model-agents.md) has a one-sentence description. [OpenSSF Baseline Level 1](developer/openssf-baseline.md) notes that the ruleset and private vulnerability reporting still have to be applied by an admin.
 
 * **Update**: A standing team's card on the Teams page has **Start session**: it opens New session with the team chosen and its leader as the agent, so a team starts with a new session instead of an existing one. `GET /api/new-session` takes `team`, and starting a session answers with `team` ([Work in teams](how-to/work-in-teams.md)).
