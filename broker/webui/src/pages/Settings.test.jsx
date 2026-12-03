@@ -26,6 +26,9 @@ const { copyText } = await import("@/lib/clipboard");
 
 afterEach(() => { cleanup(); calls.length = 0; });
 
+// Groups start closed (unless a value in them is wrong): open one by its heading.
+const openGroup = async (title, root = screen) => fireEvent.click(await root.findByRole("button", { name: new RegExp(`^${title}`) }));
+
 const rows = [
   { key: "DOCKER_REGISTRY", value: "docker.io", set: true, description: "Registry for Docker Hub" },
   { key: "BROKER_TOKEN", secret: true, set: true },
@@ -53,6 +56,8 @@ describe("EnvCard", () => {
     env = { env: { path: ".env", rows }, hostWorker: true, workerOutdated: false };
     job = { id: "j1", state: "done" };
     render(<EnvCard onSignedOut={() => {}} />);
+    await openGroup("Web UI and access");
+    await openGroup("Host and folders");
     const token = await screen.findByLabelText("BROKER_TOKEN");
     expect(token.type).toBe("password");
     expect(token.value).toBe("");
@@ -80,6 +85,7 @@ describe("EnvCard", () => {
     env = { env: { path: ".env", rows }, hostWorker: true };
     job = { id: "j1", state: "failed", error: "nothing saved: COMPOSE_PROFILES: must be instances-1 … instances-5" };
     render(<EnvCard onSignedOut={() => {}} />);
+    await openGroup("Web UI and access");
     await screen.findByLabelText("BROKER_TOKEN");
     fireEvent.change(screen.getByLabelText("Filter .env"), { target: { value: "hub" } });
     expect(screen.queryByLabelText("BROKER_TOKEN")).toBeNull();
@@ -156,6 +162,7 @@ describe("SettingsPage", () => {
     env = { env: { path: ".env", rows }, hostWorker: true };
     phone = { oidcOnly: true };
     const { container } = render(<SettingsPage admin onSignedOut={() => {}} />);
+    await openGroup("Web UI and access", within(container));
     await within(container).findByLabelText("BROKER_TOKEN");
     expect(calls.map((c) => c.path).sort()).toEqual(["/api/env", "/api/phone"]);
   });

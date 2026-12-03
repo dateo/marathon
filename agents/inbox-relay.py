@@ -652,7 +652,7 @@ def identity():
     if time.time() - _identity["at"] > 60:
         try:
             out = subprocess.run(["claude-identity", "--json"], capture_output=True, text=True, timeout=10).stdout
-            _identity["data"] = {k: v for k, v in json.loads(out).items() if k in ("label", "email", "organization")}
+            _identity["data"] = {k: v for k, v in json.loads(out).items() if k in ("label", "alias", "email", "organization")}
         except (OSError, ValueError, subprocess.SubprocessError):
             pass
         _identity["at"] = time.time()

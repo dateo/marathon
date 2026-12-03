@@ -98,6 +98,7 @@ func main() {
 		log.Print("BROKER_STATE_DIR is empty: registered push devices are kept in memory only")
 	}
 	b.push = newPusher(apnsConfigFromEnv(), stateDir)
+	b.looks = newAgentLooks(stateDir)
 	b.store.onAdd = b.push.itemAdded
 	go b.push.run()
 	llmState := "" // the local model choice; with no state dir it lasts until a restart
@@ -136,6 +137,7 @@ type Broker struct {
 	push     *pusher      // APNs notifications for new items (push.go)
 	llm      *llmGateway  // the local agents' model gateway (llm.go); nil: off
 	turns    turnReports  // report_turn of each session's current turn (turnreport.go)
+	looks    *agentLooks  // the agents' names and icons in the web UI (agentlook.go)
 }
 
 func bearer(r *http.Request, token string) bool {
@@ -542,6 +544,7 @@ func (b *Broker) uiMux() http.Handler {
 	mux.HandleFunc("GET /api/session", b.authUI(b.handleSession))
 	mux.HandleFunc("GET /api/new-session", b.authUI(b.handleNewSessionSurface))
 	mux.HandleFunc("GET /api/activity", b.authUI(b.handleActivity))
+	mux.HandleFunc("PUT /api/agents/look", b.adminUI(b.handleAgentLook))
 	mux.HandleFunc("GET /api/events", b.authUI(b.handleEvents))
 	mux.HandleFunc("GET /api/chat", b.authUI(b.handleChat))
 	mux.HandleFunc("GET /api/chat/image", b.authUI(b.handleChatImage))

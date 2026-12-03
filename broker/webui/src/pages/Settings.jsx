@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Copy, Eye, EyeOff, LoaderCircle, Play, Save, Search, TriangleAlert, Undo2 } from "lucide-react";
+import { ChevronRight, Copy, Eye, EyeOff, LoaderCircle, Play, Save, Search, TriangleAlert, Undo2 } from "lucide-react";
 import { Card, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input";
 import { ErrorLine, toast } from "@/components/common";
 import { api, SignedOut, sleep } from "@/lib/api";
 import { copyText } from "@/lib/clipboard";
+import { groupRows, managedElsewhere } from "@/lib/envgroups";
 
 // Settings, for admins (broker/admin.go): the phone sign-in codes (SSO, and the
 // token link as stackctl's Inbox tab, w) and the stack's .env (as stackctl's Env tab). The broker cannot
@@ -146,11 +147,15 @@ export function EnvCard({ onSignedOut }) {
   const load = useCallback(() => api("/api/env").then(setD).catch(fail), [fail]);
   useEffect(() => { load(); }, [load]);
 
+  const [all, setAll] = useState(false); // also the keys the stack sets itself
+  const [open, setOpen] = useState({}); // group id -> open
   const rows = useMemo(() => d?.env?.rows || [], [d]);
-  const shown = useMemo(() => {
-    const q = filter.trim().toLowerCase();
-    return q ? rows.filter((r) => `${r.key} ${r.description || ""}`.toLowerCase().includes(q)) : rows;
-  }, [rows, filter]);
+  const q = filter.trim().toLowerCase();
+  const tucked = useCallback((r) => !r.problem && !!managedElsewhere(r.key, rows), [rows]);
+  const hidden = useMemo(() => rows.filter(tucked).length, [rows, tucked]);
+  const shown = useMemo(() => rows.filter((r) => (all || q || !tucked(r))
+    && (!q || `${r.key} ${r.description || ""}`.toLowerCase().includes(q))), [rows, q, all, tucked]);
+  const groups = useMemo(() => groupRows(shown), [shown]);
   const diff = changes(rows, edits);
   const n = Object.keys(diff).length;
   const worker = d?.hostWorker && !d?.workerOutdated;
@@ -189,34 +194,64 @@ export function EnvCard({ onSignedOut }) {
               <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-faint" aria-hidden />
               <Input className="pl-8" value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Filter keys and descriptions" aria-label="Filter .env" />
             </div>
-            <ul className="m-0 flex list-none flex-col divide-y divide-line p-0">
-              {shown.map((r) => {
-                const st = rowStatus(r);
-                const id = `env-${r.key}`;
-                const value = r.key in edits ? edits[r.key] : r.secret ? "" : r.value || "";
-                const changed = r.key in diff;
+            <div className="flex flex-col divide-y divide-line rounded-md border border-line">
+              {groups.map((g) => {
+                const changedHere = g.rows.filter((r) => r.key in diff).length;
+                const isOpen = !!q || (open[g.id] ?? g.problems > 0);
                 return (
-                  <li key={r.key} className="flex flex-col gap-1 py-2.5" data-key={r.key}>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <label htmlFor={id} className="font-mono text-[12.5px] font-semibold" translate="no">{r.key}</label>
-                      <Badge tone={changed ? "info" : st.tone}>{changed ? "Changed" : st.text}</Badge>
-                    </div>
-                    <div className="flex gap-2">
-                      <Input id={id} className="min-w-0 flex-1 font-mono text-[12.5px]" spellCheck={false} translate="no"
-                        type={r.secret ? "password" : "text"} autoComplete={r.secret ? "new-password" : "off"}
-                        value={value} invalid={!!r.problem && !changed}
-                        placeholder={r.secret ? (r.set ? "•••••••• (set; leave empty to keep it)" : "not set") : r.missing ? r.default || "" : ""}
-                        onChange={(e) => setEdits((x) => ({ ...x, [r.key]: e.target.value }))} />
-                      {r.key in edits && (
-                        <Button type="button" variant="ghost" aria-label={`Undo ${r.key}`} title="Undo"
-                          onClick={() => setEdits((x) => { const y = { ...x }; delete y[r.key]; return y; })}><Undo2 /></Button>
-                      )}
-                    </div>
-                    {r.description && <p className="m-0 text-caption text-faint">{r.description}</p>}
-                  </li>
+                  <section key={g.id} aria-labelledby={`envg-${g.id}`}>
+                    <button type="button" id={`envg-${g.id}`} aria-expanded={isOpen} onClick={() => setOpen((o) => ({ ...o, [g.id]: !isOpen }))}
+                      className="flex w-full items-center gap-2 px-3 py-2.5 text-left hover:bg-hover pointer-coarse:min-h-12">
+                      <ChevronRight className={`size-4 shrink-0 text-faint transition-transform ${isOpen ? "rotate-90" : ""}`} aria-hidden />
+                      <span className="flex min-w-0 flex-1 flex-col">
+                        <span className="text-label font-semibold">{g.title}</span>
+                        {g.hint && <span className="truncate text-caption text-faint">{g.hint}</span>}
+                      </span>
+                      {changedHere > 0 && <Badge tone="info">{changedHere} changed</Badge>}
+                      {g.problems > 0 && <Badge tone="warning">{g.problems} to check</Badge>}
+                      <span className="text-caption tabular-nums text-faint">{g.rows.length}</span>
+                    </button>
+                    {isOpen && (
+                      <ul className="m-0 flex list-none flex-col divide-y divide-line border-t border-line px-3 p-0">
+                        {g.rows.map((r) => {
+                          const st = rowStatus(r);
+                          const id = `env-${r.key}`;
+                          const value = r.key in edits ? edits[r.key] : r.secret ? "" : r.value || "";
+                          const changed = r.key in diff;
+                          const elsewhere = managedElsewhere(r.key, rows);
+                          return (
+                            <li key={r.key} className="flex flex-col gap-1 px-3 py-2.5" data-key={r.key}>
+                              <div className="flex flex-wrap items-center gap-2">
+                                <label htmlFor={id} className="font-mono text-[12.5px] font-semibold" translate="no">{r.key}</label>
+                                <Badge tone={changed ? "info" : st.tone}>{changed ? "Changed" : st.text}</Badge>
+                                {elsewhere && <span className="text-caption text-faint">{elsewhere}</span>}
+                              </div>
+                              <div className="flex gap-2">
+                                <Input id={id} className="min-w-0 flex-1 font-mono text-[12.5px]" spellCheck={false} translate="no"
+                                  type={r.secret ? "password" : "text"} autoComplete={r.secret ? "new-password" : "off"}
+                                  value={value} invalid={!!r.problem && !changed}
+                                  placeholder={r.secret ? (r.set ? "•••••••• (set; leave empty to keep it)" : "not set") : r.missing ? r.default || "" : ""}
+                                  onChange={(e) => setEdits((x) => ({ ...x, [r.key]: e.target.value }))} />
+                                {r.key in edits && (
+                                  <Button type="button" variant="ghost" aria-label={`Undo ${r.key}`} title="Undo"
+                                    onClick={() => setEdits((x) => { const y = { ...x }; delete y[r.key]; return y; })}><Undo2 /></Button>
+                                )}
+                              </div>
+                              {r.description && <p className="m-0 text-caption text-faint">{r.description}</p>}
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    )}
+                  </section>
                 );
               })}
-            </ul>
+            </div>
+            {hidden > 0 && !q && (
+              <button type="button" onClick={() => setAll((a) => !a)} className="self-start text-caption text-muted underline underline-offset-2">
+                {all ? "Hide the keys the stack sets itself" : `Show ${hidden} more keys the stack sets itself (agent counts, tokens, compose)`}
+              </button>
+            )}
             {shown.length === 0 && <p className="m-0 text-table text-muted">No key matches.</p>}
           </>
         )}

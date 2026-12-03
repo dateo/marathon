@@ -1,14 +1,33 @@
 import { useEffect, useRef, useState } from "react";
-import { Clock, Hand, Hourglass, ListChecks, LoaderCircle, MessageCircleQuestion, CircleX, CircleCheck, Unplug, X } from "lucide-react";
+import { Clock, Hand, Sparkles, Hourglass, ListChecks, LoaderCircle, MessageCircleQuestion, CircleX, CircleCheck, Unplug, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { agentNumber } from "@/lib/format";
+import { useAgentLook } from "@/lib/agentlooks";
+import { BRAND_ICONS } from "@/lib/brandicons";
 
+// AgentChip: an agent as its colour and name, or its icon and the name set on
+// the Agents page (or AGENT_N_LABEL); the id (claude-1) is then the tooltip.
 export function AgentChip({ agent, className = "" }) {
+  const look = useAgentLook(agent);
+  const icon = BRAND_ICONS[look.icon];
   return (
-    <span className={`inline-flex items-center gap-1.5 whitespace-nowrap ${className}`} translate="no">
-      <i className="size-2.5 shrink-0 rounded-[2px]" style={{ background: `var(--chart-${agentNumber(agent)})` }} />
-      <span className="text-fg">{agent}</span>
+    <span className={`inline-flex items-center gap-1.5 whitespace-nowrap ${className}`} translate="no" title={look.name ? agent : undefined}>
+      {icon ? <BrandIcon id={look.icon} className="size-[1.1em] shrink-0" />
+        : <i className="size-2.5 shrink-0 rounded-[2px]" style={{ background: `var(--chart-${agentNumber(agent)})` }} />}
+      <span className="text-fg">{look.name || agent}</span>
     </span>
+  );
+}
+
+// BrandIcon: one of the bundled Simple Icons (lib/brandicons.js).
+export function BrandIcon({ id, className = "" }) {
+  const icon = BRAND_ICONS[id];
+  if (!icon) return null;
+  if (icon.generic) return <Sparkles role="img" aria-label={icon.title} className={className} />;
+  return (
+    <svg viewBox="0 0 24 24" role="img" aria-label={icon.title} className={className} style={{ color: icon.color === "currentColor" ? undefined : icon.color }}>
+      <path d={icon.path} fill="currentColor" />
+    </svg>
   );
 }
 
