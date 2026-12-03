@@ -65,6 +65,11 @@ from there.
 - **Local-model agents.** `claude-local-1` runs Claude Code on your own vLLM through the broker,
   on a network with no way out, for data that must not leave your infrastructure
   ([Run an agent on our own model server](docs/how-to/run-local-model-agents.md)).
+- **Docker for the agents.** With `DOCKER_FOR_AGENTS=on` the agents run `docker pull`, `run`,
+  `build` and testcontainers on a Docker daemon of the stack's own, shared by the agents and
+  never with root on the repositories; each download and new container waits for your
+  approval in the inbox
+  ([Let the agents use Docker](docs/how-to/let-agents-use-docker.md)).
 
 ### Manage MCP servers
 
@@ -170,7 +175,8 @@ holds `BROKER_TOKEN` can approve commands and open a shell in your agents, so ke
 or a VPN and list the allowed clients in `BROKER_ALLOW`. Instead of sharing the token, people can
 [sign in through an OIDC provider](docs/how-to/sign-in-with-oidc.md) such as Keycloak, limited to
 the roles, groups and e-mail addresses you allow. The web UI runs under a strict Content
-Security Policy, no container gets the Docker socket, and `.env` is mode 0600 and ignored by Git.
+Security Policy, no container gets the Docker socket; with `DOCKER_FOR_AGENTS=on` a privileged
+`dind` runs the agents' containers, behind docker-gate. `.env` is mode 0600 and ignored by Git.
 See [Security model](docs/architecture/security.md). Report vulnerabilities privately, as
 [SECURITY.md](SECURITY.md) explains.
 

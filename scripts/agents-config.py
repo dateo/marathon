@@ -27,6 +27,16 @@ among them go into qemu-mcp too, so a VM image has the same path there as in
 the agent; with /dev/kvm on this machine, qemu-mcp also gets the device and its
 group (KVM; without it the VMs are emulated).
 
+DOCKER_FOR_AGENTS=on gives every claude-N Docker, through docker-gate, which
+asks before downloads and starts, on a Docker-in-Docker daemon (dind):
+COMPOSE_FILE gets compose.docker.yaml, .env DOCKER_GATE_TOKEN (the gate's token
+for the broker, when missing or empty), each claude-N docker-net, DOCKER_HOST
+and DOCKER_BIND_ROOTS (where its docker may write files), and dind and
+docker-gate the folders of agent-mounts.yaml (on the gate read-only, to
+resolve symlinks), DOCKER_BIND_ROOTS and, with a DOCKER_REGISTRY other than
+docker.io, dind's registry mirror. Off,
+compose.docker.yaml leaves COMPOSE_FILE and none of it is written.
+
 Idempotent: nothing is written when nothing changes.
 
 usage: agents-config.py [path/to/.env]
@@ -39,6 +49,7 @@ import sys
 from pathlib import Path
 
 AGENTS_FILE = 'compose.agents.yaml'
+DOCKER_FILE = 'compose.docker.yaml'
 MOUNTS_FILE = 'agent-mounts.yaml'
 OVERRIDE_FILE = 'compose.override.yaml'
 PROFILE = 'agents'
@@ -48,6 +59,13 @@ DEFAULT_LOCAL_AGENTS = 1
 HOME = '/home/${USER_NAME:-developer}'
 REPOS_TARGET = '${REPOS_TARGET:-/home/${USER_NAME:-developer}/src/repos}'
 KVM_DEVICE = Path('/dev/kvm')
+# What each claude-N gets with DOCKER_FOR_AGENTS=on. The Bash tool's limits are
+# raised: an approval in the inbox may take up to DOCKER_GATE_WAIT (600 s).
+DOCKER_AGENT_ENV = [('DOCKER_HOST', 'tcp://docker-gate:2375'),
+                    ('TESTCONTAINERS_HOST_OVERRIDE', 'dind'),
+                    ('TESTCONTAINERS_RYUK_DISABLED', '"true"'),
+                    ('BASH_DEFAULT_TIMEOUT_MS', '"120000"'),
+                    ('BASH_MAX_TIMEOUT_MS', '"900000"')]
 
 
 def env_values(data):
@@ -123,7 +141,7 @@ def expand(text, values):
 
 def folder_mounts(mounts, values):
     """The entries of the re-indented agent-mounts whose source is a folder
-    here, with their targets: [(entry text, target)]."""
+    here, with their sources and targets: [(entry text, source, target)]."""
     out = []
     for entry in re.split(r'(?m)^(?=      - )', mounts):
         if not entry.strip():
@@ -139,7 +157,7 @@ def folder_mounts(mounts, values):
             source, target = short.group(1), short.group(2)
         path = expand(source, values)
         if path and Path(os.path.expanduser(path)).is_dir():
-            out.append((entry, target))
+            out.append((entry, source, target))
     return out
 
 
@@ -151,11 +169,48 @@ def qemu_text(mounts, values, kvm=None):
         return []
     out = ['  qemu-mcp:']
     if folders:
-        roots = ':'.join([REPOS_TARGET] + [t for _, t in folders])
-        out += ['    environment:', f'      QEMU_ROOTS: {roots}', '    volumes:']
-        out += [e.rstrip('\n') for e, _ in folders]
+        roots = ':'.join([REPOS_TARGET] + [t for _, _, t in folders])
+        out += ['    environment:', f'      QEMU_ROOTS: {json.dumps(roots)}', '    volumes:']
+        out += [e.rstrip('\n') for e, _, _ in folders]
     if kvm is not None:
         out += ['    devices:', '      - /dev/kvm:/dev/kvm', '    group_add:', f'      - "{kvm}"']
+    return out
+
+
+def bind_roots(mounts, values):
+    """DOCKER_BIND_ROOTS: the repos folder and the agents' folder mounts, the
+    roots docker-gate lets containers bind-mount from and the agents' docker
+    command lets the CLI write local files in."""
+    folders = folder_mounts(mounts, values) if mounts else []
+    return ':'.join([REPOS_TARGET] + [t for _, _, t in folders])
+
+
+def docker_text(mounts, values):
+    """dind's and docker-gate's additions (DOCKER_FOR_AGENTS=on): the agents'
+    folder mounts at the same paths, on dind as they are and on the gate
+    read-only (it resolves symlinks in bind sources there); DOCKER_BIND_ROOTS,
+    the roots the gate lets containers bind-mount from; and dind's registry
+    mirror when DOCKER_REGISTRY is not docker.io."""
+    folders = folder_mounts(mounts, values) if mounts else []
+    registry = expand('${DOCKER_REGISTRY:-docker.io}', values) or 'docker.io'
+    out = []
+    if folders or registry != 'docker.io':
+        out.append('  dind:')
+        if folders:
+            out.append('    volumes:')
+            out += [e.rstrip('\n') for e, _, _ in folders]
+        if registry != 'docker.io':
+            out.append(f'    command: ["--registry-mirror=https://{registry}"]')
+    out += ['  docker-gate:', '    environment:', f'      DOCKER_BIND_ROOTS: {json.dumps(bind_roots(mounts, values))}']
+    if folders:
+        out.append('    volumes:')
+        for _, source, target in folders:
+            out += ['      - type: bind',
+                    f'        source: {json.dumps(source)}',
+                    f'        target: {json.dumps(target)}',
+                    '        read_only: true',
+                    '        bind:',
+                    '          create_host_path: false']
     return out
 
 
@@ -179,7 +234,7 @@ def local_access(values):
     return v
 
 
-def compose_text(agents, local, mounts, qemu=(), access='isolated'):
+def compose_text(agents, local, mounts, qemu=(), docker=(), roots='', access='isolated'):
     out = ['# Written by scripts/agents-config.py from AGENT_COUNT and LOCAL_AGENT_COUNT in .env.',
            '# Do not edit: change the numbers (stackctl, the web UI or .env) and run make up.',
            'services:']
@@ -189,13 +244,18 @@ def compose_text(agents, local, mounts, qemu=(), access='isolated'):
                 '      file: compose.yaml',
                 '      service: agent-base',
                 f'    hostname: claude-{i}',
-                f'    profiles: [{PROFILE}]',
-                '    environment:',
+                f'    profiles: [{PROFILE}]']
+        if docker:
+            out.append('    networks: [mcp-net, docker-net]')
+        out += ['    environment:',
                 f'      AGENT_ID: agent-{i}',
                 f'      AGENT_FALLBACK_LABEL: ${{AGENT_{i}_LABEL:-claude-{i}}}',
                 f'      PHEI_AGENT: claude-{i}',
-                f'      PHEI_TOKEN: ${{PHEI_TOKEN_{i}:-}}',
-                '    volumes:',
+                f'      PHEI_TOKEN: ${{PHEI_TOKEN_{i}:-}}']
+        if docker:
+            out += [f'      {k}: {v}' for k, v in DOCKER_AGENT_ENV]
+            out.append(f'      DOCKER_BIND_ROOTS: {json.dumps(roots)}')
+        out += ['    volumes:',
                 f'      - claude_{i}_home:{HOME}',
                 f'      - claude_{i}_state:{HOME}/.claude']
         if mounts:
@@ -223,7 +283,8 @@ def compose_text(agents, local, mounts, qemu=(), access='isolated'):
         out += ['  session-broker:', '    environment:']
         out += [f'      LLM_TOKEN_LOCAL_{i}: ${{LLM_TOKEN_LOCAL_{i}:-}}' for i in range(1, local + 1)]
     out += list(qemu)
-    if agents == 0 and local == 0 and not qemu:
+    out += list(docker)
+    if agents == 0 and local == 0 and not qemu and not docker:
         out[-1] = 'services: {}'
     names = [f'claude_{i}_{v}' for i in range(1, agents + 1) for v in ('home', 'state')]
     names += [f'claude_local_{i}_{v}' for i in range(1, local + 1) for v in ('home', 'state')]
@@ -232,10 +293,14 @@ def compose_text(agents, local, mounts, qemu=(), access='isolated'):
     return '\n'.join(out) + '\n'
 
 
-def compose_files(current, root):
+def compose_files(current, root, docker=False):
     parts = [p for p in current.split(os.pathsep) if p] or ['compose.yaml']
     if AGENTS_FILE not in parts:
         parts.insert(1 if parts[0] == 'compose.yaml' else len(parts), AGENTS_FILE)
+    if docker and DOCKER_FILE not in parts:
+        parts.insert(parts.index(AGENTS_FILE) + 1, DOCKER_FILE)  # right after the agents, before the override
+    elif not docker:
+        parts = [p for p in parts if p != DOCKER_FILE]
     if (root / OVERRIDE_FILE).exists() and OVERRIDE_FILE not in parts:
         parts.append(OVERRIDE_FILE)  # COMPOSE_FILE switches off its automatic merge
     return os.pathsep.join(parts)
@@ -310,7 +375,12 @@ def main(env_path):
         data = set_key(data, 'LOCAL_AGENT_COUNT', str(local), ['Number of local-model agents (claude-local-1 … claude-local-M).'])
     if values.get('COMPOSE_PROFILES', '').strip() != PROFILE:
         data = set_key(data, 'COMPOSE_PROFILES', PROFILE, ['The profile of the generated agent services (scripts/agents-config.py).'])
-    files = compose_files(values.get('COMPOSE_FILE', ''), root)
+    switch = values.get('DOCKER_FOR_AGENTS', '').strip().lower()
+    docker = switch == 'on'
+    if switch not in ('', 'on', 'off'):
+        print(f'warning: DOCKER_FOR_AGENTS={values["DOCKER_FOR_AGENTS"].strip()} is neither on nor off; '
+              'Docker for the agents stays off.', file=sys.stderr)
+    files = compose_files(values.get('COMPOSE_FILE', ''), root, docker)
     if values.get('COMPOSE_FILE', '') != files:
         data = set_key(data, 'COMPOSE_FILE', files, ['Compose reads the generated agents too (scripts/agents-config.py).'])
 
@@ -324,6 +394,13 @@ def main(env_path):
         if not n:
             data = set_key(data, key, token, ['Local-model agents (scripts/agents-config.py): /llm gateway tokens'] if not added else None)
         added.append(key)
+    if docker and not values.get('DOCKER_GATE_TOKEN'):
+        # docker-gate's token for the broker's /hook/docker.
+        token = secrets.token_hex(32)
+        data, n = re.subn(r'(?m)^DOCKER_GATE_TOKEN=[ \t]*$', f'DOCKER_GATE_TOKEN={token}', data, count=1)
+        if not n:
+            data = set_key(data, 'DOCKER_GATE_TOKEN', token, ['docker-gate (DOCKER_FOR_AGENTS, scripts/agents-config.py): its token for the broker'])
+        added.append('DOCKER_GATE_TOKEN')
 
     if data != before:
         env_path.write_text(data)
@@ -334,7 +411,9 @@ def main(env_path):
         env_path.chmod(0o600)
 
     mounts = extra_mounts(root)
-    text = compose_text(agents, local, mounts, qemu_text(mounts, env_values(data), kvm_group()), access)
+    docker_lines = docker_text(mounts, env_values(data)) if docker else []
+    roots = bind_roots(mounts, env_values(data)) if docker else ''
+    text = compose_text(agents, local, mounts, qemu_text(mounts, env_values(data), kvm_group()), docker_lines, roots, access)
     out = root / AGENTS_FILE
     if not out.exists() or out.read_text() != text:
         out.write_text(text)

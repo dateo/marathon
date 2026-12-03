@@ -2,6 +2,9 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 source scripts/common.sh
+# The settings as Compose will see them (read, never sourced: see common.sh),
+# so a path like /home/${USER_NAME}/src resolves here as it does in Compose.
+export_env_file .env
 
 if [[ ! -d "$(python3 - <<'PY'
 from pathlib import Path

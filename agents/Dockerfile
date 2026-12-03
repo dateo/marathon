@@ -23,7 +23,7 @@ ENV DEBIAN_FRONTEND=noninteractive \
     GOROOT=/opt/host-go \
     GOPATH=/home/${USER_NAME}/go \
     CGO_ENABLED=1 \
-    PATH="/opt/host-go/bin:/home/${USER_NAME}/go/bin:${PATH}"
+    PATH="/usr/local/bin:/opt/host-go/bin:/home/${USER_NAME}/go/bin:${PATH}"
 
 # gcc/libc6-dev/pkg-config/make are the cgo toolchain: the mounted host Go SDK
 # ships no C compiler, so any CGO_ENABLED=1 build (gopacket, go-sqlite3, the
@@ -152,6 +152,32 @@ RUN set -eux; \
     google-chrome --version
 RUN npm install -g "chrome-devtools-mcp@${CHROME_DEVTOOLS_MCP_VERSION}"
 
+# Docker CLI only (no daemon, no containerd), plus buildx and compose. With
+# DOCKER_FOR_AGENTS=on it talks to docker-gate through DOCKER_HOST. Installed from
+# Docker's apt repo, which is signed; the key lands under /etc/apt/keyrings.
+RUN set -eux; \
+    install -d -m 0755 /etc/apt/keyrings; \
+    curl -fsSL -o /etc/apt/keyrings/docker.asc \
+      https://download.docker.com/linux/debian/gpg; \
+    chmod a+r /etc/apt/keyrings/docker.asc; \
+    . /etc/os-release; \
+    echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/debian ${VERSION_CODENAME} stable" \
+      > /etc/apt/sources.list.d/docker.list; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends \
+      docker-ce-cli docker-buildx-plugin docker-compose-plugin; \
+    rm -rf /var/lib/apt/lists/*; \
+    docker --version
+
+# The config the agents' docker reads (the wrapper sets DOCKER_CONFIG to it):
+# root-owned and read-only, with no cli-plugins, aliases or credentials, so an
+# agent can neither add a plugin or alias docker would run nor log in anywhere.
+# The system plugins (buildx, compose) in /usr/libexec/docker/cli-plugins load
+# as before.
+RUN install -d -m 0755 /etc/docker-agent && \
+    printf '{}\n' > /etc/docker-agent/config.json && \
+    chmod 0444 /etc/docker-agent/config.json
+
 # Existing stack configuration
 COPY agents/tmux.conf /etc/tmux.conf
 COPY agents/osc52.sh /usr/local/bin/stack-osc52
@@ -170,6 +196,13 @@ COPY agents/inbox-relay.py /usr/local/bin/stack-inbox-relay
 COPY agents/turn-mcp.py /usr/local/bin/stack-turn-mcp
 COPY agents/managed-settings.json /etc/claude-code/managed-settings.json
 COPY agents/managed-CLAUDE.md /etc/claude-code/CLAUDE.md
+# The docker command Bash(docker:*) allows: it only talks to docker-gate. It
+# comes before the real CLI (/usr/bin/docker) in PATH.
+COPY agents/docker-wrapper.sh /usr/local/bin/docker
+# Its docker compose checks, which it sources (root-owned, not executable).
+COPY agents/docker-compose-check.sh /usr/local/lib/docker-agent/compose-check.sh
+# The PreToolUse hook that makes docker compose (and odd docker spellings) ask.
+COPY agents/docker-ask-hook.py /usr/local/bin/stack-docker-ask-hook
 
 RUN chmod +x \
     /usr/local/bin/agent-entrypoint \
@@ -178,7 +211,9 @@ RUN chmod +x \
     /usr/local/bin/sync-claude-skills \
     /usr/local/bin/stack-inbox-hook \
     /usr/local/bin/stack-turn-mcp \
-    /usr/local/bin/stack-inbox-relay
+    /usr/local/bin/stack-inbox-relay \
+    /usr/local/bin/stack-docker-ask-hook \
+    /usr/local/bin/docker
 
 USER ${USER_NAME}
 WORKDIR "/home/$USER_NAME/src/repos"

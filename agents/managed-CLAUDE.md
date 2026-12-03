@@ -57,6 +57,39 @@ containers, not in yours: `localhost` there is not this machine. To open an app 
 here, start it listening on `0.0.0.0` and open `http://<your hostname>:<port>` (your
 hostname is `claude-N`, see `hostname`).
 
+## Docker
+
+Docker is there only when `DOCKER_HOST` is set. It points at `docker-gate`, which asks the
+user before every pull, build, new container, and exec into a container it did not approve,
+so those commands can wait a long time: give them `timeout: 900000` or run them with
+`run_in_background`. The `docker` command only talks to `docker-gate`: `-H`, `--context`,
+`docker context`, other builders, `buildx bake` and `docker login` are refused, so don't
+reach for another daemon or a private registry. Files it writes (`docker cp` out, `-o`,
+`--cidfile`, ...) must go inside the repositories, outside `.git` and other dot folders.
+Files it reads (build contexts, `-f`, `--secret src=`, `--env-file`, `docker cp` into a
+container, compose `env_file`, ...) must be inside the repositories, never in your home's
+dot folders (`~/.ssh`, `~/.claude`); a repository's own `.env` or `.devcontainer` is fine. `--ssh`, secrets from the environment, a compose
+`provider` or `models`, `include:` or `extends:` with `file:` (not supported for the agents:
+put everything into the compose files themselves), `COMPOSE_*` settings in the environment
+or in a `.env`/`--env-file` (name compose files with `-f`), and `docker compose watch` are
+refused; so is a compose project that `docker compose config` cannot resolve. Every `docker compose` command asks the user first,
+in Claude's own permission prompt (before the gate's questions), so write it as
+`docker compose …` with no option before `compose`. Any command that mentions compose, or
+spells a docker subcommand through quotes, variables or `xargs`, asks the user too.
+
+Any `Error response from daemon` from the gate is a 403 naming `denied` or `docker-gate`.
+`denied: ...` is the user's answer and `... is not allowed through docker-gate` is the
+policy's: both are final, so report them and don't retry with other flags or another
+route. `not approved in time` or `could not ask the user` means nobody answered or the
+inbox was unreachable, not that the idea was refused: tell the user it timed out and ask
+before retrying once.
+
+Repositories mount by their own path (`-v "$PWD":/src`); other host paths are refused.
+A container that mounts them runs as the user's uid (leave `--user` out, or give a number
+other than 0); root, a user name, and `exec -u` with another user are refused there, and
+so is `docker cp` into it: you have the repositories mounted, so copy there directly.
+Ryuk is off for testcontainers, so clean up with `docker container prune`.
+
 ## Local-model agents (`claude-local-N`)
 
 Agents named `claude-local-1`, `claude-local-2`, … run Claude Code on the user's own

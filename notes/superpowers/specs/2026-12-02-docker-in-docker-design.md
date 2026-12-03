@@ -148,13 +148,86 @@ after Task 3):
 **Files in the repos.** When a create bind-mounts a path under
 `DOCKER_BIND_ROOTS` and sets no `User`, the gate sets `User` to
 `HOST_UID:HOST_GID`, so files written into the repos stay the user's. An
-explicit `--user` (root included) is kept and shown in the approval.
+explicit `--user` other than root is kept and shown in the approval.
+
+**Root never touches the repos** (decided with the user after the final
+review: dind is privileged without a user namespace, so root in a container is
+root on the host's repo files, and a setuid file or git hook written there is
+host root). A container that binds below a root, directly or through
+`VolumesFrom`:
+
+- is refused when it names root (`0`, `root`, `0:…`, `root:…`), without asking;
+- runs as `HOST_UID:HOST_GID` when it names no user;
+- always gets `no-new-privileges`, so a setuid file in its image gains nothing;
+- shows `VolumesFrom` in the approval.
+
+Exec into such a container is refused when it names root or a user other than
+the container's own. File copies into it (`PUT …/archive`) are refused without
+asking: the root daemon unpacks the tar itself, and `copyUIDGID` would not stop
+device nodes or `security.capability` xattrs (decided with the user after the
+fix-wave re-review; the agent has the repos mounted and copies there).
+
+**The agents' `docker` command** is auto-allowed in Claude's permissions, so
+it is a wrapper (`/usr/local/bin/docker`, first in `PATH`) that keeps the CLI on
+the gate: no other hosts, contexts, configs or builders (`DOCKER_CONFIG` pinned
+to a read-only config, the default builder only), only the buildx/builder
+subcommands that build, read or prune, and local file outputs (`cp` out,
+`build -o`, `save -o`, `--cidfile`, …) only inside the repos, never below a dot
+folder. Local files the CLI reads and hands on (`cp` into a container, build
+contexts, `-f`, `--build-context`, `--secret src=`, `--env-file`, `load -i`,
+`import`, compose `-f`/`--env-file`) must be inside the repos and never below a
+dot folder of HOME, but may be dot files inside a repo (the agent reads those
+anyway; decided by the controller after fix wave 3); `--ssh` and secrets
+from the environment are refused. `docker compose` asks in Claude first: the
+managed settings add the ask rule `Bash(docker compose:*)`, which outranks the
+`Bash(docker:*)` allow rule (decided with the user after the third re-review);
+the wrapper refuses `compose` after a global option, which the rule would not
+match. Because Claude Code matches rules against the command text, odd
+spellings (`docker  compose`, `docker "compose"`, `docker $C`) would hit the
+allow rule; a PreToolUse hook on Bash (`stack-docker-ask-hook`,
+`agents/docker-ask-hook.py`, decided with the user after the fourth re-review)
+returns "ask" for any command that mentions compose, names docker by a path,
+gives docker a non-literal subcommand or feeds it through xargs, also in auto
+mode; it never allows. `bypassPermissions` mode is not supported with Docker
+for the agents (nothing asks there). The wrapper exports the physical `$PWD`,
+so compose's default project name and `${PWD}` come from the folder a symlink
+leads to. The compose check stays as an extra layer. Before every compose
+subcommand except `ls`
+and `version` (config included: it prints env files) the wrapper reads the
+compose files compose will load (only `-f`, which must exist, or the default
+names; `COMPOSE_*` settings in the environment or in any env file compose loads
+are not supported for the agents and refused) and refuses `include:` and
+`extends:` with `file:` (not supported for the agents; remote compose files are
+refused too),
+then runs `docker compose config` (same options, every profile; the
+uninterpolated run first, with its errors hidden, so no env file is read before
+its path passed) and refuses a `provider` (Compose runs it as a local program),
+`models`, `build.ssh`, a local `cache_to`, secrets/configs from `environment:`,
+and contexts, Dockerfiles, secret/config files, `env_file` and `label_file`
+outside the repos or below HOME's dot folders; `compose watch` and `up --watch` are refused. The compose part
+lives in `agents/docker-compose-check.sh`, sourced by the wrapper. An argument
+form it cannot parse is refused. `docker login` and private registries are not
+supported.
+
+Left open in the wrapper, accepted (fix wave 3): the check-then-write race (a
+symlink swap through an approved repo container can redirect a `docker cp` or
+`build -o` write); the compose check-then-run race (about 65 to 140 ms between
+the wrapper's `config` and the command: a compose file swapped in that window
+can bring a provider again, a local program outside the gate); input
+redirection (`docker load < file`, `import - < file`) is not seen; dot entries inside a copied or built tree (`cp ctr:/p/. <repo>/sub`
+can place `sub/.git/…`); exec into an approved repo container can write anything
+in the repos, `.git/hooks` too; shell redirection (`docker … > ~/file`) is not
+seen by the wrapper, and whether `Bash(docker:*)` covers it is Claude Code's
+decision; a folder in `agent-mounts.yaml` that contains a PATH folder lets
+`docker cp` write there; the project `.env` is interpolated unseen (`include:` and `extends: file:`
+are refused).
 
 **testcontainers.** Supported: agents get `TESTCONTAINERS_RYUK_DISABLED=true`
 (Ryuk needs the raw socket, which the refuse list blocks) and
 `TESTCONTAINERS_HOST_OVERRIDE=dind`; leftovers are cleaned with prune, which
 passes. Each container a test creates is still asked once; execs and file copies
-into it are not.
+into it are not, except that copies into containers that bind a repository are refused
+(see above).
 
 The gate must proxy hijacked/upgraded connections (attach, exec start, BuildKit
 `/session`, `/grpc`) byte for byte after the decision.
@@ -187,9 +260,10 @@ already behaves on a slow registry.
 - Every download and start is approved by the user.
 - BuildKit builds: ask once per build; base-image pulls inside it are covered.
 - testcontainers is a goal: execs and file copies into approved containers
-  pass, prune passes, Ryuk is off.
-- Repo bind mounts without a user run as `HOST_UID:HOST_GID`; explicit users
-  are kept and shown.
+  pass (copies into containers that bind a repository are refused), prune passes,
+  Ryuk is off.
+- Repo bind mounts without a user run as `HOST_UID:HOST_GID`; explicit non-root users
+  are kept and shown; root with a repo bind is refused (final review).
 
 ## Calls made by the author (open to correction)
 

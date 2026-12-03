@@ -1,0 +1,383 @@
+---
+type: Howto
+title: "How do I let the agents use Docker?"
+description: "Give the agents Docker without the host's Docker: switch on DOCKER_FOR_AGENTS, approve each pull, build and container start in the inbox, what passes and what is refused, testcontainers, a private CA, repositories from agent-mounts.yaml, the remaining risk, and switching it off."
+tags: [howto, docker, dind, docker-gate, security, testcontainers]
+aliases: [docker-in-docker, dind, docker-gate, DOCKER_FOR_AGENTS, DOCKER_HOST, testcontainers]
+status: stable
+timestamp: "2026-12-03T13:30:00Z"
+generated: {by: claude-code/opus-5-5, at: "2026-12-02T22:00:00Z"}
+sources:
+  - compose.docker.yaml
+  - docker-gate/route.go
+  - docker-gate/policy.go
+  - docker-gate/gate.go
+  - docker-gate/agent.go
+  - docker-gate/inspect.go
+  - agents/docker-wrapper.sh
+  - agents/Dockerfile
+  - agents/profile.sh
+  - broker/docker.go
+  - scripts/agents-config.py
+  - agents/managed-CLAUDE.md
+  - .env.example
+  - notes/superpowers/specs/2026-12-02-docker-in-docker-design.md
+---
+
+# How do I let the agents use Docker?
+
+With one switch the agents get Docker: `docker pull`, `run`, `build`, `compose` and
+testcontainers work as usual. They do not get the host's Docker. Their commands go to
+`docker-gate`, which asks you in the inbox (web UI, stackctl's Inbox tab, a push to your phone)
+before every download and every new container, and forwards to a Docker daemon of the stack's
+own, `dind` (Docker-in-Docker).
+
+```mermaid
+flowchart LR
+  A[Agent claude-N] -- "DOCKER_HOST tcp://docker-gate:2375" --> G[docker-gate]
+  G -- "asks: POST /hook/docker" --> B[session-broker inbox]
+  G -- "TLS client certificate" --> D[dind, privileged]
+  A -- "published ports, dind:port" --> D
+  R[(Shared repositories)] --- A
+  R --- D
+```
+
+Only `docker-gate` holds the client certificate for `dind`'s API. The agents reach the ports
+of the containers they started (`dind:<port>`), not the daemon.
+
+# How do I switch it on?
+
+1. In `.env`, set `DOCKER_FOR_AGENTS=on` (stackctl's Env tab or the web UI's **Settings** page
+   edit it too).
+2. Run `make up`.
+
+`make up` runs `scripts/agents-config.py`, which adds `compose.docker.yaml` to `COMPOSE_FILE`,
+writes `DOCKER_GATE_TOKEN` into `.env`, gives every `claude-N` the network `docker-net` and
+`DOCKER_HOST=tcp://docker-gate:2375`, and starts `dind` and `docker-gate`. The local-model
+agents (`claude-local-N`) get no Docker.
+
+The agents' Bash tool may then wait up to 15 minutes, since an approval can take up to
+`DOCKER_GATE_WAIT` seconds (default 600). Their instructions tell Claude to give Docker commands
+a long timeout or run them in the background. Keep `DOCKER_GATE_WAIT` at about 880 or below:
+Claude's Bash tool stops a command after 900 seconds, so a longer wait only lets a foreground
+command die before your answer counts (a command in the background is not cut off).
+
+# What asks, what passes, what is refused?
+
+| Request | What happens |
+|---|---|
+| Reads: `ps`, `inspect`, `logs`, `images`, events | Passes |
+| Stop, kill, restart, remove a container; create or remove a volume; remove or tag an image; prune | Passes |
+| Create a network (`bridge` driver only), remove one, `docker network connect` and `disconnect` | Passes |
+| `docker pull` | Asks: image, tag, agent |
+| `docker load` | Asks |
+| `docker build` (BuildKit, the default) | Asks. One approval covers the agent's BuildKit connections while one is open and for 10 s after the last closes; builds the agent starts in that time are not asked again. The base-image pulls inside are covered. The question shows no image tag or `FROM` lines: the gate cannot see inside BuildKit's traffic |
+| `docker build` (classic builder) | Asks per build: tag, the Dockerfile's `FROM` lines when readable |
+| `docker run`, `docker create` | Checks the refuse list, then asks: image, command, mounts (read-only ones marked), `--volumes-from`, tmpfs, a read-only root filesystem, security options, published ports, user, agent |
+| Starting a container the gate approved | Passes; any other start asks |
+| `docker exec`, `docker cp` into a container the gate approved | Passes; into any other asks. `docker cp` into a container that mounts a repository is refused, exec see below |
+| `docker update`, plugins, swarm, secrets, configs, services, anything not listed | Refused |
+
+Refused at once, without asking you:
+
+- `--privileged`, `--cap-add`, `--device`, GPUs, a `--security-opt` that loosens confinement
+  (such as `seccomp=unconfined`; `no-new-privileges` is fine), changed masked or read-only paths;
+- `--network host`, `--pid host`, `--ipc host`, `--uts host`, `--userns host`, `--cgroupns host`;
+  `docker build --network host`; `docker exec --privileged`;
+- a bind mount from outside the repositories and the folders of `agent-mounts.yaml`, also after
+  following symlinks; a path that does not exist;
+- a volume that is a bind mount under another name (`local` driver with `o=bind` or `device=`),
+  at `docker volume create` and in `docker run --mount`;
+- a restart policy (`--restart`) on a container that bind-mounts a repository or uses
+  `--volumes-from`: such a container could restart later, past the gate's check;
+- a network driver other than `bridge` (`macvlan`, `ipvlan` and the like reach your LAN
+  directly);
+- root in a container that mounts a repository, see below;
+- `docker cp` into a container that mounts a repository (see below).
+
+## Root never touches the repositories
+
+`dind` is privileged and has no user namespace: root in one of its containers is root on your
+host's files. A setuid binary or a git hook that root writes into a repository would be host
+root the next time you use it. So a container that bind-mounts a repository, or takes the
+volumes of another container (`--volumes-from`, which counts as mounting one whatever it
+names):
+
+- runs as your host user (`HOST_UID:HOST_GID`) when it names no `--user`, so the files it writes
+  are yours;
+- is refused, without asking, when `--user` is root (`0`, `root`, `0:<group>`, `root:<group>`)
+  or a name: a name can mean uid 0 in the image, which the gate cannot see. Give a number
+  other than 0 (`--user 1000:1000`); a root group alone (`1000:0`) is fine;
+- always runs with `no-new-privileges`, so a setuid file in its image gains nothing;
+- takes `docker exec` only as its own user: `-u 0`, `-u root` and any other user are refused;
+- takes no `docker cp` into it, without asking. `dind`'s root daemon unpacks the archive
+  itself, and even with the files owned by your user it would create device nodes and file
+  capabilities (`security.capability`) in your repository. The agent has the repositories
+  mounted, so it copies there directly. `docker cp` out of such a container, and into one that
+  mounts no repository, work as before.
+
+A container that mounts no repository may still run as root. A repository container from
+before this rule (running as root or without `no-new-privileges`) is not started again and
+takes no exec: remove it and create it anew.
+
+## What does the agent see?
+
+Each refusal is a `403` in Docker's error format, so the CLI prints it:
+
+| Message | Meaning |
+|---|---|
+| `denied` or `denied: <your reason>` | You chose Deny |
+| `… is not allowed`, `… is not allowed through docker-gate`, `… outside the allowed roots` | The refuse list, without asking |
+| `not approved in time` | Nobody answered within `DOCKER_GATE_WAIT` seconds; the inbox item is gone |
+| `docker: … only talks to docker-gate`, `… builds go to docker-gate's daemon` | The agent's `docker` command refused `-H`, `--context`, another builder or `DOCKER_HOST`; see below |
+| `docker: … writes local files only inside the repositories`, `… starts with a dot` | The agent's `docker` command refused a file it would write (`docker cp`, `-o`, `--cidfile`, …); see below |
+| `copying files into container … is not allowed: it mounts the repositories` | `docker cp` into a repository container; copy into the repository directly |
+| `docker: Docker for the agents is off` | The switch is off |
+| `could not ask the user` | The broker was not reachable |
+
+While the gate waits for you, the CLI waits too, as on a slow registry. "Allow always" is not
+offered for Docker items.
+
+# Does testcontainers work?
+
+Yes. Every agent has `TESTCONTAINERS_RYUK_DISABLED=true` (Ryuk needs the raw Docker socket,
+which the refuse list blocks) and `TESTCONTAINERS_HOST_OVERRIDE=dind`, so tests reach their
+containers' ports on `dind`. Each container a test creates is asked once; the execs and file
+copies into it are not, except that copies into a container that binds a repository are refused.
+Without Ryuk, nothing removes the containers after a test run: clean up
+with `docker container prune`, which passes.
+
+# Pulls through a private CA or registry mirror
+
+`dind` pulls through `DOCKER_REGISTRY` as a registry mirror when that is not `docker.io`. When
+the registry or a proxy uses a certificate of your own CA, mount the CA into `dind` at
+`/stack-ca.d/` in `compose.override.yaml`; every `*.crt` there is trusted on the next start:
+
+```yaml
+services:
+  dind:
+    volumes:
+      - /usr/local/share/ca-certificates/company-ca.crt:/stack-ca.d/company-ca.crt:ro
+```
+
+Then `make up`. To pick up a changed CA later, recreate `dind`
+(`docker compose up -d --force-recreate dind`).
+
+The `dind` image itself also comes through `DOCKER_REGISTRY`. Some pull-through caches only
+carry the images they were set up for and have no `docker` image; `make up` then stops with
+`artifact …/docker@sha256:… not found` or `repository …/docker not found`. Pull `dind` from
+Docker Hub instead, at the digest `compose.docker.yaml` pins, in `compose.override.yaml`:
+
+```yaml
+services:
+  dind:
+    image: docker.io/library/docker:28-dind@sha256:<the digest from compose.docker.yaml>
+```
+
+The containers the agents start still pull through `DOCKER_REGISTRY` as a mirror; when the
+cache lacks an image, `dind` falls back to Docker Hub by itself.
+
+# Repositories outside the shared folder
+
+`docker run -v "$PWD":/src` works from any folder of the shared repositories
+(`SHARED_REPOS_DIR`, in the agents at `REPOS_TARGET`). Folders you mount into the agents through
+`agent-mounts.yaml` work the same way: `agents-config.py` mounts them into `dind` at the same
+path, and read-only into `docker-gate`, which uses them to resolve symlinks, and adds them to
+`DOCKER_BIND_ROOTS`. Files in `agent-mounts.yaml`, such as a kubeconfig, are not passed on.
+After a change to `agent-mounts.yaml`, run `make up`.
+
+# How is it protected, and what is left?
+
+- **No host Docker.** No container gets the host's Docker socket. `dind` is the stack's only
+  privileged container and exists only with the switch on.
+- **No direct way to the daemon.** `dind` listens on TCP with TLS only and no unix socket; the
+  client certificate is mounted into `docker-gate` alone.
+- **Who asks.** The gate tells the agents apart by their address on `docker-net`, which Docker's
+  DNS turns into the container name. An agent cannot claim to be another one; any other caller
+  is refused.
+- **Bind sources.** The gate resolves symlinks in every bind source and refuses one that leads
+  outside the allowed folders, at create and again right before it forwards the start.
+- **Root never touches the repositories**, as above.
+- **Only docker-gate's daemon, and no files outside the repositories.** Claude Code lets the
+  agents run `docker` without asking (`Bash(docker:*)`). The `docker` they run is a wrapper
+  (`/usr/local/bin/docker`, first in `PATH`, so a `docker` in `~/go/bin` does not shadow it) in
+  front of the real CLI. Without it, the rule would let an agent reach any Docker daemon its SSH
+  keys reach (`docker -H ssh://host`), run a CLI plugin it wrote into `~/.docker/cli-plugins`, or
+  have `docker cp` write into `~/.claude`, all without a question. The wrapper:
+  - refuses `-H`/`--host`, `-c`/`--context`, `--config`, `docker context`, a set
+    `DOCKER_CONTEXT`, `DOCKER_CONFIG`, `BUILDX_CONFIG` or `BUILDX_BUILDER`, and a `DOCKER_HOST`
+    other than `tcp://docker-gate:2375`;
+  - points the CLI at a read-only config baked into the image (`/etc/docker-agent`, an empty
+    `config.json`): no plugins, aliases or extra plugin folders of the agent's own, and no
+    `docker login`. The agents pull public images (through `DOCKER_REGISTRY` when set); private
+    registries are not supported. `docker login`, `logout` and `trust` are refused. buildx and
+    compose, which come with the image, work;
+  - builds only on the default builder (`dind` through the gate): `docker buildx` and
+    `docker builder` `install`, `uninstall`, `create`, `use`, `rm`, `stop`, `dial-stdio`,
+    `bake`, `inspect` with a name or `--bootstrap`, and any subcommand other than `build`, `ls`,
+    `du`, `prune`, `version`, `imagetools`, `inspect` and `history` `ls`/`inspect`/`logs`/`rm`
+    are refused; so is `--builder` in `build`, `buildx`, `builder`, `image build` and `compose build`/`up`
+    (`docker compose exec svc tool --builder x` passes).
+    buildx gets a state folder made for each call, so a builder file written there beforehand
+    is never read;
+  - lets the CLI write local files only inside the repositories and the folders of
+    `agent-mounts.yaml` (`DOCKER_BIND_ROOTS`, read from the agent's own environment at start),
+    never below a file or folder whose name starts with a dot (`.git`, `.claude`, `.env`) and
+    never below a dot folder of the agent's home. That covers `docker cp`/`container cp` and
+    `compose cp` out of a container, `-o`/`--output` of `build`, `buildx build` and
+    `image build` (a path, or `dest=` of `type=local`, `tar`, `oci` or `docker`),
+    `--cache-to type=local,dest=`, `save -o`, `export -o`, `compose config -o`,
+    `compose export -o`, `--cidfile`, `--iidfile` and `--metadata-file`. An output that
+    gets a whole folder of files it cannot see (a local build output, `docker cp ctr:/dir/. dest`)
+    must not be the top of a repository or a root: name a subfolder. `-` (stdout) is fine.
+    An option form the wrapper cannot parse (quotes in `-o`, `-xo` with an unknown `-x`,
+    unknown `docker cp` or compose options) is refused.
+  - lets the CLI read local files it hands to the daemon, a build or a container only inside
+    the repositories and never below a dot folder of the agent's home (`~/.ssh`, `~/.claude`,
+    `~/.docker`): the source of `docker cp`/`container cp`/`compose cp` into a container (`-` is
+    fine), the build context, `-f`/`--file` (`-` and URLs are fine), `--build-context` (images,
+    targets and URLs are fine, `oci-layout://` is refused), `--secret` `src=` (a secret from the
+    environment, `env=` or one without `src=`, is refused), `--cache-from type=local,src=`,
+    `--policy filename=`, `--env-file` and `--label-file` of `run`, `create` and `exec`,
+    `--security-opt seccomp=`, `docker load -i`, `docker import` (URLs and `-` are fine), and
+    for compose `-f`, `--env-file`, `--project-directory`, `run --env-from-file`, the `.env`
+    compose reads and the `compose.yaml` it finds on its own.
+    `--ssh` is refused: it would hand the build the agent's SSH keys. Dot files inside a
+    repository may be read (`--env-file .env`, `env_file: .env`, `.devcontainer/Dockerfile`):
+    the agent reads them anyway;
+  - **`docker compose` asks in Claude first.** `agents/managed-settings.json` has the ask rule
+    `Bash(docker compose:*)`, which outranks the `Bash(docker:*)` allow rule: every compose
+    command shows up as a normal permission question with the whole command, and the gate's own
+    questions (pulls, builds, new containers) follow after you allow it. The rule only matches a
+    command that starts with `docker compose`, so the wrapper refuses `compose` after a global
+    option (`docker -D compose …`). Claude Code matches that rule against the command text, so
+    `docker  compose` (two spaces), `docker "compose"` or `docker $C` would slip past it to the
+    allow rule. A PreToolUse hook on Bash (`stack-docker-ask-hook`), a text heuristic on top of
+    the wrapper, makes such commands ask: any command that mentions compose in any spelling,
+    names docker by a path (`/usr/bin/docker`), has the word docker followed by something other
+    than a plain word after a single space (wherever it stands: in `if`/`while`/`case` bodies,
+    behind `timeout`, `stdbuf` or a redirect), or feeds docker its arguments through `xargs`
+    asks, also in auto mode. The hook never allows anything. A command that does not start with
+    docker (an obfuscated `sh` pipeline, say) is not covered by `Bash(docker:*)` at all; in auto
+    mode the auto-mode classifier decides it instead of a prompt. In
+    `bypassPermissions` mode nothing asks, so that mode is not supported with Docker for the
+    agents. The compose check below stays as an extra layer;
+  - checks a compose project before every compose subcommand except `ls` and `version`
+    (`docker compose config` itself reads env files and prints them; an unknown subcommand is
+    refused). Compose files come only from `-f` (the file must exist; with `--project-directory`
+    a relative one is refused) or the default `compose.yaml` and its override found on its own.
+    `COMPOSE_*` settings (`COMPOSE_FILE`, `COMPOSE_ENV_FILES`, `COMPOSE_PROJECT_DIRECTORY`,
+    `COMPOSE_PATH_SEPARATOR`, and `COMPOSE_BAKE`) in the environment are refused, and so is any env file compose
+    would load (the project's `.env`, every `--env-file`) that mentions `COMPOSE_`: those
+    settings are not supported for the agents (use `-f`). It reads those compose files and
+    refuses a project that uses `include:` or `extends:` with `file:`: those pull in more
+    files and env files unseen, so they are not supported for the agents. A remote compose file
+    (`oci://`, git) is refused for the same reason. Then it runs `docker compose config` with
+    the same options and every profile, first without interpolation (that run names the env
+    files without reading them, and its errors are not shown), and refuses a service with a `provider` (Compose runs its `type` as a program in the agent,
+    outside the gate), `models`, `build.ssh`, `build.cache_to` to a local folder, secrets or
+    configs from `environment:`, and a build context, Dockerfile, additional context,
+    `cache_from` `src=`, secret or config `file:`, `env_file` or `label_file` outside the
+    repositories or below a dot folder of the agent's home. A project that `config` cannot resolve is refused, and
+    so is `-f -` (stdin). `docker compose watch` and `up --watch` are refused: watch syncs local
+    folders into containers.
+
+  Calling `/usr/bin/docker` directly is not covered by the rule, so Claude asks you first, as
+  for any other command.
+- **No host networking in builds.** `dind` switches BuildKit's `network-host` entitlement off,
+  so `RUN --network=host` fails.
+
+**The remaining risk, accepted for now:** an agent that swaps a symlink in a repository between
+the gate's last check and the moment `dind` mounts it can still win that race and bind-mount
+another path of `dind` into a container. `dind` is privileged and sees the host's devices, so
+such a container can reach the host. You still approved that container in the inbox, but the
+question showed the harmless path. Only switch Docker on for agents whose work you would trust
+with that. Closing the gap is a follow-up (a rootless `dind`).
+
+Also left, by design:
+
+- Approved containers reach what `dind` reaches through its way out (`dind-egress`): the
+  internet, your LAN and the host's published ports.
+- One approved BuildKit connection that an agent keeps open carries any number of builds for as
+  long as it stays open; the gate cannot see the builds inside it.
+
+Left open in the wrapper, accepted:
+
+- **Check, then write.** The wrapper checks a local output path, then the CLI writes it. An
+  agent that wins a symlink swap in between (for example through an approved container that
+  mounts the repository) can still redirect a `docker cp` or `build -o` write.
+- **The physical working folder.** The wrapper hands every docker command the physical
+  folder as `$PWD` (it resolves symlinks first). Run from a symlinked folder, compose then
+  takes its default project name and `${PWD}` in compose files from the folder the link
+  leads to, not from the link's name.
+- **Check, then run, for compose.** Between the wrapper's `docker compose config` and the real
+  command lie about 65 to 140 ms. An agent that swaps the compose file in that window (from a
+  background process) gets the swapped file run, which can bring a provider again (a service
+  `provider` is a local program run in the agent, outside the gate, without a question).
+- **Dot entries inside a tree.** The wrapper sees the folder a copy or build output lands in,
+  not the names inside it: `docker cp ctr:/p/. <repo>/sub` can place `sub/.git/…`, and a copy
+  or build context that contains `.env` sends it along.
+- **Exec into an approved repository container** can write anything in the repositories,
+  `.git/hooks` too.
+- **Shell redirection** (`docker … > ~/file`) is done by the shell, not the wrapper. Whether
+  Claude Code's `Bash(docker:*)` rule covers a command with a redirect is Claude Code's
+  decision. Input redirection is not seen either: `docker load < file` and
+  `docker import - < file` send any file the agent can read to the daemon.
+- **A PATH folder in `agent-mounts.yaml`.** A site that lists a folder containing a PATH folder
+  of the agents (or such a folder itself) lets `docker cp` write there.
+- **Files compose reads on its own:** the `.env` of the project folder (it must be in the
+  repositories, but its values are interpolated unseen). `include:` and `extends:` with
+  `file:` are refused, as above.
+
+The agents share one daemon: they see, and can stop or remove, each other's containers and
+images.
+
+# How do I switch it off?
+
+Set `DOCKER_FOR_AGENTS=off` in `.env` and run `make up`. `agents-config.py` takes
+`compose.docker.yaml` out of `COMPOSE_FILE` and the Docker settings out of the agents;
+`dind` and `docker-gate` are removed, and the agents' `docker` says
+`Docker for the agents is off`. Any value other than `on` is off; `agents-config.py` warns
+about one that is neither `on` nor `off`. The pulled images and build cache stay in the volume
+`dind_data` (and the certificates in `dind_certs`) until you remove them:
+
+```bash
+docker volume rm marathon_dind_data marathon_dind_certs
+```
+
+The volumes carry the compose project's name; `docker volume ls` shows them.
+
+# What if it does not work?
+
+| Symptom | What to do |
+|---|---|
+| `Docker for the agents is off` or `Cannot connect to the Docker daemon` | The switch is off, or the agent was not recreated: run `make up`. `docker compose ps` should show `dind` and `docker-gate`. |
+| `User … is not allowed for a container that mounts the repositories` | Leave `--user` out, or give a number other than 0. |
+| A command hangs | It waits for your answer in the inbox. |
+| `not approved in time` | Answer within `DOCKER_GATE_WAIT` seconds, or raise it in `.env` and run `make up`. |
+| `… outside the allowed roots` | The path is not in the repositories or a folder of `agent-mounts.yaml`, or a symlink leads out of them. |
+| `docker-gate only serves the numbered agents` | The request came from somewhere other than a `claude-N` on `docker-net`. |
+| Pulls fail with certificate errors | Mount your CA at `/stack-ca.d/`, see above. |
+| `make up` stops at `dind` with `…/docker@sha256:… not found` | Your `DOCKER_REGISTRY` cache has no `docker` image: pull `dind` from Docker Hub in `compose.override.yaml`, see above. |
+| `docker: … writes local files only inside the repositories` or `… starts with a dot` | Write into a repository or a folder of `agent-mounts.yaml`, outside `.git` and other dot folders; for a build output, a subfolder rather than the repository's top. |
+| `docker login is not allowed`, or a pull from a private registry fails | The agents' docker keeps no credentials; use public images or `DOCKER_REGISTRY`. |
+
+The logs: `docker compose logs docker-gate` (every question, answer and refusal) and
+`docker compose logs dind`.
+
+# Citations
+
+* `compose.docker.yaml`: the `dind` and `docker-gate` services.
+* `docker-gate/route.go`: which requests pass, ask or are refused.
+* `docker-gate/policy.go`: the refuse list, the bind checks and the root rule.
+* `docker-gate/inspect.go`: the start check and what makes a container a repository container.
+* `agents/docker-wrapper.sh`: the agents' `docker` command.
+* `agents/Dockerfile`: the read-only `/etc/docker-agent` config and `/usr/local/bin` first in `PATH`
+  (with `agents/profile.sh` for login shells).
+* `docker-gate/gate.go`: asking, the timeout and the refusals.
+* `broker/docker.go`: the inbox item for a Docker question.
+* `scripts/agents-config.py`: the switch, the agents' settings and the folders.
+* `docker-gate/agent.go`: which agent a request comes from, by its compose service name.
+* `agents/managed-CLAUDE.md`: what the agents are told about Docker.
+* `.env.example`: `DOCKER_FOR_AGENTS` and `DOCKER_GATE_WAIT`.
+* [Design](../../notes/superpowers/specs/2026-12-02-docker-in-docker-design.md).

@@ -113,6 +113,9 @@ services:
   agent-base:
     <<: *agent
     profiles: ["template-only"]
+    # Start where the repositories are: the image's WORKDIR is the default
+    # REPOS_TARGET, an empty folder owned by root when REPOS_TARGET differs.
+    working_dir: ${REPOS_TARGET:-/home/${USER_NAME:-developer}/src/repos}
     environment:
       <<: *agent-env
       PHEI_URL: http://phei:7777
@@ -128,6 +131,8 @@ services:
     # agent's instead of adding to them.
     <<: *agent
     profiles: ["template-only"]
+    # Its only workspace (the image's WORKDIR, the repositories, is not mounted here).
+    working_dir: /home/${USER_NAME:-developer}/src/local
     environment: &local-env
       HOME: /home/${USER_NAME:-developer}
       AGENT_DISPLAY_MODE: ${AGENT_DISPLAY_MODE:-email}
@@ -172,6 +177,8 @@ services:
   local-agent-shared-base:
     <<: *agent
     profiles: ["template-only"]
+    # Like claude-N: start where the shared repositories are mounted.
+    working_dir: ${REPOS_TARGET:-/home/${USER_NAME:-developer}/src/repos}
     environment:
       <<: [*agent-env, *local-env]
       STACK_LOCAL_ACCESS: shared

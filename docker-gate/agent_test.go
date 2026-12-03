@@ -39,3 +39,38 @@ func TestApprovalsMatchIDPrefixAndName(t *testing.T) {
 		}
 	}
 }
+
+func TestApprovalsFollowRenameAndRemove(t *testing.T) {
+	id := "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+	a := newApprovals()
+	a.add(id, "/web")
+	if !a.hasID(id) || a.hasID(id[:12]) {
+		t.Error("hasID must match the full ID only")
+	}
+
+	a.rename("web", "api")
+	if a.has("web") {
+		t.Error("the old name is still approved after a rename")
+	}
+	if !a.has("api") || !a.has(id) {
+		t.Error("the renamed container lost its approval")
+	}
+
+	a.rename(id[:12], "/db")
+	if a.has("api") || !a.has("db") {
+		t.Error("a rename by short ID did not move the name")
+	}
+
+	a.remove("db")
+	for _, ref := range []string{"db", id, id[:12]} {
+		if a.has(ref) {
+			t.Errorf("has(%q) after remove = true", ref)
+		}
+	}
+
+	a.add(id, "web")
+	a.remove(id)
+	if a.has("web") {
+		t.Error("removing by ID kept the name")
+	}
+}

@@ -20,8 +20,11 @@ advisory, you'll get it.
 ## Scope
 
 Reports about the code in this repository are in scope: the session-broker and its web UI,
-stackctl and the host worker, the agent relay and hooks, the compose file, the Dockerfiles and
-the scripts.
+stackctl and the host worker, the agent relay and hooks, docker-gate (`docker-gate/`), the
+compose files, the Dockerfiles and the scripts. No container gets the Docker socket; with
+`DOCKER_FOR_AGENTS=on` a privileged `dind` runs the agents' containers, behind docker-gate,
+never as root on the repositories, and the agents' `docker` command talks to no other daemon
+([Let the agents use Docker](docs/how-to/let-agents-use-docker.md) states the risk that is left).
 
 Bugs in Claude Code, in the MCP servers marathon runs (GitLab, GitHub, Sentry, SonarQube,
 Playwright, Chrome DevTools), in MegaLinter or in phei belong with their own projects. Problems
