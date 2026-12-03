@@ -101,6 +101,44 @@ describe("EnvCard", () => {
   });
 });
 
+describe("EnvCard fields", () => {
+  it("draws a switch, a drop-down and a number field as the worker describes them", async () => {
+    env = { hostWorker: true, env: { path: ".env", rows: [
+      { key: "SPEECH_TO_TEXT", value: "off", set: true, input: { type: "switch", choices: [{ value: "off" }, { value: "on" }] } },
+      { key: "WHISPER_MODEL", value: "small", set: true, input: { type: "choice", choices: [{ value: "base" }, { value: "small", label: "about 3 s" }] } },
+      { key: "WHISPER_THREADS", value: "8", set: true, input: { type: "number", min: 1, max: 64 } },
+      { key: "AGENT_DISPLAY_MODE", missing: true, set: false, default: "email", input: { type: "choice", choices: [{ value: "email" }, { value: "manual" }] } },
+    ] } };
+    render(<EnvCard onSignedOut={() => {}} />);
+    await openGroup("Speech to text");
+    const sw = await screen.findByRole("switch");
+    expect(sw.getAttribute("aria-checked")).toBe("false");
+    fireEvent.click(sw);
+    expect(sw.getAttribute("aria-checked")).toBe("true");
+    const model = screen.getByLabelText("WHISPER_MODEL");
+    expect(model.tagName).toBe("SELECT");
+    expect([...model.options].map((o) => o.textContent)).toEqual(["base", "small · about 3 s"]);
+    fireEvent.change(model, { target: { value: "base" } });
+    const threads = screen.getByLabelText("WHISPER_THREADS");
+    expect([threads.type, threads.min, threads.max]).toEqual(["number", "1", "64"]);
+    fireEvent.change(threads, { target: { value: "4" } });
+    await openGroup("Agents");
+    expect(screen.getByLabelText("AGENT_DISPLAY_MODE").value).toBe("email"); // the default, until chosen
+    fireEvent.click(screen.getByRole("button", { name: "Save 3 changes" }));
+    await vi.waitFor(() => expect(calls.find((c) => c.path === "/api/env/save")?.body)
+      .toEqual({ set: { SPEECH_TO_TEXT: "on", WHISPER_MODEL: "base", WHISPER_THREADS: "4" } }));
+  });
+  it("keeps a value that is not one of the choices visible", async () => {
+    env = { hostWorker: true, env: { path: ".env", rows: [
+      { key: "WHISPER_MODEL", value: "tiny", set: true, problem: "base | small", input: { type: "choice", choices: [{ value: "base" }, { value: "small" }] } },
+    ] } };
+    render(<EnvCard onSignedOut={() => {}} />);
+    const model = await screen.findByLabelText("WHISPER_MODEL");
+    expect(model.value).toBe("tiny");
+    expect(model.options[0].textContent).toBe("tiny (not one of the choices)");
+  });
+});
+
 describe("PhoneCard", () => {
   it("shows the code only on request and copies the link", async () => {
     phone = { address: "http://10.8.0.2:8791/", loopback: false, allow: "10.8.0.11", link: "http://10.8.0.2:8791/#token=t", qr: "<svg/>" };

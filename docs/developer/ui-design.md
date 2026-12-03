@@ -4,7 +4,7 @@ title: "UI design: stackctl and the web UI"
 description: "How stackctl and the web UI apply the dateo Design System: the marathon mark and its rules, tokens, components, wording and accessibility rules."
 tags: [design, dateo, stackctl, web-ui]
 status: stable
-timestamp: "2026-12-02T09:40:00Z"
+timestamp: "2026-12-03T17:00:00Z"
 generated: {by: claude-code/opus-5-5, at: "2026-11-30T11:21:00Z"}
 ---
 
@@ -31,7 +31,7 @@ reversed) and follows the guide's Logo and DateoMark rules.
 | README, docs, slides on light grounds; outside dateo's own channels | `marathon-wordmark-by-dateo-light.svg` (PNG: `…-light.png`) |
 | The same on dark grounds, and the sign-in pane (`nav-bg`) | `marathon-wordmark-by-dateo-dark.svg` (PNG: `…-dark.png`) |
 | Product header on light grounds | `marathon-wordmark-light.svg` |
-| Web top bar and error pages (`nav-bg`), dark mode | `marathon-wordmark-dark.svg` |
+| Web side navigation, the phone's top bar and error pages (`nav-bg`), dark mode | `marathon-wordmark-dark.svg` |
 | Photos and colour you cannot control; one-colour print | `marathon-wordmark-white.svg`, `marathon-wordmark-black.svg` (and the `-by-dateo-` versions) |
 | Symbol alone, 48 px and larger | `marathon-symbol-light.svg`, `-dark`, `-white`, `-black` |
 | Symbol at 32 px and below (top bar on phones) | `marathon-symbol-small-light.svg`, `-dark`, `-white`, `-black` |
@@ -74,7 +74,7 @@ design system's `tokens.css`. When the design system changes a value, change bot
 | `bg-selected` | the selected row |
 | `success`, `warning`, `danger` (+ `-soft`) | state only, always with a word or symbol |
 | `border`, `border-strong` | panel and table rules |
-| `nav-bg`, `nav-fg`, `nav-fg-active` | the frame (TUI title bar, web top bar), dark in both themes |
+| `nav-bg`, `nav-fg`, `nav-fg-active` | the frame (TUI title bar, web side navigation and the phone's top bar), dark in both themes |
 | `chart-1` … `chart-8` | agents as categories: `claude-N` is `chart-N`, everywhere (TUI, web, and the tmux status bar, there with `brand-ink` text). The local-model agents follow the five: `claude-local-1` … `claude-local-3` are `chart-6` … `chart-8` (in the tmux bar `agent-local-N`), so no two agents share a colour |
 
 ## Content
@@ -132,6 +132,17 @@ a sign-in link and a QR code). Source in `broker/webui/` (React, built by `make 
   from `radix-ui`) and `lucide-react` icons, themed only by the dateo tokens: Tailwind's theme in
   `src/index.css` points every colour, radius and shadow at `tokens.css` (vendored unchanged with
   the IBM Plex fonts in `webui/public/vendor/dateo/`), the way molekai themes shadcn/ui.
+- **Navigation**: from 640 px a side navigation on the left (`src/components/sidenav.jsx`, `nav-bg`)
+  instead of a top bar. Expanded (240 px): the wordmark, the pages with a lucide icon and their
+  name (the current one `nav-hover` with a 2 px `brand` edge, Inbox with its count in `warning`),
+  then **Running sessions**, then the connection state and Sign out. Collapsed (56 px): icons
+  with tooltips, the count as a dot badge, one dot per session as in the session rail. The
+  collapse button sits at the top; the choice is kept per browser, and screens below 1100 px start
+  collapsed. **Running sessions** is the session rail's list (agents by chart colour, titles,
+  current steps, "waiting"; team actions stay in the rail): a row opens the conversation, its terminal icon the
+  session's tmux window, the agent's name its whole tmux session, from every page. Below 640 px
+  the top bar (symbol and Sign out on the conversation) and the bottom tab bar stay; the tab
+  bar's **More** sheet lists the running sessions too.
 - **Agents** (the start page): every agent as a card in its chart colour, every running Claude
   session as a face (`<boop-face>` from `boopface`, flat 2D) at its desk with a speech bubble
   saying in plain words what it does, and its current step under the title. The head takes the
@@ -188,7 +199,8 @@ a sign-in link and a QR code). Source in `broker/webui/` (React, built by `make 
   external cloud (`warning`) or unknown (`neutral`) badge and their capabilities in words; "Add a
   channel" has one collapsed section per missing channel with the `phei/channels.yaml` snippet,
   the secrets for `phei/phei.env` and a link to phei's docs.
-- **Session rail and switcher**: beside the Conversation and the Terminal, a 44 px rail (agent
+- **Session rail and switcher**: beside the Terminal, and beside the Conversation on a phone (from 640 px the
+  side navigation holds the sessions), a 44 px rail (agent
   number in its chart colour, one dot per session: `warning` pulsing when waiting, `brand` when
   working, `line-strong` when idle) that opens to 260 px on hover (300 ms) or **»**, and can be
   pinned. Open, it shows titles, current steps, "waiting", terminal links and team actions.
@@ -203,6 +215,11 @@ a sign-in link and a QR code). Source in `broker/webui/` (React, built by `make 
 - **Terminal** (`/terminal.html`): xterm.js on `nav-bg`, the session's title in the header, a key
   bar on touch, links clickable (http and https only), tmux copies to the clipboard with a
   "Copied" badge, the session rail; each view is its own grouped tmux session.
+- **Settings**: the `.env` keys in groups (Speech to text and Docker for agents have their own),
+  each with the field its values call for, as the host worker describes it (`tui/envinput.go`):
+  a Switch (radix-ui) for on/off keys, a native drop-down for a fixed set of values (with a short
+  label, and a value outside the set kept and named), a number field with its range, a URL field,
+  else text; secrets a write-only password field. A key missing from `.env` shows its default.
 - **Side panel width**: `clamp(560px, 40vw, 960px)` above 900 px, full screen below.
 - **Feedback**: a danger banner while the broker cannot be reached, toasts bottom left for done
   actions, errors inline at the action, a polite live region for new requests.

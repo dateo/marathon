@@ -17,6 +17,7 @@ import { TabBar } from "@/components/tabbar";
 import { HostJobBar } from "@/components/hostjob";
 import { eventsLive, useEvent } from "@/lib/events";
 import { AppSwitcher, ChatRail } from "@/components/appswitcher";
+import { SideNav } from "@/components/sidenav";
 import { SessionsPage } from "@/pages/Sessions";
 import { ChatPage } from "@/pages/Chat";
 import { chatHash, termLink } from "@/lib/format";
@@ -226,27 +227,16 @@ export default function App() {
   };
   // The phone's tab bar: not on the conversation (its composer sits there) or under an open panel.
   const tabBar = auth.state === "in" && route.page !== "chat" && route.page !== "terminal" && !route.panel;
-  const nav = (page, label, count) => {
-    const on = route.page === page || (page === "sessions" && route.page === "chat");
-    return (
-    <a href={`#/${page}`} aria-current={on ? "page" : undefined}
-      className={`flex h-[52px] items-center gap-2 border-b-2 px-2 text-label sm:px-3 no-underline ${on ? "border-brand text-nav-active" : "border-transparent text-nav-fg hover:text-nav-active"}`}>
-      {label}
-      {count > 0 && <span className="rounded-full bg-warning px-1.5 text-caption font-semibold text-surface">{count}</span>}
-    </a>
-  );
-  };
-
   return (
     <>
       <a href="#main" className="absolute -top-24 left-2 z-50 rounded-md bg-surface px-3 py-2 text-fg focus:top-2">Skip to the content</a>
       {auth.state !== "out" && (
-      <header className="sticky top-0 z-30 flex h-[52px] items-center gap-1 bg-nav px-3 text-nav-fg sm:gap-2 sm:px-4">
+      <header className={`sticky top-0 z-30 flex h-[52px] items-center gap-1 bg-nav px-3 text-nav-fg sm:gap-2 sm:px-4 ${auth.state === "in" ? "sm:hidden" : ""}`}>
         <a href="#/" className="mr-2 flex shrink-0 items-center rounded-md p-1 focus-visible:outline-2 focus-visible:outline-brand sm:mr-3" aria-label="marathon, Agents" title="marathon">
           <img src="/brand/marathon-wordmark-dark.svg" alt="" width="119" height="22" className="h-[22px] w-auto max-sm:hidden" />
           <img src="/brand/marathon-symbol-small-dark.svg" alt="" width="28" height="28" className="size-7 sm:hidden" />
         </a>
-        {auth.state === "in" && <nav className="flex min-w-0 shrink items-center overflow-x-auto [scrollbar-width:none] max-sm:hidden" aria-label="Pages">{nav("agents", "Agents")}{nav("sessions", "Sessions")}{nav("inbox", "Inbox", waiting)}{nav("usage", "Usage")}{nav("containers", "Containers")}{nav("mcp", "MCP")}{nav("teams", "Teams")}{nav("channels", "Channels")}{me?.admin && nav("signin", "Sign-in")}{me?.admin && nav("settings", "Settings")}</nav>}
+        {/* From 640 px the side navigation (components/sidenav.jsx) holds the pages; here the phone's top bar. */}
         <span className="flex-1" />
         {auth.state === "in" && (
           <>
@@ -265,13 +255,15 @@ export default function App() {
 
       {auth.state === "out" && <LoginPage message={auth.message} onSignedIn={() => setAuth({ state: "in", message: "" })} />}
       {auth.state === "in" && (
-        <>
+        <div className="sm:flex">
+          <SideNav page={route.page} chat={route.chat || null} activity={activity} waiting={waiting} admin={!!me?.admin} connected={connected} onSignOut={signOut} />
+          <div className="min-w-0 flex-1">
           {route.page !== "chat" && route.page !== "terminal" && <HostJobBar page={route.page} />}
           {route.page === "agents" && <AgentsPage activity={activity} theme={theme} admin={!!me?.admin} />}
           {route.page === "inbox" && <InboxPage items={inbox.items} updated={inbox.updated} openId={route.panel?.id} panelOpen={!!route.panel} />}
           {route.page === "usage" && <UsagePage range={route.range} metric={route.metric} onSignedOut={signedOut} />}
           {route.page === "terminal" && <ForwardToTerminal {...route.terminal} />}
-          {route.page === "chat" && <div className="relative pl-[44px]"><ChatRail activity={activity} agent={route.chat.agent} session={route.chat.id} /><ChatPage agent={route.chat.agent} session={route.chat.id} from={route.chat.from} activity={activity} inbox={inbox.items} onSignedOut={signedOut} /></div>}
+          {route.page === "chat" && <div className="relative max-sm:pl-[44px]"><div className="sm:hidden"><ChatRail activity={activity} agent={route.chat.agent} session={route.chat.id} /></div><ChatPage agent={route.chat.agent} session={route.chat.id} from={route.chat.from} activity={activity} inbox={inbox.items} onSignedOut={signedOut} /></div>}
           {route.page === "sessions" && <SessionsPage activity={activity} query={route.query} open={route.panel?.type === "session" ? route.panel : null} onSignedOut={signedOut} />}
           {route.page === "mcp" && <MCPPage onSignedOut={signedOut} />}
           {route.page === "signin" && (me?.admin ? <SignInSettingsPage onSignedOut={signedOut} /> : me && <AdminOnly />)}
@@ -291,12 +283,13 @@ export default function App() {
             if (started?.pane && isLocalAgent(started.agent)) openChatWhenReady(started, `#/${route.page}`);
             else if (started?.pane) location.assign(termLink(started.agent, started.pane, `/#/${route.page}`));
           }} onSignedOut={signedOut} />}
-        </>
+          </div>
+        </div>
       )}
       {tabBar && (
         <>
           <div className="h-[calc(64px+env(safe-area-inset-bottom))] sm:hidden" aria-hidden />
-          <TabBar page={route.page} waiting={waiting} admin={!!me?.admin} connected={connected} onSignOut={signOut} />
+          <TabBar page={route.page} waiting={waiting} admin={!!me?.admin} connected={connected} onSignOut={signOut} activity={activity} />
         </>
       )}
       <Toaster />
