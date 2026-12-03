@@ -6,13 +6,13 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"io/fs"
 	"net/http"
 	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -76,7 +76,7 @@ func (c *brokerClient) postFile(ctx context.Context, id, status string, body []b
 }
 
 func (w *hostWorker) serveFile(ctx context.Context, c *brokerClient, req fileReq) {
-	rctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	rctx, cancel := context.WithTimeout(ctx, 12*time.Second) // below the broker's 15 s
 	defer cancel()
 	status, body := w.readFile(rctx, req)
 	if err := c.postFile(ctx, req.ID, status, body); err != nil {
@@ -90,37 +90,54 @@ func (w *hostWorker) readFile(ctx context.Context, req fileReq) (string, []byte)
 		return "error", []byte("not a valid agent or path")
 	}
 	if binds, err := agentBinds(ctx, w.root, req.Agent); err == nil {
-		host, ok, err := resolveFile(binds, req.Path)
-		if err != nil {
-			if errors.Is(err, fs.ErrNotExist) {
-				return "missing", nil
+		if source, rel, ok := resolveFile(binds, req.Path); ok {
+			if status, body, ok := readHostFile(source, rel); ok {
+				return status, body
 			}
-			return "error", []byte(err.Error())
-		}
-		if ok {
-			return readHostFile(host)
 		}
 	}
 	return w.execFile(ctx, req)
 }
 
-func readHostFile(host string) (string, []byte) {
-	f, err := os.Open(host)
+// readHostFile reads rel below a mount's source. The open goes through an
+// os.Root, so a symlink swapped in by the agent can never lead out of the
+// mount. ok is false when the file cannot be opened that way (missing, escape,
+// no access): the caller then reads through exec, never on the host.
+func readHostFile(source, rel string) (status string, body []byte, ok bool) {
+	root, err := os.OpenRoot(source)
 	if err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
-			return "missing", nil
-		}
-		return "error", []byte(err.Error())
+		return "", nil, false
+	}
+	defer root.Close()
+	// O_NONBLOCK: opening a FIFO must not wait for a writer.
+	f, err := root.OpenFile(rel, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return "", nil, false
 	}
 	defer f.Close()
-	if st, err := f.Stat(); err == nil && st.IsDir() {
-		return "error", []byte("is a directory")
+	st, err := f.Stat()
+	if err != nil {
+		return "error", []byte(err.Error()), true
 	}
-	data, ok := readCapped(f, maxFileBytes)
-	if !ok {
-		return "too-large", nil
+	if !st.Mode().IsRegular() {
+		if st.IsDir() {
+			return "error", []byte("is a directory"), true
+		}
+		return "error", []byte("not a regular file"), true
 	}
-	return "ok", data
+	data, err := readCapped(f, maxFileBytes)
+	if err != nil {
+		return readStatus(err)
+	}
+	return "ok", data, true
+}
+
+// readStatus maps a read error to a status: too large, or a plain error.
+func readStatus(err error) (string, []byte, bool) {
+	if errors.Is(err, errTooLarge) {
+		return "too-large", nil, true
+	}
+	return "error", []byte(err.Error()), true
 }
 
 func (w *hostWorker) execFile(ctx context.Context, req fileReq) (string, []byte) {
@@ -136,11 +153,12 @@ func (w *hostWorker) execFile(ctx context.Context, req fileReq) (string, []byte)
 	if err := cmd.Start(); err != nil {
 		return "error", []byte(err.Error())
 	}
-	data, ok := readCapped(out, maxFileBytes)
-	if !ok {
+	data, err := readCapped(out, maxFileBytes)
+	if err != nil {
 		_ = cmd.Process.Kill()
 		_ = cmd.Wait()
-		return "too-large", nil
+		status, body, _ := readStatus(err)
+		return status, body
 	}
 	if err := cmd.Wait(); err != nil {
 		msg := strings.TrimSpace(stderr.String())
@@ -155,13 +173,18 @@ func (w *hostWorker) execFile(ctx context.Context, req fileReq) (string, []byte)
 	return "ok", data
 }
 
-// readCapped reads at most max bytes; false when the reader holds more.
-func readCapped(r io.Reader, max int64) ([]byte, bool) {
+var errTooLarge = errors.New("too large")
+
+// readCapped reads at most max bytes; errTooLarge when the reader holds more.
+func readCapped(r io.Reader, max int64) ([]byte, error) {
 	data, err := io.ReadAll(io.LimitReader(r, max+1))
-	if err != nil || int64(len(data)) > max {
-		return nil, false
+	if err != nil {
+		return nil, err
 	}
-	return data, true
+	if int64(len(data)) > max {
+		return nil, errTooLarge
+	}
+	return data, nil
 }
 
 // fileCommand is the docker command line that prints a file in an agent. Only
@@ -211,11 +234,10 @@ func underDir(p, dir string) bool {
 	return p == dir || strings.HasPrefix(p, strings.TrimSuffix(dir, "/")+"/")
 }
 
-// resolveFile maps a container path to a host path through the longest
-// matching bind mount. ok is false when the path is not under a mount or
-// resolves (through symlinks) out of it: the caller then reads through exec,
-// never on the host. A missing file is an error wrapping fs.ErrNotExist.
-func resolveFile(binds []bindMount, path string) (host string, ok bool, err error) {
+// resolveFile finds the longest bind mount holding path and returns its host
+// source and the path below it. ok is false when no mount holds the path. The
+// symlink checks happen in readHostFile, at the open.
+func resolveFile(binds []bindMount, path string) (source, rel string, ok bool) {
 	best := -1
 	for i, b := range binds {
 		if underDir(path, b.Target) && (best < 0 || len(b.Target) > len(binds[best].Target)) {
@@ -223,23 +245,12 @@ func resolveFile(binds []bindMount, path string) (host string, ok bool, err erro
 		}
 	}
 	if best < 0 {
-		return "", false, nil
+		return "", "", false
 	}
 	b := binds[best]
-	src, err := filepath.EvalSymlinks(b.Source)
-	if err != nil {
-		return "", false, nil
+	rel = strings.TrimPrefix(strings.TrimPrefix(path, strings.TrimSuffix(b.Target, "/")), "/")
+	if rel == "" {
+		rel = "."
 	}
-	joined := filepath.Join(b.Source, strings.TrimPrefix(path, strings.TrimSuffix(b.Target, "/")))
-	real, err := filepath.EvalSymlinks(joined)
-	if err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
-			return "", false, err
-		}
-		return "", false, nil
-	}
-	if !underDir(real, src) {
-		return "", false, nil
-	}
-	return real, true, nil
+	return b.Source, rel, true
 }

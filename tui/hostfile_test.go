@@ -3,11 +3,12 @@ package main
 import (
 	"bytes"
 	"errors"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"reflect"
+	"syscall"
 	"testing"
+	"testing/iotest"
 )
 
 func fileTree(t *testing.T) (repos string, binds []bindMount) {
@@ -35,31 +36,29 @@ func fileTree(t *testing.T) (repos string, binds []bindMount) {
 
 func TestResolveFileInMount(t *testing.T) {
 	repos, binds := fileTree(t)
-	host, ok, err := resolveFile(binds, "/home/u/src/repos/a/b.go")
-	if err != nil || !ok || host != filepath.Join(repos, "a", "b.go") {
-		t.Fatalf("got %q %v %v", host, ok, err)
+	source, rel, ok := resolveFile(binds, "/home/u/src/repos/a/b.go")
+	if !ok || source != repos || rel != "a/b.go" {
+		t.Fatalf("got %q %q %v", source, rel, ok)
+	}
+	if status, body, ok := readHostFile(source, rel); !ok || status != "ok" || string(body) != "x" {
+		t.Fatalf("read: %q %q %v", status, body, ok)
 	}
 }
 
 func TestResolveFileSymlinkOutOfMount(t *testing.T) {
 	_, binds := fileTree(t)
-	host, ok, _ := resolveFile(binds, "/home/u/src/repos/x/secret")
-	if ok || host != "" {
-		t.Fatalf("read on host: %q %v", host, ok)
+	source, rel, ok := resolveFile(binds, "/home/u/src/repos/x/secret")
+	if !ok {
+		t.Fatal("path is under the mount")
 	}
-}
-
-func TestResolveFileMissing(t *testing.T) {
-	_, binds := fileTree(t)
-	_, ok, err := resolveFile(binds, "/home/u/src/repos/a/none")
-	if ok || !errors.Is(err, fs.ErrNotExist) {
-		t.Fatalf("got %v %v", ok, err)
+	if status, body, ok := readHostFile(source, rel); ok {
+		t.Fatalf("read on host: %q %q", status, body)
 	}
 }
 
 func TestResolveFileNotMounted(t *testing.T) {
 	_, binds := fileTree(t)
-	if _, ok, _ := resolveFile(binds, "/tmp/out.html"); ok {
+	if _, _, ok := resolveFile(binds, "/tmp/out.html"); ok {
 		t.Fatal("unmounted path resolved")
 	}
 }
@@ -68,12 +67,40 @@ func TestResolveFileLongestTarget(t *testing.T) {
 	repos, binds := fileTree(t)
 	inner := filepath.Join(filepath.Dir(repos), "outside")
 	binds = append(binds, bindMount{Source: inner, Target: "/home/u/src/repos/x"})
-	host, ok, err := resolveFile(binds, "/home/u/src/repos/x/secret")
-	if err != nil || !ok || host != filepath.Join(inner, "secret") {
-		t.Fatalf("longest mount not used: %q %v %v", host, ok, err)
+	source, rel, ok := resolveFile(binds, "/home/u/src/repos/x/secret")
+	if !ok || source != inner || rel != "secret" {
+		t.Fatalf("longest mount not used: %q %q %v", source, rel, ok)
 	}
-	if _, ok, _ := resolveFile(binds[:1], "/home/u/src/reposX/a/b.go"); ok {
+	if _, _, ok := resolveFile(binds[:1], "/home/u/src/reposX/a/b.go"); ok {
 		t.Fatal("reposX matched repos")
+	}
+}
+
+func TestReadHostFileStatus(t *testing.T) {
+	repos, _ := fileTree(t)
+	big := bytes.Repeat([]byte("a"), maxFileBytes+1)
+	if err := os.WriteFile(filepath.Join(repos, "big"), big, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Mkfifo(filepath.Join(repos, "fifo"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cases := []struct {
+		rel, status string
+		ok          bool
+	}{
+		{"a/b.go", "ok", true},
+		{"a/none", "", false}, // missing: exec decides
+		{"a", "error", true},  // directory
+		{"big", "too-large", true},
+		{"fifo", "error", true}, // must not hang
+		{"x/secret", "", false}, // symlink out of the mount
+	}
+	for _, c := range cases {
+		status, _, ok := readHostFile(repos, c.rel)
+		if status != c.status || ok != c.ok {
+			t.Errorf("%s: got %q %v, want %q %v", c.rel, status, ok, c.status, c.ok)
+		}
 	}
 }
 
@@ -91,10 +118,14 @@ func TestFileCommand(t *testing.T) {
 }
 
 func TestReadCapped(t *testing.T) {
-	if d, ok := readCapped(bytes.NewReader(make([]byte, 5<<20)), 5<<20); !ok || len(d) != 5<<20 {
+	if d, err := readCapped(bytes.NewReader(make([]byte, 5<<20)), 5<<20); err != nil || len(d) != 5<<20 {
 		t.Fatal("exactly 5 MB must be ok")
 	}
-	if _, ok := readCapped(bytes.NewReader(make([]byte, 5<<20+1)), 5<<20); ok {
+	if _, err := readCapped(bytes.NewReader(make([]byte, 5<<20+1)), 5<<20); !errors.Is(err, errTooLarge) {
 		t.Fatal("5 MB + 1 must be too large")
+	}
+	boom := errors.New("boom")
+	if _, err := readCapped(iotest.ErrReader(boom), 10); !errors.Is(err, boom) {
+		t.Fatalf("read error lost: %v", err)
 	}
 }
