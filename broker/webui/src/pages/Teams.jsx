@@ -14,7 +14,8 @@ import { ConversationCard } from "@/components/conversation";
 
 // Teams: phei's teams of the user. Standing teams (made here, from agents)
 // can be edited and deleted; a session takes part when it is started for
-// the team (New session, Team) or added from the session rail. Teams the
+// the team (Start session on its card, or New session, Team) or added from
+// the session rail. Teams the
 // agents formed themselves are shown read-only. Below them, the conversation:
 // what the agents tell each other through phei (components/conversation.jsx).
 
@@ -100,6 +101,9 @@ function TeamCard({ view, onEdit, onDelete }) {
         {standing ? <Badge tone="info">Standing</Badge> : <Badge tone="neutral">formed by its agents</Badge>}
         <span className="flex-1" />
         {standing && <>
+          <Button asChild size="sm" variant="primary">
+            <a href={`#/teams/new?agent=${encodeURIComponent(t.leaderAgent || t.agents[0])}&team=${encodeURIComponent(t.id)}`}><Plus />Start session</a>
+          </Button>
           <Button size="sm" onClick={onEdit}><Pencil />Edit</Button>
           <Button size="sm" variant="ghost" onClick={onDelete}><Trash2 />Delete</Button>
         </>}
@@ -110,7 +114,7 @@ function TeamCard({ view, onEdit, onDelete }) {
         {standing && t.spawn && <p className="m-0">The leader starts sessions: {t.spawn.mode === "free" ? "without asking" : "after you allow each"}, at most {t.spawn.max} at a time</p>}
         {open > 0 && <p className="m-0">{open} open {open === 1 ? "task" : "tasks"}</p>}
         {members.length === 0
-          ? <p className="m-0 text-muted">No session in the team. Start one with New session, Team.</p>
+          ? <p className="m-0 text-muted">No session in the team. Start one with Start session.</p>
           : <ul className="m-0 flex list-none flex-col gap-1 p-0">
             {members.map((m) => (
               <li key={m.sessionId} className="flex flex-wrap items-center gap-2">
@@ -149,7 +153,7 @@ export function TeamsPage({ activity, onSignedOut }) {
     catch (e) { if (e instanceof SignedOut) onSignedOut(); else setError(e.message); }
   };
   return (
-    <main id="main" className={`mx-auto flex w-full max-w-[1200px] flex-col gap-4 p-3 sm:p-6 ${form ? "min-[900px]:mr-[560px]" : ""}`}>
+    <main id="main" className={`mx-auto flex w-full max-w-[1200px] flex-col gap-4 p-3 sm:p-6`}>
       <header className="flex flex-wrap items-end gap-x-6 gap-y-3">
         <div className="min-w-[min(100%,22rem)] flex-1">
           <h1 className="m-0 text-page-title">Teams</h1>

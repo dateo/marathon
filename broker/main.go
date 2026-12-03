@@ -878,7 +878,8 @@ func (b *Broker) handleNewSessionSurface(w http.ResponseWriter, r *http.Request)
 	if chosen != "" {
 		teams, _ = b.pheiTeamsOf(r.Context(), chosen) // phei away: the form just has no team field
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"agents": agents, "agent": chosen, "a2ui": NewSessionSurface(agents, past, chosen, note, teams)})
+	writeJSON(w, http.StatusOK, map[string]any{"agents": agents, "agent": chosen,
+		"a2ui": NewSessionSurface(agents, past, chosen, note, teams, r.URL.Query().Get("team"))})
 }
 
 // pastSessions are the n most recent finished sessions of the given agents, as
@@ -988,7 +989,7 @@ func (b *Broker) handleStartSession(w http.ResponseWriter, r *http.Request, name
 			fail(w, http.StatusBadGateway, res.Error)
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "agent": agent, "pane": res.Pane})
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "agent": agent, "pane": res.Pane, "team": team})
 	case <-time.After(40 * time.Second):
 		fail(w, http.StatusGatewayTimeout, "the relay in "+agent+" did not answer")
 	case <-r.Context().Done():

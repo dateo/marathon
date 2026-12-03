@@ -47,7 +47,7 @@ export async function openChatWhenReady({ agent, pane }, from, tries = 30, wait 
 import { isLocalAgent, setAgentLooks } from "@/lib/agentlooks";
 import { api, signIn, sleep, SignedOut } from "@/lib/api";
 
-// Routes live in the URL (Interface rules): #/agents, #/agents/new?agent=…,
+// Routes live in the URL (Interface rules): #/agents, #/agents/new?agent=…, #/teams/new?agent=…&team=…,
 // #/inbox, #/inbox/r/<id>, #/inbox/new, #/usage?range=7d&metric=cost,
 // #/containers, #/containers/job/<id>, #/signin, #/settings, #/sessions?q=&agent=&live=1&sort=usage,
 // #/sessions/s/<agent>/<id>, #/chat/<agent>/<session id>?from=<page>, #/terminal/<agent>?pane=%3&back=….
@@ -58,7 +58,7 @@ export function parseRoute(hash) {
   const q = new URLSearchParams(query);
   let panel = null;
   if (parts[1] === "r" && parts[2]) panel = { type: "item", id: parts[2] };
-  if (parts[1] === "new") panel = { type: "new", agent: q.get("agent") || "" };
+  if (parts[1] === "new") panel = { type: "new", agent: q.get("agent") || "", team: q.get("team") || "" };
   if (parts[1] === "job" && parts[2]) panel = { type: "job", id: parts[2] };
   if (parts[1] === "s" && parts[2] && parts[3]) panel = { type: "session", agent: parts[2], id: parts[3] };
   if (page === "terminal") return { page, panel: null, query: q, terminal: { agent: parts[1] || "", pane: q.get("pane") || "", back: q.get("back") || "#/agents" } };
@@ -284,7 +284,7 @@ export default function App() {
             <ItemPanel item={inbox.items.find((it) => it.id === route.panel.id)} onClose={closePanel} onDone={afterAnswer}
               onReplied={(id) => answered.current.add(id)} onSignedOut={signedOut} />
           )}
-          {route.panel?.type === "new" && <NewSessionPanel agent={route.panel.agent} onClose={closePanel} onStarted={(started) => {
+          {route.panel?.type === "new" && <NewSessionPanel agent={route.panel.agent} team={route.panel.team} onClose={closePanel} onStarted={(started) => {
             reloadActivity.current();
             // Straight to the new session's terminal window (not tmux's active one);
             // a local-model agent's to its conversation, as it has no terminal.

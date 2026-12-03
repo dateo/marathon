@@ -27,7 +27,7 @@ sources:
 
 A team is a group of Claude sessions that work together through phei: its members see each
 other, hand tasks on and ask the leader before they ask you. phei keeps the teams. The web UI
-shows them on the **Teams** page, and you start sessions for a team with **New session**. A team
+shows them on the **Teams** page, and you start sessions for a team with **Start session** on its card or **New session**. A team
 leader can also start sessions on the team's agents itself, each in its own git worktree.
 
 ![The Teams page: the standing team shop with its leader, spawn rule and members, and a team formed by its agents](../images/teams.png)
@@ -84,10 +84,15 @@ dropped. The agents keep working on their own.
 
 # How do I start a session for a team?
 
-On the Agents page, **New session** on an agent shows a **Team** choice with the standing teams
-that list this agent. Pick one, and the session starts with the team in its environment
-(`PHEI_TEAM`), so phei's hooks join it to the team. The field is missing when phei does not
-answer.
+On the Teams page, **Start session** on a standing team opens New session with the team chosen
+and its leader as the agent (pick another of the team's agents if you like), so a team can start
+without any session running. On the Agents page, **New session** on an agent shows a **Team**
+choice with the standing teams that list this agent. Either way the session starts with the team
+in its environment (`PHEI_TEAM`), so phei's hooks join it to the team. The field is missing when
+phei does not answer.
+
+Like any new session, it opens in the agent's tmux once it runs, and shows on the team's card
+within a few seconds.
 
 # How do I add a running session to a team, or take it out?
 

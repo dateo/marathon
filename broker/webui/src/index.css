@@ -107,3 +107,11 @@
 .hljs-addition { color: var(--success); background: var(--success-soft); }
 .hljs-emphasis { font-style: italic; }
 .hljs-strong { font-weight: 600; }
+
+/* Side panels (flyouts) push the page aside instead of covering it: from 900px
+   the page's main column ends where the panel begins (components/panel.jsx sets
+   data-side-panel while one is open). Below that the panel takes the screen. */
+:root { --side-panel-w: clamp(560px, 40vw, 960px); }
+@media (min-width: 900px) {
+  html[data-side-panel] #main { margin-right: var(--side-panel-w); width: auto; }
+}

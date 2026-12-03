@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react";
-import { CircleCheck, MessagesSquare } from "lucide-react";
+import { CircleCheck, MessagesSquare, SquareTerminal } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { SidePanel, Facts } from "@/components/panel";
 import { Surface, FootButtons } from "@/components/a2ui";
 import { AgentChip, KindBadge, EmptyState, ErrorLine, toast } from "@/components/common";
 import { api, SignedOut } from "@/lib/api";
-import { absFmt, chatHash, rel, until, untilLong, shortPath } from "@/lib/format";
+import { absFmt, chatHash, rel, termLink, until, untilLong, shortPath } from "@/lib/format";
+import { isLocalAgent } from "@/lib/agentlooks";
 
 export const DONE = { allow: "Allowed", allow_always: "Allowed, and Claude remembers the rule", deny: "Denied",
   answer: "Answer sent", release: "Question handed to the terminal", reply: "Reply sent", continue: "Sent: continue the task", choose: "Answered", dismiss: "Dismissed" };
@@ -17,7 +18,26 @@ export async function sendAction(surfaceId, b) {
     timestamp: new Date().toISOString(), context: b.context() } });
 }
 
-// One inbox request in the inspector: facts, the request's A2UI surface, its buttons.
+// SessionLinks: the request's session as a conversation and in tmux. Always in
+// the flyout's footer; a link that cannot work (no session id yet, a
+// local-model agent without tmux) is there but off, and says why.
+export function SessionLinks({ item }) {
+  const back = `/#/inbox/r/${item.id}`;
+  const noTmux = isLocalAgent(item.agent) ? "A local-model agent has no tmux" : !item.pane ? "The session's tmux pane is not known" : "";
+  return (
+    <span className="ml-auto flex flex-wrap items-center gap-2">
+      {item.sessionId
+        ? <Button asChild><a href={chatHash(item.agent, item.sessionId)}><MessagesSquare />Open chat</a></Button>
+        : <Button disabled title="The session's id is not known yet"><MessagesSquare />Open chat</Button>}
+      {noTmux
+        ? <Button disabled title={noTmux}><SquareTerminal />tmux</Button>
+        : <Button asChild><a href={termLink(item.agent, item.pane, back)}><SquareTerminal />tmux</a></Button>}
+    </span>
+  );
+}
+
+// One inbox request in the inspector: facts, the request's A2UI surface, its
+// buttons, and always the links to its session.
 export function ItemPanel({ item, onClose, onDone, onReplied, onSignedOut }) {
   const [busy, setBusy] = useState(null);
   const [error, setError] = useState("");
@@ -55,13 +75,11 @@ export function ItemPanel({ item, onClose, onDone, onReplied, onSignedOut }) {
       {({ body, buttons }) => (
         <SidePanel onClose={onClose} title={item.summary || "Request"}
           head={<><KindBadge kind={item.kind} background={item.background} open={item.openItems?.length} /><AgentChip agent={item.agent} /></>}
-          foot={buttons.length > 0 && <>
-            <FootButtons buttons={buttons} busy={busy || (item.status === "sending" ? "reply" : null)} onAct={onAct} />
+          foot={<>
+            {buttons.length > 0 && <FootButtons buttons={buttons} busy={busy || (item.status === "sending" ? "reply" : null)} onAct={onAct} />}
+            <SessionLinks item={item} />
             {error && <ErrorLine>{error}</ErrorLine>}
           </>}>
-          {item.sessionId && item.agent && (
-            <Button asChild size="sm" className="self-start"><a href={chatHash(item.agent, item.sessionId)}><MessagesSquare />Open the conversation</a></Button>
-          )}
           <Facts rows={[["Folder", shortPath(item.cwd), true], ["Tmux pane", item.pane, true],
             ["Waiting", `${rel(created)} (since ${absFmt.format(created)})`],
             item.kind === "ask"
@@ -80,7 +98,8 @@ export function ItemPanel({ item, onClose, onDone, onReplied, onSignedOut }) {
 }
 
 // "New session": the broker's A2UI form for starting another Claude session on an agent.
-export function NewSessionPanel({ agent, onClose, onStarted, onSignedOut }) {
+// team: the team chosen already (from the Teams page).
+export function NewSessionPanel({ agent, team, onClose, onStarted, onSignedOut }) {
   const [surface, setSurface] = useState(null);
   const [loadError, setLoadError] = useState("");
   const [busy, setBusy] = useState(null);
@@ -90,19 +109,22 @@ export function NewSessionPanel({ agent, onClose, onStarted, onSignedOut }) {
   const [picked, setPicked] = useState(agent || "");
   const [shownFor, setShownFor] = useState("");
   useEffect(() => {
-    api(`/api/new-session${picked ? `?agent=${encodeURIComponent(picked)}` : ""}`).then((d) => {
+    const q = new URLSearchParams();
+    if (picked) q.set("agent", picked);
+    if (team) q.set("team", team);
+    api(`/api/new-session${q.size ? `?${q}` : ""}`).then((d) => {
       setShownFor(d.agent || picked);
       setSurface(structuredClone(d.a2ui));
     }).catch((e) => (e instanceof SignedOut ? onSignedOut() : setLoadError(e.message)));
-  }, [picked, onSignedOut]);
+  }, [picked, team, onSignedOut]);
   const onFormChange = (path, v) => { if (path === "/agent" && v?.[0] && v[0] !== shownFor) setPicked(v[0]); };
 
   const onAct = async (b) => {
     setBusy(b.id); setError("");
     try {
       const res = await sendAction("new-session", b);
-      toast(`Started a session on ${res?.agent || "the agent"}.`);
-      onStarted?.({ agent: res?.agent || "", pane: res?.pane || "" });
+      toast(res?.team ? `Started a team session on ${res?.agent || "the agent"}.` : `Started a session on ${res?.agent || "the agent"}.`);
+      onStarted?.({ agent: res?.agent || "", pane: res?.pane || "", team: res?.team || "" });
       onClose();
     } catch (e) {
       if (e instanceof SignedOut) return onSignedOut();
