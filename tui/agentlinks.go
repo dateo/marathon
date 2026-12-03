@@ -3,6 +3,7 @@ package main
 import (
 	"net/url"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 )
@@ -164,23 +165,25 @@ func findLinks(cfg linkConfig, agent string, row []rune) []linkSpan {
 		paths = append(paths, linkSpan{idx[m[0]], idx[end], href})
 	}
 	out = append(out, paths...)
-	// URL spans and path spans are each ordered; merge by Start
-	for i := 1; i < len(out); i++ {
-		for j := i; j > 0 && out[j].Start < out[j-1].Start; j-- {
-			out[j], out[j-1] = out[j-1], out[j]
-		}
-	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Start < out[j].Start })
 	return out
 }
 
 // agentURLHref is the broker URL for a local URL of the agent on a forwarded
 // port, or "" to leave it alone.
 func agentURLHref(cfg linkConfig, agent, raw string) string {
+	// The link goes into an OSC 8 sequence: only printable ASCII is safe there
+	// (this also rejects C0 and C1 controls such as ESC, BEL and U+009C).
+	for _, r := range raw {
+		if r <= 0x20 || r >= 0x7f {
+			return ""
+		}
+	}
 	u, err := url.Parse(raw)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") {
 		return ""
 	}
-	switch u.Hostname() {
+	switch strings.ToLower(u.Hostname()) {
 	case "localhost", "127.0.0.1", "0.0.0.0", "::1", agent:
 	default:
 		return ""

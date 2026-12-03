@@ -163,3 +163,28 @@ for a, c, h in m.port_map(3, 2, 5, 8800):
 		}
 	}
 }
+
+// The URL ends up in an OSC 8 sequence: anything but printable ASCII gets no link.
+func TestFindLinksRejectsControlsAndNonASCII(t *testing.T) {
+	cfg := testLinkConfig()
+	for name, tail := range map[string]string{"ESC": "\x1b", "BEL": "\a", "ST": "\u009c", "NEL": "\u0085", "e-acute": "\u00e9"} {
+		row := "http://localhost:3001/a" + tail + "b"
+		for _, s := range findLinks(cfg, "claude-1", []rune(row)) {
+			if strings.HasPrefix(s.URL, "http://10.0.0.4:8801") {
+				t.Fatalf("%s: linked %+v", name, s)
+			}
+		}
+	}
+	if got := findLinks(cfg, "claude-1", []rune("http://LOCALHOST:3001/x")); len(got) != 1 {
+		t.Fatalf("host case: %+v", got)
+	}
+	// a path link is percent-encoded, so it stays printable ASCII
+	got := findLinks(cfg, "claude-1", []rune("/tmp/caf\u00e9\u009c"))
+	for _, s := range got {
+		for _, r := range s.URL {
+			if r <= 0x20 || r >= 0x7f {
+				t.Fatalf("non-ASCII in %q", s.URL)
+			}
+		}
+	}
+}
