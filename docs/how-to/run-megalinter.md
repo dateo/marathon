@@ -5,7 +5,7 @@ description: "Run a MegaLinter scan of the shared repositories from any agent wi
 tags: [howto, megalinter, lint]
 aliases: [megalint, linting]
 status: stable
-timestamp: "2026-11-27T18:00:00Z"
+timestamp: "2026-12-03T10:50:00Z"
 generated: {by: claude-code/opus-5-5, at: "2026-11-27T18:00:00Z"}
 sources:
   - agents/megalint.sh
@@ -40,3 +40,8 @@ owned by root. No Docker socket is mounted into the agents.
 
 - Only one scan runs at a time: a second `megalint` while one runs gets "another MegaLinter run
   is in progress" (HTTP 409). Agents share the report folder.
+
+# Citations
+
+1. `agents/megalint.sh`: the `megalint` command in the agents.
+2. `compose.yaml`: the MegaLinter service and its report folder.

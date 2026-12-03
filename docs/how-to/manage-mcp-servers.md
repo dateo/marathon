@@ -5,7 +5,7 @@ description: "See every MCP server of the stack with its status in each agent, a
 tags: [howto, mcp, stackctl, web-ui, agents]
 aliases: [mcp server, mcp list, mcp status, plugins]
 status: stable
-timestamp: "2026-11-30T12:06:00Z"
+timestamp: "2026-12-03T10:50:00Z"
 generated: {by: claude-code/opus-5-5, at: "2026-11-30T11:21:00Z"}
 sources:
   - config/mcp-servers.json
@@ -183,3 +183,12 @@ not ask to recreate it. Its `phei` shows under **Added inside agents**. See
   `BROKER_ALLOW` tight.
 - Per-agent exceptions (a stack server switched off for one agent only) are not supported;
   only the local-model agents are left out, always.
+
+# Citations
+
+1. `config/mcp-servers.json`: the stack MCP list.
+2. `agents/inbox-relay.py`: how the relay applies the list in each agent.
+3. `broker/mcpadmin.go`: the MCP servers for the web UI and stackctl.
+4. `tui/mcpconfig.go` and `tui/mcptab.go`: stackctl's MCP tab.
+5. `broker/webui/src/pages/MCP.jsx`: the web UI's MCP page.
+6. `agents/bootstrap.mjs`: the agent's start, which leaves the stack servers to the relay.

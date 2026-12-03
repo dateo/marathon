@@ -5,7 +5,7 @@ description: "How to build, test and change the stack's own code (session-broker
 tags: [developer, build, test, workflow]
 aliases: [entwickler, contributing, development]
 status: stable
-timestamp: "2026-11-28T15:00:00Z"
+timestamp: "2026-12-03T10:50:00Z"
 generated: {by: claude-code/opus-5-5, at: "2026-11-28T15:00:00Z"}
 sources:
   - Makefile
@@ -104,3 +104,11 @@ every pull request the same way, so a commit the hooks would stop also fails the
 5. The docs in `docs/` describe the new behavior; add an entry to `docs/log.md`.
 
 See [Conventions](conventions.md) and [Repository layout](repository-layout.md).
+
+# Citations
+
+1. `Makefile`: `make web`, `make test` and `make hooks`.
+2. `broker/Dockerfile`: the broker image, which builds the web UI.
+3. `broker/webui/vite.config.js`: the web UI build into `broker/web/`.
+4. `broker/go.mod` and `tui/go.mod`: the Go modules.
+5. `tests/test_stack.py`: the stack tests.
