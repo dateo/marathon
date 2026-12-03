@@ -1,0 +1,273 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { ChevronLeft, ChevronRight, File, Folder, Globe, Images, MonitorPlay, Server, X } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { imageURL, Lightbox } from "@/components/chatmedia";
+import { fileTree, sessionMedia } from "@/lib/sessionmedia";
+import { absFmt, rel } from "@/lib/format";
+import { api } from "@/lib/api";
+
+// The pane beside a conversation (below it on a phone): the session's browser
+// and VMs live, and what the session worked with. Browser: the broker takes a
+// picture of the session's own browser every 1.5 s while you watch (broker
+// live.go); without one it shows the screenshots the session took. VM: the
+// screen and the serial console from qemu-mcp. Session: pictures, files,
+// pages and VMs from the conversation.
+
+const PICTURE_EVERY = 1500;
+
+// useVisible: whether the page is in front, so hidden tabs do not poll.
+function useVisible() {
+  const [v, setV] = useState(typeof document === "undefined" || document.visibilityState !== "hidden");
+  useEffect(() => {
+    const on = () => setV(document.visibilityState !== "hidden");
+    document.addEventListener("visibilitychange", on);
+    return () => document.removeEventListener("visibilitychange", on);
+  }, []);
+  return v;
+}
+
+// LivePicture: url's picture, fetched again every `every` ms after the last one
+// arrived; the old one stays until the new one is there, so it does not flicker.
+export function LivePicture({ url, every = PICTURE_EVERY, alt, onFail, className = "" }) {
+  const [src, setSrc] = useState("");
+  const [at, setAt] = useState(0);
+  const visible = useVisible();
+  const fail = useRef(onFail);
+  fail.current = onFail;
+  useEffect(() => {
+    if (!url || !visible) return undefined;
+    let stop = false, t = null;
+    const next = () => {
+      if (stop) return;
+      const img = new Image();
+      const u = `${url}${url.includes("?") ? "&" : "?"}t=${Date.now()}`;
+      img.onload = () => { if (stop) return; setSrc(u); setAt(Date.now()); t = setTimeout(next, every); };
+      img.onerror = () => { if (stop) return; fail.current?.(); t = setTimeout(next, every * 3); };
+      img.src = u;
+    };
+    next();
+    return () => { stop = true; clearTimeout(t); };
+  }, [url, every, visible]);
+  if (!src) return <p className="m-0 p-4 text-caption text-muted">Loading the picture…</p>;
+  return (
+    <figure className={`m-0 flex flex-col gap-1 ${className}`}>
+      <img src={src} alt={alt} className="w-full rounded-sm border border-line bg-subtle object-contain" />
+      <figcaption className="text-caption text-faint">Live · {absFmt.format(new Date(at))}</figcaption>
+    </figure>
+  );
+}
+
+function BrowserTab({ agent, session, media, live }) {
+  const [info, setInfo] = useState(null);
+  const visible = useVisible();
+  useEffect(() => {
+    if (!live || !visible) { setInfo(null); return undefined; }
+    let stop = false;
+    const load = () => api(`/api/live/browser?${new URLSearchParams({ agent, session, info: "1" })}`)
+      .then((d) => !stop && setInfo(d)).catch(() => !stop && setInfo({ live: false }));
+    load();
+    const t = setInterval(load, 5000);
+    return () => { stop = true; clearInterval(t); };
+  }, [agent, session, live, visible]);
+  const shots = media.shots;
+  const [pick, setPick] = useState(-1); // -1: the newest
+  const i = pick < 0 ? shots.length - 1 : pick;
+  const shot = shots[i];
+  const page = shot?.page || media.pages[media.pages.length - 1];
+  const [big, setBig] = useState(null);
+  return (
+    <div className="flex flex-col gap-3">
+      {info?.live && (
+        <section aria-label="Browser, live" className="flex flex-col gap-1">
+          <h3 className="m-0 flex items-center gap-2 text-table font-semibold">
+            <span className="size-2 animate-pulse rounded-full bg-success" aria-hidden />
+            {info.backend === "playwright" ? "Playwright" : "Chrome DevTools"}, live
+          </h3>
+          <LivePicture url={`/api/live/browser?${new URLSearchParams({ agent, session })}`} alt="The session's browser, live" />
+        </section>
+      )}
+      {!info?.live && (
+        <p className="m-0 text-caption text-muted">
+          {live ? "No open browser the broker can see. While the session uses Playwright or Chrome DevTools, its browser shows here live." : "The session has ended."}
+          {shots.length > 0 && " Below: the screenshots it took."}
+        </p>
+      )}
+      {page?.url && <p className="m-0 truncate text-data text-faint" translate="no" title={page.url}>{page.title ? `${page.title} · ` : ""}{page.url}</p>}
+      {shots.length > 0 && (
+        <section aria-label="Screenshots of the session" className="flex flex-col gap-1">
+          <div className="flex items-center gap-2">
+            <h3 className="m-0 flex-1 text-table font-semibold">Screenshots</h3>
+            <Button size="icon" variant="ghost" aria-label="Earlier screenshot" disabled={i <= 0} onClick={() => setPick(Math.max(0, i - 1))}><ChevronLeft /></Button>
+            <span className="text-caption tabular-nums text-muted">{i + 1} / {shots.length}</span>
+            <Button size="icon" variant="ghost" aria-label="Later screenshot" disabled={i >= shots.length - 1} onClick={() => setPick(i + 1 >= shots.length - 1 ? -1 : i + 1)}><ChevronRight /></Button>
+          </div>
+          <button type="button" className="rounded-sm border border-line bg-subtle p-0" onClick={() => setBig(imageURL(agent, session, shot.ref))} aria-label={`Show large: ${shot.caption}`}>
+            <img src={imageURL(agent, session, shot.ref)} alt="" className="w-full object-contain" />
+          </button>
+          <p className="m-0 text-caption text-faint">{shot.caption}{shot.ts ? ` · ${rel(new Date(shot.ts))} ago` : ""}</p>
+        </section>
+      )}
+      <Lightbox src={big} alt="Screenshot" caption={shot?.caption} onClose={() => setBig(null)} />
+    </div>
+  );
+}
+
+function VMTab({ media }) {
+  const [vms, setVMs] = useState(null);
+  const [error, setError] = useState("");
+  const visible = useVisible();
+  useEffect(() => {
+    if (!visible) return undefined;
+    let stop = false;
+    const load = () => api("/api/live/vm/vms").then((d) => { if (!stop) { setVMs(d.vms || []); setError(""); } })
+      .catch((e) => !stop && setError(e.message));
+    load();
+    const t = setInterval(load, 5000);
+    return () => { stop = true; clearInterval(t); };
+  }, [visible]);
+  const mine = new Set(media.vms.map((v) => v.name));
+  const running = (vms || []).filter((v) => v.running);
+  const list = [...running.filter((v) => mine.has(v.name)), ...running.filter((v) => !mine.has(v.name))];
+  const [name, setName] = useState("");
+  const shown = list.find((v) => v.name === name) || list[0];
+  if (error) return <p className="m-0 text-caption text-danger">{error}</p>;
+  if (!vms) return <p className="m-0 text-caption text-muted">Asking qemu-mcp…</p>;
+  if (!shown) return <p className="m-0 text-caption text-muted">No VM runs. When the session starts one with qemu-mcp, its screen and console show here live.</p>;
+  return (
+    <div className="flex flex-col gap-3">
+      {list.length > 1 && (
+        <div className="flex flex-wrap gap-1.5" role="group" aria-label="VMs">
+          {list.map((v) => (
+            <Button key={v.name} size="sm" variant={v.name === shown.name ? "primary" : "default"} onClick={() => setName(v.name)}>
+              {v.name}{!mine.has(v.name) && <span className="text-caption opacity-70"> (other session)</span>}
+            </Button>
+          ))}
+        </div>
+      )}
+      <LivePicture url={`/api/live/vm/screen?${new URLSearchParams({ name: shown.name })}`} every={2000} alt={`Screen of the VM ${shown.name}, live`} />
+      <VMConsole name={shown.name} />
+    </div>
+  );
+}
+
+function VMConsole({ name }) {
+  const [text, setText] = useState("");
+  const visible = useVisible();
+  const box = useRef(null);
+  useEffect(() => {
+    if (!visible) return undefined;
+    let stop = false;
+    const load = () => api(`/api/live/vm/console?${new URLSearchParams({ name, bytes: "8192" })}`).then((d) => !stop && setText(d.text || "")).catch(() => {});
+    load();
+    const t = setInterval(load, 2000);
+    return () => { stop = true; clearInterval(t); };
+  }, [name, visible]);
+  useEffect(() => { const el = box.current; if (el) el.scrollTop = el.scrollHeight; }, [text]);
+  return (
+    <section aria-label={`Serial console of ${name}`} className="flex flex-col gap-1">
+      <h3 className="m-0 text-table font-semibold">Serial console</h3>
+      <pre ref={box} className="m-0 max-h-64 overflow-auto rounded-sm bg-[var(--nav-bg)] p-2 font-mono text-[11.5px] leading-snug text-[#e6edf3]" translate="no">{text || "(nothing yet)"}</pre>
+    </section>
+  );
+}
+
+function TreeNode({ node, depth = 0 }) {
+  if (node.children) {
+    return (
+      <li>
+        <details open={depth < 2}>
+          <summary className="flex cursor-pointer items-center gap-1.5 py-0.5 text-table">
+            <Folder className="size-3.5 shrink-0 text-faint" aria-hidden /><span className="truncate" translate="no">{node.name}</span>
+          </summary>
+          <ul className="m-0 list-none border-l border-line pl-3">{node.children.map((c) => <TreeNode key={c.path} node={c} depth={depth + 1} />)}</ul>
+        </details>
+      </li>
+    );
+  }
+  const f = node.file;
+  return (
+    <li className="flex items-center gap-1.5 py-0.5 text-table" title={f.path}>
+      <File className="size-3.5 shrink-0 text-faint" aria-hidden />
+      <span className="min-w-0 flex-1 truncate" translate="no">{node.name}</span>
+      {f.ops.map((op) => <Badge key={op} tone={op === "read" ? "neutral" : "info"}>{op}</Badge>)}
+    </li>
+  );
+}
+
+function SessionTab({ agent, session, media, cwd }) {
+  const tree = useMemo(() => fileTree(media.files, cwd), [media.files, cwd]);
+  const [big, setBig] = useState(null);
+  const group = (title, Icon, n, children) => (
+    <details open className="rounded-md border border-line">
+      <summary className="flex cursor-pointer items-center gap-2 px-3 py-2 text-table font-semibold">
+        <Icon className="size-4 text-faint" aria-hidden /><span className="flex-1">{title}</span><span className="text-caption tabular-nums text-faint">{n}</span>
+      </summary>
+      <div className="border-t border-line px-3 py-2">{children}</div>
+    </details>
+  );
+  return (
+    <div className="flex flex-col gap-2">
+      {group("Pictures", Images, media.pictures.length, media.pictures.length === 0 ? <p className="m-0 text-caption text-muted">No pictures yet.</p> : (
+        <ul className="m-0 grid list-none grid-cols-3 gap-1.5 p-0">
+          {media.pictures.map((p) => (
+            <li key={p.ref}>
+              <button type="button" className="block w-full overflow-hidden rounded-sm border border-line bg-subtle p-0" title={p.caption}
+                aria-label={`Show large: ${p.caption}`} onClick={() => setBig(p)}>
+                <img src={imageURL(agent, session, p.ref)} alt="" loading="lazy" className="aspect-[4/3] w-full object-cover object-top" />
+              </button>
+            </li>
+          ))}
+        </ul>
+      ))}
+      {group("Files", Folder, media.files.length, tree.length === 0 ? <p className="m-0 text-caption text-muted">No files read or changed yet.</p> : (
+        <ul className="m-0 list-none p-0">{tree.map((n) => <TreeNode key={n.path} node={n} />)}</ul>
+      ))}
+      {group("Pages", Globe, media.pages.length, media.pages.length === 0 ? <p className="m-0 text-caption text-muted">No pages visited.</p> : (
+        <ul className="m-0 flex list-none flex-col gap-1 p-0">
+          {media.pages.map((p, i) => <li key={`${p.url}-${i}`} className="truncate text-data" translate="no" title={p.url}>{p.title ? `${p.title} · ` : ""}{p.url}</li>)}
+        </ul>
+      ))}
+      {group("VMs", Server, media.vms.length, media.vms.length === 0 ? <p className="m-0 text-caption text-muted">No VMs started.</p> : (
+        <ul className="m-0 flex list-none flex-col gap-1 p-0">
+          {media.vms.map((v) => <li key={v.name} className="flex items-center gap-2 text-table"><span translate="no">{v.name}</span>{v.ended ? <Badge tone="neutral">stopped</Badge> : <Badge tone="success">started</Badge>}</li>)}
+        </ul>
+      ))}
+      <Lightbox src={big ? imageURL(agent, session, big.ref) : null} alt={big?.caption || "Picture"} caption={big ? `${big.caption}${big.ts ? ` · ${absFmt.format(new Date(big.ts))}` : ""}` : ""} onClose={() => setBig(null)} />
+    </div>
+  );
+}
+
+// livePaneTab: which tab to open first: a running VM or browser of the
+// session before its tree.
+export function livePaneTab(media) {
+  if (media.vms.some((v) => !v.ended)) return "vm";
+  if (media.shots.length || media.pages.length) return "browser";
+  return "session";
+}
+
+export function LivePane({ agent, session, entries, live, cwd, onClose }) {
+  const media = useMemo(() => sessionMedia(entries), [entries]);
+  const [tab, setTab] = useState(() => livePaneTab(media));
+  const tabs = [["browser", "Browser", MonitorPlay], ["vm", "VM", Server], ["session", "Session", Images]];
+  return (
+    <aside aria-label="Live view and session" className="flex h-full min-h-0 flex-col bg-surface">
+      <div className="flex items-center gap-1 border-b border-line px-2 py-1.5">
+        <div role="tablist" aria-label="View" className="flex flex-1 gap-1">
+          {tabs.map(([id, label, Icon]) => (
+            <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)}
+              className={`flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-table pointer-coarse:min-h-11 ${tab === id ? "bg-brand-soft text-brand" : "text-muted hover:bg-hover"}`}>
+              <Icon className="size-4" aria-hidden />{label}
+            </button>
+          ))}
+        </div>
+        <Button variant="ghost" size="icon" aria-label="Close the pane" title="Close" onClick={onClose}><X /></Button>
+      </div>
+      <div role="tabpanel" className="min-h-0 flex-1 overflow-y-auto p-3">
+        {tab === "browser" && <BrowserTab agent={agent} session={session} media={media} live={live} />}
+        {tab === "vm" && <VMTab media={media} />}
+        {tab === "session" && <SessionTab agent={agent} session={session} media={media} cwd={cwd} />}
+      </div>
+    </aside>
+  );
+}

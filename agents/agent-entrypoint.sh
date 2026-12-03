@@ -28,24 +28,20 @@ fi
 BASHRC
 fi
 
-# Install local Claude plugin which connects to the SHARED remote browser MCPs.
-# The agents also ship their own Chrome (chrome-devtools-local, see bootstrap.mjs).
-# Not for a fenced-in local-model agent (STACK_LOCAL_MODEL=1): it reaches no
-# browser MCP. One with LOCAL_AGENT_ACCESS=shared (STACK_LOCAL_ACCESS) does.
-if [[ ( "${STACK_LOCAL_MODEL:-}" != 1 || "${STACK_LOCAL_ACCESS:-}" == shared ) && ! -e "$HOME/.claude/.docker-browser-plugin-installed" ]]; then
-  echo '[bootstrap] Registering shared-browser-tools Claude plugin...'
-  # No terminal at all: with tty: true, `timeout` runs claude in a background
-  # process group, and reading or writing the terminal there stops it
-  # (SIGTTIN/SIGTTOU). A stopped claude also ignored timeout's SIGTERM, so the
-  # entrypoint hung before bootstrap.mjs and the stack MCP was never registered.
-  # Output goes to a log; --kill-after makes the timeout final.
+# The shared-browser-tools plugin of older images registered Playwright and
+# Chrome DevTools a second time, straight to their containers, past the broker's
+# live view. The stack MCP list (or bootstrap.mjs's fallback) has them, through
+# the broker: remove the plugin once.
+if [[ -e "$HOME/.claude/.docker-browser-plugin-installed" ]]; then
   plugin_log=/tmp/stack-plugin-install.log
-  if timeout -k 10 75 claude plugin marketplace add /opt/claude-marketplace </dev/null >>"$plugin_log" 2>&1 && \
-     timeout -k 10 75 claude plugin install shared-browser-tools@docker-local --scope user </dev/null >>"$plugin_log" 2>&1; then
-    touch "$HOME/.claude/.docker-browser-plugin-installed"
-    echo '[bootstrap] Shared Playwright + Chrome DevTools plugin installed.'
+  # No terminal: with tty: true, claude in a background process group stops on
+  # terminal I/O (SIGTTIN/SIGTTOU); --kill-after makes the timeout final.
+  if timeout -k 10 75 claude plugin uninstall shared-browser-tools@docker-local </dev/null >>"$plugin_log" 2>&1; then
+    timeout -k 10 75 claude plugin marketplace remove docker-local </dev/null >>"$plugin_log" 2>&1 || true
+    rm -f "$HOME/.claude/.docker-browser-plugin-installed"
+    echo '[bootstrap] Removed the shared-browser-tools plugin: the browsers come from the stack MCP list, through the broker.'
   else
-    echo "[bootstrap] Plugin installation did not succeed (see $plugin_log); user-level MCP fallback enabled." >&2
+    echo "[bootstrap] Could not remove the shared-browser-tools plugin (see $plugin_log)." >&2
   fi
 fi
 

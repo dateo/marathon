@@ -33,6 +33,7 @@ func main() {
 	h := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return srv }, &mcp.StreamableHTTPOptions{SessionTimeout: 2 * time.Hour})
 	mux := http.NewServeMux()
 	mux.Handle("/mcp", authed(cfg.Key, h))
+	mux.Handle("/live/", authed(cfg.Key, g.liveMux())) // the web UI's live view, through the broker (live.go)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok\n")) })
 
 	sig := make(chan os.Signal, 1)

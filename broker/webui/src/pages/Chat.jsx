@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { ArrowDown, ArrowUp, Check, ChevronDown, ChevronLeft, CircleX, Clock, MessageSquareText, Hand, LoaderCircle, SquareTerminal, TriangleAlert, Unplug } from "lucide-react";
+import { ArrowDown, ArrowUp, Check, ChevronDown, ChevronLeft, CircleX, Clock, MessageSquareText, Hand, LoaderCircle, PanelRight, SquareTerminal, TriangleAlert, Unplug } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { AgentChip, KindBadge, toast, useTick } from "@/components/common";
 import { Markdown, Surface, FootButtons } from "@/components/a2ui";
 import { CodeBlock } from "@/components/code";
 import { BrowserBar, browserState, ChatImages } from "@/components/chatmedia";
+import { LivePane } from "@/components/livepane";
 import { currentStep, toolFor, toolWords } from "@/lib/sessions";
 import { RenameTitle } from "@/components/rename";
 import { StopButton } from "@/components/stop";
@@ -285,6 +286,8 @@ function StepDetail({ step: s }) {
   );
 }
 
+const PANE_KEY = "marathon.chat.pane";
+
 export function ChatPage({ agent, session, from, activity, inbox, onSignedOut }) {
   useTick(15000);
   const agentAct = (activity?.agents || []).find((a) => a.agent === agent);
@@ -299,6 +302,11 @@ export function ChatPage({ agent, session, from, activity, inbox, onSignedOut })
   useEvent("activity", (who) => { if (who === agent) refresh(); }, 200);
   const turns = useMemo(() => turnsOf(entries), [entries]);
   const browser = useMemo(() => browserState(entries), [entries]);
+  // The pane beside the chat (live browser and VM, the session's pictures and
+  // files); open or closed as last time.
+  const [pane, setPane] = useState(() => { try { return localStorage.getItem(PANE_KEY) === "1"; } catch { return false; } });
+  const togglePane = (on) => { setPane(on); try { localStorage.setItem(PANE_KEY, on ? "1" : "0"); } catch { /* private mode */ } };
+  const liveTools = live && !!browser && !browser.closed && busy;
   const title = act?.title || act?.prompt || entries.find((e) => e.kind === "user")?.text?.split("\n")[0] || "Conversation";
   // Your messages, shown at once and until the transcript has them.
   const [sent, setSent] = useState([]);
@@ -345,7 +353,8 @@ export function ChatPage({ agent, session, from, activity, inbox, onSignedOut })
     : busy ? { tone: "info", word: "Working", Icon: LoaderCircle } : { tone: "success", word: "Idle" };
 
   return (
-    <main id="main" className="mx-auto flex h-[calc(100dvh-52px)] w-full max-w-[960px] flex-col">
+    <main id="main" className={`mx-auto flex h-[calc(100dvh-52px)] w-full ${pane ? "max-w-[1760px]" : "max-w-[960px]"}`}>
+     <div className="mx-auto flex h-full min-w-0 max-w-[960px] flex-1 flex-col">
       <header className="flex items-center gap-2 border-b border-line px-2 py-1.5 sm:flex-wrap sm:gap-x-3 sm:gap-y-1 sm:px-6 sm:py-2.5">
         <Button asChild variant="ghost" size="icon" className="shrink-0">
           {/* Back to where the conversation was opened from; without that, its session's details. */}
@@ -368,6 +377,11 @@ export function ChatPage({ agent, session, from, activity, inbox, onSignedOut })
         {act?.pane && !isLocalAgent(agent) && (
           <Button asChild size="sm" className="shrink-0 max-sm:hidden"><a href={termLink(agent, act.pane, `/${chatHash(agent, session, from)}`)}><SquareTerminal />Terminal</a></Button>
         )}
+        <Button size="icon" variant={pane ? "primary" : "ghost"} className="relative shrink-0" aria-pressed={pane} aria-label="Live view and session" title="Live view and session: browser, VM, pictures, files"
+          onClick={() => togglePane(!pane)}>
+          <PanelRight />
+          {liveTools && !pane && <span className="absolute right-1 top-1 size-2 animate-pulse rounded-full bg-success" aria-hidden />}
+        </Button>
         {act?.cwd && <span className="basis-full truncate text-data text-faint max-sm:hidden" translate="no">{shortPath(act.cwd)}</span>}
       </header>
 
@@ -424,6 +438,12 @@ export function ChatPage({ agent, session, from, activity, inbox, onSignedOut })
         <Composer live={live} act={act} onSend={onSend} />
         {act?.since && <p className="m-0 mt-1 text-right text-caption text-faint max-sm:hidden">Last activity {rel(new Date(act.since * 1000))} ago</p>}
       </div>
+     </div>
+      {pane && (
+        <div className="border-line max-lg:fixed max-lg:inset-x-0 max-lg:bottom-0 max-lg:top-[52px] max-lg:z-40 lg:w-[min(46vw,780px)] lg:shrink-0 lg:border-l">
+          <LivePane key={`${agent}/${session}`} agent={agent} session={session} entries={entries} live={live} cwd={act?.cwd || ""} onClose={() => togglePane(false)} />
+        </div>
+      )}
     </main>
   );
 }
