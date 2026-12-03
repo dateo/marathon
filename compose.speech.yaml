@@ -10,12 +10,12 @@ services:
       dockerfile: whisper/Dockerfile
       args:
         DOCKER_REGISTRY: ${DOCKER_REGISTRY:-docker.io}
-        WHISPER_MODEL: ${WHISPER_MODEL:-large-v3-turbo-q5_0}
+        WHISPER_MODEL: ${WHISPER_MODEL:-small}
     image: local/whisper:latest
     restart: unless-stopped
     init: true
     environment:
-      WHISPER_THREADS: ${WHISPER_THREADS:-4}
+      WHISPER_THREADS: ${WHISPER_THREADS:-8}
     # Only the broker reaches it: whisper-server has no key, and its /load
     # would let any caller swap the model.
     networks: [speech-net]

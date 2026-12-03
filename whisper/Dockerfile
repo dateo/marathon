@@ -24,7 +24,7 @@ RUN cmake -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF \
 
 # The model (ggerganov/whisper.cpp on Hugging Face, the OpenAI Whisper weights,
 # MIT). WHISPER_MODEL picks one; each is checked against its LFS SHA-256.
-ARG WHISPER_MODEL=large-v3-turbo-q5_0
+ARG WHISPER_MODEL=small
 RUN case "$WHISPER_MODEL" in \
       base)                sum=60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe ;; \
       small)               sum=1be3a9b2063867b937e64e2ec7483364a79917e157fa98c5d94b5c1fffea987b ;; \
@@ -44,4 +44,4 @@ COPY --from=build /model.bin /models/model.bin
 USER 65532:65532
 EXPOSE 8080
 # The language comes with each request (the web UI's choice, or auto).
-ENTRYPOINT ["/bin/sh", "-c", "exec /usr/local/bin/whisper-server --host 0.0.0.0 --port 8080 -m /models/model.bin -l auto -t \"${WHISPER_THREADS:-4}\" --public /nonexistent"]
+ENTRYPOINT ["/bin/sh", "-c", "exec /usr/local/bin/whisper-server --host 0.0.0.0 --port 8080 -m /models/model.bin -l auto -t \"${WHISPER_THREADS:-8}\" --public /nonexistent"]

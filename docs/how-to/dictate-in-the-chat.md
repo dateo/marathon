@@ -37,19 +37,22 @@ service, and it costs no tokens: the agent gets only the text you send, as if yo
 
 `make up` runs `scripts/agents-config.py`, which adds `compose.speech.yaml` to `COMPOSE_FILE`.
 Compose builds the `whisper` service: whisper.cpp v1.9.5 from source for this machine's CPU, with
-one model baked in, each download checked against its SHA-256. The first build takes a few
-minutes and downloads the model once. The broker then gets `WHISPER_URL` and the chat box its
+one model baked in, checked against its SHA-256. The first build takes a few minutes and
+downloads the model once. The broker then gets `WHISPER_URL` and the chat box its
 microphone.
 
 | Setting | Default | What it does |
 |---|---|---|
 | `SPEECH_TO_TEXT` | `off` | `on` adds the whisper service and the microphone |
-| `WHISPER_MODEL` | `large-v3-turbo-q5_0` | The model: `base`, `small`, `medium-q5_0`, `large-v3-turbo-q5_0` or `large-v3-turbo-q8_0`. Larger models are more accurate (German and technical words) and slower. A change takes effect with `make up` |
-| `WHISPER_THREADS` | `4` | CPU threads per recording |
+| `WHISPER_MODEL` | `small` | The model: `base`, `small`, `medium-q5_0`, `large-v3-turbo-q5_0` or `large-v3-turbo-q8_0`. Larger models are more accurate (German and technical words) and much slower. A change takes effect with `make up` |
+| `WHISPER_THREADS` | `8` | CPU threads per recording |
 
-The default model is about 550 MB. On a current CPU with 4 threads, a 15-second message takes a
-few seconds; with `small` (about 490 MB but much less computing) it is faster and makes more
-mistakes. Two recordings are turned into text at a time; more wait.
+whisper always works on a 30-second window, so a short message takes about as long as a long
+one. Measured on a 16-core machine with 8 threads, whisper.cpp's 11-second sample took 2.8
+seconds with `small` (about 490 MB) and 22 seconds with `large-v3-turbo-q5_0` (about 550 MB,
+with 4 threads); both wrote the sentence correctly. Try the larger model when `small` gets
+German or technical words wrong and the wait is worth it. Two recordings are turned into text at
+a time; more wait.
 
 # Why is the microphone grey?
 

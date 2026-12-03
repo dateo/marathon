@@ -2184,7 +2184,7 @@ class SpeechSwitchTests(unittest.TestCase):
         self.assertIn('sha256sum -c -', df)
         models = re.findall(r'^\s+([a-z0-9._-]+)\)\s+sum=([0-9a-f]{64}) ;;', df, re.M)
         self.assertIn('large-v3-turbo-q5_0', dict(models))
-        self.assertIn('ARG WHISPER_MODEL=large-v3-turbo-q5_0', df)
+        self.assertIn('ARG WHISPER_MODEL=small', df)
         self.assertIn('USER 65532:65532', df)
 
 
