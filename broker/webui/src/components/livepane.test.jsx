@@ -3,6 +3,7 @@ import { render, screen, cleanup, fireEvent, within } from "@testing-library/rea
 
 const calls = [];
 let browserInfo = { live: false };
+let dockerOff = false;
 vi.mock("@/lib/api", () => ({
   SignedOut: class extends Error {},
   api: vi.fn(async (path) => {
@@ -10,6 +11,14 @@ vi.mock("@/lib/api", () => ({
     if (path.startsWith("/api/live/browser")) return browserInfo;
     if (path === "/api/live/vm/vms") return { vms: [{ name: "fw6d", running: true }, { name: "other", running: true }, { name: "old", running: false }] };
     if (path.startsWith("/api/live/vm/console")) return { text: "testudo login: " };
+    if (path.startsWith("/api/live/docker/containers")) {
+      if (dockerOff) throw new Error("Docker for the agents is off: set DOCKER_FOR_AGENTS=on in .env and run make up");
+      return { containers: [
+        { id: "a".repeat(64), name: "web", image: "nginx", state: "running", status: "Up 3 minutes", agent: "claude-1", ports: ["8080->80/tcp"] },
+        { id: "b".repeat(64), name: "", image: "redis", state: "exited", status: "Exited (0) 1 hour ago", agent: "claude-1" },
+      ] };
+    }
+    if (path.startsWith("/api/live/docker/logs")) return { text: path.includes("aaaa") ? "nginx ready\n" : "redis bye\n", running: true };
     return {};
   }),
 }));
@@ -57,5 +66,45 @@ describe("LivePane", () => {
   it("picks the first tab by what the session did", () => {
     expect(livePaneTab({ vms: [], shots: [], pages: [] })).toBe("session");
     expect(livePaneTab({ vms: [{ ended: true }], shots: [{}], pages: [] })).toBe("browser");
+  });
+
+  it("shows the agent's containers and the log of the one picked", async () => {
+    const withDocker = [...entries.slice(0, 3), { kind: "tool", id: "f", name: "Bash", detail: JSON.stringify({ command: "cd app && docker compose up -d" }), ts: "2026-12-03T09:03:00Z" }];
+    render(<LivePane agent="claude-1" session="s" entries={withDocker} live cwd="/w/app" onClose={() => {}} />);
+    expect(screen.getByRole("tab", { name: /Docker/ }).getAttribute("aria-selected")).toBe("true");
+    const list = await screen.findByRole("list", { name: "Containers" });
+    expect(within(list).getByText("nginx · 8080->80/tcp")).toBeTruthy();
+    expect(within(list).getByText("bbbbbbbbbbbb")).toBeTruthy(); // unnamed: its short ID
+    expect(await screen.findByText("nginx ready")).toBeTruthy();
+    expect(calls).toContain("/api/live/docker/containers?agent=claude-1");
+    fireEvent.click(within(list).getByText("bbbbbbbbbbbb"));
+    expect(await screen.findByText("redis bye")).toBeTruthy();
+    fireEvent.click(screen.getByLabelText("All agents' containers"));
+    await vi.waitFor(() => expect(calls).toContain("/api/live/docker/containers"));
+  });
+
+  it("says when Docker for the agents is off", async () => {
+    dockerOff = true;
+    render(<LivePane agent="claude-1" session="s" entries={entries} live cwd="/w/app" onClose={() => {}} />);
+    fireEvent.click(screen.getByRole("tab", { name: /Docker/ }));
+    expect(await screen.findByText(/Docker for the agents is off/)).toBeTruthy();
+    dockerOff = false;
+  });
+
+  it("opens on Docker when the session ran docker", () => {
+    expect(livePaneTab({ vms: [], shots: [{}], pages: [], docker: [{ command: "docker ps" }] })).toBe("docker");
+  });
+});
+
+describe("LivePane first tab", () => {
+  it("follows the conversation as it loads, until a tab is picked", () => {
+    const { rerender } = render(<LivePane agent="claude-1" session="s" entries={[]} live cwd="/w/app" onClose={() => {}} />);
+    expect(screen.getByRole("tab", { name: /Session/ }).getAttribute("aria-selected")).toBe("true");
+    rerender(<LivePane agent="claude-1" session="s" entries={entries} live cwd="/w/app" onClose={() => {}} />);
+    expect(screen.getByRole("tab", { name: /VM/ }).getAttribute("aria-selected")).toBe("true");
+    fireEvent.click(screen.getByRole("tab", { name: /Session/ }));
+    rerender(<LivePane agent="claude-1" session="s" entries={[...entries]} live cwd="/w/app" onClose={() => {}} />);
+    expect(screen.getByRole("tab", { name: /Session/ }).getAttribute("aria-selected")).toBe("true");
+    cleanup();
   });
 });

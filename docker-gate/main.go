@@ -24,14 +24,15 @@ import (
 
 // config is the gate's environment.
 type config struct {
-	Listen    string
-	DindURL   string
-	CertPath  string
-	BrokerURL string
-	Token     string
-	Wait      time.Duration
-	Roots     []string
-	User      string
+	Listen     string
+	LiveListen string
+	DindURL    string
+	CertPath   string
+	BrokerURL  string
+	Token      string
+	Wait       time.Duration
+	Roots      []string
+	User       string
 }
 
 // loadConfig reads the environment through getenv and refuses settings that
@@ -45,12 +46,13 @@ func loadConfig(getenv func(string) string) (config, error) {
 		return def
 	}
 	c := config{
-		Listen:    get("DOCKER_GATE_LISTEN", ":2375"),
-		DindURL:   get("DIND_URL", "https://dind:2376"),
-		CertPath:  get("DOCKER_CERT_PATH", "/certs/client"),
-		BrokerURL: get("BROKER_URL", "http://session-broker:8790"),
-		Token:     getenv("DOCKER_GATE_TOKEN"),
-		User:      getenv("DOCKER_GATE_USER"),
+		Listen:     get("DOCKER_GATE_LISTEN", ":2375"),
+		LiveListen: get("DOCKER_GATE_LIVE_LISTEN", ":2380"),
+		DindURL:    get("DIND_URL", "https://dind:2376"),
+		CertPath:   get("DOCKER_CERT_PATH", "/certs/client"),
+		BrokerURL:  get("BROKER_URL", "http://session-broker:8790"),
+		Token:      getenv("DOCKER_GATE_TOKEN"),
+		User:       getenv("DOCKER_GATE_USER"),
 	}
 	if c.Token == "" {
 		return c, errors.New("DOCKER_GATE_TOKEN is not set")
@@ -140,6 +142,9 @@ func main() {
 		Wait:      cfg.Wait,
 		Lookup:    net.DefaultResolver.LookupAddr,
 	}
+	// The live view for the broker (mcp-net), with the gate's token.
+	live := &http.Server{Addr: cfg.LiveListen, Handler: g.LiveHandler(cfg.Token), ReadHeaderTimeout: 10 * time.Second}
+	go func() { log.Fatal(live.ListenAndServe()) }()
 	srv := &http.Server{Addr: cfg.Listen, Handler: g, ReadHeaderTimeout: 30 * time.Second}
 	log.Printf("docker-gate listening on %s, forwarding to %s", cfg.Listen, cfg.DindURL)
 	log.Fatal(srv.ListenAndServe())

@@ -188,3 +188,47 @@ func TestLiveVM(t *testing.T) {
 		t.Fatal("other paths must not pass")
 	}
 }
+
+// TestLiveDocker: the Docker view passes docker-gate's /live with the gate's
+// token, and says when Docker for the agents is off.
+func TestLiveDocker(t *testing.T) {
+	var gotAuth, gotPath string
+	gate := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotAuth, gotPath = r.Header.Get("Authorization"), r.URL.String()
+		if r.URL.Path == "/live/logs" {
+			w.WriteHeader(http.StatusNotFound)
+			w.Write([]byte(`{"message":"no such container"}`))
+			return
+		}
+		w.Write([]byte(`{"containers":[]}`))
+	}))
+	t.Cleanup(gate.Close)
+	t.Setenv("DOCKER_GATE_LIVE_URL", gate.URL)
+	h := newHarness(t)
+	h.b.browsers = newBrowserLive()
+	get := func(path string) (int, string) {
+		req, _ := http.NewRequest(http.MethodGet, h.ui.URL+path, nil)
+		req.Header.Set("Authorization", "Bearer ui")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		return resp.StatusCode, string(b)
+	}
+	if code, body := get("/api/live/docker/containers?agent=claude-2"); code != http.StatusNotFound || !strings.Contains(body, `"off":true`) {
+		t.Fatalf("off: %d %s", code, body)
+	}
+	h.b.cfg.DockerGateToken = "gatetest"
+	code, body := get("/api/live/docker/containers?agent=claude-2&x=1")
+	if code != http.StatusOK || body != `{"containers":[]}` || gotAuth != "Bearer gatetest" || gotPath != "/live/containers?agent=claude-2" {
+		t.Fatalf("passed: %d %q %q %q", code, body, gotAuth, gotPath)
+	}
+	if code, body := get("/api/live/docker/logs?id=abc"); code != http.StatusNotFound || !strings.Contains(body, "no such container") {
+		t.Fatalf("logs error: %d %s", code, body)
+	}
+	if code, _ := get("/api/live/docker/events"); code == http.StatusOK {
+		t.Fatal("other views must not pass")
+	}
+}

@@ -12,6 +12,9 @@ package main
 // the answer goes only to the web UI, never into the agent's conversation.
 //
 // VMs (qemu-mcp): its /live endpoints, passed through with the gateway key.
+//
+// Docker (docker-gate): the agents' containers and their logs, from the
+// gate's /live listener with DOCKER_GATE_TOKEN.
 
 import (
 	"bufio"
@@ -433,4 +436,52 @@ func (b *Broker) handleLiveVM(w http.ResponseWriter, r *http.Request) {
 	}
 	w.WriteHeader(resp.StatusCode)
 	_, _ = io.Copy(w, io.LimitReader(resp.Body, 32<<20))
+}
+
+// handleLiveDocker (web UI): GET /api/live/docker/{what} passes docker-gate's
+// /live/{what} (containers, logs) through with DOCKER_GATE_TOKEN. 404 with
+// off: Docker for the agents is not switched on.
+func (b *Broker) handleLiveDocker(w http.ResponseWriter, r *http.Request) {
+	what := r.PathValue("what")
+	if what != "containers" && what != "logs" {
+		fail(w, http.StatusNotFound, "no such view")
+		return
+	}
+	if b.cfg.DockerGateToken == "" {
+		writeJSON(w, http.StatusNotFound, map[string]any{"off": true,
+			"error": "Docker for the agents is off: set DOCKER_FOR_AGENTS=on in .env and run make up"})
+		return
+	}
+	base := os.Getenv("DOCKER_GATE_LIVE_URL")
+	if base == "" {
+		base = "http://docker-gate:2380"
+	}
+	q := url.Values{}
+	for _, k := range []string{"agent", "id", "lines"} {
+		if v := r.URL.Query().Get(k); v != "" {
+			q.Set(k, v)
+		}
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+	defer cancel()
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(base, "/")+"/live/"+what+"?"+q.Encode(), nil)
+	req.Header.Set("Authorization", "Bearer "+b.cfg.DockerGateToken)
+	resp, err := b.browsers.client.Do(req)
+	if err != nil {
+		fail(w, http.StatusBadGateway, "docker-gate did not answer: "+err.Error())
+		return
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 400 {
+		var e struct{ Message string }
+		_ = json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&e)
+		if e.Message == "" {
+			e.Message = resp.Status
+		}
+		fail(w, resp.StatusCode, "docker-gate: "+e.Message)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	_, _ = io.Copy(w, io.LimitReader(resp.Body, 4<<20))
 }

@@ -7,7 +7,7 @@
 # agent-mounts.yaml on both services, DOCKER_BIND_ROOTS, dind's registry mirror
 # and the agents' DOCKER_HOST. So nothing here may set those keys: this file
 # comes after compose.agents.yaml and would replace them.
-# See docs/superpowers/specs/2026-12-02-docker-in-docker-design.md.
+# See notes/superpowers/specs/2026-12-02-docker-in-docker-design.md.
 
 services:
   # The only privileged service of the stack. Its API listens on TCP with TLS

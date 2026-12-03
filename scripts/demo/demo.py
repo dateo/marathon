@@ -26,6 +26,7 @@ import sys
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 import uuid
 import zlib
@@ -283,6 +284,8 @@ def steps_for(s):
         ]
     if s.get("tool") and s["tool"][0] == "Bash":
         return [("Read", {"file_path": s["cwd"] + "/Makefile"}, "96 lines"),
+                ("Bash", {"command": "docker compose up -d postgres redis", "description": "Start the test databases"},
+                 " Container shop-api-postgres-1  Started\n Container shop-api-redis-1  Started"),
                 ("Bash", {"command": "make test", "description": s["tool"][1]}, None)]
     if s.get("tool") and s["tool"][0] == "Edit":
         return [("Read", {"file_path": s["cwd"] + "/cart/cache.go"}, "140 lines"),
@@ -772,11 +775,52 @@ CHANNELS = [
 ]
 
 
+def live_containers(agent):
+    """docker-gate's /live/containers: the agents' containers, running first."""
+    now = int(time.time())
+    rows = [("claude-1", "shop-api-postgres-1", "postgres:17", "running", "Up 8 minutes (healthy)", 480, ["5432/tcp"]),
+            ("claude-1", "shop-api-redis-1", "redis:7.4", "running", "Up 8 minutes", 480, ["6379/tcp"]),
+            ("claude-1", "", "golang:1.26-alpine", "exited", "Exited (0) 2 hours ago", 7300, []),
+            ("claude-2", "invoice-pdf-preview", "local/invoice-pdf:dev", "running", "Up 25 minutes", 1500, ["8080/tcp"])]
+    out = []
+    for i, (a, name, image, state, status, ago, ports) in enumerate(rows):
+        if agent and a != agent:
+            continue
+        out.append({"id": ("%02x" % (i + 10)) * 32, "name": name, "image": image, "state": state,
+                    "status": status, "agent": a, "ports": ports,
+                    "created": datetime.datetime.fromtimestamp(now - ago, datetime.timezone.utc).isoformat().replace("+00:00", "Z")})
+    return {"containers": out}
+
+
+LIVE_LOGS = {
+    "0a": """PostgreSQL init process complete; ready for start up.
+
+2026-12-03 09:52:10.418 UTC [1] LOG:  starting PostgreSQL 17.2 on x86_64-pc-linux-musl
+2026-12-03 09:52:10.419 UTC [1] LOG:  listening on IPv4 address "0.0.0.0", port 5432
+2026-12-03 09:52:10.431 UTC [1] LOG:  database system is ready to accept connections
+2026-12-03 09:58:41.102 UTC [61] LOG:  connection received: host=172.20.0.5 port=40112
+2026-12-03 09:58:41.140 UTC [61] LOG:  statement: CREATE TABLE payment_attempts (...)
+2026-12-03 09:59:03.877 UTC [64] ERROR:  duplicate key value violates unique constraint "payment_attempts_pkey"
+2026-12-03 09:59:03.877 UTC [64] DETAIL:  Key (order_id, attempt)=(1042, 2) already exists.
+2026-12-03 09:59:12.006 UTC [66] LOG:  connection received: host=172.20.0.5 port=40160
+""",
+    "0b": "1:M 03 Dec 2026 09:52:09.912 * Ready to accept connections tcp\n1:M 03 Dec 2026 09:57:10.004 * 100 changes in 300 seconds. Saving...\n",
+    "0c": "ok  \tshop-api/cart\t1.902s\n",
+    "0d": "invoice-pdf listening on :8080\nGET /preview/2026-118 200 412ms\n",
+}
+
+
 class Fake(BaseHTTPRequestHandler):
     """phei (teams, channels, an empty inbox) and vLLM (its model list), read-only."""
 
     def do_GET(self):
-        path = self.path.split("?", 1)[0]
+        path, _, query = self.path.partition("?")
+        q = urllib.parse.parse_qs(query)
+        if path == "/live/containers":
+            return self.answer(200, live_containers(q.get("agent", [""])[0]))
+        if path == "/live/logs":
+            cid = q.get("id", [""])[0]
+            return self.answer(200, {"text": LIVE_LOGS.get(cid[:2], ""), "running": cid[:2] != "0c"})
         body = {"/api/inbox": {"questions": [], "messages": conversation_messages()}, "/api/sessions": phei_sessions(),
                 "/api/drivers": CHANNELS, "/api/me": {"question_mode": "first"},
                 "/api/teams": TEAMS, "/v1/models": {"data": LOCAL_MODELS}}.get(path)

@@ -1,11 +1,12 @@
 // What a session worked with, from its conversation's entries: the pictures
 // (tool screenshots and pasted ones), the files it read and changed, the pages
-// its browser visited and the VMs it started. For the session tree and the
+// its browser visited, the VMs it started and its docker commands. For the session tree and the
 // live pane beside the chat.
 
 import { BROWSER_TOOL } from "@/components/chatmedia";
 
 const QEMU_TOOL = /^mcp__qemu__/;
+const DOCKER_CMD = /(^|[\s;&|(])docker(\s|$)/;
 const FILE_OPS = { Read: "read", Write: "written", Edit: "edited", MultiEdit: "edited", NotebookEdit: "edited" };
 
 // field: a string field of a tool's input JSON, also when the relay cut the
@@ -21,7 +22,7 @@ export function field(detail, name) {
 export function sessionMedia(entries) {
   const results = new Map();
   for (const e of entries || []) if (e.kind === "result") results.set(e.tool, e);
-  const pictures = [], files = new Map(), pages = [], vms = new Map(), shots = [];
+  const pictures = [], files = new Map(), pages = [], vms = new Map(), shots = [], docker = [];
   for (const e of entries || []) {
     if (e.kind === "user" && e.images?.length) {
       for (const img of e.images) pictures.push({ ...img, ts: e.ts, caption: "Your picture", source: "you" });
@@ -49,13 +50,17 @@ export function sessionMedia(entries) {
       const url = r?.page?.url || (/__(browser_navigate|navigate_page|new_page)$/.test(e.name) ? field(e.detail, "url") : "");
       if (url && pages[pages.length - 1]?.url !== url) pages.push({ url, title: r?.page?.title || "", ts: r?.ts || e.ts });
     }
+    if (e.name === "Bash") {
+      const cmd = field(e.detail, "command");
+      if (cmd && DOCKER_CMD.test(cmd)) docker.push({ command: cmd, ts: e.ts });
+    }
     if (qemu) {
       const name = field(e.detail, "name");
       if (name && /__vm_start$/.test(e.name)) vms.set(name, { name, ts: e.ts, ended: false });
       else if (name && /__vm_stop$/.test(e.name) && vms.has(name)) vms.get(name).ended = true;
     }
   }
-  return { pictures, shots, files: [...files.values()], pages, vms: [...vms.values()] };
+  return { pictures, shots, files: [...files.values()], pages, vms: [...vms.values()], docker };
 }
 
 // fileTree: the files as nested folders, relative to the session's folder
