@@ -379,8 +379,10 @@ func (h *hostStore) workerSupports(op string) bool {
 }
 
 // outdatedWorker is what the user does about a host worker that is too old.
-const outdatedWorker = "The host worker (stackctl on the host) is older than the broker and cannot save these settings. " +
-	"Rebuild it with make tui-build, then restart it: systemctl --user restart stackctl-serve, or quit and start stackctl again"
+const outdatedWorker = "The host worker (stackctl on the host) is older than the broker and cannot save these settings. " + rebuildWorker
+
+// rebuildWorker is the fix for a worker that is too old, whatever it cannot do.
+const rebuildWorker = "Rebuild it with make tui-build, then restart it: systemctl --user restart stackctl-serve, or quit and start stackctl again"
 
 func reportHasService(raw json.RawMessage, name string) bool {
 	var rep struct {

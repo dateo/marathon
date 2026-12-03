@@ -142,13 +142,19 @@ let what an agent shows reach your browser. They are kept narrow:
 - **Files.** Only the host worker reads them: under a bind mount only if the resolved path is
   still inside it, else in the container as the agent's own user, up to 5 MB. HTML never opens
   on the web UI's origin: a one-hour link for one agent and one folder serves it with
-  `Content-Security-Policy: sandbox allow-scripts allow-forms allow-popups`, so it has no cookie
-  and no API.
+  `Content-Security-Policy: sandbox allow-scripts allow-forms allow-popups; default-src 'self' 'unsafe-inline' data: blob:`,
+  so it has no cookie, no API and no way to load from or call other hosts. The link itself is
+  the credential for that hour: it works without a sign-in, it survives a logout, and only
+  `BROKER_ALLOW` limits who can use it. Anyone who gets the link can read that folder of that
+  agent until it expires. Without `BROKER_TOKEN` no link is made at all.
 - Only the agent's own ports are forwarded; `dind` containers are not.
 
 **Residual risk.** A page an agent serves on its port, or an HTML file it wrote, runs in your
-browser, and your browser has network access. A local agent without internet can therefore
-send data out through a page you open. Open pages from local agents with that in mind. To switch
+browser, and your browser has network access. While the page is open, an agent has a two-way
+channel through your browser: a local agent without internet can send data out and get answers
+back. A page served on one agent's port can also reach the ports of other agents with your
+cookie, because they share the same site, so it can talk to another agent's app. Open pages
+from local agents with that in mind. To switch
 the feature off, set `AGENT_PORTS=0` in `.env` and run `make up`: no port is published and no
 listener starts. File links still work.
 

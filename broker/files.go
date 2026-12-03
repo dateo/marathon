@@ -30,8 +30,12 @@ const (
 	fileGrantTTL = time.Hour
 	// fileCSP puts the page in an opaque origin: no cookie, no broker API.
 	// There is no allow-same-origin on purpose.
-	fileCSP = "sandbox allow-scripts allow-forms allow-popups"
+	// default-src keeps a page from reaching other hosts: it may load its own
+	// files and inline or data: content only.
+	fileCSP = "sandbox allow-scripts allow-forms allow-popups; default-src 'self' 'unsafe-inline' data: blob:"
 )
+
+const noWorkerText = "No host worker answered, so the file cannot be read. Start stackctl, or stackctl serve, on the host."
 
 // fileWait is how long the worker has to pick a request up, and again to answer it.
 // A variable so tests can shorten it.
@@ -80,6 +84,16 @@ func validFilePath(p string) bool {
 // relayFile queues one read and waits for the worker. It returns the HTTP
 // status for the browser and, for 200, the bytes; for errors the message.
 func (b *Broker) relayFile(r *http.Request, agent, p string) (code int, body []byte, msg string) {
+	// A missing or outdated worker is known at once: do not make the user wait for it.
+	b.host.mu.Lock()
+	connected, capable := b.host.workerConnected(), b.host.workerSupports("file_read")
+	b.host.mu.Unlock()
+	if !connected {
+		return http.StatusServiceUnavailable, nil, noWorkerText
+	}
+	if !capable {
+		return http.StatusServiceUnavailable, nil, "The host worker (stackctl on the host) is older than the broker and cannot read files. " + rebuildWorker + "."
+	}
 	req := &fileRequest{ID: newID(), Agent: agent, Path: p, result: make(chan fileResult, 1)}
 	b.files.mu.Lock()
 	if b.files.byID == nil {
@@ -101,7 +115,6 @@ func (b *Broker) relayFile(r *http.Request, agent, p string) (code int, body []b
 		b.files.mu.Unlock()
 	}()
 
-	noWorker := "No host worker answered, so the file cannot be read. Start stackctl, or stackctl serve, on the host."
 	timer := time.NewTimer(fileWait)
 	defer timer.Stop()
 	for {
@@ -128,7 +141,7 @@ func (b *Broker) relayFile(r *http.Request, agent, p string) (code int, body []b
 			if picked {
 				return http.StatusServiceUnavailable, nil, "The host worker took the request but did not answer in time. Is stackctl serve still running on the host?"
 			}
-			return http.StatusServiceUnavailable, nil, noWorker
+			return http.StatusServiceUnavailable, nil, noWorkerText
 		case <-r.Context().Done():
 			return http.StatusServiceUnavailable, nil, "cancelled"
 		}
@@ -155,7 +168,10 @@ func (b *Broker) handleFile(w http.ResponseWriter, r *http.Request) {
 	if isHTML(p, ct) {
 		// Not rendered here: this origin holds the session. The viewer opens the grant.
 		ct = "text/plain; charset=utf-8"
-		h.Set("X-Stack-File-Grant", b.fileGrantURL(agent, p))
+		// Without BROKER_TOKEN the signing key is a public constant: no grant then.
+		if b.cfg.UIToken != "" {
+			h.Set("X-Stack-File-Grant", b.fileGrantURL(agent, p))
+		}
 	}
 	h.Set("Content-Type", ct)
 	h.Set("Content-Length", strconv.Itoa(len(body)))
@@ -242,7 +258,7 @@ func (b *Broker) handleGrantedFile(w http.ResponseWriter, r *http.Request) {
 	h := w.Header()
 	h.Set("Cache-Control", "no-store")
 	agent, dir, ok := b.parseFileGrant(r.PathValue("token"))
-	if !ok {
+	if b.cfg.UIToken == "" || !ok {
 		fail(w, http.StatusForbidden, "This file link is invalid or has expired. Open the file from the web UI again.")
 		return
 	}

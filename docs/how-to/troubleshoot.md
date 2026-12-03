@@ -122,6 +122,7 @@ See [Run local-model agents](run-local-model-agents.md).
 | "Nothing answers on this port" (502) on an agent port | Nothing runs on that port in the agent, or the app listens on `localhost` only | Start the app and bind it to `0.0.0.0` |
 | "Sign in to the web UI first" on an agent port | No web UI session for this host | Sign in at the linked address, then reload the page |
 | The file viewer says no host worker answered | Neither stackctl nor `stackctl serve` runs, or it did not answer within 15 s | [Run the host worker](run-the-host-worker.md) |
+| The file viewer says the host worker is older than the broker and cannot read files | The running stackctl (TUI or `stackctl serve`) was built before the file viewer | `make tui-build`, then `systemctl --user restart stackctl-serve`, or quit and start stackctl again |
 
 More in [Open what an agent shows me](open-agent-links-and-ports.md#troubleshooting).
 

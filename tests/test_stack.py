@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Smoke tests requiring only Python, bash and optionally PyYAML."""
+import ast
 import importlib.util
 import json
 import os
@@ -3072,6 +3073,23 @@ class AgentPortTests(unittest.TestCase):
         self.assertIn('AGENT_PORT_BASE', ' '.join(p(2, 1, 5, 8790, 8791)))
         self.assertEqual(p(60, 60, 0, 8790, 8791), [])  # off: nothing is published
 
+    def test_port_problems_refuse_the_brokers_inner_ports(self):
+        p = self.mod.port_problems
+        # The broker listens on the host port number inside its container, next to 8790 and 8791.
+        for base in (8786, 8790):
+            self.assertIn('inside its container', ' '.join(p(2, 1, 5, base, 9000)))
+        self.assertIn('inside its container', ' '.join(p(1, 0, 3, 8791, 9000)))
+        self.assertEqual(p(2, 1, 5, 8800, 9000), [])
+
+    def test_bad_broker_port_is_ignored_with_ports_off(self):
+        self.assertEqual(self.mod.port_settings({'AGENT_PORTS': '0', 'BROKER_PORT': 'x'})[3], [])
+        self.assertTrue(self.mod.port_settings({'AGENT_PORTS': '5', 'BROKER_PORT': 'x'})[3])
+        with tempfile.TemporaryDirectory() as tmp:
+            env = Path(tmp) / '.env'
+            env.write_text('AGENT_PORTS=0\nBROKER_PORT=x\n')
+            run = subprocess.run(['python3', str(ROOT / 'scripts/agents-config.py'), str(env)], capture_output=True, text=True)
+            self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+
     def test_port_settings_must_be_numbers(self):
         with tempfile.TemporaryDirectory() as tmp:
             env = Path(tmp) / '.env'
@@ -3101,3 +3119,34 @@ class AgentPortTests(unittest.TestCase):
         managed = (ROOT / 'agents/managed-CLAUDE.md').read_text()
         for needle in ('STACK_PORTS', '0.0.0.0', 'STACK_PORT_URLS'):
             self.assertIn(needle, managed)
+
+
+def reused_fstring_quotes(source):
+    """Replacement fields that use their own f-string's quote (or a backslash).
+    Python 3.12 accepts that, 3.11 and older do not SyntaxError on it, and the
+    Debian 12 / Ubuntu 22.04 hosts still run those."""
+    found = []
+    for node in ast.walk(ast.parse(source)):
+        if not isinstance(node, ast.JoinedStr):
+            continue
+        whole = ast.get_source_segment(source, node) or ''
+        text = whole.lstrip('rRfFbBuU')
+        quote = text[:3] if text[:3] in ('"""', "'''") else text[:1]
+        for part in node.values:
+            if isinstance(part, ast.FormattedValue):
+                field = ast.get_source_segment(source, part.value) or ''
+                if quote in field or '\\' in field:
+                    found.append((node.lineno, field))
+    return found
+
+
+class OldPythonSyntaxTests(unittest.TestCase):
+    def test_checker_sees_a_reused_quote(self):
+        self.assertTrue(reused_fstring_quotes("x = f'{a or \"\'\'\"}'"))
+        self.assertTrue(reused_fstring_quotes("x = f'{\"\\\\n\".join(a)}'"))
+        self.assertEqual(reused_fstring_quotes("x = f'{a or \"b\"}'"), [])
+
+    def test_scripts_parse_on_python_311(self):
+        for script in sorted((ROOT / 'scripts').glob('*.py')):
+            with self.subTest(script=script.name):
+                self.assertEqual(reused_fstring_quotes(script.read_text()), [])

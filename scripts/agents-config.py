@@ -265,6 +265,9 @@ def port_map(agents, local, count, base):
     return out
 
 
+BROKER_INNER_PORTS = (8790, 8791)
+
+
 def port_problems(agents, local, count, base, broker_port):
     """Why AGENT_PORTS / AGENT_PORT_BASE cannot work with these agents (none when
     the ports are off)."""
@@ -285,6 +288,12 @@ def port_problems(agents, local, count, base, broker_port):
     if broker_port in hosts:
         problems.append(f'AGENT_PORT_BASE={base} gives agents the port of the broker (BROKER_PORT={broker_port}); '
                         'choose another AGENT_PORT_BASE')
+    # The broker listens on the host port number inside its container too, next to
+    # its hook (8790) and UI (8791) ports there.
+    for inner in BROKER_INNER_PORTS:
+        if inner in hosts and inner != broker_port:
+            problems.append(f'AGENT_PORT_BASE={base} gives agents port {inner}, which the broker uses inside its '
+                            'container; choose another AGENT_PORT_BASE')
     return problems
 
 
@@ -293,17 +302,19 @@ def port_settings(values):
     number is a problem and its default stands in."""
     problems = []
 
-    def number(key, fallback):
+    def number(key, fallback, strict=True):
         raw = values.get(key, '').strip()
         if raw == '':
             return fallback
         if not re.fullmatch(r'\d+', raw):
-            problems.append(f'{key} must be a number, not "{raw}"')
+            if strict:
+                problems.append(f'{key} must be a number, not "{raw}"')
             return fallback
         return int(raw)
     count = number('AGENT_PORTS', DEFAULT_PORTS)
     base = number('AGENT_PORT_BASE', DEFAULT_PORT_BASE)
-    broker = number('BROKER_PORT', 8791)
+    # With the ports off nothing here uses BROKER_PORT; leave it to Compose.
+    broker = number('BROKER_PORT', 8791, strict=count != 0)
     return count, base, broker, problems
 
 
@@ -332,7 +343,8 @@ def compose_text(agents, local, mounts, qemu=(), docker=(), roots='', access='is
         if not ports:
             return []
         numbers = ' '.join(str(c) for a, c, _ in ports if a == agent)
-        return [f'      STACK_PORTS: {numbers}', f'      STACK_PORT_URLS: {urls[agent] or "''"}']
+        url_list = urls[agent] or "''"
+        return [f'      STACK_PORTS: {numbers}', f'      STACK_PORT_URLS: {url_list}']
     for i in range(1, agents + 1):
         out += [f'  claude-{i}:',
                 '    extends:',

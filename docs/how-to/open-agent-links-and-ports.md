@@ -115,8 +115,13 @@ folder, count as the container.
 Limits:
 
 - Files up to 5 MB. Larger ones are refused.
-- The host worker has to pick the request up and answer within 15 seconds each. Without one the
-  viewer says so and names `stackctl serve`.
+- The host worker has to pick the request up and answer within 15 seconds each. Without a
+  connected worker the viewer says so at once and names `stackctl serve`.
+- After you update the stack, rebuild stackctl with `make tui-build` and restart it
+  (`systemctl --user restart stackctl-serve`, or quit and start stackctl again). A worker built
+  before the file viewer cannot read files; the viewer says so at once and names this step.
+- The HTML link needs `BROKER_TOKEN` to be set, because the token signs it. Without one the file
+  shows as text.
 - Absolute paths only, without spaces. A relative path like `./out/report.html` is not linked,
   because the browser does not know the pane's working directory.
 - Containers the agent starts in `dind` are not reachable.

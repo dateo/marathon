@@ -21,7 +21,16 @@ func newFileRig(t *testing.T) *fileRig {
 	b := &Broker{cfg: Config{UIToken: "ui"}, store: NewStore()}
 	r := &fileRig{b: b, ui: httptest.NewServer(b.uiMux())}
 	t.Cleanup(r.ui.Close)
+	r.connect(`{"ops":["file_read"]}`)
 	return r
+}
+
+// connect makes a host worker look connected, with the given report.
+func (r *fileRig) connect(report string) {
+	r.b.host.mu.Lock()
+	r.b.host.polledAt = time.Now()
+	r.b.host.report = json.RawMessage(report)
+	r.b.host.mu.Unlock()
 }
 
 func (r *fileRig) do(t *testing.T, method, p string, hdr map[string]string, body []byte) *http.Response {
@@ -138,6 +147,54 @@ func TestFileRelayNoWorker(t *testing.T) {
 	}
 }
 
+func TestFileNoWorkerAnswersAtOnce(t *testing.T) {
+	r := newFileRig(t) // fileWait stays at 15 s: an answer in time proves it did not wait
+	r.b.host.mu.Lock()
+	r.b.host.polledAt = time.Time{}
+	r.b.host.mu.Unlock()
+	start := time.Now()
+	resp, body := r.apiFile(t, "claude-1", "/x")
+	if resp.StatusCode != 503 || !strings.Contains(body, "Start stackctl") || time.Since(start) > 2*time.Second {
+		t.Fatalf("%d %s after %s", resp.StatusCode, body, time.Since(start))
+	}
+}
+
+func TestFileOutdatedWorkerAnswersAtOnce(t *testing.T) {
+	for _, report := range []string{`{"ops":["env_save"]}`, `{"services":[]}`} {
+		r := newFileRig(t)
+		r.connect(report)
+		start := time.Now()
+		resp, body := r.apiFile(t, "claude-1", "/x")
+		if resp.StatusCode != 503 || !strings.Contains(body, "make tui-build") || !strings.Contains(body, "cannot read files") ||
+			time.Since(start) > 2*time.Second {
+			t.Fatalf("%q: %d %s after %s", report, resp.StatusCode, body, time.Since(start))
+		}
+	}
+}
+
+// Without BROKER_TOKEN the signing key is public: no grant is made or accepted.
+func TestFileGrantNeedsToken(t *testing.T) {
+	r := newFileRig(t)
+	r.worker(t, "ok", []byte("<html></html>"))
+	resp, _ := r.apiFile(t, "claude-1", "/r/index.html")
+	grant := resp.Header.Get("X-Stack-File-Grant")
+	if grant == "" {
+		t.Fatal("no grant with a token")
+	}
+	r.b.cfg.UIToken = ""
+	g := r.do(t, "GET", grant, nil, nil)
+	g.Body.Close()
+	if g.StatusCode != 403 {
+		t.Fatalf("grant without token: %d", g.StatusCode)
+	}
+	fresh := r.b.fileGrantURL("claude-1", "/r/index.html")
+	g = r.do(t, "GET", fresh, nil, nil)
+	g.Body.Close()
+	if g.StatusCode != 403 {
+		t.Fatalf("grant signed with the public key: %d", g.StatusCode)
+	}
+}
+
 func TestFileHTMLGetsGrant(t *testing.T) {
 	r := newFileRig(t)
 	r.worker(t, "ok", []byte("<html><script>alert(1)</script></html>"))
@@ -155,7 +212,7 @@ func TestFileHTMLGetsGrant(t *testing.T) {
 	if g.StatusCode != 200 {
 		t.Fatalf("grant fetch: %d", g.StatusCode)
 	}
-	if got := g.Header.Values("Content-Security-Policy"); len(got) != 1 || got[0] != "sandbox allow-scripts allow-forms allow-popups" {
+	if got := g.Header.Values("Content-Security-Policy"); len(got) != 1 || got[0] != "sandbox allow-scripts allow-forms allow-popups; default-src 'self' 'unsafe-inline' data: blob:" {
 		t.Fatalf("CSP %q", got)
 	}
 	if !strings.HasPrefix(g.Header.Get("Content-Type"), "text/html") {

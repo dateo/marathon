@@ -155,9 +155,9 @@ Two features, one goal: **what an agent shows, the user can open in the browser 
   images inline; binary files: type and size only.
 - HTML: the viewer links to `GET /files/<token>/<path>`, where `<token>` is a broker-signed,
   short-lived (1 h) grant for one agent and one directory. Responses carry
-  `Content-Security-Policy: sandbox allow-scripts allow-forms allow-popups` (no
-  `allow-same-origin`): the page runs in an opaque origin, gets no cookie (`SameSite=Strict`)
-  and cannot call the broker API, while its relative CSS, scripts and images load through the
+  `Content-Security-Policy: sandbox allow-scripts allow-forms allow-popups; default-src 'self' 'unsafe-inline' data: blob:`
+  (no `allow-same-origin`): the page runs in an opaque origin, gets no cookie
+  (`SameSite=Strict`), cannot call the broker API and cannot reach other hosts, while its relative CSS, scripts and images load through the
   same token. *(My call: a token instead of the cookie, so sandboxed subresources load.)* The
   grant covers the HTML file's directory and below; `..` above it and absolute-path
   subresources (`/assets/x.css`) are not served. An HTML app that needs those belongs on an
