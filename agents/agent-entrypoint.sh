@@ -30,8 +30,9 @@ fi
 
 # Install local Claude plugin which connects to the SHARED remote browser MCPs.
 # The agents also ship their own Chrome (chrome-devtools-local, see bootstrap.mjs).
-# Not for a local-model agent (STACK_LOCAL_MODEL=1): it reaches no browser MCP.
-if [[ "${STACK_LOCAL_MODEL:-}" != 1 && ! -e "$HOME/.claude/.docker-browser-plugin-installed" ]]; then
+# Not for a fenced-in local-model agent (STACK_LOCAL_MODEL=1): it reaches no
+# browser MCP. One with LOCAL_AGENT_ACCESS=shared (STACK_LOCAL_ACCESS) does.
+if [[ ( "${STACK_LOCAL_MODEL:-}" != 1 || "${STACK_LOCAL_ACCESS:-}" == shared ) && ! -e "$HOME/.claude/.docker-browser-plugin-installed" ]]; then
   echo '[bootstrap] Registering shared-browser-tools Claude plugin...'
   # No terminal at all: with tty: true, `timeout` runs claude in a background
   # process group, and reading or writing the terminal there stops it

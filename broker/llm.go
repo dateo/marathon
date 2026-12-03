@@ -101,6 +101,8 @@ type llmGateway struct {
 	servers []*llmServer
 	def     llmChoice
 	agents  map[string]llmChoice
+
+	stats llmStats // how fast the models answered (llmstats.go)
 }
 
 var llmTokenRe = regexp.MustCompile(`^LLM_TOKEN_LOCAL_(\d+)=(.+)$`)
@@ -591,10 +593,10 @@ func (g *llmGateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	target := *srv // a copy: the web UI may change the server meanwhile
 	g.mu.Unlock()
 	target.models = nil
-	rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
+	rec := newMeteredWriter(w)
 	if !target.speaksMessages() {
 		g.serveOpenAI(rec, r, &target, body)
-		log.Printf("llm: %s %s server=%s model=%s status=%d (translated)", agent, r.URL.Path, target.ID, model, rec.status)
+		g.record(agent, r.URL.Path, target.ID, model, rec, " (translated)")
 		return
 	}
 	moveSystemMessages(body)
@@ -603,7 +605,18 @@ func (g *llmGateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	r.ContentLength = int64(len(raw))
 	r.Header.Set("Content-Length", strconv.Itoa(len(raw)))
 	g.proxy.ServeHTTP(rec, r.WithContext(context.WithValue(r.Context(), llmServerKey{}, &target)))
-	log.Printf("llm: %s %s server=%s model=%s status=%d", agent, r.URL.Path, target.ID, model, rec.status)
+	g.record(agent, r.URL.Path, target.ID, model, rec, "")
+}
+
+// record logs a request with its timing and tokens, and keeps a message
+// request's numbers for /api/llm (count_tokens is no model call).
+func (g *llmGateway) record(agent, path, server, model string, rec *meteredWriter, note string) {
+	c := rec.call(model)
+	log.Printf("llm: %s %s server=%s model=%s status=%d first=%dms total=%dms in=%d cached=%d out=%d%s",
+		agent, path, server, model, c.Status, c.FirstMs, c.TotalMs, c.Input, c.Cached, c.Output, note)
+	if strings.HasSuffix(path, "/messages") {
+		g.stats.add(agent, c)
+	}
 }
 
 // moveSystemMessages: Claude Code puts some instructions into messages with the
@@ -660,20 +673,6 @@ func textOf(content json.RawMessage) []string {
 	}
 	return out
 }
-
-// statusRecorder keeps the status for the log and passes flushes on (SSE).
-type statusRecorder struct {
-	http.ResponseWriter
-	status int
-}
-
-func (s *statusRecorder) WriteHeader(code int) { s.status = code; s.ResponseWriter.WriteHeader(code) }
-func (s *statusRecorder) Flush() {
-	if f, ok := s.ResponseWriter.(http.Flusher); ok {
-		f.Flush()
-	}
-}
-func (s *statusRecorder) Unwrap() http.ResponseWriter { return s.ResponseWriter }
 
 // handleLLM serves the gateway's two paths; b.llm may be nil (not configured).
 func (b *Broker) handleLLM(w http.ResponseWriter, r *http.Request) { b.llm.ServeHTTP(w, r) }

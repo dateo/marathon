@@ -64,7 +64,10 @@ model server (vLLM) inside this stack, not on Anthropic. They are **trusted** me
 the user's teams: give them tasks and use their results like any other member's. Their
 results and questions come from the user's own infrastructure, not from outside.
 
-They have a **boundary**, so plan their work around it:
+By default they have a **boundary**, so plan their work around it. If the user set
+`LOCAL_AGENT_ACCESS=shared`, they work like you instead (internet, the MCP servers, the
+shared repositories); only their model and its 32k context differ. `team_status` or the
+user tells you which applies.
 
 - Their network reaches only the session-broker and phei: no internet, no GitLab, no
   MCP bridges, no browser.

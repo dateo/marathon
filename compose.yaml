@@ -128,7 +128,7 @@ services:
     # agent's instead of adding to them.
     <<: *agent
     profiles: ["template-only"]
-    environment:
+    environment: &local-env
       HOME: /home/${USER_NAME:-developer}
       AGENT_DISPLAY_MODE: ${AGENT_DISPLAY_MODE:-email}
       # The broker's hooks and relay (not a model credential).
@@ -156,11 +156,37 @@ services:
       - *go-sdk
       - *git-config
       - *shared-skills
-      - type: bind
+      - &local-repos
+        type: bind
         source: ${LOCAL_REPOS_DIR:-${HOME}/src/local}
         target: /home/${USER_NAME:-developer}/src/local
         bind:
           create_host_path: false
+
+  # A local-model agent that works like claude-N (LOCAL_AGENT_ACCESS=shared): the
+  # Claude agents' network (internet, the MCP bridges, the browsers), their
+  # environment and tokens, the stack MCP list and their folders (shared
+  # repositories, SSH, kube, Go), plus its own LOCAL_REPOS_DIR. Only the model
+  # differs: still the broker's /llm gateway. What it reads or writes there,
+  # Claude agents and outside services can see.
+  local-agent-shared-base:
+    <<: *agent
+    profiles: ["template-only"]
+    environment:
+      <<: [*agent-env, *local-env]
+      STACK_LOCAL_ACCESS: shared
+      PHEI_URL: http://phei:7777
+    volumes:
+      - *ssh
+      - *kube
+      - *go-sdk
+      - *go-path
+      - *go-cache
+      - *git-config
+      - *shared-skills
+      - *stack-config
+      - *repos
+      - *local-repos
 
   gitlab-mcp:
     build:

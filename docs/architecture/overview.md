@@ -125,7 +125,9 @@ stack's own scripts:
 Each agent keeps its home directory and its `~/.claude` in its own named volumes, so logins,
 history and plugins are per agent. The shared repositories are one bind mount that the agents
 `claude-1` … `claude-N` and MegaLinter use. `claude-local-1` does not see them: its only work
-folder is `LOCAL_REPOS_DIR`, mounted at `~/src/local`.
+folder is `LOCAL_REPOS_DIR`, mounted at `~/src/local`, unless `LOCAL_AGENT_ACCESS=shared`
+makes it work like the Claude agents, with their network, MCP servers and folders (template
+`local-agent-shared-base`).
 
 # What does stackctl do?
 

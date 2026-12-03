@@ -94,6 +94,7 @@ func (b *Broker) handleLLMOverview(w http.ResponseWriter, r *http.Request) {
 		}
 		out["agents"] = agents
 	}
+	out["stats"] = g.stats.summary()
 	writeJSON(w, http.StatusOK, out)
 }
 
