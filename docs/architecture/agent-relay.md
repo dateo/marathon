@@ -4,7 +4,7 @@ title: "The agent relay"
 description: "What stack-inbox-relay does inside each agent: deliveries from the broker (replies, new and spawned sessions, transcripts, Stop, rename), activity and usage reports with status and current step, the list of sessions a restart stopped, and the safety checks before it types into tmux or runs git."
 tags: [architecture, relay, tmux, agents]
 status: stable
-timestamp: "2026-11-30T12:06:00Z"
+timestamp: "2026-12-03T12:40:00Z"
 generated: {by: claude-code/opus-5-5, at: "2026-11-30T11:21:00Z"}
 sources:
   - agents/inbox-relay.py
@@ -144,3 +144,4 @@ recreated.
 2. `broker/inbox.go`: `Delivery`, the relay queue.
 3. `broker/activity.go`: `Activity`, `SessionActivity`, `RestartedSession`.
 4. `broker/spawn.go`: the `start` delivery of a spawned session; `broker/chat.go`: rename.
+5. `agents/agent-entrypoint.sh`: starts `stack-inbox-relay` in the background and restarts it when it ends.

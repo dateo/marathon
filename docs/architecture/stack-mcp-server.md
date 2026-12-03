@@ -4,7 +4,7 @@ title: "The stack MCP server"
 description: "The session-broker's MCP server for the agents: the ask_user, await_answer, cancel_question and notify_* tools, their limits, and how sessions survive a broker restart."
 tags: [architecture, mcp, ask_user, session-broker, phei]
 status: stable
-timestamp: "2026-11-27T18:00:00Z"
+timestamp: "2026-11-28T10:51:00Z"
 generated: {by: claude-code/opus-5-5, at: "2026-11-27T18:00:00Z"}
 sources:
   - broker/mcp.go

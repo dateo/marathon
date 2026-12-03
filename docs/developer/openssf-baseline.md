@@ -5,7 +5,7 @@ description: "How marathon meets each control of the OpenSSF Open Source Project
 tags: [security, openssf, baseline, governance, ci]
 aliases: [osps baseline, security baseline]
 status: stable
-timestamp: "2026-12-03T10:50:00Z"
+timestamp: "2026-12-03T12:40:00Z"
 generated: {by: claude-code/opus-5-5, at: "2026-11-28T16:00:00Z"}
 sources:
   - .github/workflows/ci.yml
@@ -130,3 +130,13 @@ passes.
 # Citations
 
 - OpenSSF Open Source Project Security Baseline, version 2026.08.28: https://baseline.openssf.org/versions/2026-08-28.html
+- `.github/workflows/ci.yml`: the checks on every push and pull request: attribution, secrets, build output, builds and tests.
+- `.github/rulesets/main.json`: the protection of `main`.
+- `scripts/hooks/pre-commit`: rejects staged changes that add tooling attribution.
+- `scripts/github-settings.sh`: applies the ruleset, the repository's description and private vulnerability reporting.
+- `.gitleaks.toml`: the secret scan's settings.
+- `security-insights.yml`: the project's security facts in machine-readable form.
+- `.github/about.json`: the repository's description and topics.
+- `tests/requirements.txt`: the pinned Python packages of the tests.
+- `SECURITY.md`: how to report a vulnerability, and the supported versions.
+- `CONTRIBUTING.md`: how to contribute, and the rules for commits.

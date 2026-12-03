@@ -5,7 +5,7 @@ description: "Let people sign in to the web UI through an OpenID Connect provide
 tags: [howto, web-ui, security, oidc, sso, keycloak]
 aliases: [sso, single sign-on, keycloak, openid connect]
 status: stable
-timestamp: "2026-11-30T20:00:00Z"
+timestamp: "2026-12-03T12:40:00Z"
 generated: {by: claude-code/opus-5-5, at: "2026-11-30T20:00:00Z"}
 sources:
   - broker/oidc.go
@@ -240,3 +240,4 @@ Keycloak or its client secret for a real stack.
 3. `broker/web.go`: session cookies, the session value as Bearer, `BROKER_OIDC_ONLY`, `/api/node`.
 4. `compose.yaml`: the `BROKER_OIDC_*` variables of `session-broker`.
 5. `scripts/keycloak/`: the local Keycloak and the test broker script.
+6. `tui/wizardoidc.go`: the setup wizard's sign-in step: importing a provider and the redirect.

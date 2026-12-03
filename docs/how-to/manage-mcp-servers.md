@@ -5,7 +5,7 @@ description: "See every MCP server of the stack with its status in each agent, a
 tags: [howto, mcp, stackctl, web-ui, agents]
 aliases: [mcp server, mcp list, mcp status, plugins]
 status: stable
-timestamp: "2026-12-03T10:50:00Z"
+timestamp: "2026-12-03T12:39:00Z"
 generated: {by: claude-code/opus-5-5, at: "2026-11-30T11:21:00Z"}
 sources:
   - config/mcp-servers.json
@@ -15,6 +15,10 @@ sources:
   - tui/mcptab.go
   - broker/webui/src/pages/MCP.jsx
   - agents/bootstrap.mjs
+  - broker/live.go
+  - scripts/agents-config.py
+  - config/mcp-servers.default.json
+  - agents/agent-entrypoint.sh
 ---
 
 # How do I manage the MCP servers of the agents?
@@ -192,3 +196,7 @@ not ask to recreate it. Its `phei` shows under **Added inside agents**. See
 4. `tui/mcpconfig.go` and `tui/mcptab.go`: stackctl's MCP tab.
 5. `broker/webui/src/pages/MCP.jsx`: the web UI's MCP page.
 6. `agents/bootstrap.mjs`: the agent's start, which leaves the stack servers to the relay.
+7. `broker/live.go`: `/browser/{name}/mcp`: the browser MCP servers through the broker.
+8. `scripts/agents-config.py`: moving unchanged browser entries to the broker at `make up`.
+9. `config/mcp-servers.default.json`: the browser entries with the broker's address and `headersHelper`.
+10. `agents/agent-entrypoint.sh`: removing the old `shared-browser-tools` plugin.

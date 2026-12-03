@@ -5,7 +5,7 @@ description: "Let several agents work together through phei: the Teams page with
 tags: [howto, teams, phei, spawn, worktree, web-ui]
 aliases: [team, team leader, spawn, team_spawn, standing team, conversation, team_message]
 status: stable
-timestamp: "2026-12-02T17:50:00Z"
+timestamp: "2026-12-03T12:39:00Z"
 generated: {by: claude-code/opus-5-5, at: "2026-11-30T11:21:00Z"}
 sources:
   - broker/webui/src/pages/Teams.jsx
@@ -21,6 +21,8 @@ sources:
   - agents/managed-CLAUDE.md
   - scripts/phei-config.py
   - compose.yaml
+  - broker/webui/src/components/teamboard.jsx
+  - broker/webui/src/lib/teamboard.js
 ---
 
 # How do agents work in teams?
@@ -187,3 +189,9 @@ broker.
 6. `agents/inbox-relay.py`: `start_session`, `make_worktree`, `drop_worktree`, `STACK_REPO_ROOTS`,
    `GIT_SAFE`.
 7. `scripts/phei-config.py`: the tokens and the spawner settings.
+8. `broker/webui/src/components/teamboard.jsx`: a team's board: the session tree, who talks to whom and the conversation.
+9. `broker/webui/src/lib/teamboard.js`: the tree, the pairs and the filters.
+10. `broker/webui/src/components/conversation.jsx`: **All messages**: the whole conversation and its message kinds.
+11. `broker/pheiconversation.go`: `/api/phei/conversation`: the messages and sessions from phei, and sending.
+12. `agents/managed-CLAUDE.md`: what the agents are told about teams.
+13. `compose.yaml`: phei's and the agents' settings for teams.
