@@ -26,11 +26,11 @@ project:
     bug-bounty-available: false
     policy: https://github.com/dateo/marathon/blob/main/SECURITY.md
     contact:
-      name: dateo
-      social: https://github.com/dateo
+      name: dateo security
+      email: info+security@dateo.io
       primary: true
     comment: >
-      Report privately through a GitHub security advisory:
+      Report privately to info+security@dateo.io or through a GitHub security advisory:
       https://github.com/dateo/marathon/security/advisories/new
   documentation:
     quickstart-guide: https://github.com/dateo/marathon/blob/main/README.md#quick-start

@@ -8,7 +8,7 @@
 
 **Tech Stack:** Go 1.26 (stdlib only, like `broker/`), Docker Engine API, Docker Compose 2.39, Python 3 (`agents-config.py`), `unittest` (`tests/test_stack.py`).
 
-**Spec:** `docs/superpowers/specs/2026-12-02-docker-in-docker-design.md`
+**Spec:** `notes/superpowers/specs/2026-12-02-docker-in-docker-design.md`
 
 ## Global Constraints
 

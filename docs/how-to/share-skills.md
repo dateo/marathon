@@ -5,7 +5,7 @@ description: "Give every agent the same read-only Claude skills from a host fold
 tags: [howto, skills, agents]
 aliases: [skills teilen, shared skills]
 status: stable
-timestamp: "2026-11-27T18:00:00Z"
+timestamp: "2026-12-03T10:50:00Z"
 generated: {by: claude-code/opus-5-5, at: "2026-11-27T18:00:00Z"}
 sources:
   - agents/sync-skills.sh
@@ -48,3 +48,9 @@ Changing `SHARED_SKILLS_DIR` itself needs the containers recreated (`./scripts/u
 # Limitations
 
 - Skills are instructions to the model, not a sandbox. Review shared skills before use.
+
+# Citations
+
+1. `agents/sync-skills.sh`: exposing the shared skill folders in an agent's Claude home.
+2. `scripts/skills.sh`: `make skills`.
+3. `compose.yaml`: `SHARED_SKILLS_DIR` and its mount.

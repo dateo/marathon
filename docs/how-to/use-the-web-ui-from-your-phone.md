@@ -5,7 +5,7 @@ description: "Publish the web UI on a VPN interface, allow your phone's address,
 tags: [howto, web-ui, phone, vpn, access, sessions]
 aliases: [mobile, handy, wireguard, qr code, session switcher, rename]
 status: stable
-timestamp: "2026-11-30T11:21:00Z"
+timestamp: "2026-12-03T10:50:00Z"
 generated: {by: claude-code/opus-5-5, at: "2026-11-30T11:21:00Z"}
 sources:
   - broker/access.go
@@ -175,3 +175,15 @@ the field empty to go back to Claude Code's own title. Ended sessions can be ren
 
 - The broker speaks plain HTTP. Keep it on loopback or a VPN; anyone with network access and the
   token can approve commands and open a shell in your agents.
+
+# Citations
+
+1. `broker/access.go`: who may reach the web UI (`BROKER_ALLOW`).
+2. `broker/web.go`: the web UI's sign-in, cookie and pages.
+3. `broker/oidc.go`: sign-in through an OpenID Connect provider.
+4. `tui/webpanel.go`: stackctl's web panel with address, sign-in link and QR code.
+5. `tui/wizard.go`: the setup wizard that writes `.env`.
+6. `broker/webui/src/components/switcher.jsx` and `broker/webui/src/lib/switchkeys.js`: the session switcher and its keys.
+7. `broker/webui/src/components/rename.jsx`: renaming a session in place.
+8. `broker/webui/src/pages/Terminal.jsx`: an agent's tmux in the browser.
+9. `broker/webui/src/components/chatmedia.jsx`: pictures in a conversation.

@@ -1,11 +1,11 @@
 ---
 type: Howto
 title: "How do I run an agent on our own model server?"
-description: "Set up claude-local-1, the local-model agent: Claude Code on your own vLLM through the broker's /llm gateway, on a network with no route out, for work on data that must stay in your infrastructure. Setup, model servers (vLLM, Ollama, OpenAI-compatible), the model per agent, its boundary and troubleshooting."
+description: "Set up local-model agents that run Claude Code on your own model server (vLLM, Ollama or OpenAI-compatible) through the broker's /llm gateway, for work on data that must stay in your infrastructure."
 tags: [howto, local-model, vllm, agents, security]
 aliases: [local agent, claude-local-1, vLLM, local model, on-premises model]
 status: stable
-timestamp: "2026-11-30T12:06:00Z"
+timestamp: "2026-12-03T10:50:00Z"
 generated: {by: claude-code/opus-5-5, at: "2026-11-30T11:21:00Z"}
 sources:
   - compose.yaml

@@ -5,7 +5,7 @@ description: "Add and remove agents (any number, in stackctl or the web UI), giv
 tags: [howto, agents, accounts, login, tmux, github]
 aliases: [anzahl agents, login, account label, gh]
 status: stable
-timestamp: "2026-11-30T11:21:00Z"
+timestamp: "2026-12-03T10:50:00Z"
 generated: {by: claude-code/opus-5-5, at: "2026-11-30T11:21:00Z"}
 sources:
   - compose.yaml
@@ -146,3 +146,15 @@ stack signs it in: run `gh auth login` inside the agent, or give the agent `GH_T
 `GITHUB_TOKEN` yourself, for example in `compose.override.yaml`. The token in
 `GITHUB_PERSONAL_ACCESS_TOKEN` belongs to the `github-mcp` service and does not reach `gh`.
 A `gh auth login` is stored in the agent's home volume, like its Claude login.
+
+# Citations
+
+1. `compose.yaml`: the agent templates and their volumes.
+2. `scripts/agents-config.py`: `AGENT_COUNT`, `LOCAL_AGENT_COUNT` and `compose.agents.yaml`.
+3. `scripts/up.sh` and `scripts/agent.sh`: starting the stack and attaching an agent.
+4. `agents/claude-identity.py`: each agent's colour and label in tmux.
+5. `agents/Dockerfile`: the agent image and its tools, `gh` among them.
+6. `broker/term.go` and `tui/hostterm.go`: terminals in the web UI.
+7. `broker/webui/src/pages/Agents.jsx`: the Agents page.
+8. `broker/webui/src/components/agentcount.jsx` and `tui/agentcount.go`: adding and removing agents.
+9. `.env.example`: the settings.
