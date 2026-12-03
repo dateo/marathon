@@ -143,6 +143,7 @@ type Broker struct {
 	asks     askStore
 	access   accessList
 	term     termStore
+	files    fileStore
 	restore  restoreState // finished turns put back after restarts (restore.go)
 	phei     *pheiSource  // phei's questions in the inbox (phei.go)
 	mcp      mcpStore     // MCP status reports of the agents (mcpadmin.go)
@@ -600,7 +601,12 @@ func (b *Broker) uiMux() http.Handler {
 	mux.HandleFunc("POST /host/sessions", b.bearerOnly(b.handleHostSessions))
 	mux.HandleFunc("GET /host/term-next", b.bearerOnly(b.handleHostTermNext))
 	mux.HandleFunc("GET /host/term", b.bearerOnly(b.handleHostTerm))
+	mux.HandleFunc("GET /host/file-next", b.bearerOnly(b.handleHostFileNext))
+	mux.HandleFunc("POST /host/file", b.bearerOnly(b.handleHostFile))
 	mux.HandleFunc("GET /api/term", b.authUI(b.handleTerm))
+	mux.HandleFunc("GET /api/file", b.authUI(b.handleFile))
+	// No cookie: sandboxed pages fetch their files here. The signed token is the credential.
+	mux.HandleFunc("GET /files/{token}/{path...}", b.handleGrantedFile)
 	mux.HandleFunc("GET /api/sessions", b.authUI(b.handleSessions))
 	mux.HandleFunc("GET /api/ports", b.authUI(b.handlePorts))
 	mux.HandleFunc("POST /api/login", b.handleLogin)
