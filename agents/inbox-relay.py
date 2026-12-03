@@ -1077,6 +1077,14 @@ def conversation(sid, cursor=0, limit=400):
                 if pasted:
                     e["images"] = pasted
                 entries.append(e)
+        elif t == "attachment":
+            # A message typed while Claude worked and read within the running
+            # turn: Claude Code keeps it as an attachment, not a user message.
+            a = d.get("attachment") if isinstance(d.get("attachment"), dict) else {}
+            prompt = a.get("prompt")
+            text = (prompt if isinstance(prompt, str) else _text_of(prompt)).strip()
+            if a.get("type") == "queued_command" and a.get("commandMode") == "prompt" and text and not text.startswith("<"):
+                entries.append({"id": uid, "kind": "user", "ts": ts, "text": text[:20000], "midTurn": True})
         elif t == "assistant":
             mid = msg.get("id") or uid
             u = msg.get("usage") if isinstance(msg.get("usage"), dict) else None

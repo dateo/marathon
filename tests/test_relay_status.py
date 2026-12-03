@@ -137,6 +137,26 @@ if __name__ == "__main__":
 PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
 
 
+class MidTurnMessageTest(RelayCase):
+    """A message typed while Claude worked, read within the running turn."""
+
+    def test_queued_prompt_shows_as_your_message(self):
+        def queued(text, mode="prompt"):
+            return entry("attachment", uuid="q-" + mode, timestamp="2026-12-03T10:00:00Z",
+                         attachment={"type": "queued_command", "prompt": text, "commandMode": mode, "origin": {"kind": "human"}})
+        self.transcript(prompt("Fix the tests"), tool("Bash", {"command": "make test"}),
+                        queued("also check the linter"),
+                        queued("<task-notification>done</task-notification>", "task-notification"),
+                        entry("attachment", attachment={"type": "date", "date": "2026-12-03"}),
+                        result("t1", "ok"))
+        data, err = self.relay.conversation(SID)
+        self.assertIsNone(err)
+        mine = [e for e in data["entries"] if e["kind"] == "user"]
+        self.assertEqual([e["text"] for e in mine], ["Fix the tests", "also check the linter"])
+        self.assertTrue(mine[1]["midTurn"])
+        self.assertEqual(mine[1]["ts"], "2026-12-03T10:00:00Z")
+
+
 class ChatImagesTest(RelayCase):
     """Screenshots in tool results and pasted pictures reach the chat by reference."""
 

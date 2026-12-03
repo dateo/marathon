@@ -1,5 +1,9 @@
 # Documentation update log
 
+## 2026-12-03
+
+* **Fix**: A message you typed in the conversation while Claude worked could stay missing: Claude Code keeps a message it reads within the running turn as a `queued_command` attachment, which the relay skipped. The relay now lists it as your message (`midTurn`), and the conversation shows a sent message at once, marked **Queued** until the transcript has it. **Stop** says "Stopping…" until the session stops, and deleting a session says at once what happens and drops its row without waiting for the next list ([Use the web UI from your phone](how-to/use-the-web-ui-from-your-phone.md)).
+
 ## 2026-12-02
 
 * **Update**: The conversation shows pictures: the screenshots that browser and VM tools return (Playwright, Chrome DevTools, qemu-mcp) appear small under their steps without opening them, pictures you pasted under your message; a tap shows one large with a download link. While a session uses a browser, a bar under the title shows **Playwright at work** or **open**, the current step, the page and its latest screenshot. Browser and VM steps are described in words ("Opened …", "Clicked …", "Took a screenshot"). The relay lists pictures by reference and serves them through the new `GET /api/chat/image`; it needs a rebuilt agent image ([Use the web UI from your phone](how-to/use-the-web-ui-from-your-phone.md), [broker API](developer/broker-api.md)).
