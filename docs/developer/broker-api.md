@@ -4,9 +4,10 @@ title: "session-broker HTTP API"
 description: "Every endpoint of the session-broker's two listeners: hook and relay endpoints for the agents, the web and stackctl API, and the host worker endpoints, with authentication and purpose."
 tags: [developer, api, session-broker, reference]
 status: stable
-timestamp: "2026-12-03T14:10:00Z"
+timestamp: "2026-12-03T15:00:00Z"
 generated: {by: claude-code/opus-5-5, at: "2026-11-30T11:21:00Z"}
 sources:
+  - broker/transcribe.go
   - broker/main.go
   - broker/web.go
   - broker/oidc.go
@@ -94,6 +95,8 @@ sign-in is never an admin's (`broker/admin.go`).
 | `DELETE /api/llm/server?id=…` | Admins. Removes a server added in the web UI; choices of it are dropped. 204. |
 | `GET /api/chat?agent=&session=&cursor=` | A session's conversation from a byte position, read through the relay. |
 | `GET /api/live/browser?agent=&session=[&info=1]` | The session's open browser now, as a PNG taken on its own MCP session (cached 1.5 s); 204 when it has none. With `info=1`: `{live, backend, since}`. |
+| `GET /api/transcribe` | `{on}`: whether speech to text is switched on (`WHISPER_URL`). |
+| `POST /api/transcribe` `{audio, language}` | Speech to text: `audio` is a base64 16 kHz WAV (at most 8 MB, about 4 minutes), `language` `auto` (default) or a code such as `de`. Passed to whisper's `/inference` on `speech-net`, two at a time; answers `{text}` without whisper's `[BLANK_AUDIO]` markers. 404 `{off: true}` when it is off. Nothing is kept or logged. |
 | `GET /api/live/docker/containers[?agent=]`, `/api/live/docker/logs?id=&lines=` | `docker-gate`'s live view (port 2380, `DOCKER_GATE_LIVE_URL`, default `http://docker-gate:2380`), with `DOCKER_GATE_TOKEN`: the containers the gate created `{containers: [{id, name, image, state, status, agent, created, ports}]}`, running first; a container's log end `{text, running, agent}` (at most 2,000 lines, terminal escapes removed). 404 `{off: true}` when Docker for the agents is off. |
 | `GET /api/live/vm/vms`, `/api/live/vm/screen?name=`, `/api/live/vm/console?name=&bytes=` | `qemu-mcp`'s live view, with the gateway key: the VMs `{vms: [{name, running, started}]}`, a VM's screen as PNG, its serial console's end `{text, end, running}` (at most 64 KiB). |
 | `GET /api/chat/image?agent=&session=&ref=` | One picture of a conversation (a tool's screenshot, a pasted picture), read through the relay; `ref` is the picture's reference from `/api/chat` (`images[].ref`). png, jpeg, gif or webp only, sent with `nosniff` and a sandbox CSP; 400 for a bad reference, 502 when the relay sends no picture (an agent image from before pictures). |
@@ -233,3 +236,4 @@ Use a test broker and test tokens for experiments, see [Run a test broker](test-
 10. `broker/llm.go`: the local-model gateway and its settings.
 11. `broker/live.go`: `/browser/{name}/mcp`, `/api/live/browser`, `/api/live/vm/…` and `/api/live/docker/…`.
 12. `broker/a2ui.go`: the New session form and its `team` choice.
+13. `broker/transcribe.go`: `/api/transcribe`.

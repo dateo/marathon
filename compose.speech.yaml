@@ -1,0 +1,40 @@
+# Speech to text for the web UI's microphone button (SPEECH_TO_TEXT=on in .env):
+# whisper.cpp on this machine, behind the broker. scripts/agents-config.py adds
+# this file to COMPOSE_FILE when the switch is on and takes it out when it is
+# off. See docs/how-to/dictate-in-the-chat.md.
+
+services:
+  whisper:
+    build:
+      context: .
+      dockerfile: whisper/Dockerfile
+      args:
+        DOCKER_REGISTRY: ${DOCKER_REGISTRY:-docker.io}
+        WHISPER_MODEL: ${WHISPER_MODEL:-large-v3-turbo-q5_0}
+    image: local/whisper:latest
+    restart: unless-stopped
+    init: true
+    environment:
+      WHISPER_THREADS: ${WHISPER_THREADS:-4}
+    # Only the broker reaches it: whisper-server has no key, and its /load
+    # would let any caller swap the model.
+    networks: [speech-net]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080"]
+      interval: 30s
+      timeout: 5s
+      start_period: 60s
+
+  session-broker:
+    environment:
+      WHISPER_URL: http://whisper:8080
+    networks: [speech-net]
+
+networks:
+  # The broker and whisper only: no route out (internal).
+  speech-net:
+    driver: bridge
+    internal: true

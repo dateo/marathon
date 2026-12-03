@@ -2137,6 +2137,57 @@ class DocsTests(unittest.TestCase):
         self.assertNotIn('so no env file outside the repositories is read or printed', log)
 
 
+class SpeechSwitchTests(unittest.TestCase):
+    """SPEECH_TO_TEXT=on adds whisper (compose.speech.yaml), reachable by the
+    broker only; off, it is not in COMPOSE_FILE."""
+
+    def configure(self, tmp, env_text):
+        env = Path(tmp) / '.env'
+        env.write_text(env_text + f'LOCAL_REPOS_DIR={tmp}/local\n')
+        out = subprocess.run(['python3', str(ROOT / 'scripts/agents-config.py'), str(env)], check=True, capture_output=True, text=True)
+        files = next(l.split('=', 1)[1] for l in env.read_text().splitlines() if l.startswith('COMPOSE_FILE='))
+        return files, out.stderr
+
+    def test_switch(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(self.configure(tmp, 'USER_NAME=dev\nSPEECH_TO_TEXT=on\n')[0],
+                             'compose.yaml:compose.agents.yaml:compose.speech.yaml')
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(self.configure(tmp, 'USER_NAME=dev\nSPEECH_TO_TEXT=on\nDOCKER_FOR_AGENTS=on\n')[0],
+                             'compose.yaml:compose.agents.yaml:compose.docker.yaml:compose.speech.yaml')
+        with tempfile.TemporaryDirectory() as tmp:
+            self.configure(tmp, 'USER_NAME=dev\nSPEECH_TO_TEXT=on\n')
+            env = Path(tmp) / '.env'
+            env.write_text(env.read_text().replace('SPEECH_TO_TEXT=on', 'SPEECH_TO_TEXT=off'))
+            out = subprocess.run(['python3', str(ROOT / 'scripts/agents-config.py'), str(env)], check=True, capture_output=True, text=True)
+            self.assertNotIn('compose.speech.yaml', env.read_text())
+        with tempfile.TemporaryDirectory() as tmp:
+            files, err = self.configure(tmp, 'USER_NAME=dev\nSPEECH_TO_TEXT=yes\n')
+            self.assertNotIn('compose.speech.yaml', files)
+            self.assertIn('SPEECH_TO_TEXT=yes is neither on nor off', err)
+
+    def test_whisper_reaches_only_the_broker(self):
+        text = (ROOT / 'compose.speech.yaml').read_text()
+        whisper = text[text.index('  whisper:'):text.index('  session-broker:')]
+        self.assertIn('networks: [speech-net]', whisper)
+        self.assertNotIn('ports:', whisper)
+        self.assertIn('read_only: true', whisper)
+        self.assertIn('cap_drop: [ALL]', whisper)
+        self.assertIn('WHISPER_URL: http://whisper:8080', text)
+        self.assertRegex(text, r'speech-net:\n    driver: bridge\n    internal: true')
+        self.assertIn('SPEECH_TO_TEXT=off', (ROOT / '.env.example').read_text())
+
+    def test_whisper_image_is_pinned_and_checked(self):
+        df = (ROOT / 'whisper/Dockerfile').read_text()
+        self.assertRegex(df, r'ARG WHISPER_COMMIT=[0-9a-f]{40}')
+        self.assertIn('test "$(git rev-parse HEAD)" = "$WHISPER_COMMIT"', df)
+        self.assertIn('sha256sum -c -', df)
+        models = re.findall(r'^\s+([a-z0-9._-]+)\)\s+sum=([0-9a-f]{64}) ;;', df, re.M)
+        self.assertIn('large-v3-turbo-q5_0', dict(models))
+        self.assertIn('ARG WHISPER_MODEL=large-v3-turbo-q5_0', df)
+        self.assertIn('USER 65532:65532', df)
+
+
 if __name__ == '__main__':
     unittest.main(verbosity=2)
 
