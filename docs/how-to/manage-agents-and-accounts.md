@@ -104,6 +104,19 @@ authoritative check. For screen sharing, prefer `localpart` or `manual`.
 
 `./scripts/agents.sh` (`make agents`) lists the active agents with their labels.
 
+### Name and icon in the web UI
+
+The web UI shows each agent by its name instead of its id (`claude-1`), with its login as
+a badge (**Anthropic · e-mail**). An admin sets the name and an icon on the Agents page with
+the pencil next to the agent: the agent's colour, or the logo of Claude, Anthropic, NVIDIA or
+AMD. The broker keeps them in `agent-looks.json` in `BROKER_STATE_DIR`; no restart is needed.
+Without a name set there, the web UI uses `AGENT_N_LABEL` from `.env` (after the agent image
+is rebuilt once, since the relay reports it), else the id. The id stays the tooltip.
+
+The logos come from [Simple Icons](https://simpleicons.org) (CC0-1.0) and are bundled in the
+web UI, so nothing is loaded from outside. They remain their owners' trademarks and only say
+what an agent runs on. OpenAI is not in Simple Icons, so it is not offered.
+
 # How do I attach to an agent's tmux?
 
 | From | How |

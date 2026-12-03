@@ -1,4 +1,4 @@
-import { describe, it, expect, afterEach, vi } from "vitest";
+import { describe, it, expect, afterEach, onTestFinished, vi } from "vitest";
 import { render, screen, cleanup, fireEvent, waitFor, within } from "@testing-library/react";
 
 const calls = [];
@@ -84,5 +84,34 @@ describe("Agents moods", () => {
     const s = { sessionId: "q1", status: "waiting", waitingFor: "input needed", waiting: "ask", since: now };
     render(<AgentsPage activity={{ agents: [{ ...agent("claude-1", "dev@example.org"), sessions: [s] }], now: new Date().toISOString() }} theme="light" />);
     expect(screen.getByText("Has a question for you")).toBeTruthy();
+  });
+});
+
+describe("AgentsPage name and icon", () => {
+  it("shows the name and icon, the Anthropic login as a badge, and lets an admin change them", async () => {
+    const { setAgentLooks } = await import("@/lib/agentlooks");
+    onTestFinished(() => setAgentLooks([]));
+    const a = { ...agent("claude-1", "dev@example.org"), look: { name: "Reviewer", icon: "claude", from: "env" } };
+    setAgentLooks([a]);
+    render(<AgentsPage activity={{ agents: [a], now: new Date().toISOString() }} theme="light" admin />);
+    expect(screen.getByText("Reviewer")).toBeTruthy();
+    expect(screen.getByRole("img", { name: "Claude" })).toBeTruthy();
+    expect(screen.getByText("Anthropic · dev@example.org")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Name and icon of claude-1" }));
+    const name = await screen.findByLabelText("Name");
+    expect(name.value).toBe(""); // the .env label is the placeholder, not a value to save
+    expect(name.placeholder).toBe("Reviewer");
+    fireEvent.change(name, { target: { value: "Ops" } });
+    fireEvent.click(screen.getByRole("radio", { name: /NVIDIA/, hidden: true }));
+    calls.length = 0;
+    fireEvent.click(screen.getByRole("button", { name: "Save", hidden: true }));
+    await waitFor(() => expect(calls).toEqual([["/api/agents/look", { agent: "claude-1", name: "Ops", icon: "nvidia" }]]));
+  });
+
+  it("offers no editing to non-admins", () => {
+    render(<AgentsPage activity={{ agents: [agent("claude-1", "dev@example.org")], now: new Date().toISOString() }} theme="light" />);
+    expect(screen.queryByRole("button", { name: /Name and icon/ })).toBeNull();
+    expect(screen.getByText("claude-1")).toBeTruthy();
   });
 });

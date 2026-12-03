@@ -152,7 +152,8 @@ func (b *Broker) handleActivity(w http.ResponseWriter, r *http.Request) {
 		}
 		sort.SliceStable(sessions, func(i, j int) bool { return sessions[i].Since > sessions[j].Since })
 		row := map[string]any{"agent": act.Agent, "identity": act.Identity, "sessions": sessions, "features": act.Features, "restarted": act.Restarted,
-			"updated": act.Updated, "connected": time.Since(act.Updated) < time.Minute, "runs": b.RunsOf(act.Agent), "local": b.llm.IsLocal(act.Agent)}
+			"updated": act.Updated, "connected": time.Since(act.Updated) < time.Minute, "runs": b.RunsOf(act.Agent), "local": b.llm.IsLocal(act.Agent),
+			"look": b.lookOf(act.Agent, act.Identity)}
 		if row["local"] == true {
 			row["model"] = localModel[act.Agent]
 		}

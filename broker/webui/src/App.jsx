@@ -25,6 +25,7 @@ function ForwardToTerminal({ agent, pane, back }) {
   useEffect(() => { location.replace(termLink(agent, pane, back.startsWith("#") ? `/${back}` : back)); }, [agent, pane, back]);
   return null;
 }
+import { setAgentLooks } from "@/lib/agentlooks";
 import { api, signIn, sleep, SignedOut } from "@/lib/api";
 
 // Routes live in the URL (Interface rules): #/agents, #/agents/new?agent=…,
@@ -153,7 +154,7 @@ export default function App() {
   useEffect(() => {
     if (auth.state !== "in") return;
     let stop = false;
-    const load = () => api("/api/activity").then((d) => !stop && setActivity(d)).catch((e) => e instanceof SignedOut && signedOut());
+    const load = () => api("/api/activity").then((d) => { if (stop) return; setAgentLooks(d?.agents); setActivity(d); }).catch((e) => e instanceof SignedOut && signedOut());
     // After a new session: now, and again once its relay has reported it.
     reloadActivity.current = () => { load(); setTimeout(load, 1500); setTimeout(load, 4000); };
     loadActivity.current = load;
@@ -247,7 +248,7 @@ export default function App() {
       {auth.state === "in" && (
         <>
           {route.page !== "chat" && route.page !== "terminal" && <HostJobBar page={route.page} />}
-          {route.page === "agents" && <AgentsPage activity={activity} theme={theme} />}
+          {route.page === "agents" && <AgentsPage activity={activity} theme={theme} admin={!!me?.admin} />}
           {route.page === "inbox" && <InboxPage items={inbox.items} updated={inbox.updated} openId={route.panel?.id} panelOpen={!!route.panel} />}
           {route.page === "usage" && <UsagePage range={route.range} metric={route.metric} onSignedOut={signedOut} />}
           {route.page === "terminal" && <ForwardToTerminal {...route.terminal} />}
