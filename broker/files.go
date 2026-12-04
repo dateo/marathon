@@ -271,8 +271,10 @@ func (b *Broker) handleGrantedFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	code, body, msg := b.relayFile(r, agent, full)
-	// The sandbox CSP replaces the broker's own, it is not added to it.
-	h.Set("Content-Security-Policy", fileCSP)
+	// The sandbox CSP replaces the broker's own, it is not added to it. The file
+	// viewer shows the page in a frame: only the UI itself may frame it.
+	h.Set("Content-Security-Policy", fileCSP+"; frame-ancestors 'self'")
+	h.Set("X-Frame-Options", "SAMEORIGIN")
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("Content-Disposition", "inline")
 	if code != http.StatusOK {

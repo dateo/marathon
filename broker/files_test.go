@@ -212,7 +212,10 @@ func TestFileHTMLGetsGrant(t *testing.T) {
 	if g.StatusCode != 200 {
 		t.Fatalf("grant fetch: %d", g.StatusCode)
 	}
-	if got := g.Header.Values("Content-Security-Policy"); len(got) != 1 || got[0] != "sandbox allow-scripts allow-forms allow-popups; default-src 'self' 'unsafe-inline' data: blob:" {
+	if got := g.Header.Values("Content-Security-Policy"); len(got) != 1 || got[0] != "sandbox allow-scripts allow-forms allow-popups; default-src 'self' 'unsafe-inline' data: blob:; frame-ancestors 'self'" {
+		t.Fatalf("CSP %q", got)
+	}
+	if got := g.Header.Get("X-Frame-Options"); got != "SAMEORIGIN" {
 		t.Fatalf("CSP %q", got)
 	}
 	if !strings.HasPrefix(g.Header.Get("Content-Type"), "text/html") {

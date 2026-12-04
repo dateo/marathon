@@ -4,7 +4,7 @@ title: "UI design: stackctl and the web UI"
 description: "How stackctl and the web UI apply the dateo Design System: the marathon mark and its rules, tokens, components, wording and accessibility rules."
 tags: [design, dateo, stackctl, web-ui]
 status: stable
-generated: {by: claude-code/opus-5-5, at: "2026-12-04T11:50:00Z"}
+generated: {by: claude-code/opus-5-5, at: "2026-12-04T13:40:00Z"}
 ---
 
 # Design: stackctl (TUI) and the web inbox
@@ -221,6 +221,13 @@ a sign-in link and a QR code). Source in `broker/webui/` (React, built by `make 
   and size, a spinner while it uploads, a `danger` ground with the reason when it failed, and
   ×; two chips share a row on a phone. Send waits for the uploads. In the conversation the
   files of a message are chips under the bubble that open the file viewer.
+- **File viewer** (`view.html`): a sticky top bar with agent and path, and for Markdown and HTML
+  a two-button group **Preview | Code** (Eye, Code2; the pressed one `brand-soft` and bold,
+  `aria-pressed`) and, for HTML, a ghost **Open page**. Code is a table of numbered lines,
+  highlighted with the chat's highlight.js classes, the `:line` row on `warning-soft`. Markdown
+  previews with the chat's Markdown in document mode (real `h1` to `h6`, the first two
+  underlined) in a 48 rem column; HTML fills the rest of the window in a sandboxed iframe on
+  white.
 - **Session rail and switcher**: beside the Terminal, and beside the Conversation on a phone (from 640 px the
   side navigation holds the sessions), a 44 px rail (agent
   number in its chart colour, one dot per session: `warning` pulsing when waiting, `brand` when
