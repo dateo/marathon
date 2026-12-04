@@ -4,32 +4,40 @@ title: "session-broker HTTP API"
 description: "Every endpoint of the session-broker's two listeners: hook and relay endpoints for the agents, the web and stackctl API, and the host worker endpoints, with authentication and purpose."
 tags: [developer, api, session-broker, reference]
 status: stable
-timestamp: "2026-12-04T07:00:00Z"
-generated: {by: claude-code/opus-5-5, at: "2026-11-30T11:21:00Z"}
+generated: {by: claude-code/opus-5-5, at: "2026-12-04T08:00:00Z"}
 sources:
-  - broker/transcribe.go
-  - broker/main.go
-  - broker/web.go
-  - broker/oidc.go
-  - broker/oidcapp.go
-  - broker/chat.go
-  - broker/containers.go
-  - broker/term.go
-  - broker/usage.go
-  - broker/push.go
-  - broker/activity.go
-  - broker/phei.go
-  - broker/spawn.go
-  - broker/llm.go
-  - broker/live.go
-  - broker/a2ui.go
+  - {id: main, resource: ../../broker/main.go, title: "The listeners and every registered route"}
+  - {id: relay, resource: ../../agents/inbox-relay.py, title: "The relay's polls and report intervals"}
+  - {id: docker, resource: ../../broker/docker.go, title: "POST /hook/docker for docker-gate"}
+  - {id: spawn, resource: ../../broker/spawn.go, title: "POST /hook/spawn and its checks"}
+  - {id: llm, resource: ../../broker/llm.go, title: "The local-model gateway and its settings"}
+  - {id: live, resource: ../../broker/live.go, title: "The browser MCP proxy and the live views"}
+  - {id: web, resource: ../../broker/web.go, title: "Sign-in, the cookie and the browser checks"}
+  - {id: admin, resource: ../../broker/admin.go, title: "Who is an admin"}
+  - {id: a2ui, resource: ../../broker/a2ui.go, title: "The New session form and its team choice"}
+  - {id: activity, resource: ../../broker/activity.go, title: "The relays' activity reports"}
+  - {id: phei, resource: ../../broker/phei.go, title: "The proxy to phei's API"}
+  - {id: chat, resource: ../../broker/chat.go, title: "The conversation endpoints and renaming"}
+  - {id: transcribe, resource: ../../broker/transcribe.go, title: "/api/transcribe"}
+  - {id: oidc, resource: ../../broker/oidc.go, title: "The OIDC sign-in flow and its settings"}
+  - {id: usage, resource: ../../broker/usage.go, title: "Usage and plan limits"}
+  - {id: containers, resource: ../../broker/containers.go, title: "Container operations through the host worker"}
+  - {id: term, resource: ../../broker/term.go, title: "Terminals through the host worker"}
+  - {id: files, resource: ../../broker/files.go, title: "The file viewer and its signed HTML grant"}
+  - {id: ports, resource: ../../broker/ports.go, title: "The agents' forwarded ports"}
+  - {id: push, resource: ../../broker/push.go, title: "Push notifications through APNs"}
+  - {id: pushanswer, resource: ../../broker/pushanswer.go, title: "Quick answers in a push"}
+  - {id: hostworker, resource: ../../tui/hostworker.go, title: "The host worker's report intervals"}
+  - {id: oidcapp, resource: ../../broker/oidcapp.go, title: "The iOS app's SSO sign-in"}
 ---
 
 # session-broker HTTP API
 
 The broker has two listeners. The hook listener (`BROKER_HOOK_ADDR`, default `:8790`) serves the
 agents on `mcp-net` and the local-model agents and phei on `local-net`. The UI listener (`BROKER_UI_ADDR`, default `:8791`) serves the web UI,
-stackctl and the host worker, and is the one published on the host.
+stackctl and the host worker, and is the one published on the host.[^main] With `AGENT_PORTS`, the
+broker also listens on one host port per forwarded agent port and passes the traffic on to the
+agent, see [Open what an agent shows me](../how-to/open-agent-links-and-ports.md).[^ports]
 
 # Which endpoints serve the agents?
 
@@ -40,16 +48,16 @@ All need `Authorization: Bearer <BROKER_HOOK_TOKEN>` (in compose: `MCP_GATEWAY_K
 | Method and path | Caller | Does |
 |---|---|---|
 | `POST /hook` | `stack-inbox-hook` | A Claude Code hook payload. Headers `X-Agent`, `X-Tmux-Pane`, `X-Claude-Proc` (`pid:starttime`), `X-Background-Shells`. Blocking events wait for the decision. |
-| `GET /relay/next?agent=&alive=` | relay | Long poll (25 s) for the next delivery; `alive` lists the agent's running Claude processes. |
+| `GET /relay/next?agent=&alive=` | relay | Long poll (25 s) for the next delivery; `alive` lists the agent's running Claude processes.[^relay] |
 | `POST /relay/done` | relay | Result of a delivery: `{id, ok, error, pane, data}`. |
-| `POST /relay/activity` | relay | Activity report, every 4 s. |
+| `POST /relay/activity` | relay | Activity report, every 4 s.[^activity] |
 | `POST /relay/usage` | relay | Usage report, every minute. |
 | `POST /relay/mcp` | relay | MCP status report: every server with status, detail and source. |
 | `/mcp` | Claude Code | The stack MCP server (streamable HTTP), with `X-Agent`. |
-| `POST /hook/docker` | docker-gate | A Docker request of an agent: `{agent, action, summary, detail}`. Puts a `permission` item with tool `Docker` in the inbox and blocks until it is answered, like `/hook`; the gate closes the request after `DOCKER_GATE_WAIT`, which removes the item. 404 without `DOCKER_GATE_TOKEN`. See [Let the agents use Docker](../how-to/let-agents-use-docker.md). |
-| `POST /hook/spawn` | phei | A team leader's spawned session: `{agent, team, task, prompt, root}`. Checks the IDs and the folder, that the team lists the agent (asking phei) and that the agent's relay announces `spawn`, then starts the session in a new worktree and waits up to 40 s; answers `{ok, agent, pane}`. 503 without `PHEI_SPAWN_TOKEN`, 409 for an older relay. See [teams](../how-to/work-in-teams.md). |
-| `POST /llm/v1/messages`, `POST /llm/v1/messages/count_tokens` | local agents | The local model gateway: the request goes to `VLLM_URL` with `VLLM_API_KEY`, the chosen model and system-role messages moved into `system`; streamed answers are passed on event by event. 503 without vLLM settings, 502 when vLLM does not answer. Any other `/llm/` path is 404. |
-| `/browser/{playwright,chrome-devtools}/mcp` | Claude Code | The browser MCP servers through the broker: passed on unchanged to `PLAYWRIGHT_MCP_URL` (default `http://playwright-mcp:8931`) or `CHROME_DEVTOOLS_MCP_URL` (default `http://chrome-devtools-mcp:8000`), streamed. The broker notes the MCP session (`Mcp-Session-Id`), the Claude process (`X-Phei-Proc`, `agent:pid`) and whether a browser is open (`browser_close` and `close_page` close it), for the live view. `X-Phei-*` headers are not passed on, nor `Authorization` to Playwright. |
+| `POST /hook/docker` | docker-gate | A Docker request of an agent: `{agent, action, summary, detail}`. Puts a `permission` item with tool `Docker` in the inbox and blocks until it is answered, like `/hook`; the gate closes the request after `DOCKER_GATE_WAIT`, which removes the item. 404 without `DOCKER_GATE_TOKEN`. See [Let the agents use Docker](../how-to/let-agents-use-docker.md).[^docker] |
+| `POST /hook/spawn` | phei | A team leader's spawned session: `{agent, team, task, prompt, root}`. Checks the IDs and the folder, that the team lists the agent (asking phei) and that the agent's relay announces `spawn`, then starts the session in a new worktree and waits up to 40 s; answers `{ok, agent, pane}`. 503 without `PHEI_SPAWN_TOKEN`, 409 for an older relay. See [teams](../how-to/work-in-teams.md).[^spawn] |
+| `POST /llm/v1/messages`, `POST /llm/v1/messages/count_tokens` | local agents | The local model gateway: the request goes to `VLLM_URL` with `VLLM_API_KEY`, the chosen model and system-role messages moved into `system`; streamed answers are passed on event by event. 503 without vLLM settings, 502 when vLLM does not answer. Any other `/llm/` path is 404.[^llm] |
+| `/browser/{playwright,chrome-devtools}/mcp` | Claude Code | The browser MCP servers through the broker: passed on unchanged to `PLAYWRIGHT_MCP_URL` (default `http://playwright-mcp:8931`) or `CHROME_DEVTOOLS_MCP_URL` (default `http://chrome-devtools-mcp:8000`), streamed. The broker notes the MCP session (`Mcp-Session-Id`), the Claude process (`X-Phei-Proc`, `agent:pid`) and whether a browser is open (`browser_close` and `close_page` close it), for the live view. `X-Phei-*` headers are not passed on, nor `Authorization` to Playwright.[^live] |
 | `GET /healthz` | Docker | Health check. |
 
 # Which endpoints serve the web UI and stackctl?
@@ -59,13 +67,13 @@ the sign-in cookie, or the cookie's value as `Authorization: Bearer <session val
 app, after its [SSO sign-in](#how-does-the-ios-app-sign-in)). The session value is checked like
 the cookie: signature and expiry, and an OIDC one only while OIDC is on. Writing requests with
 the cookie need `Content-Type: application/json` and a same-origin `Origin`; with either Bearer
-they do not, since browsers never send an `Authorization` header by themselves.
+they do not, since browsers never send an `Authorization` header by themselves.[^web]
 
 Some endpoints are for **admins** only (marked below; 403 otherwise): whoever holds
 `BROKER_TOKEN` (as Bearer, or signed in with it), and OIDC users in `BROKER_OIDC_ADMIN_EMAILS`
 (verified), `BROKER_OIDC_ADMIN_GROUPS` or `BROKER_OIDC_ADMIN_ROLES`. That is decided at sign-in
 and signed into the session (`<expiry>.<user>.admin.<mac>`); a session from the iOS app's SSO
-sign-in is never an admin's (`broker/admin.go`).
+sign-in is never an admin's (`broker/admin.go`).[^admin]
 
 | Method and path | Does |
 |---|---|
@@ -78,13 +86,13 @@ sign-in is never an admin's (`broker/admin.go`).
 | `GET /api/session` | 204 if signed in. |
 | `GET /api/inbox?since=&wait=` | Items and a version; with `since` equal to the current version, waits up to `wait` seconds (at most 60) for a change. |
 | `POST /api/action` | An A2UI v1.0 action message `{version, action: {name, surfaceId, sourceComponentId, context}}`; `name` is qualified by the item kind, for example `idle.reply`. |
-| `GET /api/new-session?agent=[&team=][&teamFrom=][&layout=tabs]` | The A2UI surface for starting a session on `agent` (default: the agent with the most plan usage left before its reset, by its tightest limit window; agents without a usage report from the last 15 minutes come last, and with none the first agent): the agent's standing teams when phei has some (`team` chooses one of them, as the Teams page's **Start session** does; with `teamFrom`, the agent the form came from, a team this agent is not in is dropped with a note), a folder (`folderPick`: recent session folders, then the repositories the relay reports; `folder` typed wins), an earlier session of that agent to continue (`claude --resume`), the first prompt, and, when the agent's relay has `start-options`, more folders (`addDirs` picked, `addDirsText` one per line: absolute, without `..`, at most 20; `claude --add-dir`) and, for an agent that is no local-model agent, `model`, `permissionMode` and `effort` (`""` keeps the agent's setting). Agents show by their given name with the id. `layout=tabs` (the web UI) puts new and continue in `Tabs`, each with its own button whose context carries `mode` (`new` ignores `resume`, `resume` needs one, at most 30 sessions and 60 folders); without it the form is flat for renderers without Tabs (10 of each). Its action goes to `/api/action` with surface `new-session` and answers `{ok, agent, pane, team}`; a start with a team needs a relay with `team`, one with options a relay with `start-options` (409 otherwise), and values outside the form's choices are refused (400). |
+| `GET /api/new-session?agent=[&team=][&teamFrom=][&layout=tabs]` | The A2UI surface for starting a session on `agent` (default: the agent with the most plan usage left before its reset, by its tightest limit window; agents without a usage report from the last 15 minutes come last, and with none the first agent): the agent's standing teams when phei has some (`team` chooses one of them, as the Teams page's **Start session** does; with `teamFrom`, the agent the form came from, a team this agent is not in is dropped with a note), a folder (`folderPick`: recent session folders, then the repositories the relay reports; `folder` typed wins), an earlier session of that agent to continue (`claude --resume`), the first prompt, and, when the agent's relay has `start-options`, more folders (`addDirs` picked, `addDirsText` one per line: absolute, without `..`, at most 20; `claude --add-dir`) and, for an agent that is no local-model agent, `model`, `permissionMode` and `effort` (`""` keeps the agent's setting). Agents show by their given name with the id. `layout=tabs` (the web UI) puts new and continue in `Tabs`, each with its own button whose context carries `mode` (`new` ignores `resume`, `resume` needs one, at most 30 sessions and 60 folders); without it the form is flat for renderers without Tabs (10 of each). Its action goes to `/api/action` with surface `new-session` and answers `{ok, agent, pane, team}`; a start with a team needs a relay with `team`, one with options a relay with `start-options` (409 otherwise), and values outside the form's choices are refused (400).[^a2ui] |
 | `GET /api/events` | Live updates as Server-Sent Events: `activity` (data: the agent whose sessions changed; only when its report differs), `host` (the host's report or an operation changed), `sessions` (a new session list from the host). The web UI fetches on an event and still polls, more slowly, as a fallback. A `: ping` comment every 20 s. |
 | `GET /api/activity` | Every agent's sessions with the inbox state merged in (status, `waitingFor`, `step`), runs, identity, relay `features`, the sessions a restart stopped (`restarted`), `local` plus the local `model` for local-model agents, and `look` (`name`, `icon`, `from`: `set` on the Agents page, `env` from `AGENT_N_LABEL`, or empty). |
 | `PUT /api/agents/look` | Admins. `{agent, name, icon}`: the agent's name in the web UI (up to 40 characters) and icon (`""`, `claude`, `anthropic`, `nvidia`, `amd`, `ai`), kept in `agent-looks.json`; an empty name goes back to `AGENT_N_LABEL` or the id. |
 | `POST /api/restarted/resume`, `POST /api/restarted/dismiss` | `{agent, session}`: resume a session a container restart stopped (in its folder, with its team and task; an interrupted task then continues by itself), or take it off the list. 404 if the session is no longer listed. |
-| `POST /api/session/rename` | `{agent, session, name}`: renames the session through the relay; an empty name goes back to Claude Code's title. 409 for a relay without `rename`. |
-| `GET /api/phei/conversation` | The agents' messages through phei, the last day as phei keeps it: `{messages, sessions}`. `messages` oldest first (at most 300), each `{id, kind, text, fromSession, fromAgent, toSession, toAgent, taskId, created, delivered}`; no `fromSession` is the user's own. `sessions` are the open phei sessions `{id, agent}`. 503 without phei settings, 502 if phei does not answer. |
+| `POST /api/session/rename` | `{agent, session, name}`: renames the session through the relay; an empty name goes back to Claude Code's title. 409 for a relay without `rename`.[^chat] |
+| `GET /api/phei/conversation` | The agents' messages through phei, the last day as phei keeps it: `{messages, sessions}`. `messages` oldest first (at most 300), each `{id, kind, text, fromSession, fromAgent, toSession, toAgent, taskId, created, delivered}`; no `fromSession` is the user's own. `sessions` are the open phei sessions `{id, agent}`. 503 without phei settings, 502 if phei does not answer.[^phei] |
 | `POST /api/phei/conversation` | `{session, text}`: the user's message to a phei session, sent to phei as kind `prompt`. 204; 400 without session or text. |
 | `GET /api/phei/channels` | phei's running channels and its question mode `{channels, questionMode}`. 503 without phei settings. |
 | `GET`, `POST /api/phei/teams`; `PATCH`, `DELETE /api/phei/teams/{team}`; `POST /api/phei/teams/{team}/members`; `DELETE /api/phei/teams/{team}/members/{session}` | Passed to phei's `/api/teams…` with the broker's phei token, phei's status and body unchanged. phei's 401 becomes 502 "phei: it does not accept the broker's token; …". |
@@ -96,7 +104,7 @@ sign-in is never an admin's (`broker/admin.go`).
 | `GET /api/chat?agent=&session=&cursor=` | A session's conversation from a byte position, read through the relay. |
 | `GET /api/live/browser?agent=&session=[&info=1]` | The session's open browser now, as a PNG taken on its own MCP session (cached 1.5 s); 204 when it has none. With `info=1`: `{live, backend, since}`. |
 | `GET /api/transcribe` | `{on, web, app}`: `web` (and `on`, for older clients) whether the web UI's microphone is on (`WHISPER_URL`, from `SPEECH_TO_TEXT`); `app` whether the iPhone app shows its microphone (`SPEECH_TO_TEXT_APP`, default on; the app dictates on the phone). |
-| `POST /api/transcribe` `{audio, language}` | Speech to text: `audio` is a base64 16 kHz WAV (at most 8 MB, about 4 minutes), `language` `auto` (default) or a code such as `de`. Passed to whisper's `/inference` on `speech-net`, two at a time; answers `{text}` without whisper's `[BLANK_AUDIO]` markers. 404 `{off: true}` when it is off. Nothing is kept or logged. |
+| `POST /api/transcribe` `{audio, language}` | Speech to text: `audio` is a base64 16 kHz WAV (at most 8 MB, about 4 minutes), `language` `auto` (default) or a code such as `de`. Passed to whisper's `/inference` on `speech-net`, two at a time; answers `{text}` without whisper's `[BLANK_AUDIO]` markers. 404 `{off: true}` when it is off. Nothing is kept or logged.[^transcribe] |
 | `GET /api/live/docker/containers[?agent=]`, `/api/live/docker/logs?id=&lines=` | `docker-gate`'s live view (port 2380, `DOCKER_GATE_LIVE_URL`, default `http://docker-gate:2380`), with `DOCKER_GATE_TOKEN`: the containers the gate created `{containers: [{id, name, image, state, status, agent, created, ports}]}`, running first; a container's log end `{text, running, agent}` (at most 2,000 lines, terminal escapes removed). 404 `{off: true}` when Docker for the agents is off. |
 | `GET /api/live/vm/vms`, `/api/live/vm/screen?name=`, `/api/live/vm/console?name=&bytes=` | `qemu-mcp`'s live view, with the gateway key: the VMs `{vms: [{name, running, started}]}`, a VM's screen as PNG, its serial console's end `{text, end, running}` (at most 64 KiB). |
 | `GET /api/chat/image?agent=&session=&ref=` | One picture of a conversation (a tool's screenshot, a pasted picture), read through the relay; `ref` is the picture's reference from `/api/chat` (`images[].ref`). png, jpeg, gif or webp only, sent with `nosniff` and a sandbox CSP; 400 for a bad reference, 502 when the relay sends no picture (an agent image from before pictures). |
@@ -106,18 +114,22 @@ sign-in is never an admin's (`broker/admin.go`).
 | `POST /api/mcp/save` | `{servers, hash}`: a new stack MCP list, written by the host worker (job `mcp_save`); refused if the list changed since `hash`. |
 | `GET /api/oidc/settings` | Admins: the OIDC settings the broker runs with (`hasSecret` instead of the secret), whether OIDC is on, a suggested redirect URL and whether a host worker is connected. |
 | `POST /api/oidc/discover` | Admins: `{source}`: issuer, Well-Known URL or the discovery document itself; returns the checked issuer, endpoints and warnings. Saves nothing. |
-| `POST /api/oidc/save` | Admins: the settings (`issuer`, `clientId`, `clientSecret` (empty keeps it), `redirectUrl`, `allowRoles`, `allowGroups`, `allowEmails`, `adminRoles`, `adminGroups`, `adminEmails`, `only`, `sessionHours`) or `{disable: true}`; checked, then written by the host worker (job `oidc_save`), which recreates the broker. |
+| `POST /api/oidc/save` | Admins: the settings (`issuer`, `clientId`, `clientSecret` (empty keeps it), `redirectUrl`, `allowRoles`, `allowGroups`, `allowEmails`, `adminRoles`, `adminGroups`, `adminEmails`, `only`, `sessionHours`) or `{disable: true}`; checked, then written by the host worker (job `oidc_save`), which recreates the broker.[^oidc] |
 | `GET /api/oidc/login`, `GET /api/oidc/callback` | Public: the OIDC sign-in flow (browser navigation). `?app=<challenge>` on the login starts [the iOS app's flow](#how-does-the-ios-app-sign-in). |
 | `POST /api/oidc/app-session` | Public, only with OIDC on (else 404): `{code, verifier}` from the iOS app's sign-in; returns `{session, expires, user}`. |
 | `POST /api/mcp/check` | Asks every agent's relay (or `{agent}`) to check its MCP servers now. |
 | `POST /api/mcp/remove` | `{agent, name}`: removes a server the agent added itself. |
-| `GET /api/usage?tz=` | Token usage per day, hour, agent, model and session, plan limits and the API-price estimate. |
+| `GET /api/usage?tz=` | Token usage per day, hour, agent, model and session, plan limits and the API-price estimate.[^usage] |
 | `GET /api/sessions` | Every agent's sessions, as reported by the host worker. |
 | `GET /api/containers` | Container status from the host worker. |
 | `POST /api/containers/action` | Queue an operation: `check`, `update`, `restart`, `logs`, `update_all`, `apply`, `session_resume`, `session_delete` (`session_resume` needs an ended session; `session_delete` takes an ended one or a running one that is not working on a turn, which the host worker ends first; 409 otherwise) (`mcp_save`, `oidc_save` and `env_save` go through `/api/mcp/save`, `/api/oidc/save` and `/api/env/save`). |
-| `GET /api/containers/job` | Output and result of the current or last operation. |
-| `GET /api/term?agent=&pane=&cols=&rows=&mode=` | WebSocket: the agent's tmux through the host worker; `mode=login` (without a pane) runs `claude auth login` in the agent instead. |
+| `GET /api/containers/job` | Output and result of the current or last operation.[^containers] |
+| `GET /api/term?agent=&pane=&cols=&rows=&mode=` | WebSocket: the agent's tmux through the host worker; `mode=login` (without a pane) runs `claude auth login` in the agent instead.[^term] |
+| `GET /api/file?agent=&path=` | A file of an agent for the file viewer, read by the host worker (absolute, clean path; at most 5 MB, 413 above; 503 without a host worker). Plain text and common images keep their type, anything else is sent as text or `application/octet-stream`, with `nosniff`. For an HTML file, `X-Stack-File-Grant` names its signed `/files/…` link (only with `BROKER_TOKEN`). |
+| `GET /files/{token}/{path...}` | Public; the signed token (one agent, one folder, one hour) is the credential. An HTML file and the files below its folder, sent with a sandbox CSP and no cookie.[^files] |
+| `GET /api/ports` | The forwarded ports by agent: `{agents: {<agent>: [{port, host}]}}`; empty when `AGENT_PORTS=0`.[^ports] |
 | `POST /api/push/register`, `/unregister`, `GET /api/push/status`, `POST /api/push/test` | Push notifications for the iOS app, see below. |
+| `GET /` | The web UI's files. An unknown `/api/…` path answers 404 in JSON. |
 
 A native client such as the iOS app sends `Authorization: Bearer <BROKER_TOKEN>` and needs no
 `Origin` or cookie: a valid Bearer token skips the browser checks (JSON and same-origin), which
@@ -131,7 +143,7 @@ They work with push off; then devices are stored but nothing is sent. Setup:
 
 | Method and path | Body | Answer |
 |---|---|---|
-| `POST /api/push/register` | `{"token": "<hex device token>", "environment": "development" \| "production", "device": "<device name>", "topic": "<bundle ID>"}` | 204. Stores the device, or replaces the entry with the same token. `token` is hex, 32 to 200 bytes (case-insensitive); `environment` is required; `topic` may be empty (then `BROKER_APNS_TOPIC` is used). 400 with `{"error"}` otherwise. |
+| `POST /api/push/register` | `{"token": "<hex device token>", "environment": "development" \| "production", "device": "<device name>", "topic": "<bundle ID>"}` | 204. Stores the device, or replaces the entry with the same token.[^push] `token` is hex, 32 to 200 bytes (case-insensitive); `environment` is required; `topic` may be empty (then `BROKER_APNS_TOPIC` is used). 400 with `{"error"}` otherwise. |
 | `POST /api/push/unregister` | `{"token": "…"}` | 204, also for an unknown token. |
 | `GET /api/push/status` | | `{"enabled": bool, "devices": [{"device", "environment", "registered" (RFC 3339), "lastError", "tokenSuffix"}]}`. `enabled`: the APNs key is configured and loaded. Tokens are never returned in full, only their last 8 hex characters. When credentials are set but unusable, `"error"` says why. |
 | `POST /api/push/test` | `{"token": "…"}` or empty (all devices) | `{"results": [{"tokenSuffix", "ok", "status", "reason"}]}`: APNs' HTTP status and reason per device, sent now. 409 when push is off, 404 for an unknown token. |
@@ -148,7 +160,7 @@ or goes away. Its payload:
 A question the person can answer with a few buttons gets a category with fixed buttons
 (`MARATHON_YESNO`, `MARATHON_PICK2` … `4`, `MARATHON_IDLE_YESNO`, `MARATHON_IDLE_PICK2` … `3`)
 and a `quick` list: per button, in order, the action `{"name", "context"}` the app sends to
-`POST /api/action` (`broker/pushanswer.go`). For a numbered category the body is the question,
+`POST /api/action` (`broker/pushanswer.go`).[^pushanswer] For a numbered category the body is the question,
 then one line per option:
 
 ```json
@@ -174,16 +186,18 @@ Bearer `BROKER_TOKEN` only; a cookie or a session value as Bearer is not accepte
 
 | Method and path | Does |
 |---|---|
-| `POST /host/report` | Container status, every 20 s. |
+| `POST /host/report` | Container status, every 20 s.[^hostworker] |
 | `GET /host/next` | Long poll for the next operation. |
 | `POST /host/job` | Output and result of an operation. |
 | `POST /host/sessions` | Session list, every 30 s. |
 | `GET /host/term-next` | Long poll for the next terminal to open. |
 | `GET /host/term?id=` | WebSocket: the worker's end of a terminal. |
+| `GET /host/file-next?wait=` | Long poll (at most 30 s, 204 when nothing came) for the next file to read. |
+| `POST /host/file?id=` | The file's bytes, with `X-File-Status`: `ok`, `missing`, `too-large` or `error`. |
 
 # How does the iOS app sign in?
 
-With SSO, after RFC 8252 (OAuth 2.0 for native apps), in `broker/oidcapp.go`. The app never
+With SSO, after RFC 8252 (OAuth 2.0 for native apps), in `broker/oidcapp.go`.[^oidcapp] The app never
 gets the cookie; it gets the same signed session value and sends it as Bearer.
 
 1. The app makes a random `verifier` and opens
@@ -222,18 +236,26 @@ curl -s -H "Authorization: Bearer $BROKER_TOKEN" http://127.0.0.1:8791/api/inbox
 
 Use a test broker and test tokens for experiments, see [Run a test broker](test-broker.md).
 
-# Citations
-
-1. `broker/main.go`: the routes and listeners.
-2. `broker/web.go`, `broker/oidc.go` and `broker/oidcapp.go`: sign-in and sessions.
-3. `broker/chat.go`: the conversation endpoints.
-4. `broker/containers.go`: container operations through the host worker.
-5. `broker/term.go`: terminals.
-6. `broker/usage.go`: usage and plan limits.
-7. `broker/push.go`: push notifications.
-8. `broker/activity.go`: the relays' activity reports.
-9. `broker/phei.go` and `broker/spawn.go`: phei and team sessions.
-10. `broker/llm.go`: the local-model gateway and its settings.
-11. `broker/live.go`: `/browser/{name}/mcp`, `/api/live/browser`, `/api/live/vm/…` and `/api/live/docker/…`.
-12. `broker/a2ui.go`: the New session form and its `team` choice.
-13. `broker/transcribe.go`: `/api/transcribe`.
+[^main]: `broker/main.go`: the listeners and every route (`hookMux`, `uiMux`).
+[^relay]: `agents/inbox-relay.py`: the relay's long poll, activity every 4 s and usage every minute.
+[^docker]: `broker/docker.go`: `POST /hook/docker`, 404 without `DOCKER_GATE_TOKEN`.
+[^spawn]: `broker/spawn.go`: `POST /hook/spawn`, its checks and answers.
+[^llm]: `broker/llm.go`: the local-model gateway and its settings.
+[^live]: `broker/live.go`: `/browser/{name}/mcp`, `/api/live/browser`, `/api/live/vm/…` and `/api/live/docker/…`.
+[^web]: `broker/web.go`: the access list, the cookie, Bearer sessions and the JSON and same-origin checks.
+[^admin]: `broker/admin.go`: who is an admin, and the session's admin mark.
+[^a2ui]: `broker/a2ui.go`: the New session form and its `team` choice.
+[^activity]: `broker/activity.go`: the relays' activity reports and `/api/activity`.
+[^phei]: `broker/phei.go`: the proxy to phei's teams, channels and conversation, and its errors.
+[^chat]: `broker/chat.go`: the conversation endpoints and renaming.
+[^transcribe]: `broker/transcribe.go`: `/api/transcribe`.
+[^oidc]: `broker/oidc.go`: the OIDC sign-in flow and its settings.
+[^usage]: `broker/usage.go`: usage and plan limits.
+[^containers]: `broker/containers.go`: container operations through the host worker.
+[^term]: `broker/term.go`: terminals, and the login mode.
+[^files]: `broker/files.go`: `/api/file`, the signed `/files/…` grant, and `/host/file-next` and `/host/file`.
+[^ports]: `broker/ports.go`: the listener per forwarded port and `/api/ports`.
+[^push]: `broker/push.go`: push devices, the payload and the APNs headers.
+[^pushanswer]: `broker/pushanswer.go`: the quick-answer categories and actions.
+[^hostworker]: `tui/hostworker.go`: the host worker reports containers every 20 s and sessions every 30 s.
+[^oidcapp]: `broker/oidcapp.go`: the iOS app's SSO sign-in and `/api/oidc/app-session`.

@@ -4,33 +4,34 @@ title: "The agent relay"
 description: "What stack-inbox-relay does inside each agent: deliveries from the broker (replies, new and spawned sessions, transcripts, Stop, rename), activity and usage reports with status and current step, the list of sessions a restart stopped, and the safety checks before it types into tmux or runs git."
 tags: [architecture, relay, tmux, agents]
 status: stable
-timestamp: "2026-12-04T07:00:00Z"
-generated: {by: claude-code/opus-5-5, at: "2026-11-30T11:21:00Z"}
+generated: {by: claude-code/opus-5-5, at: "2026-12-04T08:00:00Z"}
 sources:
-  - agents/inbox-relay.py
-  - agents/agent-entrypoint.sh
-  - broker/inbox.go
-  - broker/activity.go
-  - broker/spawn.go
-  - broker/chat.go
+  - {id: relay, resource: ../../agents/inbox-relay.py, title: "The relay: deliveries, activity, usage and MCP reports, restarts, worktrees"}
+  - {id: entrypoint, resource: ../../agents/agent-entrypoint.sh, title: "Starts stack-inbox-relay and restarts it when it ends"}
+  - {id: inbox, resource: ../../broker/inbox.go, title: "Delivery and the relay queue"}
+  - {id: activity, resource: ../../broker/activity.go, title: "Activity, SessionActivity and RestartedSession"}
+  - {id: spawn, resource: ../../broker/spawn.go, title: "The start delivery of a spawned session"}
+  - {id: chat, resource: ../../broker/chat.go, title: "Stop, rename and the relay feature check"}
+  - {id: main, resource: ../../broker/main.go, title: "New session: refuses options for an older relay"}
+  - {id: compose, resource: ../../compose.yaml, title: "STACK_REPO_ROOTS from REPOS_TARGET"}
 ---
 
 # The agent relay
 
 `stack-inbox-relay` runs in every agent container (started by the entrypoint and restarted if
-it exits). It is the broker's hands inside the agent: it does what needs the agent's tmux,
+it exits).[^entrypoint] It is the broker's hands inside the agent: it does what needs the agent's tmux,
 processes and transcripts, and it reports what the agent's Claude sessions are doing. Its log is
 `/tmp/stack-inbox-relay.log` in the container.
 
 # What work does the broker hand the relay?
 
 The relay long-polls `GET /relay/next` (25 seconds) and answers each delivery with
-`POST /relay/done`.
+`POST /relay/done`.[^inbox]
 
 | Delivery kind | Does | Used by |
 |---|---|---|
 | `reply` | Pastes text into a tmux pane (bracketed paste, then Enter) | Inbox replies, chat messages, "Continue the task" |
-| `start` | Opens a new tmux window with `claude` (optionally `--resume <id>`, New session's `options` as `--model`, `--permission-mode` and `--effort`, checked against fixed lists, and `--add-dir` for each of `addDirs`, which must be absolute and exist, and a first prompt). With a team it sets `PHEI_TEAM` in Claude's environment, with a task `PHEI_TASK`; with a worktree it first creates a git worktree for the session | New session, resume, Resume after a restart, chat to an ended session, a team leader's spawned session |
+| `start` | Opens a new tmux window with `claude` (optionally `--resume <id>`, New session's `options` as `--model`, `--permission-mode` and `--effort`, checked against fixed lists, and `--add-dir` for each of `addDirs`, which must be absolute and exist, and a first prompt).[^relay] With a team it sets `PHEI_TEAM` in Claude's environment, with a task `PHEI_TASK`; with a worktree it first creates a git worktree for the session | New session, resume, Resume after a restart, chat to an ended session, a team leader's spawned session |
 | `transcript` | Reads a session's transcript from a byte position on, as chat entries | Conversation view, restoring finished turns |
 | `image` | Reads one picture of a session's transcript (a tool's screenshot, a pasted picture) by its reference, png, jpeg, gif or webp only | Pictures in the conversation view |
 | `interrupt` | Sends Esc to a pane | Stop button |
@@ -77,10 +78,10 @@ reply never lands in the wrong program.
 # How does the relay start a spawned session safely?
 
 A team leader's session reaches the relay as a `start` with a worktree: a repository folder, the
-task and the branch `spawn/<team>/<task>`. The relay creates the worktree `<repo>.worktrees/<task>`
+task and the branch `spawn/<team>/<task>`.[^spawn] The relay creates the worktree `<repo>.worktrees/<task>`
 on that branch and starts the session there. It refuses a folder that is not the top folder of a
 git repository strictly below the shared repositories (`STACK_REPO_ROOTS`, which compose sets to
-`REPOS_TARGET`; without it `~/src/repos` and `~/src/github.com`), and a path tmux could read as a
+`REPOS_TARGET`[^compose]; without it `~/src/repos` and `~/src/github.com`), and a path tmux could read as a
 format. Every git call runs with `core.hooksPath=/dev/null` and `core.fsmonitor=false`
 (`GIT_SAFE`), so no code from the repository runs, and `git worktree add` gets 20 seconds, below
 the broker's 30 seconds for a delivery. When git times out or tmux cannot open the window, the
@@ -98,7 +99,7 @@ while a process still has its current folder inside the worktree, and logs each 
 
 | Report | Endpoint | Every | Content |
 |---|---|---|---|
-| Activity | `POST /relay/activity` | 4 seconds | Each running Claude process: session ID, pane, window, folder, title, first prompt, status (`busy`, `idle` or `waiting`) with `waitingFor`, the current step, current tool, last text, model, context size, background shells, stopped background commands, and for a session without a transcript a startup question on its screen. Also the account identity, the sessions a restart stopped (`restarted`), the relay's `features`, and after each scan (every 5 minutes) or once a minute the git repositories below `~/src` and the shared roots, at most three folders deep (`repos`, New session's folder suggestions; the broker keeps the last list). |
+| Activity[^activity] | `POST /relay/activity` | 4 seconds | Each running Claude process: session ID, pane, window, folder, title, first prompt, status (`busy`, `idle` or `waiting`) with `waitingFor`, the current step, current tool, last text, model, context size, background shells, stopped background commands, and for a session without a transcript a startup question on its screen. Also the account identity, the sessions a restart stopped (`restarted`), the relay's `features`, and after each scan (every 5 minutes) or once a minute the git repositories below `~/src` and the shared roots, at most three folders deep (`repos`, New session's folder suggestions; the broker keeps the last list). |
 | MCP status | `POST /relay/mcp` | 10 minutes, after each change of the stack list, and on request | Every MCP server Claude Code knows in this agent with its health-check result and where it comes from (stack list, the agent itself, a plugin, claude.ai). Before reporting, the relay applies the stack list when it changed. |
 | Usage | `POST /relay/usage` | 1 minute (plan limits every 5 minutes) | Token counts from the agent's transcripts (35 days) per hour, model and session, and the plan limits from the same endpoint Claude Code's `/usage` reads; only percentages leave the container. |
 
@@ -135,17 +136,18 @@ again leaves the list; `dismiss_restarted` takes one off. The web UI offers them
 # How does the broker know what an older relay can do?
 
 The relay lists the delivery kinds beyond replies it understands in `features` (currently
-`interrupt`, `mcp`, `dialog`, `team`, `restarted`, `spawn` and `rename`). An older relay treats an
-unknown kind as a reply and would press Enter, so the broker only offers Stop for agents whose
-relay announced it, and refuses team starts, spawned sessions and renames with a message to
-recreate the agent. Relay changes reach an agent only when its image is rebuilt and the container
+`interrupt`, `mcp`, `dialog`, `team`, `restarted`, `spawn`, `rename`, `images` and
+`start-options`). An older relay treats an unknown kind as a reply and would press Enter, so the
+broker only offers Stop for agents whose relay announced it,[^chat] and refuses team starts, spawned
+sessions, renames and New session's options and folders with a message to recreate the
+agent.[^main] Relay changes reach an agent only when its image is rebuilt and the container
 recreated.
 
-# Citations
-
-1. `agents/inbox-relay.py`: `main`, `inject`, `interrupt`, `check_pane`, `start_session`, `conversation`, `collect_activity`,
-   `status_of`, `session_title`, `step_of_tool`, `make_worktree`, `drop_worktree`, `restart_report`, `rename_session`.
-2. `broker/inbox.go`: `Delivery`, the relay queue.
-3. `broker/activity.go`: `Activity`, `SessionActivity`, `RestartedSession`.
-4. `broker/spawn.go`: the `start` delivery of a spawned session; `broker/chat.go`: rename.
-5. `agents/agent-entrypoint.sh`: starts `stack-inbox-relay` in the background and restarts it when it ends.
+[^relay]: `agents/inbox-relay.py`: `main`, `inject`, `interrupt`, `check_pane`, `start_flags`, `start_session`, `conversation`, `collect_activity`, `repo_folders`, `status_of`, `session_title`, `step_of_tool`, `make_worktree`, `drop_worktree`, `restart_report`, `rename_session`.
+[^entrypoint]: `agents/agent-entrypoint.sh`: starts `stack-inbox-relay` in the background and restarts it when it ends.
+[^inbox]: `broker/inbox.go`: `Delivery`, the relay queue and its long poll.
+[^activity]: `broker/activity.go`: `Activity`, `SessionActivity`, `RestartedSession`.
+[^spawn]: `broker/spawn.go`: the `start` delivery of a spawned session.
+[^chat]: `broker/chat.go`: Stop and rename, and `relayHas`, the check of the relay's `features`.
+[^main]: `broker/main.go`: New session refuses options and more folders for a relay without `start-options`.
+[^compose]: `compose.yaml`: `STACK_REPO_ROOTS` set from `REPOS_TARGET`.

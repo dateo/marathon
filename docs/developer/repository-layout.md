@@ -4,8 +4,7 @@ title: "Repository layout"
 description: "What lives where in the repository: compose and scripts, the agent image, the session-broker and its web UI, stackctl, MCP bridges and tests."
 tags: [developer, layout, reference]
 status: stable
-timestamp: "2026-12-03T10:50:00Z"
-generated: {by: claude-code/opus-5-5, at: "2026-11-30T11:21:00Z"}
+generated: {by: claude-code/opus-5-5, at: "2026-12-03T10:50:00Z"}
 ---
 
 # Repository layout
@@ -80,10 +79,11 @@ generated: {by: claude-code/opus-5-5, at: "2026-11-30T11:21:00Z"}
 ├── qemu-mcp/                QEMU VMs as MCP tools (Go), image of the qemu-mcp service
 ├── certs/                   optional company CA certificates (ignored by Git)
 ├── skills/                  example shared skills (SHARED_SKILLS_DIR default)
-├── tests/test_stack.py      compose and script checks
+├── tests/                   test_stack.py: compose and script checks;
+│                            test_docs.py: the docs are a clean OKF 0.2 bundle
 ├── notes/                   agents' working notes (design specs and implementation plans);
 │                            not part of the documentation
-└── docs/                    this documentation (OKF bundle)
+└── docs/                    this documentation (OKF 0.2 bundle)
 ```
 
 # Which file do I open for …?

@@ -5,29 +5,31 @@ description: "Set up local-model agents that run Claude Code on your own model s
 tags: [howto, local-model, vllm, agents, security]
 aliases: [local agent, claude-local-1, vLLM, local model, on-premises model]
 status: stable
-timestamp: "2026-12-03T10:50:00Z"
-generated: {by: claude-code/opus-5-5, at: "2026-11-30T11:21:00Z"}
+generated: {by: claude-code/opus-5-5, at: "2026-12-04T08:00:00Z"}
 sources:
-  - compose.yaml
-  - broker/llm.go
-  - broker/llmapi.go
-  - broker/llmopenai.go
-  - broker/activity.go
-  - scripts/agents-config.py
-  - scripts/phei-config.py
-  - scripts/up.sh
-  - agents/bootstrap.mjs
-  - agents/managed-CLAUDE.md
-  - broker/webui/src/components/models.jsx
+  - {id: compose, resource: ../../compose.yaml, title: "The local-agent templates, local-net, the context limits and the broker's VLLM_*"}
+  - {id: llm, resource: ../../broker/llm.go, title: "The /llm gateway, servers, model choices and their state file"}
+  - {id: llmapi, resource: ../../broker/llmapi.go, title: "The web UI's model server endpoints"}
+  - {id: llmopenai, resource: ../../broker/llmopenai.go, title: "The translation for OpenAI-compatible servers"}
+  - {id: llmstats, resource: ../../broker/llmstats.go, title: "The per-agent answer times and their medians"}
+  - {id: activity, resource: ../../broker/activity.go, title: "The local and model fields for the Agents page"}
+  - {id: term, resource: ../../broker/term.go, title: "No web terminal for a local agent"}
+  - {id: agents-config, resource: ../../scripts/agents-config.py, title: "The local agents' services, tokens and work folder"}
+  - {id: phei-config, resource: ../../scripts/phei-config.py, title: "phei's PHEI_TOKEN_LOCAL_<n> tokens"}
+  - {id: up, resource: ../../scripts/up.sh, title: "make up runs agents-config.py and phei-config.py"}
+  - {id: env-example, resource: ../../.env.example, title: "LOCAL_AGENT_COUNT, LOCAL_REPOS_DIR and LOCAL_AGENT_ACCESS"}
+  - {id: bootstrap, resource: ../../agents/bootstrap.mjs, title: "A fenced local agent registers only phei"}
+  - {id: managed-claude, resource: ../../agents/managed-CLAUDE.md, title: "How the other agents work with local agents"}
+  - {id: models, resource: ../../broker/webui/src/components/models.jsx, title: "The Local models card"}
 ---
 
 # How do I run an agent on our own model server?
 
 Set `VLLM_URL` and `VLLM_API_KEY` in `.env` and run `make up`, or add a model server on the
 **Containers** page (admins). The stack then runs `claude-local-1`: Claude Code on your own
-model, reached through the session-broker, on a network with no route out. Choose its model on
+model, reached through the session-broker, on a network with no route out.[^compose] Choose its model on
 the same page. It needs no Claude login. For more local agents, raise `LOCAL_AGENT_COUNT`
-(Containers page, **Agents** card); each can use another model.
+(Containers page, **Agents** card); each can use another model.[^agents-config]
 
 # What is a local-model agent for?
 
@@ -38,7 +40,7 @@ shared repositories; it reaches only the session-broker and phei.
 
 The other agents treat it as a trusted member of your teams: they give it small, self-contained
 tasks and ask it for summaries, numbers or yes/no rather than the data itself (this is in the
-stack-wide instructions, `agents/managed-CLAUDE.md`).
+stack-wide instructions, `agents/managed-CLAUDE.md`).[^managed-claude]
 
 # How do I set it up?
 
@@ -49,23 +51,21 @@ stack-wide instructions, `agents/managed-CLAUDE.md`).
    | `VLLM_URL` | Base URL of your vLLM server (for example `http://vllm.example.com:8000`). The gateway adds `/v1/models` and `/v1/messages`; a trailing `/v1` is ignored. vLLM must serve the Anthropic-style `/v1/messages` endpoint. |
    | `VLLM_API_KEY` | vLLM's key. Only the broker gets it; the agent never sees it. |
    | `LOCAL_REPOS_DIR` | Optional: the agent's own work folder on the host (default `~/src/local`), mounted at `~/src/local`. |
-   | `LOCAL_AGENT_ACCESS` | `isolated` (default): the local agents see only `LOCAL_REPOS_DIR`. `shared`: they work like `claude-N`, only with your model: the Claude agents' network (internet, the MCP servers such as GitLab, the browsers), their tokens and stack MCP list, and their folders (shared repositories, SSH, kube, Go, `agent-mounts.yaml`), so you can share files with them. Their data is then no longer kept on your infrastructure: use `shared` only when the local agents do not handle data that must stay there. `make up` applies a change. |
+   | `LOCAL_AGENT_ACCESS` | `isolated` (default): the local agents see only `LOCAL_REPOS_DIR`. `shared`: they work like `claude-N`, only with your model: the Claude agents' network (internet, the MCP servers such as GitLab, the browsers), their tokens and stack MCP list, and their folders (shared repositories, SSH, kube, Go, `agent-mounts.yaml`), so you can share files with them. Their data is then no longer kept on your infrastructure: use `shared` only when the local agents do not handle data that must stay there. `make up` applies a change.[^env-example] |
 
 2. **Create the tokens and the folder.** `./scripts/setup.sh` and `./scripts/up.sh` (also
-   `make up`) run `scripts/agents-config.py`. It adds `LLM_TOKEN_LOCAL_<n>`, each local agent's
-   own token for the gateway, to `.env` when it is missing or empty, and creates
-   `LOCAL_REPOS_DIR`. It is safe to run again.
-3. **On an install from before local agents:** run `python3 scripts/phei-config.py` once.
-   `up.sh` runs it only when `phei/phei.yaml` is missing, and the local agent needs its phei
-   token `PHEI_TOKEN_LOCAL_1` from it.
-4. **Start it.** `make up`. `LOCAL_AGENT_COUNT` (default 1) says how many local agents run;
+   `make up`) run `scripts/agents-config.py` and `scripts/phei-config.py`.[^up] They add
+   `LLM_TOKEN_LOCAL_<n>`, each local agent's own token for the gateway, and its phei token
+   `PHEI_TOKEN_LOCAL_<n>` to `.env` when missing or empty, and create `LOCAL_REPOS_DIR`.[^phei-config]
+   They are safe to run again.
+3. **Start it.** `make up`. `LOCAL_AGENT_COUNT` (default 1) says how many local agents run;
    0 switches them off. The broker must be recreated too (`make up` does that), because it
    reads the tokens and the vLLM settings at start.
-5. **Choose the model** on the Containers page (next section).
-6. **Work with it** in its conversation: **New session** on its card on the Agents page opens
+4. **Choose the model** on the Containers page (next section).
+5. **Work with it** in its conversation: **New session** on its card on the Agents page opens
    the new session as a conversation once it has started. The web UI has no terminal for a
    local agent (no **tmux** button, no **Terminal** in the conversation; the broker refuses
-   `/api/term` for it), so answer and write to it there. Put the files it needs into
+   `/api/term` for it), so answer and write to it there.[^term] Put the files it needs into
    `LOCAL_REPOS_DIR`. `make agent-N`
    and `make agents` cover only `claude-1` … `claude-N`.
 
@@ -76,13 +76,13 @@ models** card, **Add a model server**: a name, the type, the URL and, if the ser
 API key. The key is write-only: the page shows only that one is set, and only the broker holds
 it. The broker must reach the URL; the agents never do. Add only servers in your own
 infrastructure: everything a local agent works on goes to its server, and local agents are for
-data that must not leave it.
+data that must not leave it.[^llmapi]
 
 | Type | For | How the broker talks to it |
 |---|---|---|
 | vLLM | vLLM | Claude Code's `/v1/messages` as it is |
 | Ollama | Ollama 0.14 or newer | the same: Ollama answers `/v1/messages` itself |
-| OpenAI-compatible | LM Studio, llama.cpp's server, TGI, LiteLLM, … | translated to `/v1/chat/completions` and back, streamed, with tool calls |
+| OpenAI-compatible | LM Studio, llama.cpp's server, TGI, LiteLLM, … | translated to `/v1/chat/completions` and back, streamed, with tool calls[^llmopenai] |
 
 A trailing `/v1` in a URL is ignored. The models come from the server's `/v1/models`. Through
 an OpenAI-compatible server, thinking and images in tool results are dropped, and token counts
@@ -99,12 +99,12 @@ lets each agent have its own: choose a model on its row, or **Default** to follo
 again. The choice takes effect with the agent's next request; choosing a model needs no admin.
 The broker keeps servers and choices in its state volume (`/var/lib/session-broker/llm.json`,
 mode 0600, with the servers' keys), so they survive a restart. With no choice, or one whose
-model is gone, the agent uses the first model of the first server.
+model is gone, the agent uses the first model of the first server.[^llm][^models]
 
 ![Containers page with the Local model card and the containers](../images/containers.png)
 
 The Agents page marks each local agent with a **Local agent · …** badge (with its model), its own model,
-instead of an account.
+instead of an account.[^activity]
 
 # How fast does it answer?
 
@@ -113,7 +113,7 @@ the medians of its last 50 requests since the broker started: the time to the fi
 whole answer, the prompt size, how fast the server reads the prompt and writes the answer
 (tokens per second), and how much of the prompt came from the server's prefix cache. Below the
 numbers it says what they suggest, for example that prefix caching seems off or that writing is
-slow. Each request is also in the broker's log:
+slow. Each request is also in the broker's log:[^llmstats]
 
 ```text
 llm: claude-local-1 /llm/v1/messages server=vllm model=qwen status=200 first=2140ms total=6930ms in=17842 cached=16384 out=212
@@ -144,7 +144,7 @@ The table is the default, `LOCAL_AGENT_ACCESS=isolated`. With `shared` a local a
 | Network | `mcp-net` | `local-net` only: `internal`, no route out |
 | Reaches | broker, phei, MCP services, MegaLinter, internet | broker and phei |
 | Work folder | the shared repositories | `LOCAL_REPOS_DIR` at `~/src/local` |
-| MCP servers | the stack list, see [Manage MCP servers](manage-mcp-servers.md) | `phei` only |
+| MCP servers | the stack list, see [Manage MCP servers](manage-mcp-servers.md) | `phei` only[^bootstrap] |
 | Context window | the model's | 32,768 tokens, at most 4,096 output tokens |
 
 - It holds no vLLM key, no GitLab, Sonar or GitHub token, and does not mount `~/.ssh` or
@@ -183,7 +183,7 @@ Look at the broker's log first: `docker compose logs session-broker | grep llm:`
 | "The default model is no longer served", or **Gone: uses …** on an agent | The server does not list the chosen model any more (or was removed); the agent uses the first model of the first server. | Choose a model again. |
 | vLLM refuses long requests (400 in the broker log) | The model's `max_model_len` is probably below the 32,768 tokens the agent assumes. | Serve the model with at least a 32k context. |
 | `bind source path does not exist` for `claude-local-1` | `LOCAL_REPOS_DIR` is missing; plain `docker compose up` does not create it. | `make up` (or create the folder). |
-| The phei MCP server fails in `claude-local-1` | `PHEI_TOKEN_LOCAL_1` is missing on an older install. | `python3 scripts/phei-config.py`, then `make up`. |
+| The phei MCP server fails in `claude-local-1` | `PHEI_TOKEN_LOCAL_1` is missing on an older install. | `make up` (it runs `scripts/phei-config.py`, which adds the token). |
 | The Usage page shows no plan for `claude-local-1` | Expected: it has no Claude account. | Nothing. |
 
 # Limitations
@@ -192,14 +192,17 @@ Look at the broker's log first: `docker compose logs session-broker | grep llm:`
   (`compose.yaml`), whatever model they use.
 - Claude agents (`claude-1` …) still run on Anthropic only.
 
-# Citations
-
-1. `compose.yaml`: the `local-agent-base` template, `local-net`, and the broker's `VLLM_*`.
-2. `broker/llm.go`: the gateway, token check, servers, model choices and their state file, error answers and caching.
-   `broker/llmapi.go`: the web UI's endpoints. `broker/llmopenai.go`: the translation for OpenAI-compatible servers.
-3. `broker/activity.go`: the `local` and `model` fields for the Agents page.
-4. `scripts/agents-config.py`: the local agents' services, their tokens and the work folder.
-5. `scripts/up.sh`: when `agents-config.py` and `phei-config.py` run.
-6. `agents/bootstrap.mjs`: local mode registers only phei.
-7. `agents/managed-CLAUDE.md`: how the other agents work with local agents.
-8. `broker/webui/src/components/models.jsx`: the Local model card.
+[^compose]: `compose.yaml`: the `local-agent-base` and `local-agent-shared-base` templates, `local-net`, `ANTHROPIC_MODEL: local`, the 32,768 and 4,096 token limits, and the broker's `VLLM_*`.
+[^llm]: `broker/llm.go`: the gateway, token check, server types, model choices and their state file, error answers and caching (a minute, 15 s after a failure).
+[^llmapi]: `broker/llmapi.go`: the web UI's endpoints for model servers and choices.
+[^llmopenai]: `broker/llmopenai.go`: the translation for OpenAI-compatible servers.
+[^llmstats]: `broker/llmstats.go`: the last 50 requests per agent and their medians.
+[^activity]: `broker/activity.go`: the `local` and `model` fields for the Agents page.
+[^term]: `broker/term.go`: `/api/term` refused for a local agent.
+[^agents-config]: `scripts/agents-config.py`: the local agents' services, their tokens and the work folder.
+[^phei-config]: `scripts/phei-config.py`: `PHEI_TOKEN_LOCAL_<n>`, added when missing.
+[^up]: `scripts/up.sh`: runs `agents-config.py` and `phei-config.py` on every `make up`.
+[^env-example]: `.env.example`: `LOCAL_AGENT_COUNT`, `LOCAL_REPOS_DIR` and `LOCAL_AGENT_ACCESS`.
+[^bootstrap]: `agents/bootstrap.mjs`: local mode registers only phei, unless `LOCAL_AGENT_ACCESS=shared`.
+[^managed-claude]: `agents/managed-CLAUDE.md`: how the other agents work with local agents.
+[^models]: `broker/webui/src/components/models.jsx`: the Local models card.

@@ -5,16 +5,16 @@ description: "Let the session-broker send a push notification to the marathon iO
 tags: [howto, ios, push, apns, session-broker, inbox]
 aliases: [apns, push notifications, iphone app]
 status: stable
-timestamp: "2026-12-03T12:40:00Z"
-generated: {by: claude-code/opus-5-5, at: "2026-11-30T20:00:00Z"}
+generated: {by: claude-code/opus-5-5, at: "2026-12-04T08:00:00Z"}
 sources:
-  - broker/push.go
-  - broker/inbox.go
-  - broker/restore.go
-  - broker/main.go
-  - compose.yaml
-  - compose.override.example.yaml
-  - .env.example
+  - {id: push, resource: ../../broker/push.go, title: "Key loading, provider token, payload, sending, device file and endpoints"}
+  - {id: inbox, resource: ../../broker/inbox.go, title: "Store.Add tells the pusher about new items"}
+  - {id: restore, resource: ../../broker/restore.go, title: "Restored turns are added quietly"}
+  - {id: main, resource: ../../broker/main.go, title: "The pusher's start and BROKER_STATE_DIR"}
+  - {id: dockerfile, resource: ../../broker/Dockerfile, title: "The broker runs as distroless nonroot (uid 65532)"}
+  - {id: compose, resource: ../../compose.yaml, title: "The BROKER_APNS_* settings and the broker_state volume"}
+  - {id: override-example, resource: ../../compose.override.example.yaml, title: "Mounting the .p8 key read-only"}
+  - {id: env-example, resource: ../../.env.example, title: "The BROKER_APNS_* keys in .env"}
 ---
 
 # How do I get push notifications on my iPhone?
@@ -22,7 +22,7 @@ sources:
 Create an APNs key in your Apple Developer account, mount the `.p8` file read-only into the
 session-broker, set four `BROKER_APNS_*` values in `.env` and restart the broker. The marathon
 iOS app registers its device token with the broker; from then on every new inbox item (a
-permission prompt, a question, a finished turn, …) arrives on the phone as a notification.
+permission prompt, a question, a finished turn, …) arrives on the phone as a notification.[^push]
 
 ```mermaid
 sequenceDiagram
@@ -59,7 +59,7 @@ sequenceDiagram
    **Identifiers**; that App ID needs the **Push Notifications** capability.
 
 3. **Put the key on the host** where only you can read it, and let the broker read it: the
-   broker runs as user `65532` (distroless `nonroot`).
+   broker runs as user `65532` (distroless `nonroot`).[^dockerfile]
 
    ```bash
    install -d -m 0700 ~/.config/marathon
@@ -71,7 +71,7 @@ sequenceDiagram
    The bind mount needs the folder to be passable for the Docker daemon (root), which it is.
 
 4. **Mount it read-only** in `compose.override.yaml` (copy `compose.override.example.yaml`
-   if you have none; it is not in Git):
+   if you have none; it is not in Git):[^override-example]
 
    ```yaml
    services:
@@ -85,7 +85,7 @@ sequenceDiagram
              create_host_path: false
    ```
 
-5. **Set the values** in `.env`:
+5. **Set the values** in `.env`:[^env-example]
 
    ```bash
    BROKER_APNS_KEY_FILE=/run/secrets/apns.p8
@@ -107,9 +107,9 @@ sequenceDiagram
 | `BROKER_APNS_KEY_ID` | The key's ID (ten characters). |
 | `BROKER_APNS_TEAM_ID` | Your Apple Developer team ID; the provider token's issuer. |
 | `BROKER_APNS_TOPIC` | Default `apns-topic`: the app's bundle ID, used for devices that registered without one. |
-| `BROKER_STATE_DIR` | Set by `compose.yaml` to `/var/lib/session-broker` (volume `broker_state`): registered devices are kept there in `push-devices.json` and survive restarts. Empty (a test broker): devices are kept in memory only. |
+| `BROKER_STATE_DIR` | Set by `compose.yaml` to `/var/lib/session-broker` (volume `broker_state`): registered devices are kept there in `push-devices.json` and survive restarts.[^compose] Empty (a test broker): devices are kept in memory only.[^main] |
 
-All four `BROKER_APNS_*` empty: push is off. The app can still register and the status shows
+Key file, key ID and team ID all empty: push is off. The app can still register and the status shows
 its device, but nothing is sent.
 
 # How do I check that it works?
@@ -130,9 +130,9 @@ curl -s -X POST -H "Authorization: Bearer $BROKER_TOKEN" http://127.0.0.1:8791/a
 
 | Event | Push? |
 |---|---|
-| A new permission prompt, question, `ask_user` question or finished turn | yes |
+| A new permission prompt, question, `ask_user` question or finished turn | yes[^inbox] |
 | A finished turn while background commands still run (shown as **Background**) | no: Claude goes on by itself |
-| A finished turn restored from the transcript after a broker restart | no: it was pushed when the turn ended |
+| A finished turn restored from the transcript after a broker restart | no: it was pushed when the turn ended[^restore] |
 | Interrupted sessions, startup questions and phei's questions in the first 90 seconds after the broker starts | no: the relays and phei report them again after every restart |
 | An item changes (sending, failed) or is answered, dismissed or removed | no |
 
@@ -170,11 +170,11 @@ The broker log has a `push:` line for every registration, removal and failed sen
 - Sends are queued (64 items) and run one after another with a 15-second timeout each; when
   Apple is unreachable for long, items beyond the queue send no push (the log says so).
 
-# Citations
-
-1. `broker/push.go`: key loading, provider token, payload, sending, device file, endpoints.
-2. `broker/inbox.go`: `Store.Add` reports new items.
-3. `broker/restore.go`: restored turns are added quietly.
-4. `compose.yaml`, `compose.override.example.yaml`, `.env.example`: settings, state volume and
-   the key mount.
-5. `broker/main.go`: the pusher's start, and push devices kept in `BROKER_STATE_DIR`.
+[^push]: `broker/push.go`: key loading, provider token, payload, which items are pushed, sending, the device file, the queue, timeouts and the endpoints.
+[^inbox]: `broker/inbox.go`: `Store.Add` reports new items to the pusher, except quiet ones.
+[^restore]: `broker/restore.go`: restored turns are added quietly.
+[^main]: `broker/main.go`: the pusher's start, and push devices kept in `BROKER_STATE_DIR`.
+[^dockerfile]: `broker/Dockerfile`: the distroless `nonroot` image, uid 65532.
+[^compose]: `compose.yaml`: the `BROKER_APNS_*` settings, `BROKER_STATE_DIR` and the `broker_state` volume.
+[^override-example]: `compose.override.example.yaml`: the read-only mount of the key.
+[^env-example]: `.env.example`: the `BROKER_APNS_*` keys.

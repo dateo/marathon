@@ -5,26 +5,29 @@ description: "Give the agents Docker without the host's Docker: switch on DOCKER
 tags: [howto, docker, dind, docker-gate, security, testcontainers]
 aliases: [docker-in-docker, dind, docker-gate, DOCKER_FOR_AGENTS, DOCKER_HOST, testcontainers]
 status: stable
-timestamp: "2026-12-03T14:10:00Z"
-generated: {by: claude-code/opus-5-5, at: "2026-12-02T22:00:00Z"}
+generated: {by: claude-code/opus-5-5, at: "2026-12-03T14:10:00Z"}
 sources:
-  - compose.docker.yaml
-  - docker-gate/route.go
-  - docker-gate/policy.go
-  - docker-gate/gate.go
-  - docker-gate/agent.go
-  - docker-gate/live.go
-  - broker/live.go
-  - broker/webui/src/components/livepane.jsx
-  - docker-gate/inspect.go
-  - agents/docker-wrapper.sh
-  - agents/Dockerfile
-  - agents/profile.sh
-  - broker/docker.go
-  - scripts/agents-config.py
-  - agents/managed-CLAUDE.md
-  - .env.example
-  - notes/superpowers/specs/2026-12-02-docker-in-docker-design.md
+  - {id: compose-docker, resource: ../../compose.docker.yaml, title: "The dind and docker-gate services, TLS-only API, networks and volumes"}
+  - {id: gate-route, resource: ../../docker-gate/route.go, title: "Which Docker API requests pass, ask or are refused"}
+  - {id: gate-policy, resource: ../../docker-gate/policy.go, title: "The refuse list, the bind checks and the root rule"}
+  - {id: gate-inspect, resource: ../../docker-gate/inspect.go, title: "The start check and what makes a repository container"}
+  - {id: gate-ask, resource: ../../docker-gate/gate.go, title: "Asking, the timeout, the BuildKit grace and the refusals"}
+  - {id: gate-main, resource: ../../docker-gate/main.go, title: "The gate settings and their defaults"}
+  - {id: gate-agent, resource: ../../docker-gate/agent.go, title: "Which agent a request comes from"}
+  - {id: gate-live, resource: ../../docker-gate/live.go, title: "The marathon.agent label and the read-only live port"}
+  - {id: broker-live, resource: ../../broker/live.go, title: "/api/live/docker, passed on to the gate"}
+  - {id: livepane, resource: ../../broker/webui/src/components/livepane.jsx, title: "The Docker tab of the live view"}
+  - {id: broker-docker, resource: ../../broker/docker.go, title: "The inbox item for a Docker question"}
+  - {id: wrapper, resource: ../../agents/docker-wrapper.sh, title: "The agents' docker command"}
+  - {id: compose-check, resource: ../../agents/docker-compose-check.sh, title: "The compose project check before every compose command"}
+  - {id: ask-hook, resource: ../../agents/docker-ask-hook.py, title: "The PreToolUse hook that makes disguised docker commands ask"}
+  - {id: managed-settings, resource: ../../agents/managed-settings.json, title: "The ask rule for docker compose and the hook"}
+  - {id: agent-image, resource: ../../agents/Dockerfile, title: "The read-only /etc/docker-agent config and /usr/local/bin first in PATH"}
+  - {id: profile, resource: ../../agents/profile.sh, title: "/usr/local/bin first in PATH for login shells"}
+  - {id: agents-config, resource: ../../scripts/agents-config.py, title: "The switch, the agents' Docker settings and the extra folders"}
+  - {id: managed-claude, resource: ../../agents/managed-CLAUDE.md, title: "What the agents are told about Docker"}
+  - {id: env-example, resource: ../../.env.example, title: "DOCKER_FOR_AGENTS and DOCKER_GATE_WAIT"}
+  - {id: design, resource: ../../notes/superpowers/specs/2026-12-02-docker-in-docker-design.md, title: "The Docker-in-Docker design"}
 ---
 
 # How do I let the agents use Docker?
@@ -33,7 +36,7 @@ With one switch the agents get Docker: `docker pull`, `run`, `build`, `compose` 
 testcontainers work as usual. They do not get the host's Docker. Their commands go to
 `docker-gate`, which asks you in the inbox (web UI, stackctl's Inbox tab, a push to your phone)
 before every download and every new container, and forwards to a Docker daemon of the stack's
-own, `dind` (Docker-in-Docker).
+own, `dind` (Docker-in-Docker).[^design]
 
 ```mermaid
 flowchart LR
@@ -46,22 +49,22 @@ flowchart LR
 ```
 
 Only `docker-gate` holds the client certificate for `dind`'s API. The agents reach the ports
-of the containers they started (`dind:<port>`), not the daemon.
+of the containers they started (`dind:<port>`), not the daemon.[^compose-docker]
 
 # How do I switch it on?
 
 1. In `.env`, set `DOCKER_FOR_AGENTS=on` (stackctl's Env tab or the web UI's **Settings** page
-   edit it too).
+   edit it too).[^env-example]
 2. Run `make up`.
 
 `make up` runs `scripts/agents-config.py`, which adds `compose.docker.yaml` to `COMPOSE_FILE`,
 writes `DOCKER_GATE_TOKEN` into `.env`, gives every `claude-N` the network `docker-net` and
 `DOCKER_HOST=tcp://docker-gate:2375`, and starts `dind` and `docker-gate`. The local-model
-agents (`claude-local-N`) get no Docker.
+agents (`claude-local-N`) get no Docker.[^agents-config]
 
 The agents' Bash tool may then wait up to 15 minutes, since an approval can take up to
-`DOCKER_GATE_WAIT` seconds (default 600). Their instructions tell Claude to give Docker commands
-a long timeout or run them in the background. Keep `DOCKER_GATE_WAIT` at about 880 or below:
+`DOCKER_GATE_WAIT` seconds (default 600).[^gate-main] Their instructions tell Claude to give Docker commands
+a long timeout or run them in the background.[^managed-claude] Keep `DOCKER_GATE_WAIT` at about 880 or below:
 Claude's Bash tool stops a command after 900 seconds, so a longer wait only lets a foreground
 command die before your answer counts (a command in the background is not cut off).
 
@@ -70,32 +73,32 @@ command die before your answer counts (a command in the background is not cut of
 Open the agent's conversation and its live view (the panel button at the top right), tab
 **Docker**. It lists the containers the agent created, running ones first, with state, image,
 ports and status, and shows the chosen one's log live. **All agents' containers** shows every
-agent's. See [Use the web UI from your phone](use-the-web-ui-from-your-phone.md#how-do-i-watch-the-browser-vms-and-containers-beside-the-conversation).
+agent's.[^livepane] See [Use the web UI from your phone](use-the-web-ui-from-your-phone.md#how-do-i-watch-the-browser-vms-and-containers-beside-the-conversation).
 
 docker-gate labels every container it creates with `marathon.agent=<agent>`, over any label of
 that name the agent set, and the view lists only containers with that label: what someone made
-in dind some other way does not show. The broker reads the list and the logs from the gate's
+in dind some other way does not show.[^gate-live] The broker reads the list and the logs from the gate's
 second port, 2380 (`DOCKER_GATE_LIVE_LISTEN`), with `DOCKER_GATE_TOKEN`, which the agents do
 not hold; that port only reads (`/live/containers`, `/live/logs`) and passes nothing else to
-dind.
+dind.[^broker-live]
 
 # What asks, what passes, what is refused?
 
 | Request | What happens |
 |---|---|
-| Reads: `ps`, `inspect`, `logs`, `images`, events | Passes |
+| Reads: `ps`, `inspect`, `logs`, `images`, events | Passes[^gate-route] |
 | Stop, kill, restart, remove a container; create or remove a volume; remove or tag an image; prune | Passes |
 | Create a network (`bridge` driver only), remove one, `docker network connect` and `disconnect` | Passes |
-| `docker pull` | Asks: image, tag, agent |
+| `docker pull` | Asks: image, tag, agent[^broker-docker] |
 | `docker load` | Asks |
-| `docker build` (BuildKit, the default) | Asks. One approval covers the agent's BuildKit connections while one is open and for 10 s after the last closes; builds the agent starts in that time are not asked again. The base-image pulls inside are covered. The question shows no image tag or `FROM` lines: the gate cannot see inside BuildKit's traffic |
+| `docker build` (BuildKit, the default) | Asks. One approval covers the agent's BuildKit connections while one is open and for 10 s after the last closes[^gate-ask]; builds the agent starts in that time are not asked again. The base-image pulls inside are covered. The question shows no image tag or `FROM` lines: the gate cannot see inside BuildKit's traffic |
 | `docker build` (classic builder) | Asks per build: tag, the Dockerfile's `FROM` lines when readable |
 | `docker run`, `docker create` | Checks the refuse list, then asks: image, command, mounts (read-only ones marked), `--volumes-from`, tmpfs, a read-only root filesystem, security options, published ports, user, agent |
 | Starting a container the gate approved | Passes; any other start asks |
 | `docker exec`, `docker cp` into a container the gate approved | Passes; into any other asks. `docker cp` into a container that mounts a repository is refused, exec see below |
 | `docker update`, plugins, swarm, secrets, configs, services, anything not listed | Refused |
 
-Refused at once, without asking you:
+Refused at once, without asking you:[^gate-policy]
 
 - `--privileged`, `--cap-add`, `--device`, GPUs, a `--security-opt` that loosens confinement
   (such as `seccomp=unconfined`; `no-new-privileges` is fine), changed masked or read-only paths;
@@ -135,7 +138,7 @@ names):
 
 A container that mounts no repository may still run as root. A repository container from
 before this rule (running as root or without `no-new-privileges`) is not started again and
-takes no exec: remove it and create it anew.
+takes no exec: remove it and create it anew.[^gate-inspect]
 
 ## What does the agent see?
 
@@ -159,7 +162,7 @@ offered for Docker items.
 
 Yes. Every agent has `TESTCONTAINERS_RYUK_DISABLED=true` (Ryuk needs the raw Docker socket,
 which the refuse list blocks) and `TESTCONTAINERS_HOST_OVERRIDE=dind`, so tests reach their
-containers' ports on `dind`. Each container a test creates is asked once; the execs and file
+containers' ports on `dind`.[^agents-config] Each container a test creates is asked once; the execs and file
 copies into it are not, except that copies into a container that binds a repository are refused.
 Without Ryuk, nothing removes the containers after a test run: clean up
 with `docker container prune`, which passes.
@@ -211,14 +214,14 @@ After a change to `agent-mounts.yaml`, run `make up`.
   client certificate is mounted into `docker-gate` alone.
 - **Who asks.** The gate tells the agents apart by their address on `docker-net`, which Docker's
   DNS turns into the container name. An agent cannot claim to be another one; any other caller
-  is refused.
+  is refused.[^gate-agent]
 - **Bind sources.** The gate resolves symlinks in every bind source and refuses one that leads
   outside the allowed folders, at create and again right before it forwards the start.
 - **Root never touches the repositories**, as above.
 - **Only docker-gate's daemon, and no files outside the repositories.** Claude Code lets the
   agents run `docker` without asking (`Bash(docker:*)`). The `docker` they run is a wrapper
   (`/usr/local/bin/docker`, first in `PATH`, so a `docker` in `~/go/bin` does not shadow it) in
-  front of the real CLI. Without it, the rule would let an agent reach any Docker daemon its SSH
+  front of the real CLI.[^wrapper][^agent-image][^profile] Without it, the rule would let an agent reach any Docker daemon its SSH
   keys reach (`docker -H ssh://host`), run a CLI plugin it wrote into `~/.docker/cli-plugins`, or
   have `docker cp` write into `~/.claude`, all without a question. The wrapper:
   - refuses `-H`/`--host`, `-c`/`--context`, `--config`, `docker context`, a set
@@ -263,7 +266,7 @@ After a change to `agent-mounts.yaml`, run `make up`.
     repository may be read (`--env-file .env`, `env_file: .env`, `.devcontainer/Dockerfile`):
     the agent reads them anyway;
   - **`docker compose` asks in Claude first.** `agents/managed-settings.json` has the ask rule
-    `Bash(docker compose:*)`, which outranks the `Bash(docker:*)` allow rule: every compose
+    `Bash(docker compose:*)`,[^managed-settings] which outranks the `Bash(docker:*)` allow rule: every compose
     command shows up as a normal permission question with the whole command, and the gate's own
     questions (pulls, builds, new containers) follow after you allow it. The rule only matches a
     command that starts with `docker compose`, so the wrapper refuses `compose` after a global
@@ -274,7 +277,7 @@ After a change to `agent-mounts.yaml`, run `make up`.
     names docker by a path (`/usr/bin/docker`), has the word docker followed by something other
     than a plain word after a single space (wherever it stands: in `if`/`while`/`case` bodies,
     behind `timeout`, `stdbuf` or a redirect), or feeds docker its arguments through `xargs`
-    asks, also in auto mode. The hook never allows anything. A command that does not start with
+    asks, also in auto mode. The hook never allows anything.[^ask-hook] A command that does not start with
     docker (an obfuscated `sh` pipeline, say) is not covered by `Bash(docker:*)` at all; in auto
     mode the auto-mode classifier decides it instead of a prompt. In
     `bypassPermissions` mode nothing asks, so that mode is not supported with Docker for the
@@ -297,7 +300,7 @@ After a change to `agent-mounts.yaml`, run `make up`.
     `cache_from` `src=`, secret or config `file:`, `env_file` or `label_file` outside the
     repositories or below a dot folder of the agent's home. A project that `config` cannot resolve is refused, and
     so is `-f -` (stdin). `docker compose watch` and `up --watch` are refused: watch syncs local
-    folders into containers.
+    folders into containers.[^compose-check]
 
   Calling `/usr/bin/docker` directly is not covered by the rule, so Claude asks you first, as
   for any other command.
@@ -382,21 +385,24 @@ The volumes carry the compose project's name; `docker volume ls` shows them.
 The logs: `docker compose logs docker-gate` (every question, answer and refusal) and
 `docker compose logs dind`.
 
-# Citations
-
-* `compose.docker.yaml`: the `dind` and `docker-gate` services.
-* `docker-gate/route.go`: which requests pass, ask or are refused.
-* `docker-gate/policy.go`: the refuse list, the bind checks and the root rule.
-* `docker-gate/inspect.go`: the start check and what makes a container a repository container.
-* `agents/docker-wrapper.sh`: the agents' `docker` command.
-* `agents/Dockerfile`: the read-only `/etc/docker-agent` config and `/usr/local/bin` first in `PATH`
-  (with `agents/profile.sh` for login shells).
-* `docker-gate/gate.go`: asking, the timeout and the refusals.
-* `broker/docker.go`: the inbox item for a Docker question.
-* `scripts/agents-config.py`: the switch, the agents' settings and the folders.
-* `docker-gate/agent.go`: which agent a request comes from, by its compose service name.
-* `docker-gate/live.go`: the `marathon.agent` label and the live view's port: the containers and their logs.
-* `broker/live.go` and `broker/webui/src/components/livepane.jsx`: `/api/live/docker/…` and the **Docker** tab.
-* `agents/managed-CLAUDE.md`: what the agents are told about Docker.
-* `.env.example`: `DOCKER_FOR_AGENTS` and `DOCKER_GATE_WAIT`.
-* [Design](../../notes/superpowers/specs/2026-12-02-docker-in-docker-design.md).
+[^compose-docker]: `compose.docker.yaml`: the `dind` and `docker-gate` services, `dind`'s TLS-only API, `docker-net`, `dind-egress`, the volumes and the BuildKit entitlement.
+[^gate-route]: `docker-gate/route.go`: which requests pass, ask or are refused.
+[^gate-policy]: `docker-gate/policy.go`: the refuse list, the bind checks and the root rule.
+[^gate-inspect]: `docker-gate/inspect.go`: the start check and what makes a container a repository container.
+[^gate-ask]: `docker-gate/gate.go`: asking, the timeout, the 10 s BuildKit grace and the refusals.
+[^gate-main]: `docker-gate/main.go`: `DOCKER_GATE_WAIT` (default 600) and `DOCKER_GATE_LIVE_LISTEN` (default `:2380`).
+[^gate-agent]: `docker-gate/agent.go`: which agent a request comes from, by its compose service name.
+[^gate-live]: `docker-gate/live.go`: the `marathon.agent` label and the live view's port: the containers and their logs.
+[^broker-live]: `broker/live.go`: `/api/live/docker/…`, passed on to the gate's port 2380.
+[^livepane]: `broker/webui/src/components/livepane.jsx`: the **Docker** tab.
+[^broker-docker]: `broker/docker.go`: the inbox item for a Docker question.
+[^wrapper]: `agents/docker-wrapper.sh`: the agents' `docker` command.
+[^compose-check]: `agents/docker-compose-check.sh`: the compose project check.
+[^ask-hook]: `agents/docker-ask-hook.py`: `stack-docker-ask-hook`, the text heuristic that makes disguised docker commands ask.
+[^managed-settings]: `agents/managed-settings.json`: the `Bash(docker compose:*)` ask rule and the PreToolUse hook.
+[^agent-image]: `agents/Dockerfile`: the read-only `/etc/docker-agent` config and `/usr/local/bin` first in `PATH`.
+[^profile]: `agents/profile.sh`: `/usr/local/bin` first in `PATH` for login shells.
+[^agents-config]: `scripts/agents-config.py`: the switch, the agents' settings (`DOCKER_HOST`, testcontainers, Bash timeouts) and the folders.
+[^managed-claude]: `agents/managed-CLAUDE.md`: what the agents are told about Docker.
+[^env-example]: `.env.example`: `DOCKER_FOR_AGENTS` and `DOCKER_GATE_WAIT`.
+[^design]: `notes/superpowers/specs/2026-12-02-docker-in-docker-design.md`: the design.

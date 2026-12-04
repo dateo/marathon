@@ -5,15 +5,17 @@ description: "Answer permission prompts, questions, finished turns with open poi
 tags: [howto, inbox, open-points, web-ui, stackctl]
 aliases: [approve, freigeben, open points, still open]
 status: stable
-timestamp: "2026-12-03T10:50:00Z"
-generated: {by: claude-code/opus-5-5, at: "2026-11-30T11:21:00Z"}
+generated: {by: claude-code/opus-5-5, at: "2026-12-03T10:50:00Z"}
 sources:
-  - broker/a2ui.go
-  - broker/openpoints.go
-  - broker/interrupted.go
-  - broker/webui/src/components/a2ui.jsx
-  - broker/webui/src/pages/Agents.jsx
-  - agents/managed-CLAUDE.md
+  - {id: a2ui, resource: ../../broker/a2ui.go, title: "The answer form built for each inbox item"}
+  - {id: openpoints, resource: ../../broker/openpoints.go, title: "Open points and the control offered for each"}
+  - {id: interrupted, resource: ../../broker/interrupted.go, title: "Interrupted sessions and Continue the task"}
+  - {id: a2ui-web, resource: ../../broker/webui/src/components/a2ui.jsx, title: "How the web UI renders an inbox item"}
+  - {id: agents-page, resource: ../../broker/webui/src/pages/Agents.jsx, title: "The Agents page"}
+  - {id: managed-claude, resource: ../../agents/managed-CLAUDE.md, title: "What agents are told about report_turn and Still open"}
+  - {id: question-wait, resource: ../../broker/main.go, title: "BROKER_QUESTION_WAIT, default 300 seconds"}
+  - {id: dialog, resource: ../../broker/dialog.go, title: "Startup questions and the 30-second trust default"}
+  - {id: mcp, resource: ../../broker/mcp.go, title: "ask_user and its default timeout of 24 hours"}
 ---
 
 # How do I answer what the agents wait for?
@@ -22,19 +24,19 @@ Open the **Inbox** (web UI or stackctl tab 4), pick a request and answer it ther
 keeps working at the same time: whichever answer comes first wins.
 
 In the web UI, Ctrl+Enter (Cmd+Enter on a Mac) in a text field, such as **Next prompt** or a
-written answer, presses the request's main button, for example **Send to Claude**.
+written answer, presses the request's main button, for example **Send to Claude**.[^a2ui-web]
 
 # How do I answer a permission prompt?
 
 The request names the tool and shows what it wants to do: the command, the diff or the file.
 **Allow** runs it once, **Always allow** also adds the rule Claude suggests, **Deny** stops it with
-an optional reason that Claude reads. stackctl: `a`, `A`, `d` (with reason), `D`.
+an optional reason that Claude reads.[^a2ui] stackctl: `a`, `A`, `d` (with reason), `D`.
 
 # How do I answer a question from AskUserQuestion?
 
 Pick one option per question (several where the question allows it) or write your own answer
 in the field below. **Answer in the terminal** hands the question back to tmux. If nobody
-answers within `BROKER_QUESTION_WAIT` seconds (default 300), the terminal asks.
+answers within `BROKER_QUESTION_WAIT` seconds (default 300), the terminal asks.[^question-wait]
 
 # How do I answer a finished turn with open points?
 
@@ -47,7 +49,7 @@ When Claude ends a turn with open points (reported through `report_turn`, or as 
 - A question that names alternatives ("…, or …?", "A / B") gets one button per alternative.
 - A plain question gets a text field; a statement gets an optional comment.
 - Every point with buttons also has a comment field for what the buttons do not cover. Tap a
-  selected button again to clear it.
+  selected button again to clear it.[^openpoints]
 
 Add a **Next prompt** if you like, then **Send to Claude**. Claude receives your next prompt,
 then "Answers to the open points:" with each answered point and your answer below it (a picked
@@ -57,7 +59,7 @@ Points you left empty are skipped. The reply is typed into the session's tmux pa
 
 # How do I get better buttons from Claude?
 
-Agents are told (in `/etc/claude-code/CLAUDE.md`) to name the options of a point in brackets:
+Agents are told (in `/etc/claude-code/CLAUDE.md`) to name the options of a point in brackets:[^managed-claude]
 
 ```markdown
 Still open:
@@ -79,7 +81,7 @@ Claude Code reports a question, permission prompt or dialog on the session's scr
 inbox has no request for, for example because the broker restarted while it waited and Claude
 then asked in the terminal. The Agents page says **Waits for you in the
 terminal** with Claude Code's reason below it, the Sessions page and the conversation say
-**Needs you**. This wins over **Background**: the session waits for you even while background
+**Needs you**.[^agents-page] This wins over **Background**: the session waits for you even while background
 commands run. Open its terminal and answer there.
 
 # How do I continue an interrupted session?
@@ -88,7 +90,7 @@ commands run. Open its terminal and answer there.
 ended, typically when the agent container was recreated. **Continue the task** types an
 instruction that names the stopped commands and their output files and asks Claude to check
 partial results, re-run what is needed and continue; add your own instruction in the field if
-you like. **Dismiss** hides it.
+you like. **Dismiss** hides it.[^interrupted]
 
 A session you resume with **Resume** under **Stopped by restart** on the Agents page continues
 its task by itself: the inbox sends **Continue the task** for you. Resumed any other way, Claude
@@ -103,7 +105,7 @@ pre-approves. It appears in the inbox as a **Startup question** with the screen'
 button per option. **Answer in the terminal** leaves it to tmux.
 
 If nobody answers the trust question within 30 seconds, the inbox answers **Yes, I trust this
-folder**: the agent runs in its own container. On the Sessions page a session like this shows
+folder**: the agent runs in its own container.[^dialog] On the Sessions page a session like this shows
 **Needs you**; its panel has **Answer** and **Open tmux**.
 
 # How do I answer an ask_user question?
@@ -111,7 +113,7 @@ folder**: the agent runs in its own container. On the Sessions page a session li
 Agents ask through the stack MCP server when the question should not stop them. Answer with
 **Yes** or **No**, an option, text, or a form; the answer goes back typed through the MCP tool,
 not into tmux. Unanswered questions expire after their timeout (default 24 hours), and the agent
-then gets its default answer if it gave one.
+then gets its default answer if it gave one.[^mcp]
 
 # How do I stop a session that is working?
 
@@ -127,11 +129,12 @@ for agents whose relay supports it.
 | "No stack-inbox-relay is running in claude-1" | The agent's relay is down or the image predates it | Check `/tmp/stack-inbox-relay.log` in the agent; rebuild the agent image |
 | "This session does not run in tmux" | The session was started outside tmux | Answer in its terminal |
 
-# Citations
-
-1. `broker/a2ui.go`: the A2UI surface built for each inbox item (the answer form).
-2. `broker/openpoints.go`: the shape of an open point and the control the inbox offers for it.
-3. `broker/interrupted.go`: interrupted sessions and their inbox items.
-4. `broker/webui/src/components/a2ui.jsx`: how the web UI renders an inbox item.
-5. `broker/webui/src/pages/Agents.jsx`: the Agents page.
-6. `agents/managed-CLAUDE.md`: what the agents are told about `report_turn` and the `Still open:` list.
+[^a2ui]: `broker/a2ui.go`: the A2UI surface built for each inbox item (the answer form).
+[^openpoints]: `broker/openpoints.go`: the shape of an open point and the control the inbox offers for it.
+[^interrupted]: `broker/interrupted.go`: interrupted sessions, their inbox items and the text of **Continue the task**.
+[^a2ui-web]: `broker/webui/src/components/a2ui.jsx`: how the web UI renders an inbox item, Ctrl+Enter for the main button.
+[^agents-page]: `broker/webui/src/pages/Agents.jsx`: the Agents page, **Waits for you in the terminal** and **Stopped by restart**.
+[^managed-claude]: `agents/managed-CLAUDE.md`: what the agents are told about `report_turn` and the `Still open:` list.
+[^question-wait]: `broker/main.go`: `BROKER_QUESTION_WAIT`, default 300 seconds.
+[^dialog]: `broker/dialog.go`: startup questions, and `trustDefaultAfter` (30 seconds) for the trust question.
+[^mcp]: `broker/mcp.go`: `askDefaultTimeout`, 24 hours.

@@ -4,21 +4,23 @@ title: "The stack MCP server"
 description: "The session-broker's MCP server for the agents: the ask_user, await_answer, cancel_question and notify_* tools, their limits, and how sessions survive a broker restart."
 tags: [architecture, mcp, ask_user, session-broker, phei]
 status: stable
-timestamp: "2026-11-28T10:51:00Z"
-generated: {by: claude-code/opus-5-5, at: "2026-11-27T18:00:00Z"}
+generated: {by: claude-code/opus-5-5, at: "2026-11-28T10:51:00Z"}
 sources:
-  - broker/mcp.go
-  - broker/mcprevive.go
-  - agents/bootstrap.mjs
+  - {id: mcp, resource: ../../broker/mcp.go, title: "The tools, their limits and the server instructions"}
+  - {id: mcprevive, resource: ../../broker/mcprevive.go, title: "Session revival after a broker restart"}
+  - {id: bootstrap, resource: ../../agents/bootstrap.mjs, title: "Registers phei in place of the old stack entry"}
+  - {id: mcp-list, resource: ../../config/mcp-servers.default.json, title: "The default stack MCP list with its phei entry"}
+  - {id: main, resource: ../../broker/main.go, title: "/mcp on the hook listener, behind the hook token"}
+  - {id: compose, resource: ../../compose.yaml, title: "BROKER_HOOK_TOKEN set from MCP_GATEWAY_KEY"}
 ---
 
 # The stack MCP server
 
 Besides the hooks, the session-broker is an MCP server (streamable HTTP) at
 `http://session-broker:8790/mcp`. Agents now reach the same tools through phei, which runs as its own compose service and is
-the `phei` entry of the stack MCP list (`config/mcp-servers.json`); phei's questions show in
+the `phei` entry of the stack MCP list (`config/mcp-servers.json`);[^mcp-list][^bootstrap] phei's questions show in
 the inbox. The broker's own server stays available as a client of the gateway key
-(`MCP_GATEWAY_KEY`) with the agent's name in `X-Agent`. Its
+(`MCP_GATEWAY_KEY`)[^compose] with the agent's name in `X-Agent`.[^main] Its
 tools have the names, arguments and results of [phei](https://github.com/dateo/phei),
 so prompts written for phei work here.
 
@@ -26,7 +28,7 @@ so prompts written for phei work here.
 
 | Tool | Does | Limits |
 |---|---|---|
-| `ask_user` | Asks a `confirm`, `choice`, `text` or `form` (flat JSON Schema) question and waits `wait_seconds` for the answer. Unanswered by then, it returns `pending` with a `question_id` and the agent carries on. | `wait_seconds` 0 to 50, default 20. `timeout_seconds` default 24 hours, at most 7 days; with a `default` the agent gets that on timeout. `urgency`: `low`, `normal` (default) or `high`. |
+| `ask_user`[^mcp] | Asks a `confirm`, `choice`, `text` or `form` (flat JSON Schema) question and waits `wait_seconds` for the answer. Unanswered by then, it returns `pending` with a `question_id` and the agent carries on. | `wait_seconds` 0 to 50, default 20. `timeout_seconds` default 24 hours, at most 7 days; with a `default` the agent gets that on timeout. `urgency`: `low`, `normal` (default) or `high`. |
 | `await_answer` | Waits for the answer to an earlier question of the same agent. Sends progress notifications while it waits, which keeps the call alive in clients that send a progress token. | `wait_seconds` 0 to 50, default 30. |
 | `cancel_question` | Withdraws a question that is no longer needed. | |
 | `notify_start` | Starts a run (a piece of long work) and returns a `run_id`. | |
@@ -54,7 +56,7 @@ Nothing the agent notices. The MCP Go SDK keeps sessions in memory, so after a r
 longer knows the agent's `Mcp-Session-Id` and would answer 404. The broker catches that 404,
 initializes the session again under the same id (protocol version from the client's
 `Mcp-Protocol-Version` header, client name from `X-Agent`) and then serves the original request.
-A session the client ended with `DELETE` stays ended. The mechanism is ported from phei's
+A session the client ended with `DELETE` stays ended.[^mcprevive] The mechanism is ported from phei's
 `revive.go`.
 
 ```mermaid
@@ -73,8 +75,9 @@ sequenceDiagram
 Open questions and runs themselves are still kept in memory only and are lost on a restart; see
 [State and restarts](state-and-restarts.md).
 
-# Citations
-
-1. `broker/mcp.go`: `mcpInstructions`, tool definitions, `askDefaultTimeout`, `askMaxTimeout`, `keepSettled`, `keepEndedRuns`.
-2. `broker/mcprevive.go`: session revival.
-3. `agents/bootstrap.mjs`: registration as `stack`.
+[^mcp]: `broker/mcp.go`: `mcpInstructions`, tool definitions, `askDefaultTimeout`, `askMaxTimeout`, `keepSettled`, `keepEndedRuns`.
+[^mcprevive]: `broker/mcprevive.go`: session revival.
+[^bootstrap]: `agents/bootstrap.mjs`: registers `phei` and drops the old `stack` entry when the user left it unchanged.
+[^mcp-list]: `config/mcp-servers.default.json`: the default stack MCP list, used while `config/mcp-servers.json` does not exist, with its `phei` entry.
+[^main]: `broker/main.go`: `/mcp` on the hook listener, behind the hook token.
+[^compose]: `compose.yaml`: `BROKER_HOOK_TOKEN` is `MCP_GATEWAY_KEY`.

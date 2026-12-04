@@ -4,7 +4,6 @@ title: "A2UI clean-up: assessment and plan"
 description: "Assessment of the broker's A2UI v1.0 surfaces against the specification, with the plan, its decisions and what is done."
 tags: [a2ui, plan, session-broker]
 status: stable
-timestamp: "2026-11-27T18:00:00Z"
 generated: {by: claude-code/opus-5-5, at: "2026-11-27T18:00:00Z"}
 ---
 

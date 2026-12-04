@@ -4,27 +4,27 @@ title: "Security model"
 description: "Who can reach what in the stack: the two broker listeners and their tokens, the web access list, browser protections, secrets in .env, the local-model agent's boundary, and the limits of agent isolation."
 tags: [architecture, security, tokens, access, csp]
 status: stable
-timestamp: "2026-12-03T12:40:00Z"
-generated: {by: claude-code/opus-5-5, at: "2026-11-30T11:21:00Z"}
+generated: {by: claude-code/opus-5-5, at: "2026-12-03T12:40:00Z"}
 sources:
-  - compose.yaml
-  - broker/main.go
-  - broker/web.go
-  - broker/access.go
-  - broker/oidc.go
-  - broker/oidcapp.go
-  - broker/llm.go
-  - broker/spawn.go
-  - broker/docker.go
-  - docker-gate/policy.go
-  - compose.docker.yaml
-  - agents/inbox-relay.py
-  - scripts/setup.sh
-  - scripts/phei-config.py
-  - scripts/agents-config.py
-  - broker/live.go
-  - broker/ports.go
-  - broker/files.go
+  - {id: compose, resource: ../../compose.yaml, title: "Published ports, networks, environment per service, no-new-privileges"}
+  - {id: broker-main, resource: ../../broker/main.go, title: "The two listeners and bearerOnly for /host/*"}
+  - {id: access, resource: ../../broker/access.go, title: "BROKER_ALLOW and the local exceptions"}
+  - {id: web, resource: ../../broker/web.go, title: "The session cookie, the same-origin checks and the CSP"}
+  - {id: oidc, resource: ../../broker/oidc.go, title: "The OIDC flow, ID token checks and allow lists"}
+  - {id: oidcapp, resource: ../../broker/oidcapp.go, title: "The iOS app's sign-in with a one-time code"}
+  - {id: llm, resource: ../../broker/llm.go, title: "The /llm gateway, its per-agent tokens and the vLLM key"}
+  - {id: spawn, resource: ../../broker/spawn.go, title: "/hook/spawn and PHEI_SPAWN_TOKEN"}
+  - {id: docker-hook, resource: ../../broker/docker.go, title: "/hook/docker and DOCKER_GATE_TOKEN"}
+  - {id: gate-policy, resource: ../../docker-gate/policy.go, title: "docker-gate's refuse list and bind checks"}
+  - {id: compose-docker, resource: ../../compose.docker.yaml, title: "dind with its TLS-only API and docker-gate"}
+  - {id: inbox-relay, resource: ../../agents/inbox-relay.py, title: "Spawned sessions in a git worktree, with the git safety options"}
+  - {id: dialog, resource: ../../broker/dialog.go, title: "The folder-trust question's default after 30 seconds"}
+  - {id: setup, resource: ../../scripts/setup.sh, title: ".env with mode 0600 and a random gateway key"}
+  - {id: phei-config, resource: ../../scripts/phei-config.py, title: "phei's tokens and which may change teams"}
+  - {id: agents-config, resource: ../../scripts/agents-config.py, title: "Each local agent's own gateway token"}
+  - {id: live, resource: ../../broker/live.go, title: "The browser MCP traffic through the hook port"}
+  - {id: ports, resource: ../../broker/ports.go, title: "The agent ports' access check and cookie stripping"}
+  - {id: files, resource: ../../broker/files.go, title: "The file grants, the size limit and the sandbox header"}
 ---
 
 # Security model
@@ -69,14 +69,14 @@ flowchart LR
 
 | Listener | Reachable from | Authentication | Serves |
 |---|---|---|---|
-| `:8790` (hook) | `mcp-net` and `local-net`, never published | `Authorization: Bearer MCP_GATEWAY_KEY` | `/hook`, `/relay/*`, `/mcp`, `/browser/*/mcp` (passed on to the browser MCP containers) |
-| | | `Bearer PHEI_SPAWN_TOKEN` (phei only; agents never get it) | `/hook/spawn`: phei starts a team leader's spawned session |
-| | | `Bearer DOCKER_GATE_TOKEN` (docker-gate only, with `DOCKER_FOR_AGENTS=on`; agents never get it) | `/hook/docker`: docker-gate asks before an agent's pull, load, build, new container, or exec into a container it did not approve |
-| | | Each local agent's own `LLM_TOKEN_LOCAL_<n>` (as Bearer or `X-Api-Key`, compared in constant time) | `/llm/v1/messages`, `/llm/v1/messages/count_tokens`: the gateway to vLLM |
-| `:8791` (UI) | `BROKER_BIND:BROKER_PORT` on the host, `127.0.0.1:8791` by default | Access list first, then `BROKER_TOKEN` as Bearer (stackctl, host worker) or a signed session cookie (browser, after the token or an OIDC sign-in) | Web UI, `/api/*`, `/host/*` |
+| `:8790` (hook) | `mcp-net` and `local-net`, never published | `Authorization: Bearer MCP_GATEWAY_KEY` | `/hook`, `/relay/*`, `/mcp`, `/browser/*/mcp` (passed on to the browser MCP containers)[^broker-main][^live] |
+| | | `Bearer PHEI_SPAWN_TOKEN` (phei only; agents never get it) | `/hook/spawn`: phei starts a team leader's spawned session[^spawn] |
+| | | `Bearer DOCKER_GATE_TOKEN` (docker-gate only, with `DOCKER_FOR_AGENTS=on`; agents never get it) | `/hook/docker`: docker-gate asks before an agent's pull, load, build, new container, or exec into a container it did not approve[^docker-hook] |
+| | | Each local agent's own `LLM_TOKEN_LOCAL_<n>` (as Bearer or `X-Api-Key`, compared in constant time) | `/llm/v1/messages`, `/llm/v1/messages/count_tokens`: the gateway to vLLM[^llm] |
+| `:8791` (UI) | `BROKER_BIND:BROKER_PORT` on the host, `127.0.0.1:8791` by default[^compose] | Access list first, then `BROKER_TOKEN` as Bearer (stackctl, host worker) or a signed session cookie (browser, after the token or an OIDC sign-in) | Web UI, `/api/*`, `/host/*` |
 
 The `/host/*` endpoints accept only the Bearer token, so a browser session cannot act as a host
-worker. `MCP_GATEWAY_KEY` also protects the stdio-to-HTTP MCP bridges and MegaLinter.
+worker.[^broker-main] `MCP_GATEWAY_KEY` also protects the stdio-to-HTTP MCP bridges and MegaLinter.
 
 `/hook/spawn` has its own token so that an agent cannot start sessions past phei: phei asks you
 first (or not, as the team says) and keeps the team's limit, and only then calls the broker. With
@@ -88,7 +88,7 @@ an empty `PHEI_SPAWN_TOKEN` spawning is off.
 `10.8.0.11` for a phone on a WireGuard interface. Everyone else gets a 403 page before any
 sign-in. Docker keeps the source address of other hosts on a published port; connections from
 this machine (and its containers) arrive from the Docker gateway or from the bound address and
-always count as local. An empty `BROKER_ALLOW` allows everyone who can reach `BROKER_BIND`.
+always count as local.[^access] An empty `BROKER_ALLOW` allows everyone who can reach `BROKER_BIND`.
 
 Prefer loopback or a VPN interface for `BROKER_BIND`, and list the clients. See
 [Use the web UI from your phone](../how-to/use-the-web-ui-from-your-phone.md).
@@ -96,18 +96,18 @@ Prefer loopback or a VPN interface for `BROKER_BIND`, and list the clients. See
 # How is the browser protected?
 
 - **Sign-in** exchanges the token for a cookie: `HttpOnly`, `SameSite=Strict`, `Secure` over TLS,
-  valid 30 days, signed with `BROKER_TOKEN` (changing the token signs everyone out).
+  valid 30 days, signed with `BROKER_TOKEN` (changing the token signs everyone out).[^web]
 - **OIDC sign-in** (optional, `BROKER_OIDC_*`) lets people sign in through a provider such as
   Keycloak instead of knowing the token: Authorization Code flow with PKCE, state and nonce, a
   verified ID token, and only verified e-mail addresses, groups or roles (Keycloak client or realm
   roles) from the allow lists. Its
-  session cookie names the user, lasts 12 hours by default and ends when the allow lists change.
+  session cookie names the user, lasts 12 hours by default and ends when the allow lists change.[^oidc]
   `BROKER_OIDC_ONLY=true` switches the token sign-in off in the browser. See
   [Sign in with OIDC](../how-to/sign-in-with-oidc.md).
 - **The iOS app** signs in through the same OIDC flow, but gets no cookie: the callback sends
   its browser sheet to the app's URL scheme with a one-time code (two minutes, single use), which
   only the app instance that started the sign-in can exchange, because the exchange needs the
-  verifier of the PKCE challenge it started with. It gets the same signed session value as the
+  verifier of the PKCE challenge it started with.[^oidcapp] It gets the same signed session value as the
   cookie and sends it as `Authorization: Bearer`; like the `BROKER_TOKEN` Bearer, that skips the
   cross-site checks below (browsers never send the header by themselves). The host worker
   endpoints still take `BROKER_TOKEN` only.
@@ -133,7 +133,7 @@ The agent ports and the file viewer ([Open what an agent shows me](../how-to/ope
 let what an agent shows reach your browser. They are kept narrow:
 
 - **Same access check.** Every agent port applies `BROKER_ALLOW` strictly and needs a web UI
-  session; without one it shows "sign in first", with no redirect.
+  session; without one it shows "sign in first", with no redirect.[^ports]
 - **No session for the agent.** The proxy removes the broker's session and sign-in cookies from
   the request and from `Set-Cookie` answers, so the agent never sees or shadows them.
 - **Another origin.** An agent port is not the web UI's origin: the web UI's API refuses
@@ -146,7 +146,7 @@ let what an agent shows reach your browser. They are kept narrow:
   so it has no cookie, no API and no way to load from or call other hosts. The link itself is
   the credential for that hour: it works without a sign-in, it survives a logout, and only
   `BROKER_ALLOW` limits who can use it. Anyone who gets the link can read that folder of that
-  agent until it expires. Without `BROKER_TOKEN` no link is made at all.
+  agent until it expires. Without `BROKER_TOKEN` no link is made at all.[^files]
 - Only the agent's own ports are forwarded; `dind` containers are not.
 
 **Residual risk.** A page an agent serves on its port, or an HTML file it wrote, runs in your
@@ -161,7 +161,7 @@ listener starts. File links still work.
 # Where are the secrets?
 
 `.env` holds the shared MCP backend tokens (GitLab, Sentry, SonarQube), `MCP_GATEWAY_KEY`,
-`BROKER_TOKEN` and, with OIDC, `BROKER_OIDC_CLIENT_SECRET` (passed to the broker only). `scripts/setup.sh` creates it with mode 0600 and a random gateway key; stackctl's
+`BROKER_TOKEN` and, with OIDC, `BROKER_OIDC_CLIENT_SECRET` (passed to the broker only). `scripts/setup.sh` creates it with mode 0600 and a random gateway key;[^setup] stackctl's
 Environment tab keeps that mode, masks secrets and can generate new keys. `.env` is ignored by
 Git. The Sentry token goes only to the Sentry MCP container. The GitLab token
 (`GITLAB_PERSONAL_ACCESS_TOKEN`, also as `GITLAB_TOKEN`) and the SonarQube token are in the
@@ -171,13 +171,13 @@ neither.
 phei's tokens are in `.env` too, written by `scripts/phei-config.py`: `PHEI_SECRET`, the
 broker's `PHEI_BROKER_TOKEN` (phei's admin token: the only one that may make and change teams),
 one `PHEI_TOKEN_<n>` per agent plus `PHEI_TOKEN_LOCAL_1` (they may read teams), and
-`PHEI_SPAWN_TOKEN` (phei and the broker only). phei's channel secrets are not in `.env`: they
+`PHEI_SPAWN_TOKEN` (phei and the broker only).[^phei-config] phei's channel secrets are not in `.env`: they
 are in `phei/phei.env`, which only the phei container reads. `phei/phei.yaml`,
 `phei/channels.yaml` and `phei/phei.env` are ignored by Git.
 
 The model servers' keys go to the broker only: `VLLM_API_KEY` from `.env`, and the keys of servers added in the web UI, which the broker keeps in its state volume (`llm.json`, mode 0600) and never returns to the page. Each local agent has its
 own gateway token, `LLM_TOKEN_LOCAL_<n>` (written by `scripts/agents-config.py`), that is
-good for `/llm` and nothing else.
+good for `/llm` and nothing else.[^agents-config]
 
 Claude's own logins are not in `.env` at all: each agent logs in by itself and keeps its
 credentials in its own home volume. Do not put `ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN`
@@ -217,13 +217,13 @@ See [Run local-model agents](../how-to/run-local-model-agents.md).
 - With `DOCKER_FOR_AGENTS=on` (off by default) a privileged `dind` runs the agents' containers.
   Its API needs a client certificate only `docker-gate` has; the gate asks you before every
   pull, build and new container and refuses privileged options and bind mounts outside the
-  repositories. A symlink race between its check and the mount is the risk left, see
+  repositories.[^compose-docker][^gate-policy] A symlink race between its check and the mount is the risk left, see
   [Let the agents use Docker](../how-to/let-agents-use-docker.md).
 - All containers but `dind` run with `no-new-privileges`; Claude runs as a non-root user.
 - The browser containers run Chromium with `--no-sandbox`; never publish their ports.
 - Shared skills are instructions to the model, not a sandbox: review them before use.
 - Claude Code's folder-trust question is answered Yes after 30 seconds if nobody answers it in
-  the inbox. The container is the isolation boundary; a repository's pre-approved permissions
+  the inbox.[^dialog] The container is the isolation boundary; a repository's pre-approved permissions
   then apply inside that container only.
 - Tokens of the shared MCP backends belong in the MCP containers, not in the agents. The GitHub
   MCP server follows that: `GITHUB_PERSONAL_ACCESS_TOKEN` is passed only to `github-mcp`.
@@ -234,22 +234,24 @@ See [Run local-model agents](../how-to/run-local-model-agents.md).
   `STACK_REPO_ROOTS` (from `REPOS_TARGET`), at `<repository>.worktrees/<task>`. The relay runs
   every git call with the repository's hooks and fsmonitor switched off, so no code from the
   repository runs, and gives up on `git worktree add` after 20 seconds. The folder name is
-  checked so tmux cannot read it as a command. See [Work in teams](../how-to/work-in-teams.md).
+  checked so tmux cannot read it as a command.[^inbox-relay] See [Work in teams](../how-to/work-in-teams.md).
 
-# Citations
-
-1. `compose.yaml`: published ports, environment per service, `no-new-privileges`.
-2. `broker/access.go`: `BROKER_ALLOW` parsing and the local exceptions.
-3. `broker/web.go`: cookie, `sameOrigin`, the CSP and its relaxation for `/terminal.html`.
-4. `broker/oidc.go`: the OIDC flow, ID token checks and allow lists.
-5. `broker/main.go`: listeners and `bearerOnly` for `/host/*`.
-6. `broker/llm.go`: the `/llm` gateway, its per-agent tokens and the vLLM key.
-7. `broker/spawn.go`: `/hook/spawn` and `PHEI_SPAWN_TOKEN`.
-8. `broker/docker.go`, `docker-gate/` (`docker-gate/policy.go`: the refuse list and bind checks), `compose.docker.yaml`: `/hook/docker`, the gate and `dind`.
-9. `agents/inbox-relay.py`: `make_worktree`, the repository roots and the git safety options.
-10. `scripts/phei-config.py`: phei's tokens and which may change teams.
-11. `broker/live.go`: the browser MCP traffic through the hook port, without the `X-Phei-*` headers.
-12. `broker/oidcapp.go`: the iOS app's sign-in: its redirect and the PKCE challenge.
-13. `scripts/setup.sh`: `.env` with mode 0600 and a random gateway key.
-14. `scripts/agents-config.py`: each local agent's own gateway token, `LLM_TOKEN_LOCAL_<n>`, and the forwarded port range.
-15. `broker/ports.go`, `broker/files.go`: the agent ports' access check and cookie stripping, the file grants and the sandbox header.
+[^compose]: `compose.yaml`: published ports, `local-net`, environment per service, `no-new-privileges`.
+[^broker-main]: `broker/main.go`: the listeners `:8790` and `:8791`, and `bearerOnly` for `/host/*`.
+[^access]: `broker/access.go`: `BROKER_ALLOW` parsing and the local exceptions.
+[^web]: `broker/web.go`: the 30-day cookie, `sameOrigin`, the CSP and its relaxation for `/terminal.html`.
+[^oidc]: `broker/oidc.go`: the OIDC flow, ID token checks, allow lists and `BROKER_OIDC_SESSION_HOURS` (default 12).
+[^oidcapp]: `broker/oidcapp.go`: the iOS app's sign-in: its redirect, the two-minute code and the PKCE challenge.
+[^llm]: `broker/llm.go`: the `/llm` gateway, its per-agent tokens (Bearer or `X-Api-Key`, constant-time) and the vLLM key.
+[^spawn]: `broker/spawn.go`: `/hook/spawn` and `PHEI_SPAWN_TOKEN`.
+[^docker-hook]: `broker/docker.go`: `/hook/docker` and `DOCKER_GATE_TOKEN`.
+[^gate-policy]: `docker-gate/policy.go`: the refuse list and bind checks.
+[^compose-docker]: `compose.docker.yaml`: `dind` with its TLS-only API and the client certificate mounted into `docker-gate` alone.
+[^inbox-relay]: `agents/inbox-relay.py`: `make_worktree`, the repository roots, the git safety options and the 20-second timeout.
+[^dialog]: `broker/dialog.go`: `trustDefaultAfter`, the folder-trust answer after 30 seconds.
+[^setup]: `scripts/setup.sh`: `.env` with mode 0600 and a random gateway key.
+[^phei-config]: `scripts/phei-config.py`: phei's tokens and which may change teams.
+[^agents-config]: `scripts/agents-config.py`: each local agent's own gateway token, `LLM_TOKEN_LOCAL_<n>`.
+[^live]: `broker/live.go`: the browser MCP traffic through the hook port, without the `X-Phei-*` headers.
+[^ports]: `broker/ports.go`: the agent ports' access check and cookie stripping.
+[^files]: `broker/files.go`: the file grants (one hour, 5 MB) and the sandbox header.

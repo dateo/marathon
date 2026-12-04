@@ -5,20 +5,20 @@ description: "Update Claude Code, the agent image, the broker and the MCP servic
 tags: [howto, update, rebuild, containers]
 aliases: [upgrade, aktualisieren, rebuild agents]
 status: stable
-timestamp: "2026-12-03T10:50:00Z"
-generated: {by: claude-code/opus-5-5, at: "2026-11-30T11:21:00Z"}
+generated: {by: claude-code/opus-5-5, at: "2026-12-03T10:50:00Z"}
 sources:
-  - Makefile
-  - scripts/up.sh
-  - tui/stackops.go
-  - compose.yaml
+  - {id: makefile, resource: ../../Makefile, title: "make build, make up, make down and make tui-build"}
+  - {id: up-script, resource: ../../scripts/up.sh, title: "Writes the agent services and phei's tokens, then recreates the containers"}
+  - {id: stackops, resource: ../../tui/stackops.go, title: "The container operations of stackctl and the web UI"}
+  - {id: compose, resource: ../../compose.yaml, title: "The services and the named volumes"}
+  - {id: env-example, resource: ../../.env.example, title: "CLAUDE_CODE_VERSION and its default"}
 ---
 
 # How do I update the stack?
 
 Use stackctl's **Containers** tab (or the web UI's Containers page): `c` checks for updates, `u`
-updates the selected service, `U` updates everything, `A` applies `.env` and compose changes.
-From the shell: `make build` and `make up`.
+updates the selected service, `U` updates everything, `A` applies `.env` and compose changes.[^stackops]
+From the shell: `make build` and `make up`.[^makefile]
 
 ![Containers page: state, image freshness and configuration per service](../images/containers.png)
 
@@ -26,7 +26,7 @@ From the shell: `make build` and `make up`.
 
 | Update | Command | Ends tmux and Claude sessions? |
 |---|---|---|
-| Broker (`session-broker`) | `docker compose build session-broker && docker compose up -d --no-deps session-broker` | No. The inbox is rebuilt from the agents, see [State and restarts](../architecture/state-and-restarts.md). |
+| Broker (`session-broker`)[^compose] | `docker compose build session-broker && docker compose up -d --no-deps session-broker` | No. The inbox is rebuilt from the agents, see [State and restarts](../architecture/state-and-restarts.md). |
 | An MCP service or MegaLinter | `u` on the service | No, but tools of that server fail while it restarts. |
 | Agent image (Claude Code, hooks, relay, managed settings) | `u` on an agent, or `make build && make up` | **Yes**: recreating an agent ends its tmux server. Logins and transcripts stay. |
 | `.env` or `compose.yaml` changes | `A`, or `./scripts/up.sh` | Only for containers whose configuration changed. |
@@ -53,7 +53,7 @@ update, this ends its running sessions.
 
 # Steps for a Claude Code update
 
-1. Set `CLAUDE_CODE_VERSION` in `.env` (`latest` or a version), or leave `latest`.
+1. Set `CLAUDE_CODE_VERSION` in `.env` (`latest` or a version), or leave `latest`.[^env-example]
 2. Containers tab, `c`: stackctl compares the installed version with npm.
 3. `u` on each agent (or `U`): rebuilds the agent image with that version and recreates the
    agents.
@@ -63,7 +63,7 @@ update, this ends its running sessions.
 `scripts/up.sh` (also `make up`) first writes the agent services from `AGENT_COUNT` and
 `LOCAL_AGENT_COUNT` into `compose.agents.yaml` and phei's token for each agent. Plain
 `docker compose up` reads the old file. It removes agents above the number, but never their
-volumes, so their logins return when you raise the number again. See
+volumes, so their logins return when you raise the number again.[^up-script] See
 [How do I manage agents?](manage-agents-and-accounts.md#how-do-i-change-the-number-of-agents)
 
 # What must I never run?
@@ -71,9 +71,8 @@ volumes, so their logins return when you raise the number again. See
 `docker compose down -v`: it deletes every agent's home and state volume, with logins and
 history. `make down` stops all profiles and keeps the volumes.
 
-# Citations
-
-1. `Makefile`: `make build`, `make up` and `make down`.
-2. `scripts/up.sh`: starting and recreating the containers.
-3. `tui/stackops.go`: the container operations of stackctl and the web UI.
-4. `compose.yaml`: the services and the named volumes.
+[^makefile]: `Makefile`: `make build`, `make up`, `make down` and `make tui-build`.
+[^up-script]: `scripts/up.sh`: writing `compose.agents.yaml` and phei's tokens, then `docker compose up -d --build --remove-orphans`.
+[^stackops]: `tui/stackops.go`: the container operations of stackctl and the web UI.
+[^compose]: `compose.yaml`: the services and the named volumes.
+[^env-example]: `.env.example`: `CLAUDE_CODE_VERSION=latest`.

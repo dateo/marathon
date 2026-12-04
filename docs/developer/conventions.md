@@ -4,8 +4,7 @@ title: "Conventions"
 description: "The rules the stack's code and docs follow: dependencies and registries, security boundaries, A2UI usage, UI design and accessibility, compatibility with running agents, and the documentation format."
 tags: [developer, conventions, security, design, docs]
 status: stable
-timestamp: "2026-11-28T12:00:00Z"
-generated: {by: claude-code/opus-5-5, at: "2026-11-28T12:00:00Z"}
+generated: {by: claude-code/opus-5-5, at: "2026-12-04T08:00:00Z"}
 ---
 
 # Conventions
@@ -63,10 +62,21 @@ when announced. New fields in reports and payloads are optional on both sides.
 
 - English, plain words, question-shaped headings with the answer first; every section stands
   on its own.
-- The `docs/` folder is an [OKF](https://github.com/GoogleCloudPlatform/knowledge-catalog/blob/main/okf/SPEC.md)
-  bundle: every page has YAML frontmatter with `type`, `title`, `description`, `tags`, `status`,
-  `timestamp` and `generated`; code-derived pages list `sources` and end with `# Citations`.
-  `index.md` files list the pages (only the root one has frontmatter); `log.md` records changes
-  under `## YYYY-MM-DD` headings, newest first.
+- The `docs/` folder is an [OKF 0.2](https://github.com/GoogleCloudPlatform/knowledge-catalog/blob/main/okf/SPEC.md)
+  bundle. Every page has YAML frontmatter with `type`, `title`, a one-line `description`,
+  `tags`, `status` (`draft`, `stable` or `deprecated`) and `generated: {by, at}`: who wrote it
+  (`claude-code/<model>`, `human:<id>`) and when its content last changed, in UTC. There is no
+  `timestamp` key (OKF 0.1).
+- Code-derived pages list their evidence as `sources`, one mapping per source:
+  `{id: compose, resource: ../../compose.yaml, title: "..."}`. The resource is a path relative
+  to the page, or a URL. The text cites each source with a footnote `[^compose]` after the claim
+  it backs, and the page ends with one definition per source
+  (`` [^compose]: `compose.yaml`: what in it backs the text ``). There is no `# Citations` list.
+- `index.md` files list every page and subfolder of their folder as
+  `* [Title](file) - description`, repeating the page's own description; only the root one has
+  frontmatter (`okf_version: "0.2"`). `log.md` records changes under `## YYYY-MM-DD` headings,
+  newest first.
+- Design specs and implementation plans are working notes: they go to `notes/`, not `docs/`.
+- `tests/test_docs.py` checks all of this, and that links and `#anchors` resolve.
 - Diagrams are Mermaid code blocks.
 - `README.md` stays plain Markdown without frontmatter and links into `docs/`.

@@ -8,7 +8,7 @@
 
 **Tech Stack:** Python 3 (agents-config, unittest), Go stdlib + `github.com/coder/websocket` (broker, tui), React 19 + xterm.js 6 + Vite + Vitest (web UI).
 
-**Spec:** `docs/superpowers/specs/2026-12-03-agent-links-and-ports-design.md`
+**Spec:** `notes/superpowers/specs/2026-12-03-agent-links-and-ports-design.md`
 
 ## Global Constraints
 
@@ -59,7 +59,7 @@
 - [ ] **Step 2: Run** `python3 -m unittest tests.test_stack.AgentPortTests -v` — expect failures (`port_map` missing).
 - [ ] **Step 3: Implement** `port_map`, `port_problems`, the `compose_text` additions and `main` wiring (read `AGENT_PORTS`, `AGENT_PORT_BASE`, `BROKER_PORT`, `BROKER_PUBLIC_URL` from `values`; `BROKER_PUBLIC_URL` host = scheme + hostname, port replaced). Add the keys with comments to `.env.example`.
 - [ ] **Step 4: Run** `python3 -m unittest tests.test_stack` — expect `OK`; then `python3 scripts/agents-config.py .env.example`-style check is covered by existing tests.
-- [ ] **Step 5: Stage** `scripts/agents-config.py .env.example tests/test_stack.py docs/superpowers/specs/2026-12-03-agent-links-and-ports-design.md docs/superpowers/plans/2026-12-03-agent-links-and-ports.md`; controller commits `feat: agents-config gives every agent forwarded ports`.
+- [ ] **Step 5: Stage** `scripts/agents-config.py .env.example tests/test_stack.py notes/superpowers/specs/2026-12-03-agent-links-and-ports-design.md notes/superpowers/plans/2026-12-03-agent-links-and-ports.md`; controller commits `feat: agents-config gives every agent forwarded ports`.
 
 ### Task 2: Port proxy in the broker
 

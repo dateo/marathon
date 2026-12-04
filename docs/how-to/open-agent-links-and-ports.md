@@ -5,22 +5,20 @@ description: "Click a dev server's URL or a file path in the web terminal and se
 tags: [howto, ports, links, web-ui, file-viewer, security]
 aliases: [agent-ports, AGENT_PORTS, AGENT_PORT_BASE, BROKER_PUBLIC_URL, STACK_PORTS, file-viewer]
 status: stable
-timestamp: "2026-12-03T16:30:00Z"
 generated: {by: claude-code/sonnet-5-5, at: "2026-12-03T16:30:00Z"}
 sources:
-  - scripts/agents-config.py
-  - broker/ports.go
-  - broker/files.go
-  - broker/errors.go
-  - broker/web.go
-  - tui/hostfile.go
-  - tui/term.go
-  - tui/agentlinks.go
-  - broker/webui/src/lib/agentlinks.js
-  - broker/webui/src/pages/Viewer.jsx
-  - agents/managed-CLAUDE.md
-  - .env.example
-  - docs/superpowers/specs/2026-12-03-agent-links-and-ports-design.md
+  - {id: agents-config, resource: ../../scripts/agents-config.py, title: "The port ranges per agent, their limits and the overlap checks"}
+  - {id: env-example, resource: ../../.env.example, title: "AGENT_PORTS, AGENT_PORT_BASE and BROKER_PUBLIC_URL"}
+  - {id: ports, resource: ../../broker/ports.go, title: "The broker's listener per agent port and its cookie rules"}
+  - {id: errors, resource: ../../broker/errors.go, title: "The error pages on agent ports"}
+  - {id: web, resource: ../../broker/web.go, title: "The web UI API's origin check"}
+  - {id: files, resource: ../../broker/files.go, title: "The file viewer, its limits and the signed HTML grant"}
+  - {id: hostfile, resource: ../../tui/hostfile.go, title: "The host worker reads a file on the host or in the container"}
+  - {id: tui-links, resource: ../../tui/agentlinks.go, title: "stackctl's terminal links and BROKER_PUBLIC_URL"}
+  - {id: term, resource: ../../tui/term.go, title: "stackctl's terminal draws the links row by row"}
+  - {id: web-links, resource: ../../broker/webui/src/lib/agentlinks.js, title: "The web terminal's URL rewrite and the not-forwarded notice"}
+  - {id: viewer, resource: ../../broker/webui/src/pages/Viewer.jsx, title: "The file viewer page"}
+  - {id: managed-claude, resource: ../../agents/managed-CLAUDE.md, title: "What the agents are told about ports and paths"}
 ---
 
 # How do I open what an agent shows me?
@@ -30,10 +28,10 @@ An agent prints `http://localhost:3000/` for a dev server it started, or
 its container. In the web UI's terminal a click on either opens the right thing in a new tab:
 
 - A **URL** on one of the agent's ports opens the app itself, served from the agent's container.
-- An **absolute file path**, with `:line` or `:line:col` if given, opens the file viewer.
+- An **absolute file path**, with `:line` or `:line:col` if given, opens the file viewer.[^viewer]
 
 Both sit behind the web UI's access check (`BROKER_ALLOW`, then the sign-in). This works for
-`claude-N` and for `claude-local-N`: the broker carries the ports of both. The terminal in
+`claude-N` and for `claude-local-N`: the broker carries the ports of both.[^ports] The terminal in
 stackctl makes the same links, see [In stackctl](#in-stackctl).
 
 # In stackctl
@@ -44,12 +42,12 @@ mouse mode is on, hold Option and Cmd. Other terminals that support hyperlinks (
 the same way with their own key.
 
 - It needs `BROKER_PUBLIC_URL` in `.env`. Without it, stackctl draws no links, because it
-  cannot know the address your browser uses. The value must be plain ASCII.
+  cannot know the address your browser uses. The value must be plain ASCII.[^tui-links]
 - A URL link opens the agent's app through the broker, so the browser asks for the web UI's
   sign-in. Sign in there first. Links do not work in `make agent-N`, which is a plain `tmux`
   attach with no stackctl in between.
 - A URL or path that the agent's output wraps over two screen rows is not linked. Make the
-  terminal wider or ask the agent for a shorter path.
+  terminal wider or ask the agent for a shorter path.[^term]
 - Stackctl reads `.env` when it opens the terminal. After a change, close the terminal and open
   it again.
 
@@ -65,13 +63,13 @@ pass too.
 | `claude-N` | 3000 to 3004 | `AGENT_PORT_BASE + 10*(N-1) + k`: `claude-1` 8800 to 8804, `claude-2` 8810 to 8814 |
 | `claude-local-N` | 3000 to 3004 | `AGENT_PORT_BASE + 500 + 10*(N-1) + k`: `claude-local-1` 9300 to 9304 |
 
-The numbers do not change when you add or remove agents. In `.env`:
+The numbers do not change when you add or remove agents.[^agents-config] In `.env`:
 
 | Setting | Meaning |
 |---|---|
 | `AGENT_PORTS` | Ports per agent, default `5`, at most `10`. `0` switches the feature off |
 | `AGENT_PORT_BASE` | First host port, default `8800` |
-| `BROKER_PUBLIC_URL` | The address your browser uses for the web UI, e.g. `http://10.0.0.4:8791`. Empty is fine |
+| `BROKER_PUBLIC_URL` | The address your browser uses for the web UI, e.g. `http://10.0.0.4:8791`. Empty is fine[^env-example] |
 
 `make up` recreates the broker and the agents with the new ports. `agents-config.py` refuses a
 setup where the ranges overlap each other (more than 50 agents of a kind) or `BROKER_PORT`, and
@@ -92,13 +90,13 @@ vite --host 0.0.0.0 --port 3000
 python3 -m http.server 3000 --bind 0.0.0.0
 ```
 
-`agents/managed-CLAUDE.md` tells the agents this. Then click the link in the terminal. A URL
+`agents/managed-CLAUDE.md` tells the agents this.[^managed-claude] Then click the link in the terminal. A URL
 whose host is `localhost`, `127.0.0.1`, `0.0.0.0`, `[::1]` or the agent's own name, on one of the
 agent's ports, opens as `<scheme>://<web UI host>:<host port>/…`. A local URL on any other port
-opens a short notice ("Port 5173 is not forwarded; agent ports: 3000–3004") instead of a dead tab.
+opens a short notice ("Port 5173 is not forwarded; agent ports: 3000–3004") instead of a dead tab.[^web-links]
 
 If you are not signed in to the web UI on that machine, the port shows "Sign in to the web UI
-first" with a link to the web UI. Sign in, then reload. There is no redirect back.
+first" with a link to the web UI. Sign in, then reload. There is no redirect back.[^errors]
 
 # What do the ports not allow?
 
@@ -106,7 +104,7 @@ first" with a link to the web UI. Sign in, then reload. There is no redirect bac
   what it forwards and drops a `Set-Cookie` of the same name coming back. The agent's app cannot
   see or replace your session.
 - **The web UI's API refuses other origins.** A page served on an agent port is another origin,
-  so it cannot call the API as you: no answering a prompt, no terminal, no settings.
+  so it cannot call the API as you: no answering a prompt, no terminal, no settings.[^web]
 - **The access list applies strictly.** `BROKER_ALLOW` is checked on every request to an agent
   port, with no public files like the web UI's error page assets.
 - Plain HTTP only. The broker does not terminate TLS on agent ports.
@@ -129,11 +127,11 @@ The broker has no Docker access and no host mounts, so the **host worker** reads
 A file under a bind-mounted folder of the agent (the repositories) is read on the host, after
 symlinks are resolved and only if it is still inside that mount. Any other file is read in the
 container with the agent's own user, so its permissions apply. Named volumes, like the home
-folder, count as the container.
+folder, count as the container.[^hostfile]
 
 Limits:
 
-- Files up to 5 MB. Larger ones are refused.
+- Files up to 5 MB. Larger ones are refused.[^files]
 - The host worker has to pick the request up and answer within 15 seconds each. Without a
   connected worker the viewer says so at once and names `stackctl serve`.
 - After you update the stack, rebuild stackctl with `make tui-build` and restart it
@@ -172,3 +170,16 @@ URLs stay as the agent printed them. File links keep working. See [Security mode
 | Viewer: no host worker answered | Neither stackctl nor `stackctl serve` runs | [Run the host worker](run-the-host-worker.md) |
 | Viewer: no such file | The path is not in that agent, or it is another agent's | Check the agent and the path |
 | Viewer: larger than 5 MB | The file is over the cap | Open a part of it in the terminal |
+
+[^agents-config]: `scripts/agents-config.py`: ports 3000 and up per agent, 10 host ports per agent from `AGENT_PORT_BASE`, local agents 500 above, and the checks against overlaps and `BROKER_PORT`.
+[^env-example]: `.env.example`: `AGENT_PORTS=5` (at most 10, 0 is off), `AGENT_PORT_BASE=8800`, `BROKER_PUBLIC_URL`.
+[^ports]: `broker/ports.go`: one listener per agent port behind the sign-in and access list, without the broker's cookies either way.
+[^errors]: `broker/errors.go`: "Nothing answers on this port" and "Sign in to the web UI first".
+[^web]: `broker/web.go`: the API refuses cross-origin requests.
+[^files]: `broker/files.go`: the 5 MB cap, the 15-second wait for the host worker, and the one-hour HTML grant signed with `BROKER_TOKEN` and served with a sandbox CSP.
+[^hostfile]: `tui/hostfile.go`: a file under a bind mount is read on the host through an `os.Root`; any other file with `docker compose exec`.
+[^tui-links]: `tui/agentlinks.go`: stackctl's OSC 8 links, only with a printable ASCII `BROKER_PUBLIC_URL`.
+[^term]: `tui/term.go`: links are found per terminal row.
+[^web-links]: `broker/webui/src/lib/agentlinks.js`: local hosts, the rewrite to the page's scheme and host, and the not-forwarded notice.
+[^viewer]: `broker/webui/src/pages/Viewer.jsx`: the file viewer page.
+[^managed-claude]: `agents/managed-CLAUDE.md`: agents serve on `$STACK_PORTS` bound to `0.0.0.0` and print absolute paths.

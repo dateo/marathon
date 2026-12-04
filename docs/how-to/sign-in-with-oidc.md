@@ -5,26 +5,27 @@ description: "Let people sign in to the web UI through an OpenID Connect provide
 tags: [howto, web-ui, security, oidc, sso, keycloak]
 aliases: [sso, single sign-on, keycloak, openid connect]
 status: stable
-timestamp: "2026-12-03T12:40:00Z"
-generated: {by: claude-code/opus-5-5, at: "2026-11-30T20:00:00Z"}
+generated: {by: claude-code/opus-5-5, at: "2026-12-03T12:40:00Z"}
 sources:
-  - broker/oidc.go
-  - broker/oidcapp.go
-  - broker/web.go
-  - broker/oidcdiscover.go
-  - broker/oidcadmin.go
-  - tui/oidcimport.go
-  - tui/wizardoidc.go
-  - compose.yaml
-  - scripts/keycloak/
+  - {id: oidc, resource: ../../broker/oidc.go, title: "OIDC settings, the sign-in flow, ID token checks, allow lists and sign-out"}
+  - {id: oidc-app, resource: ../../broker/oidcapp.go, title: "The iOS app's OIDC sign-in with a one-time code"}
+  - {id: web, resource: ../../broker/web.go, title: "Session cookies, BROKER_OIDC_ONLY and /api/node"}
+  - {id: discover, resource: ../../broker/oidcdiscover.go, title: "Reading and checking the provider's discovery document"}
+  - {id: oidc-admin, resource: ../../broker/oidcadmin.go, title: "The web UI's Sign-in settings and the oidc_save job"}
+  - {id: host-worker, resource: ../../tui/hostworker.go, title: "The host worker writing BROKER_OIDC_* into .env"}
+  - {id: oidc-import, resource: ../../tui/oidcimport.go, title: "stackctl's import of a provider"}
+  - {id: wizard, resource: ../../tui/wizardoidc.go, title: "The setup guide's sign-in steps"}
+  - {id: login, resource: ../../broker/webui/src/pages/Login.jsx, title: "The sign-in page and its error messages"}
+  - {id: compose, resource: ../../compose.yaml, title: "The BROKER_OIDC_* variables of session-broker"}
+  - {id: keycloak, resource: ../../scripts/keycloak/, title: "A local Keycloak and a test broker"}
 ---
 
 # How do I sign in to the web UI with OIDC?
 
 Create a confidential client at your OpenID Connect provider, put its issuer, client ID, secret
 and redirect URL into `.env`, say who may sign in, and restart the broker. The sign-in page then
-shows **Sign in with SSO**. stackctl and the host worker are not affected: they keep using
-`BROKER_TOKEN` as a Bearer token.
+shows **Sign in with SSO**.[^login] stackctl and the host worker are not affected: they keep using
+`BROKER_TOKEN` as a Bearer token.[^web]
 
 ```mermaid
 sequenceDiagram
@@ -55,10 +56,10 @@ sequenceDiagram
 
    - **Web UI**, page **Sign-in**: paste the provider's Well-Known URL (or choose a saved
      `openid-configuration` file) and press **Import**, then enter client ID, secret and who may
-     sign in, and **Save and restart the broker**. Needs a connected host worker.
+     sign in, and **Save and restart the broker**. Needs a connected host worker.[^oidc-admin]
    - **stackctl**, tab **Setup**, configuration guide, step **Web inbox sign-in (OIDC)**: the same
      import, then the step **OIDC client**. The guide writes `.env`; the next Setup steps
-     (re)start the stack.
+     (re)start the stack.[^wizard]
    - **By hand** in `.env` (stackctl Environment tab, or an editor; the file stays mode 0600),
      then `docker compose up -d session-broker`:
 
@@ -71,7 +72,7 @@ sequenceDiagram
      ```
 
 3. **Check the broker log**: it says `web inbox: OIDC sign-in through <issuer>`; a line starting
-   with `WARNING: OIDC sign-in is off` names what is missing.
+   with `WARNING: OIDC sign-in is off` names what is missing.[^oidc]
 
 4. Open the web UI and choose **Sign in with SSO**.
 
@@ -84,7 +85,7 @@ the issuer, the Well-Known URL, a saved file or pasted JSON, and checks it:
   Connect Discovery requires that; for Keycloak behind a proxy, set `KC_HOSTNAME`);
 - it has authorization, token and key (`jwks_uri`) endpoints;
 - it offers the authorization code flow, PKCE `S256` and an ID token signature the broker can
-  verify (RS, ES, PS or EdDSA; HMAC alone is refused).
+  verify (RS, ES, PS or EdDSA; HMAC alone is refused).[^discover]
 
 It shows the endpoints and warnings (plain HTTP, no logout endpoint, PKCE not declared).
 **Only the issuer is kept**; the endpoints, keys and everything else in the document are
@@ -96,8 +97,8 @@ Where the result goes:
 
 | From | Writes | Notes |
 |---|---|---|
-| Web UI | `BROKER_OIDC_*` in `.env`, through the host worker (operation `oidc_save`), then recreates `session-broker` | The broker fetches the document, so the provider must be reachable from the stack. It refuses to save an issuer it cannot reach. The client secret is write-only: the page shows only whether one is set; leave the field empty to keep it. The broker hands the secret to the host worker once and keeps no copy. The worker writes only `BROKER_OIDC_*` keys. |
-| stackctl Setup | `BROKER_OIDC_*` in `.env` | stackctl fetches the document from the host; the broker must reach the same issuer URL too. An empty provider switches OIDC off. |
+| Web UI | `BROKER_OIDC_*` in `.env`, through the host worker (operation `oidc_save`), then recreates `session-broker`[^host-worker] | The broker fetches the document, so the provider must be reachable from the stack. It refuses to save an issuer it cannot reach. The client secret is write-only: the page shows only whether one is set; leave the field empty to keep it. The broker hands the secret to the host worker once and keeps no copy. The worker writes only `BROKER_OIDC_*` keys. |
+| stackctl Setup | `BROKER_OIDC_*` in `.env` | stackctl fetches the document from the host; the broker must reach the same issuer URL too.[^oidc-import] An empty provider switches OIDC off. |
 
 `.env` is git-ignored and mode 0600, and nothing else is stored: no copy of the document ends up
 in the repository. `BROKER_OIDC_ISSUER` also accepts the Well-Known URL; the broker strips
@@ -116,7 +117,7 @@ in the repository. `BROKER_OIDC_ISSUER` also accepts the Well-Known URL; the bro
 | `BROKER_OIDC_ADMIN_EMAILS`, `BROKER_OIDC_ADMIN_GROUPS`, `BROKER_OIDC_ADMIN_ROLES` | Admins among those who may sign in, in the same forms as the allow lists. Admins see **Settings** (the phone sign-in code and `.env`) and **Sign-in** in the web UI. Whoever signs in with the token is always an admin; empty lists: no SSO user is one. A session from the iOS app's SSO sign-in is never an admin's. Changing the lists ends existing SSO sessions. |
 | `BROKER_OIDC_ONLY` | `true`: the browser can no longer sign in with the token, and existing token sessions end; stackctl's sign-in link and QR code then no longer work in the browser. stackctl and the host worker keep the Bearer token. |
 | `BROKER_OIDC_SESSION_HOURS` | How long an OIDC session lasts, 1 to 720 hours, default 12. |
-| `BROKER_OIDC_SCOPES` | Scopes to ask for, default `openid email profile`. |
+| `BROKER_OIDC_SCOPES` | Scopes to ask for, default `openid email profile`.[^compose] |
 | `BROKER_OIDC_APP_REDIRECT` | Where the [iOS app's sign-in](#sign-in-from-the-ios-app) returns to, default `com.dateo.marathon://oidc`. Must be a URL with the app's own scheme (not http or https); anything else is logged and the default is used. |
 
 At least one of the allow lists must be set; without them OIDC stays off, so that everyone with
@@ -148,7 +149,7 @@ reason.
 # Sign in from the iOS app
 
 The app opens the broker's own sign-in in a system browser sheet, and the broker sends the sheet
-back to the app with a one-time code instead of setting a cookie. The app exchanges the code,
+back to the app with a one-time code instead of setting a cookie.[^oidc-app] The app exchanges the code,
 together with a secret only it knows (PKCE), for a session that it sends with every request
 ([details in the API reference](../developer/broker-api.md#how-does-the-ios-app-sign-in)).
 
@@ -194,7 +195,7 @@ your browser.
 
 `scripts/keycloak/` has a throwaway Keycloak (development mode, loopback only) with the realm
 `marathon`, the client with the role `inbox-user` and its mappers, test users, and a script that
-starts a test broker against it:
+starts a test broker against it:[^keycloak]
 
 ```bash
 docker compose -f scripts/keycloak/compose.yaml up -d   # Keycloak on 127.0.0.1:18180
@@ -232,12 +233,14 @@ Keycloak or its client secret for a real stack.
 | "took too long or was started in another tab" | The state cookie expired (10 minutes) or was not sent back | Try again; open the web UI under the address of the redirect URL |
 | No **Sign in with SSO** button | OIDC is off | The broker log's `WARNING: OIDC sign-in is off` line says why |
 
-# Citations
-
-1. `broker/oidc.go`: settings, the flow, ID token checks, allow lists, sign-out;
-   `broker/oidcapp.go`: the iOS app's sign-in.
-2. `broker/oidcdiscover.go`, `tui/oidcimport.go`: the import and its checks; `broker/oidcadmin.go`, `tui/hostworker.go`: saving from the web UI.
-3. `broker/web.go`: session cookies, the session value as Bearer, `BROKER_OIDC_ONLY`, `/api/node`.
-4. `compose.yaml`: the `BROKER_OIDC_*` variables of `session-broker`.
-5. `scripts/keycloak/`: the local Keycloak and the test broker script.
-6. `tui/wizardoidc.go`: the setup wizard's sign-in step: importing a provider and the redirect.
+[^oidc]: `broker/oidc.go`: the settings and their defaults, the flow with state, nonce and PKCE, the ID token checks, the allow and admin lists, the session cookie and sign-out.
+[^oidc-app]: `broker/oidcapp.go`: the iOS app's sign-in, the default app redirect and the two-minute one-time code.
+[^web]: `broker/web.go`: session cookies, the session value as Bearer, `BROKER_OIDC_ONLY` and the sign-in methods in `/api/node`.
+[^discover]: `broker/oidcdiscover.go`: reading the discovery document, the issuer match and the accepted signature algorithms.
+[^oidc-admin]: `broker/oidcadmin.go`: the Sign-in page's settings, the write-only client secret and the `oidc_save` job.
+[^host-worker]: `tui/hostworker.go`: the `oidc_save` operation, writing only `BROKER_OIDC_*` keys and recreating `session-broker`.
+[^oidc-import]: `tui/oidcimport.go`: stackctl's import of the provider from the host.
+[^wizard]: `tui/wizardoidc.go`: the configuration guide's steps Web inbox sign-in (OIDC) and OIDC client.
+[^login]: `broker/webui/src/pages/Login.jsx`: the Sign in with SSO button and the messages for a refused or failed sign-in.
+[^compose]: `compose.yaml`: the `BROKER_OIDC_*` variables of `session-broker` and their defaults.
+[^keycloak]: `scripts/keycloak/`: the throwaway Keycloak, its realm with test users, and `test-broker.sh`.

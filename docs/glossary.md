@@ -4,8 +4,7 @@ title: "Glossary"
 description: "The terms used across the stack's documentation and interfaces, from agent and session to open point, relay, host worker, teams and local-model agents."
 tags: [glossary, reference]
 status: stable
-timestamp: "2026-12-04T07:00:00Z"
-generated: {by: claude-code/opus-5-5, at: "2026-11-30T11:21:00Z"}
+generated: {by: claude-code/opus-5-5, at: "2026-12-04T07:00:00Z"}
 ---
 
 # Glossary

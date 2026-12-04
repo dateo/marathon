@@ -5,34 +5,37 @@ description: "Publish the web UI on a VPN interface, allow your phone's address,
 tags: [howto, web-ui, phone, vpn, access, sessions]
 aliases: [mobile, handy, wireguard, qr code, session switcher, rename]
 status: stable
-timestamp: "2026-12-04T07:00:00Z"
-generated: {by: claude-code/opus-5-5, at: "2026-11-30T11:21:00Z"}
+generated: {by: claude-code/opus-5-5, at: "2026-12-04T08:00:00Z"}
 sources:
-  - broker/webui/src/components/dictate.jsx
-  - broker/access.go
-  - broker/web.go
-  - broker/oidc.go
-  - tui/webpanel.go
-  - tui/wizard.go
-  - broker/webui/src/components/switcher.jsx
-  - broker/webui/src/lib/switchkeys.js
-  - broker/webui/src/components/rename.jsx
-  - broker/webui/src/pages/Terminal.jsx
-  - broker/webui/src/components/chatmedia.jsx
-  - broker/webui/src/components/livepane.jsx
-  - broker/webui/src/lib/sessionmedia.js
-  - broker/live.go
-  - docker-gate/live.go
-  - broker/webui/src/components/panel.jsx
-  - broker/webui/src/pages/Panels.jsx
-  - broker/webui/src/components/teamboard.jsx
+  - {id: access, resource: ../../broker/access.go, title: "Who may reach the web UI (BROKER_ALLOW)"}
+  - {id: web, resource: ../../broker/web.go, title: "The web UI's sign-in, cookie and pages"}
+  - {id: oidc, resource: ../../broker/oidc.go, title: "Sign-in through an OpenID Connect provider"}
+  - {id: webpanel, resource: ../../tui/webpanel.go, title: "stackctl's web panel with address, sign-in link and QR code"}
+  - {id: wizard, resource: ../../tui/wizard.go, title: "The setup step Web inbox access that writes .env"}
+  - {id: settings, resource: ../../broker/webui/src/pages/Settings.jsx, title: "The Settings page: Connect a phone and Environment"}
+  - {id: envgroups, resource: ../../broker/webui/src/lib/envgroups.js, title: "The groups of .env keys on the Settings page"}
+  - {id: switcher, resource: ../../broker/webui/src/components/switcher.jsx, title: "The session rail"}
+  - {id: switchkeys, resource: ../../broker/webui/src/lib/switchkeys.js, title: "The keyboard switcher's keys"}
+  - {id: rename, resource: ../../broker/webui/src/components/rename.jsx, title: "Renaming a session in place"}
+  - {id: terminal, resource: ../../broker/webui/src/pages/Terminal.jsx, title: "An agent's tmux in the browser"}
+  - {id: chatmedia, resource: ../../broker/webui/src/components/chatmedia.jsx, title: "Pictures and the browser bar in a conversation"}
+  - {id: livepane, resource: ../../broker/webui/src/components/livepane.jsx, title: "The live view: Browser, VM, Docker and Session tabs"}
+  - {id: sessionmedia, resource: ../../broker/webui/src/lib/sessionmedia.js, title: "A session's pictures, files, pages, VMs, skills and MCP servers"}
+  - {id: live, resource: ../../broker/live.go, title: "The live view's endpoints in the broker"}
+  - {id: gate-live, resource: ../../docker-gate/live.go, title: "The containers and logs the Docker tab shows"}
+  - {id: panel, resource: ../../broker/webui/src/components/panel.jsx, title: "Flyouts and how they push the page aside"}
+  - {id: panels, resource: ../../broker/webui/src/pages/Panels.jsx, title: "The inbox flyout and the New session flyout"}
+  - {id: a2ui, resource: ../../broker/a2ui.go, title: "The New session form"}
+  - {id: start-options, resource: ../../broker/main.go, title: "Checking a new session's options and extra folders"}
+  - {id: teamboard, resource: ../../broker/webui/src/components/teamboard.jsx, title: "A team's board on the Teams page"}
+  - {id: dictate, resource: ../../broker/webui/src/components/dictate.jsx, title: "The microphone beside the chat box"}
 ---
 
 # How do I use the web UI from my phone?
 
 Publish the broker on an interface your phone can reach (best a VPN such as WireGuard), add
 the phone's address to the access list, then scan the QR code from stackctl (`W`) or from the web
-UI's **Settings** page to sign in.
+UI's **Settings** page to sign in.[^webpanel]
 
 # Before you start
 
@@ -44,7 +47,7 @@ UI's **Settings** page to sign in.
 # Steps
 
 1. In stackctl, open **Setup**, step **Configuration**, "Web inbox access" (or the **Inbox**
-   tab, `b`). Pick the interface, for example `wg0` with `10.8.0.2`. This sets `BROKER_BIND`.
+   tab, `b`). Pick the interface, for example `wg0` with `10.8.0.2`. This sets `BROKER_BIND`.[^wizard]
 2. In the same step, enter the addresses allowed to connect besides this machine, for example
    `10.8.0.11` for the phone, or a network like `10.8.0.0/24`. This sets `BROKER_ALLOW`.
 3. stackctl restarts the broker with the new settings.
@@ -52,16 +55,16 @@ UI's **Settings** page to sign in.
    (`c` copies it, `o` opens it here) and a QR code. Scan the QR code with the phone.
    Already signed in on a computer as an admin? Open **Settings** › **Connect a phone** in the web
    UI instead: it shows the same address and, after **Show the QR code**, the same code;
-   **Copy sign-in link** copies the link.
+   **Copy sign-in link** copies the link.[^settings]
 5. The link carries the token once (`#token=…`); the page exchanges it for a sign-in cookie that
-   lasts 30 days, and removes the token from the address bar.
+   lasts 30 days, and removes the token from the address bar.[^web]
 
 # Can I sign in without the token?
 
 Yes, when the stack is set up for OIDC: the sign-in page then shows **Sign in with SSO**, and the
 phone signs in through your provider (Keycloak, ...) with its own password and second factor
 instead of the shared `BROKER_TOKEN`. Only the roles, groups and e-mail addresses you allow get in, and
-the session lasts 12 hours by default. With `BROKER_OIDC_ONLY=true` the QR code and sign-in
+the session lasts 12 hours by default.[^oidc] With `BROKER_OIDC_ONLY=true` the QR code and sign-in
 link no longer sign in; open the address and choose **Sign in with SSO**. The redirect URL must
 use the address the phone opens, for example `http://10.8.0.2:8791/api/oidc/callback`, and the
 phone must reach the provider too. See [Sign in with OIDC](sign-in-with-oidc.md).
@@ -69,7 +72,7 @@ phone must reach the provider too. See [Sign in with OIDC](sign-in-with-oidc.md)
 # How do I check it worked?
 
 The phone shows the **Agents** page with every agent and its sessions. If it shows "This device may
-not use the stack inbox" instead, the phone's address is not in `BROKER_ALLOW`.
+not use the stack inbox" instead, the phone's address is not in `BROKER_ALLOW`.[^access]
 
 # What is on the pages?
 
@@ -82,20 +85,20 @@ not use the stack inbox" instead, the phone's address is not in `BROKER_ALLOW`.
 | **Agents** | Every Claude session as a face in the agent's colour that works, waits for you, idles or sleeps, with the current tool, its current step (the to-do item in progress or its latest progress report), runs from `notify_*` and the account per agent. A session with a question or dialog on its screen says "Waits for you in the terminal". Each agent shows by its name and icon (see [Manage agents](manage-agents-and-accounts.md)) and its login as **Anthropic · e-mail**. An agent without a Claude login shows **Not logged in**; a local agent shows **Local agent · <model>** (several local agents can share one model server) and has no tmux: its sessions open as conversations. Sessions a container restart stopped are listed under **Stopped by restart** | Answer or continue a waiting session, **Stop** a working one, open the conversation or tmux, start a new session, **Log in** an agent, set an agent's name and icon (pencil, admins), **Resume** (or **Resume all**) sessions stopped by a restart |
 | **Sessions** | All sessions, running and ended, with tokens, context, search and filters; a running session's side panel shows "Now:" and its current step | Resume, delete, rename, open the conversation; a waiting session links to its request. Delete also works for a running session whose turn has finished: it ends the session first. The page says at once what it does ("Ending … then deleting it…") and drops the row when done |
 | **Inbox** | The same requests as stackctl's Inbox tab; a request opens in a flyout beside the list | Answer, see [Answer the inbox](answer-the-inbox.md); the flyout's footer always has **Open chat** and **tmux** for the request's session (switched off, with the reason, when they cannot work) |
-| **Conversation** | Your messages, Claude's answers (Markdown with tables, code highlighted in its language with a Copy button), its steps in words (a step's command and output as copyable code), the screenshots of its steps (Playwright, Chrome DevTools, a QEMU VM) and pictures you pasted, small under the steps without opening them, waiting requests, and the session's current step under its title. The [session rail](#how-do-i-switch-between-sessions) sits at the left edge | Tap a picture to see it large and download it. While the session uses a browser (Playwright or Chrome DevTools), a bar under the title says **Playwright at work** or **open**, with the current step, the page and its latest screenshot; it goes away when the browser is closed or after ten idle minutes. The panel button opens the [live view and the session tree](#how-do-i-watch-the-browser-vms-and-containers-beside-the-conversation) beside the conversation. Write into the session, or dictate it with the microphone beside the box ([Dictate a message](dictate-in-the-chat.md); it needs `SPEECH_TO_TEXT=on` and an HTTPS address): your message shows at once, marked **Queued** while Claude works, until Claude reads it (a message it reads within the running turn says "Read while Claude worked") (on a phone Enter adds a line and Ctrl+Enter or the button sends; on a computer Enter sends); resumes an ended session with your message; rename the session with the pencil next to its title |
-| **Terminal** | The agent's tmux in the browser, with a key bar for Esc, Tab, Ctrl, arrows and the tmux prefix, and the session rail. Links in the output open in a new tab; what you copy in tmux, and what Claude Code copies, lands in your phone's or computer's clipboard | Detach ends only the view. **New session** opens the new session's window here; **Log in** opens `claude auth login` here |
+| **Conversation** | Your messages, Claude's answers (Markdown with tables, code highlighted in its language with a Copy button), its steps in words (a step's command and output as copyable code), the screenshots of its steps (Playwright, Chrome DevTools, a QEMU VM) and pictures you pasted, small under the steps without opening them, waiting requests, and the session's current step under its title. The [session rail](#how-do-i-switch-between-sessions) sits at the left edge | Tap a picture to see it large and download it.[^chatmedia] While the session uses a browser (Playwright or Chrome DevTools), a bar under the title says **Playwright at work** or **open**, with the current step, the page and its latest screenshot; it goes away when the browser is closed or after ten idle minutes. The panel button opens the [live view and the session tree](#how-do-i-watch-the-browser-vms-and-containers-beside-the-conversation) beside the conversation. Write into the session, or dictate it with the microphone beside the box[^dictate] ([Dictate a message](dictate-in-the-chat.md); it needs `SPEECH_TO_TEXT=on` and an HTTPS address): your message shows at once, marked **Queued** while Claude works, until Claude reads it (a message it reads within the running turn says "Read while Claude worked") (on a phone Enter adds a line and Ctrl+Enter or the button sends; on a computer Enter sends); resumes an ended session with your message; rename the session with the pencil next to its title |
+| **Terminal** | The agent's tmux in the browser, with a key bar for Esc, Tab, Ctrl, arrows and the tmux prefix, and the session rail. Links in the output open in a new tab; what you copy in tmux, and what Claude Code copies, lands in your phone's or computer's clipboard | Detach ends only the view. **New session** opens the new session's window here; **Log in** opens `claude auth login` here[^terminal] |
 | **Usage** | Tokens per day, hour, agent, model and session, plan limits per account, and an API-price estimate | |
-| **Containers** | State, image freshness, config sync and Claude Code version per service; the **Local model** card lists the models the local model server offers | Check, update, restart, logs, update all, apply configuration; choose the local agents' model |
+| **Containers** | State, image freshness, config sync and Claude Code version per service; the **Local models** card lists the models the local model server offers | Check, update, restart, logs, update all, apply configuration; choose the local agents' model |
 | **MCP** | The stack's MCP servers with their status in each agent, and servers agents added themselves | Add, edit, switch off, delete for all agents; check now; remove an agent's own server |
-| **Teams** | phei's teams, one tab each: standing teams you made from agents and teams the agents formed themselves. Each team's board shows its sessions as a tree (leader, spawned sessions under it, members) with what each does now, its open tasks, who talks to whom and its conversation | Make, edit and delete standing teams, see [Work in teams](work-in-teams.md) |
+| **Teams** | phei's teams, one tab each: standing teams you made from agents and teams the agents formed themselves. Each team's board shows its sessions as a tree (leader, spawned sessions under it, members) with what each does now, its open tasks, who talks to whom and its conversation | Make, edit and delete standing teams, see [Work in teams](work-in-teams.md)[^teamboard] |
 | **Channels** | The channels phei reaches you on (inbox, Matrix, mail, …), internal or external cloud, and what each can do | Read how to add another channel; nothing is changed from here |
 | **Sign-in** | How people sign in to the web UI (admins only) | See [Sign in with OIDC](sign-in-with-oidc.md) |
-| **Settings** | Admins only. **Connect a phone**: the address, who may connect and the sign-in QR code (shown on request). **Environment (.env)**: the keys of `.env` and `.env.example` in folding groups (Agents, Local models, Web UI and access, Sign-in, iPhone push, phei, MCP servers, Host and folders, Other) with their description and stackctl's check; a group with a wrong value opens by itself, the filter opens the groups that match. Keys the stack sets itself (`AGENT_COUNT` and `LOCAL_AGENT_COUNT`, set with + and − on Containers › Agents, the local agents' tokens, the compose settings) show under **Show N more keys** or when wrong; secrets show only whether they are set | Copy the sign-in link; change values (a secret only by typing a new one), **Save** (the host worker writes `.env`), then **Apply to the containers** (as Containers › Apply) |
+| **Settings** | Admins only. **Connect a phone**: the address, who may connect and the sign-in QR code (shown on request). **Environment (.env)**: the keys of `.env` and `.env.example` in folding groups (Agents, Local models, Web UI and access, Sign-in, iPhone push, phei, MCP servers, Host and folders, Speech to text, Docker for agents, Other) with their description and stackctl's check; a group with a wrong value opens by itself, the filter opens the groups that match. Keys the stack sets itself (`AGENT_COUNT` and `LOCAL_AGENT_COUNT`, set with + and − on Containers › Agents, the local agents' tokens, the compose settings) show under **Show N more keys** or when wrong; secrets show only whether they are set[^envgroups] | Copy the sign-in link; change values (a secret only by typing a new one), **Save** (the host worker writes `.env`), then **Apply to the containers** (as Containers › Apply) |
 
 The pages are built for touch: inputs use 16-pixel text so the phone does not zoom, buttons are
 large enough to tap, and wide tables scroll sideways instead of squeezing. On a screen 900 pixels
 wide or more, a flyout (a request, New session, a session's details) sits beside the page and
-pushes it aside instead of covering it; on a phone it takes the screen. On a phone the pages
+pushes it aside instead of covering it; on a phone it takes the screen.[^panel] On a phone the pages
 sit in a tab bar at the bottom: **Agents**, **Inbox** (with the number waiting), **Sessions**,
 and **More** for the others, the running sessions (a tap opens the conversation, the terminal
 icon its tmux window), the connection state and Sign out. On a wider screen the pages and the
@@ -123,7 +126,7 @@ tabs:
 
 - **Browser**: while the session has a Playwright or Chrome DevTools browser open, its page
   live, about every 1.5 seconds, with the page's title and address. The broker takes these
-  pictures on the session's own browser, so they never show up in Claude's conversation. Below
+  pictures on the session's own browser, so they never show up in Claude's conversation.[^live] Below
   are the screenshots the session took, with back and forward; a tap shows one large. Without
   an open browser the tab shows only these screenshots.
 - **VM**: the QEMU VMs that run, the ones this session started first (others are marked "other
@@ -131,13 +134,13 @@ tabs:
 - **Docker**: the containers the agent created through Docker (see
   [Let the agents use Docker](let-agents-use-docker.md)), running ones first, each with its
   state, image, ports and status. The chosen one's log (its last 300 lines) below, every 2
-  seconds while it runs. **All agents' containers** shows every agent's, each with its agent.
+  seconds while it runs.[^livepane] **All agents' containers** shows every agent's, each with its agent.[^gate-live]
   With Docker switched off the tab says so.
 - **Session**: what the session worked with: all its pictures, the files it read, wrote and
   edited as a tree (relative to its folder, each file marked read, written or edited), the pages
   its browser visited, the VMs it started, the skills it used (marked **by you** when you started
   one with `/name`) and the MCP servers it called, each with its tools, the number of calls and
-  how many failed.
+  how many failed.[^sessionmedia]
 
 The pane opens on what the session did: a running VM, then Docker when it ran `docker`, then
 the browser, else the session; once you pick a tab it stays. It remembers whether it was open,
@@ -153,9 +156,9 @@ its colour and one dot per session: a pulsing dot waits for you, a coloured one 
 is idle. On a phone, tap **»** to open it; on a computer it also opens when the mouse rests on it.
 Open, it shows each session's title, current step, whether it waits, and a link to its terminal;
 **Pin** keeps it open. A session in a team shows the team with a **leave** link, other sessions
-offer **Add to team…** (see [Work in teams](work-in-teams.md)).
+offer **Add to team…** (see [Work in teams](work-in-teams.md)).[^switcher]
 
-**The keyboard switcher** needs a keyboard, so it is for a computer or a tablet with one:
+**The keyboard switcher** needs a keyboard, so it is for a computer or a tablet with one:[^switchkeys]
 
 | Keys | What happens |
 |---|---|
@@ -172,7 +175,7 @@ browser.
 
 # How do I start a session?
 
-**New session** (on an agent's card, or from any page) opens a form, top to bottom:
+**New session** (on an agent's card, or from any page) opens a form, top to bottom:[^a2ui]
 
 1. **Agent**, by the name you gave it on the Agents page (with its id): the one you came from,
    or the one with the most plan usage left. Switching it keeps what you typed and chose.
@@ -182,11 +185,11 @@ browser.
    sessions). A new session runs in a **Folder**: the agent's working folder, a folder recent
    sessions worked in (marked *recent*), one of its repositories, or **Or another folder**
    typed in, which wins. **Continue earlier** lists the agent's sessions that do not run, newest
-   first and chosen, with a search field; it continues the chosen one in its own folder
+   first and chosen, with a search field when there are more than five; it continues the chosen one in its own folder
    (`claude --resume`).
 4. **Also give access to**: more folders the session may work in, new or continued
    (`claude --add-dir`): tick suggested ones, or type absolute paths, one per line, in **More
-   folders to give access to**. Each must exist in the agent; at most 20.
+   folders to give access to**. Each must exist in the agent; at most 20.[^start-options]
 5. **First prompt** (optional; Ctrl+Enter starts).
 6. **Model**, **Permission mode** (Ask, Accept edits, Auto, Plan) and **Effort**: **Default**
    keeps the agent's own settings. Not for a local-model agent; an agent whose relay is older
@@ -194,14 +197,14 @@ browser.
 
 The button in the footer starts the session (**Start session**) or continues the chosen one
 (**Continue session**). On a phone the panel moves above the on-screen keyboard, so the button
-stays reachable while you type.
+stays reachable while you type.[^panels]
 
 # How do I rename a session?
 
 Tap the pencil next to the session's title, on the Conversation page or in the Sessions page's
 side panel, type the name and press Enter (Esc cancels). The name is written into the session's
 transcript the way Claude Code's `/rename` does, so stackctl and Claude Code show it too. Leave
-the field empty to go back to Claude Code's own title. Ended sessions can be renamed as well.
+the field empty to go back to Claude Code's own title. Ended sessions can be renamed as well.[^rename]
 
 # What if it does not work?
 
@@ -221,22 +224,25 @@ the field empty to go back to Claude Code's own title. Ended sessions can be ren
 - The broker speaks plain HTTP. Keep it on loopback or a VPN; anyone with network access and the
   token can approve commands and open a shell in your agents.
 
-# Citations
-
-1. `broker/access.go`: who may reach the web UI (`BROKER_ALLOW`).
-2. `broker/web.go`: the web UI's sign-in, cookie and pages.
-3. `broker/oidc.go`: sign-in through an OpenID Connect provider.
-4. `tui/webpanel.go`: stackctl's web panel with address, sign-in link and QR code.
-5. `tui/wizard.go`: the setup wizard that writes `.env`.
-6. `broker/webui/src/components/switcher.jsx` and `broker/webui/src/lib/switchkeys.js`: the session switcher and its keys.
-7. `broker/webui/src/components/rename.jsx`: renaming a session in place.
-8. `broker/webui/src/pages/Terminal.jsx`: an agent's tmux in the browser.
-9. `broker/webui/src/components/chatmedia.jsx`: pictures in a conversation.
-10. `broker/webui/src/components/livepane.jsx`: the live view beside a conversation: the Browser, VM, Docker and Session tabs.
-11. `broker/webui/src/lib/sessionmedia.js`: a session's pictures, files, pages, VMs, skills and MCP servers, and the file tree.
-12. `broker/live.go`: `/api/live/browser`, `/api/live/vm/…` and `/api/live/docker/…`, what the live view shows.
-13. `broker/webui/src/components/panel.jsx`: the flyouts and how they push the page aside.
-14. `broker/webui/src/pages/Panels.jsx`: the inbox flyout with Open chat and tmux in its footer, and New session (keeps its input when the agent changes).
-15. `broker/webui/src/components/teamboard.jsx`: a team's board on the Teams page.
-21. `docker-gate/live.go`: the containers and logs the **Docker** tab shows.
-22. `broker/webui/src/components/dictate.jsx`: the microphone beside the chat box.
+[^access]: `broker/access.go`: who may reach the web UI (`BROKER_ALLOW`) and the 403 for everyone else.
+[^web]: `broker/web.go`: the sign-in with the token, the 30-day cookie and the pages.
+[^oidc]: `broker/oidc.go`: sign-in through an OpenID Connect provider and its 12-hour default session.
+[^webpanel]: `tui/webpanel.go`: stackctl's web panel with address, sign-in link (`c`, `o`) and QR code.
+[^wizard]: `tui/wizard.go`: the setup step "Web inbox access" that writes `BROKER_BIND` and `BROKER_ALLOW` to `.env`.
+[^settings]: `broker/webui/src/pages/Settings.jsx`: Connect a phone (address, QR code on request, Copy sign-in link) and the Environment card with the keys the stack sets itself.
+[^envgroups]: `broker/webui/src/lib/envgroups.js`: the groups the `.env` keys fold into.
+[^switcher]: `broker/webui/src/components/switcher.jsx`: the session rail with Pin and Add to team.
+[^switchkeys]: `broker/webui/src/lib/switchkeys.js`: the keyboard switcher and its keys.
+[^rename]: `broker/webui/src/components/rename.jsx`: renaming a session in place.
+[^terminal]: `broker/webui/src/pages/Terminal.jsx`: an agent's tmux in the browser with its key bar.
+[^chatmedia]: `broker/webui/src/components/chatmedia.jsx`: pictures in a conversation and the browser bar that goes away after ten idle minutes.
+[^livepane]: `broker/webui/src/components/livepane.jsx`: the live view beside a conversation: the Browser, VM, Docker and Session tabs and how often they refresh.
+[^sessionmedia]: `broker/webui/src/lib/sessionmedia.js`: a session's pictures, files, pages, VMs, skills and MCP servers, and the file tree.
+[^live]: `broker/live.go`: `/api/live/browser`, `/api/live/vm/…` and `/api/live/docker/…`, what the live view shows.
+[^gate-live]: `docker-gate/live.go`: the containers and logs the **Docker** tab shows.
+[^panel]: `broker/webui/src/components/panel.jsx`: the flyouts, full screen below 900 pixels and beside the page above.
+[^panels]: `broker/webui/src/pages/Panels.jsx`: the inbox flyout with Open chat and tmux in its footer, and New session, which keeps its input when the agent changes.
+[^a2ui]: `broker/a2ui.go`: the New session form: agent by name, team, folders, Continue earlier, more folders, first prompt, model, permission mode and effort.
+[^start-options]: `broker/main.go`: a new session's options; more folders must be absolute paths, at most 20.
+[^teamboard]: `broker/webui/src/components/teamboard.jsx`: a team's board on the Teams page.
+[^dictate]: `broker/webui/src/components/dictate.jsx`: the microphone beside the chat box.
