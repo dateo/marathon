@@ -396,8 +396,11 @@ def activity(agent):
             "dialog": DIALOG if s.get("dialog") else None,
         })
     identity = AGENTS.get(agent) or LOCAL_AGENTS.get(agent) or {}
-    return {"agent": agent, "identity": identity, "features": ["interrupt", "mcp", "dialog", "rename", "team", "spawn"],
-            "sessions": out}
+    local = agent in LOCAL_AGENTS
+    return {"agent": agent, "identity": identity, "features": ["interrupt", "mcp", "dialog", "rename", "team", "spawn", "start-options"],
+            "sessions": out,
+            # New session's folder suggestions
+            "repos": ["/home/dev/src/local/notes"] if local else [REPOS + r for r in ("shop-api", "shop-infra", "shop-web")]}
 
 
 def usage(agent):

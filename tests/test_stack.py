@@ -2713,6 +2713,52 @@ class RelayTeamTests(unittest.TestCase):
         self.assertTrue(err)
         self.assertEqual([c for c in calls if c[0] in ('new-window', 'new-session')], [])
 
+    def test_start_options_reach_claudes_command_line(self):
+        mod, calls = self.relay()
+        with tempfile.TemporaryDirectory() as cwd:
+            pane, err = mod.start_session(cwd, 'Fix it', '', options={'model': 'opus', 'permissionMode': 'plan', 'effort': 'high'})
+            self.assertIsNone(err)
+            cmd = [c for c in calls if c[0] in ('new-window', 'new-session')][0][-1]
+            self.assertIn('claude --model opus --permission-mode plan --effort high -- "$p"', cmd)
+            pane, err = mod.start_session(cwd, '', '', options={'model': 'claude-opus-5-5[1m]'})
+            self.assertIsNone(err)
+            cmd = [c for c in calls if c[0] in ('new-window', 'new-session')][-1][-1]
+            self.assertTrue(cmd.startswith("claude --model 'claude-opus-5-5[1m]';"), cmd)
+
+    def test_more_folders_become_add_dir_options(self):
+        mod, calls = self.relay()
+        with tempfile.TemporaryDirectory() as cwd, tempfile.TemporaryDirectory() as other:
+            spaced = os.path.join(other, 'a b')
+            os.mkdir(spaced)
+            pane, err = mod.start_session(cwd, 'Go', '', options={'addDirs': [other, spaced]})
+            self.assertIsNone(err)
+            cmd = [c for c in calls if c[0] in ('new-window', 'new-session')][0][-1]
+            self.assertIn('claude --add-dir %s --add-dir %s -- "$p"' % (shlex.quote(other), shlex.quote(spaced)), cmd)
+            for bad in (['relative'], [other + '/../etc'], ['/nowhere/at/all'], [other + '\nrm -rf /'], 'not-a-list'):
+                pane, err = mod.start_session(cwd, 'x', '', options={'addDirs': bad})
+                self.assertTrue(err, bad)
+
+    def test_start_options_outside_the_lists_are_refused(self):
+        mod, calls = self.relay()
+        with tempfile.TemporaryDirectory() as cwd:
+            for bad in ({'model': 'opus; rm -rf /'}, {'permissionMode': 'bypassPermissions'}, {'effort': 'huge'}):
+                pane, err = mod.start_session(cwd, 'x', '', options=bad)
+                self.assertTrue(err, bad)
+        self.assertEqual([c for c in calls if c[0] in ('new-window', 'new-session')], [])
+        self.assertEqual(list(Path(mod.PROMPT_DIR).iterdir()), [])
+
+    def test_repo_folders_lists_repositories_not_their_insides(self):
+        mod, _ = self.relay()
+        with tempfile.TemporaryDirectory() as home:
+            for d in ('src/github.com/org/app/.git', 'src/github.com/org/app/sub/.git', 'src/repos/lib/.git',
+                      'src/repos/.hidden/.git', 'src/repos/lib.worktrees/k_1/.git', 'src/a/b/c/deep/.git'):
+                os.makedirs(os.path.join(home, d))
+            with unittest.mock.patch.dict(os.environ, {'HOME': home}):
+                mod.REPO_ROOTS = [os.path.join(home, 'src', 'repos')]
+                mod._repos.update(at=0.0, list=[])
+                got = mod.repo_folders()
+        self.assertEqual(got, [os.path.join(home, 'src', p) for p in ('github.com/org/app', 'repos/lib')])
+
     def test_relay_announces_team_sessions(self):
         text = (ROOT / 'agents/inbox-relay.py').read_text()
         self.assertTrue(re.search(r'"features": \[[^\]]*"team"', text), 'the relay does not announce "team"')

@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach } from "vitest";
-import { render, cleanup } from "@testing-library/react";
+import { render, cleanup, act } from "@testing-library/react";
 import { SidePanel } from "@/components/panel";
 
 afterEach(cleanup);
@@ -19,5 +19,27 @@ describe("SidePanel focus", () => {
     getByLabelText("name").focus();
     rerender(<SidePanel title="Two" onClose={() => {}}><input aria-label="name" /></SidePanel>);
     expect(document.activeElement).toBe(getByRole("heading", { name: "Two" }));
+  });
+});
+
+describe("SidePanel and the on-screen keyboard", () => {
+  it("lifts itself above a keyboard that covers the page (iOS), and back down", () => {
+    const listeners = {};
+    const vv = { height: 844, offsetTop: 0, addEventListener: (e, f) => { listeners[e] = f; }, removeEventListener: () => {} };
+    const saved = Object.getOwnPropertyDescriptor(window, "visualViewport");
+    Object.defineProperty(window, "visualViewport", { value: vv, configurable: true });
+    Object.defineProperty(window, "innerHeight", { value: 844, configurable: true });
+    try {
+      const { getByRole } = render(<SidePanel title="New session" onClose={() => {}}>x</SidePanel>);
+      const aside = getByRole("complementary");
+      vv.height = 508; // the keyboard takes 336 px
+      act(() => listeners.resize());
+      expect(aside.style.bottom).toBe("336px");
+      vv.height = 844;
+      act(() => listeners.resize());
+      expect(aside.style.bottom).toBe("");
+    } finally {
+      if (saved) Object.defineProperty(window, "visualViewport", saved); else delete window.visualViewport;
+    }
   });
 });

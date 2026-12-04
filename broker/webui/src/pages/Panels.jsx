@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { CircleCheck, MessagesSquare, SquareTerminal } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { SidePanel, Facts } from "@/components/panel";
@@ -97,6 +97,23 @@ export function ItemPanel({ item, onClose, onDone, onReplied, onSignedOut }) {
   );
 }
 
+// carryOver puts what was typed and chosen in the previous agent's form into
+// the next one's data model: text as it was, a choice where the next form
+// offers the same option (the agent and the earlier session stay its own).
+export function carryOver(messages, old) {
+  const create = (messages || []).map((m) => m.createSurface).find(Boolean);
+  if (!create || !old) return;
+  const data = create.dataModel || (create.dataModel = {});
+  const offered = (key) => new Set((create.components || [])
+    .filter((c) => c.component === "ChoicePicker" && c.value?.["@path"] === `/${key}`)
+    .flatMap((c) => (c.options || []).map((o) => o.value)));
+  for (const [key, v] of Object.entries(old)) {
+    if (key === "agent" || key === "resume" || !(key in data)) continue;
+    if (typeof v === "string") data[key] = v;
+    else if (Array.isArray(v) && v.every((x) => offered(key).has(x))) data[key] = v;
+  }
+}
+
 // "New session": the broker's A2UI form for starting another Claude session on an agent.
 // team: the team chosen already (from the Teams page).
 export function NewSessionPanel({ agent, team, onClose, onStarted, onSignedOut }) {
@@ -105,19 +122,30 @@ export function NewSessionPanel({ agent, team, onClose, onStarted, onSignedOut }
   const [busy, setBusy] = useState(null);
   const [error, setError] = useState("");
   // The form is built for one agent: only its earlier sessions can be
-  // continued. Choosing another agent in the form loads that agent's form.
-  const [picked, setPicked] = useState(agent || "");
+  // continued. Choosing another agent in the form loads that agent's form,
+  // which takes over what was typed and chosen (carryOver).
+  const [picked, setPicked] = useState({ agent: agent || "", team: team || "", from: "" });
   const [shownFor, setShownFor] = useState("");
+  const model = useRef(null);
+  const kept = useRef(null);
   useEffect(() => {
-    const q = new URLSearchParams();
-    if (picked) q.set("agent", picked);
-    if (team) q.set("team", team);
-    api(`/api/new-session${q.size ? `?${q}` : ""}`).then((d) => {
-      setShownFor(d.agent || picked);
-      setSurface(structuredClone(d.a2ui));
+    const q = new URLSearchParams({ layout: "tabs" });
+    if (picked.agent) q.set("agent", picked.agent);
+    if (picked.team) q.set("team", picked.team);
+    if (picked.from) q.set("teamFrom", picked.from);
+    api(`/api/new-session?${q}`).then((d) => {
+      const next = structuredClone(d.a2ui);
+      carryOver(next, kept.current);
+      kept.current = null;
+      setShownFor(d.agent || picked.agent);
+      setSurface(next);
     }).catch((e) => (e instanceof SignedOut ? onSignedOut() : setLoadError(e.message)));
-  }, [picked, team, onSignedOut]);
-  const onFormChange = (path, v) => { if (path === "/agent" && v?.[0] && v[0] !== shownFor) setPicked(v[0]); };
+  }, [picked, onSignedOut]);
+  const onFormChange = (path, v) => {
+    if (path !== "/agent" || !v?.[0] || v[0] === shownFor) return;
+    kept.current = structuredClone(model.current || {});
+    setPicked({ agent: v[0], team: kept.current.team?.[0] || "", from: shownFor });
+  };
 
   const onAct = async (b) => {
     setBusy(b.id); setError("");
@@ -141,7 +169,7 @@ export function NewSessionPanel({ agent, team, onClose, onStarted, onSignedOut }
     );
   }
   return (
-    <Surface id={`new-${shownFor}`} messages={surface} onChange={onFormChange}>
+    <Surface id={`new-${shownFor}`} messages={surface} onChange={onFormChange} modelRef={model}>
       {({ body, buttons }) => (
         <SidePanel title="New session" onClose={onClose}
           foot={buttons.length > 0 && <>

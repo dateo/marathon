@@ -155,7 +155,8 @@ func Surface(it *Item) []map[string]any {
 						opts[j] = map[string]any{"label": o, "value": o}
 					}
 					children = append(children, c.add(map[string]any{"id": fmt.Sprintf("choice%d", i), "component": "ChoicePicker",
-						"label": fmt.Sprintf("Answer to point %d", i+1), "variant": "mutuallyExclusive", "displayStyle": "chips",
+						// The point's text above names it; the label is for screen readers only.
+						"@accessibility": map[string]any{"label": fmt.Sprintf("Answer to point %d", i+1)}, "variant": "mutuallyExclusive", "displayStyle": "chips",
 						"options": opts, "value": path(fmt.Sprintf("/choice/%d", i))}))
 				}
 				label, ph := "Your answer", "Leave empty to skip…"
@@ -349,15 +350,17 @@ func truncate(s string, n int) string {
 type pastSession struct {
 	Agent, ID, Title, Cwd string
 	Last                  time.Time
+	running               bool
 }
 
-// label names a past session in the picker: agent, title, folder, when.
+// label names a past session in the picker: title, folder, when (the form
+// lists one agent's sessions, so not the agent).
 func (p pastSession) label(now time.Time) string {
 	title := clip(firstLine(p.Title), 60)
 	if title == "" {
 		title = "untitled"
 	}
-	return fmt.Sprintf("%s · %s · %s · %s", p.Agent, title, filepath.Base(p.Cwd), ago(now.Sub(p.Last)))
+	return fmt.Sprintf("%s · %s · %s", title, filepath.Base(p.Cwd), ago(now.Sub(p.Last)))
 }
 
 // ago is a short "how long ago" for the picker.
@@ -371,66 +374,206 @@ func ago(d time.Duration) string {
 	return fmt.Sprintf("%d days ago", int(d.Hours()/24))
 }
 
-// NewSessionSurface is the New session form; with past sessions it also
-// offers to continue one of them (claude --resume) instead.
-// teams are the chosen agent's standing teams in phei: a session can be started for one;
-// team is the one chosen already (from the Teams page), if the agent is in it.
-func NewSessionSurface(agents []string, past []pastSession, chosen, note string, teams []pheiTeam, team string) []map[string]any {
+// newSessionForm is what the New session form offers for one agent.
+type newSessionForm struct {
+	Agents []string          // agents whose relay can start sessions
+	Names  map[string]string // their given names (Agents page), if any
+	Chosen string            // the agent the form is for
+	Note   string            // why this agent was suggested
+	Past   []pastSession     // its earlier sessions, to continue
+	Teams  []pheiTeam        // its standing teams
+	Team   string            // the team chosen already (Teams page, or before switching agents)
+	// TeamGone: the team chosen before does not include this agent.
+	TeamGone bool
+	Folders  []folderChoice // folder suggestions: recent session folders, then repositories
+	// Options: the agent's relay passes model, permission mode and effort on;
+	// OptionsOld: it is too old to (the form says so). A local-model agent has neither.
+	Options, OptionsOld bool
+	// AddDirs: the relay can give a session more folders (claude --add-dir).
+	AddDirs bool
+	// Tabs: the client renders Tabs (the web UI): "New session" and "Continue
+	// earlier" are tabs, each with its own button. Without it the form is flat.
+	Tabs bool
+}
+
+// folderChoice is a folder New session suggests.
+type folderChoice struct {
+	Path   string
+	Recent bool // a recent session worked there
+}
+
+// Choices for claude's options; "" keeps the agent's own setting. The relay
+// checks them again (inbox-relay.py, start_flags).
+var (
+	startModels      = [][2]string{{"", "Default"}, {"fable", "Fable"}, {"opus", "Opus"}, {"sonnet", "Sonnet"}, {"haiku", "Haiku"}}
+	startPermissions = [][2]string{{"", "Default"}, {"manual", "Ask"}, {"acceptEdits", "Accept edits"}, {"auto", "Auto"}, {"plan", "Plan"}}
+	startEfforts     = [][2]string{{"", "Default"}, {"low", "Low"}, {"medium", "Medium"}, {"high", "High"}, {"xhigh", "Extra high"}, {"max", "Max"}}
+)
+
+func choiceOptions(list [][2]string) []map[string]any {
+	out := make([]map[string]any, len(list))
+	for i, o := range list {
+		out[i] = map[string]any{"label": o[1], "value": o[0]}
+	}
+	return out
+}
+
+// NewSessionSurface is the New session form: agent, team, a new session (in a
+// folder) or an earlier one to continue (claude --resume), the first prompt and
+// claude's options.
+func NewSessionSurface(f newSessionForm) []map[string]any {
 	var c comps
 	children := []string{
 		c.add(text("about", "Starts Claude in a new window of the agent's tmux, with the agent's account. Answer it here like any other session.", true)),
 	}
 	data := map[string]any{"folder": "", "prompt": ""}
-	if len(agents) == 0 {
+	if len(f.Agents) == 0 {
 		children = append(children, c.add(text("none",
 			"No agent can start sessions from here yet: their inbox relay is not running. Rebuild the agent image once (stackctl, Containers, u).", false)))
-	} else {
-		var opts []map[string]any
-		for _, a := range agents {
-			opts = append(opts, map[string]any{"label": a, "value": a})
+		col := c.add(map[string]any{"id": "content", "component": "Column", "children": children})
+		c.add(map[string]any{"id": "root", "component": "Card", "child": col})
+		qualifyEvents(c, "new_session")
+		return []map[string]any{{"version": "1.0", "createSurface": map[string]any{
+			"surfaceId": newSessionSurface, "catalogId": basicCatalog, "components": []map[string]any(c), "dataModel": data}}}
+	}
+	chosen := f.Chosen
+	if chosen == "" {
+		chosen = f.Agents[0]
+	}
+	// An agent by its given name, with its id: "Shop builder (claude-2)".
+	named := func(a string) string {
+		if n := f.Names[a]; n != "" && n != a {
+			return n + " (" + a + ")"
 		}
-		if chosen == "" {
-			chosen = agents[0]
+		return a
+	}
+	// 1. Agent, and why it was suggested.
+	var agentOpts []map[string]any
+	for _, a := range f.Agents {
+		agentOpts = append(agentOpts, map[string]any{"label": named(a), "value": a})
+	}
+	data["agent"] = []any{chosen}
+	agent := map[string]any{"id": "agent", "component": "ChoicePicker", "label": "Agent",
+		"variant": "mutuallyExclusive", "options": agentOpts, "value": path("/agent")}
+	if len(f.Agents) > 8 {
+		agent["filterable"] = true
+	}
+	children = append(children, c.add(agent))
+	if f.Note != "" { // why this agent: the most usage left before its reset
+		children = append(children, c.add(text("suggestion", f.Note, true)))
+	}
+	// 2. Team.
+	if len(f.Teams) > 0 {
+		opts := []map[string]any{{"label": "No team", "value": ""}}
+		for _, t := range f.Teams {
+			opts = append(opts, map[string]any{"label": t.Name, "value": t.ID})
 		}
-		data["agent"] = []any{chosen}
-		children = append(children,
-			c.add(map[string]any{"id": "agent", "component": "ChoicePicker", "label": "Agent",
-				"variant": "mutuallyExclusive", "options": opts, "value": path("/agent")}))
-		if note != "" { // why this agent: the most usage left before its reset
-			children = append(children, c.add(text("suggestion", note, true)))
+		data["team"] = []any{""}
+		if slices.ContainsFunc(f.Teams, func(t pheiTeam) bool { return t.ID == f.Team }) {
+			data["team"] = []any{f.Team}
 		}
-		children = append(children,
-			c.add(map[string]any{"id": "folder", "component": "TextField",
-				"label": "Folder (optional, default: the agent's working folder)", "value": path("/folder")}),
-			c.add(map[string]any{"id": "prompt", "component": "TextField", "label": "First prompt (optional)",
-				"variant": "longText", "value": path("/prompt")}))
-		if len(past) > 0 {
-			opts := []map[string]any{{"label": "No, a new session", "value": ""}}
-			now := time.Now()
-			for _, p := range past {
-				opts = append(opts, map[string]any{"label": p.label(now), "value": p.Agent + "/" + p.ID})
+		children = append(children, c.add(map[string]any{"id": "team", "component": "ChoicePicker",
+			"label": "Team (the session works with the team's other agents through phei)", "displayStyle": "chips",
+			"variant": "mutuallyExclusive", "options": opts, "value": path("/team")}))
+	}
+	if f.TeamGone {
+		children = append(children, c.add(text("team_gone", "The team chosen before does not include "+named(chosen)+": the session starts without a team.", true)))
+	}
+	// 3. Where: a folder for a new session, or an earlier session to continue.
+	data["folderPick"] = []any{""}
+	folderOpts := []map[string]any{{"label": "The agent's working folder", "value": ""}}
+	for _, fc := range f.Folders {
+		label := fc.Path
+		if fc.Recent {
+			label += " · recent"
+		}
+		folderOpts = append(folderOpts, map[string]any{"label": label, "value": fc.Path})
+	}
+	folderPick := c.add(map[string]any{"id": "folder_pick", "component": "ChoicePicker", "label": "Folder",
+		"variant": "mutuallyExclusive", "options": folderOpts, "value": path("/folderPick"), "filterable": len(folderOpts) > 6})
+	folder := c.add(map[string]any{"id": "folder", "component": "TextField", "label": "Or another folder",
+		"placeholder": "/home/…/src/…", "value": path("/folder")})
+	ctx := func(mode string) map[string]any {
+		m := map[string]any{"agent": path("/agent"), "folder": path("/folder"), "folderPick": path("/folderPick"), "prompt": path("/prompt")}
+		for _, k := range []string{"resume", "team"} { // only the fields the form has
+			if _, ok := data[k]; ok {
+				m[k] = path("/" + k)
 			}
+		}
+		if f.Options {
+			m["model"], m["permissionMode"], m["effort"] = path("/model"), path("/permissionMode"), path("/effort")
+		}
+		if f.AddDirs {
+			m["addDirs"], m["addDirsText"] = path("/addDirs"), path("/addDirsText")
+		}
+		if mode != "" {
+			m["mode"] = mode
+		}
+		return m
+	}
+	var sessionOpts []map[string]any
+	now := time.Now()
+	for _, p := range f.Past {
+		sessionOpts = append(sessionOpts, map[string]any{"label": p.label(now), "value": p.Agent + "/" + p.ID})
+	}
+	var buttons []string
+	switch {
+	case f.Tabs && len(f.Past) > 0:
+		// Each tab has its own button: only the shown tab's reaches the footer.
+		data["resume"] = []any{sessionOpts[0]["value"]}
+		start := c.add(map[string]any{"id": "start_row", "component": "Row",
+			"children": []string{button(&c, "start", "Start session", "start", true, ctx("new"))}})
+		resume := c.add(map[string]any{"id": "resume", "component": "ChoicePicker", "label": "Earlier session (claude --resume, in its own folder)",
+			"variant": "mutuallyExclusive", "options": sessionOpts, "value": path("/resume"), "filterable": len(sessionOpts) > 5})
+		cont := c.add(map[string]any{"id": "continue_row", "component": "Row",
+			"children": []string{button(&c, "continue", "Continue session", "start", true, ctx("resume"))}})
+		newTab := c.add(map[string]any{"id": "new_tab", "component": "Column", "children": []string{folderPick, folder, start}})
+		oldTab := c.add(map[string]any{"id": "continue_tab", "component": "Column", "children": []string{resume, cont}})
+		children = append(children, c.add(map[string]any{"id": "where", "component": "Tabs",
+			"tabs": []map[string]any{{"title": "New session", "child": newTab}, {"title": "Continue earlier", "child": oldTab}}}))
+	default:
+		children = append(children, folderPick, folder)
+		if len(f.Past) > 0 {
 			data["resume"] = []any{""}
+			opts := append([]map[string]any{{"label": "No, a new session", "value": ""}}, sessionOpts...)
 			children = append(children, c.add(map[string]any{"id": "resume", "component": "ChoicePicker",
-				"label":   "Or continue an earlier session of " + chosen + " (claude --resume, in its folder; the first prompt goes to it)",
-				"variant": "mutuallyExclusive", "options": opts, "value": path("/resume")}))
+				"label":   "Or continue an earlier session of " + named(chosen) + " (claude --resume, in its own folder; the folder above is not used)",
+				"variant": "mutuallyExclusive", "options": opts, "value": path("/resume"), "filterable": len(opts) > 6}))
 		}
-		if len(teams) > 0 {
-			opts := []map[string]any{{"label": "No team", "value": ""}}
-			for _, t := range teams {
-				opts = append(opts, map[string]any{"label": t.Name, "value": t.ID})
-			}
-			data["team"] = []any{""}
-			if slices.ContainsFunc(teams, func(t pheiTeam) bool { return t.ID == team }) {
-				data["team"] = []any{team}
-			}
-			children = append(children, c.add(map[string]any{"id": "team", "component": "ChoicePicker",
-				"label":   "Team (the session works with the team's other agents through phei)",
-				"variant": "mutuallyExclusive", "options": opts, "value": path("/team")}))
+		buttons = append(buttons, button(&c, "start", "Start session", "start", true, ctx("")))
+	}
+	// More folders the session may work in, new or continued (claude --add-dir).
+	if f.AddDirs {
+		var opts []map[string]any
+		for _, fc := range f.Folders {
+			opts = append(opts, map[string]any{"label": fc.Path, "value": fc.Path})
 		}
-		btn := button(&c, "start", "Start session", "start", true,
-			map[string]any{"agent": path("/agent"), "folder": path("/folder"), "prompt": path("/prompt"), "resume": path("/resume"), "team": path("/team")})
-		children = append(children, c.add(map[string]any{"id": "buttons", "component": "Row", "children": []string{btn}}))
+		data["addDirs"], data["addDirsText"] = []any{}, ""
+		if len(opts) > 0 {
+			children = append(children, c.add(map[string]any{"id": "add_dirs", "component": "ChoicePicker",
+				"label": "Also give access to (claude --add-dir)", "variant": "multipleSelection",
+				"options": opts, "value": path("/addDirs"), "filterable": len(opts) > 6}))
+		}
+		children = append(children, c.add(map[string]any{"id": "add_dirs_text", "component": "TextField",
+			"label": "More folders to give access to (one per line)", "variant": "longText", "value": path("/addDirsText")}))
+	}
+	// 4. What: the first prompt, and claude's options.
+	children = append(children, c.add(map[string]any{"id": "prompt", "component": "TextField", "label": "First prompt (optional)",
+		"placeholder": "What should Claude do? Ctrl+Enter starts.", "variant": "longText", "value": path("/prompt")}))
+	if f.Options {
+		for _, o := range []struct {
+			id, label string
+			list      [][2]string
+		}{{"model", "Model", startModels}, {"permissionMode", "Permission mode", startPermissions}, {"effort", "Effort", startEfforts}} {
+			data[o.id] = []any{""}
+			children = append(children, c.add(map[string]any{"id": o.id, "component": "ChoicePicker", "label": o.label,
+				"variant": "mutuallyExclusive", "displayStyle": "chips", "options": choiceOptions(o.list), "value": path("/" + o.id)}))
+		}
+	} else if f.OptionsOld {
+		children = append(children, c.add(text("options_old", "Model, permission mode, effort and more folders can be chosen here once "+named(chosen)+" is recreated (its relay is older).", true)))
+	}
+	if len(buttons) > 0 {
+		children = append(children, c.add(map[string]any{"id": "buttons", "component": "Row", "children": buttons}))
 	}
 	col := c.add(map[string]any{"id": "content", "component": "Column", "children": children})
 	c.add(map[string]any{"id": "root", "component": "Card", "child": col})

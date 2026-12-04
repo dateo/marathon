@@ -4,7 +4,7 @@ title: "Glossary"
 description: "The terms used across the stack's documentation and interfaces, from agent and session to open point, relay, host worker, teams and local-model agents."
 tags: [glossary, reference]
 status: stable
-timestamp: "2026-12-03T14:10:00Z"
+timestamp: "2026-12-04T07:00:00Z"
 generated: {by: claude-code/opus-5-5, at: "2026-11-30T11:21:00Z"}
 ---
 
@@ -18,7 +18,7 @@ generated: {by: claude-code/opus-5-5, at: "2026-11-30T11:21:00Z"}
 | **Channel** | A way phei reaches you: its inbox, Matrix, Rocket.Chat, mail, Teams, Slack, … Internal channels run on your own servers, external clouds do not. Listed on the Channels page. |
 | **Current step** | What a working session does now: its to-do item in progress (`TodoWrite`, `TaskCreate`/`TaskUpdate`) or its latest `notify_progress`. Shown under the session's title. |
 | **Delivery** | Work the broker hands an agent's relay: `reply`, `start` (also with a team, a task and a worktree), `transcript`, `interrupt`, `select`, `rename`, `dismiss_restarted`, `mcp_check` or `mcp_remove`. |
-| **Features** | What an agent's relay announces it can do beyond replies (`interrupt`, `mcp`, `dialog`, `team`, `restarted`, `spawn`, `rename`), so the broker never sends an older relay something it does not understand. |
+| **Features** | What an agent's relay announces it can do beyond replies (`interrupt`, `mcp`, `dialog`, `team`, `restarted`, `spawn`, `rename`, `start-options`), so the broker never sends an older relay something it does not understand. |
 | **Finished turn** | Inbox item of kind `idle`: Claude ended a turn and waits for the next prompt. |
 | **Flyout** | A panel at the right edge of a web UI page (an inbox request, New session, a session's details): from 900 pixels it pushes the page aside instead of covering it; on a phone it takes the screen. |
 | **Gateway key** | `MCP_GATEWAY_KEY`: the token between agents and the broker's hook listener, the MCP bridges and MegaLinter. |

@@ -4,7 +4,7 @@ title: "UI design: stackctl and the web UI"
 description: "How stackctl and the web UI apply the dateo Design System: the marathon mark and its rules, tokens, components, wording and accessibility rules."
 tags: [design, dateo, stackctl, web-ui]
 status: stable
-timestamp: "2026-12-03T17:00:00Z"
+timestamp: "2026-12-04T07:00:00Z"
 generated: {by: claude-code/opus-5-5, at: "2026-11-30T11:21:00Z"}
 ---
 
@@ -186,11 +186,20 @@ a sign-in link and a QR code). Source in `broker/webui/` (React, built by `make 
 - **Containers, Local model**: a card above the services, one radio per model the local model
   server offers (with its context length and an "in use" badge); a stale choice and an
   unreachable server are said in a sentence.
-- **New session**: the broker's A2UI form in the inspector, from any page: the agent (without one
-  in the link, the one with the most plan usage left before its reset, with a short note why), a first
-  prompt, "Or continue an earlier session" (that agent's ten most recent sessions that do not
-  run) and, when phei has standing teams for the agent, a Team choice. After the start the page
-  goes to the new session's terminal window.
+- **New session**: the broker's A2UI form in the inspector, from any page, in the order you decide:
+  the agent (by its given name with the id, "Shop builder (claude-2)"; without one in the link,
+  the one with the most plan usage left before its reset, with a short note why), the Team (chips, when phei has standing teams for the agent), then Tabs
+  **New session** (Folder: the agent's working folder, recent session folders, its repositories,
+  searchable when long; "Or another folder" typed wins) and **Continue earlier** (the agent's
+  sessions that do not run, searchable, the newest chosen), "Also give access to" (checkboxes for
+  the suggested folders and a field for more, one per line), the first prompt, and chips for
+  Model, Permission mode and Effort (Default first). Each tab has its own primary button (Start
+  session, Continue session); only the shown tab's reaches the footer. Choosing another agent
+  loads its form and carries over what was typed and chosen. After the start the page goes to the
+  new session's terminal window. The A2UI renderer draws `Tabs`, `filterable` ChoicePickers (a
+  search field; chosen options stay listed) and a visible label on chip pickers that have one
+  (open-point answers name themselves through `@accessibility` instead). The side panel moves
+  above an on-screen keyboard that covers the page (iOS Safari, `visualViewport`).
 - **Teams**: phei's teams as Cards: standing teams (Badge `info`) with their agents as chips,
   leader, spawn rule and open tasks, Edit and Delete (confirmed); teams the agents formed
   (Badge `neutral`) read-only. Members as rows: agent chip, role badge (leader `success`), peer

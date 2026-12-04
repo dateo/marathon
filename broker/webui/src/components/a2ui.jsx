@@ -1,12 +1,13 @@
-import { createContext, useContext, useMemo, useReducer, useRef } from "react";
+import { createContext, useContext, useMemo, useReducer, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Textarea } from "@/components/ui/input";
 import { RadioGroup, RadioItem, CheckItem } from "@/components/ui/choice";
 import { Markdown } from "@/components/markdown";
 
 // Renders an A2UI v1.0 createSurface (Basic Catalog subset the broker emits:
-// Card, Column, Row, Text, TextField, ChoicePicker, Button). Rows of only
-// Buttons become the inspector footer. All text is rendered as text.
+// Card, Column, Row, Text, TextField, ChoicePicker, Tabs, Button). Rows of only
+// Buttons become the inspector footer; inside Tabs only the shown tab's.
+// All text is rendered as text.
 
 const unescape = (p) => p.replace(/~1/g, "/").replace(/~0/g, "~");
 function get(obj, path) {
@@ -40,7 +41,8 @@ export { Markdown };
 // puts its action in this ref.
 const Submit = createContext(null);
 
-export function Surface({ id, messages, children, onChange }) {
+// modelRef: gets the data model, for a form that keeps its input when it is replaced.
+export function Surface({ id, messages, children, onChange, modelRef }) {
   const create = (messages || []).map((m) => m.createSurface).find(Boolean);
   const model = useRef(null);
   const submit = useRef(null);
@@ -49,6 +51,9 @@ export function Surface({ id, messages, children, onChange }) {
     Object.defineProperty(model.current, "__id", { value: id });
   }
   const [, redraw] = useReducer((x) => x + 1, 0);
+  const [shownTab, setShownTab] = useState({}); // Tabs id → index
+  const [filter, setFilter] = useState({}); // filterable ChoicePicker id → search
+  if (modelRef) modelRef.current = model.current;
   const comps = useMemo(() => new Map((create?.components || []).map((c) => [c.id, c])), [create]);
   if (!create) return null;
   const foot = [];
@@ -79,38 +84,77 @@ export function Surface({ id, messages, children, onChange }) {
           : <Input {...props} type={c.variant === "obscured" ? "password" : "text"} />;
         return <Field key={cid} label={c.label} htmlFor={fid}>{input}</Field>;
       }
+      case "Tabs": {
+        const tabs = c.tabs || [];
+        const at = Math.min(shownTab[cid] || 0, tabs.length - 1);
+        return (
+          <div key={cid} className="flex flex-col gap-3">
+            <div role="tablist" className="flex gap-1 border-b border-line">
+              {tabs.map((t, n) => (
+                <button key={n} type="button" role="tab" id={`${id}-${cid}-tab${n}`} aria-selected={n === at} aria-controls={`${id}-${cid}-panel`}
+                  onClick={() => setShownTab((s) => ({ ...s, [cid]: n }))}
+                  className={`-mb-px border-b-2 px-3 py-2 text-table pointer-coarse:min-h-11 ${n === at ? "border-brand font-medium text-brand" : "border-transparent text-muted hover:text-fg"}`}>
+                  {String(resolve(t.title, model.current) ?? "")}
+                </button>
+              ))}
+            </div>
+            <div role="tabpanel" id={`${id}-${cid}-panel`} aria-labelledby={`${id}-${cid}-tab${at}`}>{tabs[at] && node(tabs[at].child)}</div>
+          </div>
+        );
+      }
       case "ChoicePicker": {
         const path = isBound(c.value) ? pathOf(c.value) : null;
         const current = (path && get(model.current, path)) || [];
         const store = (v) => { if (path) { set(model.current, path, v); redraw(); onChange?.(path, v); } };
+        const label = c.label == null ? "" : String(resolve(c.label, model.current) ?? "");
+        const name = label || c["@accessibility"]?.label || undefined;
+        // filterable: a search field; the chosen options stay in the list.
+        const q = (filter[cid] || "").trim().toLowerCase();
+        const options = (c.options || []).filter((o) => !q || current.includes(o.value) || String(o.label).toLowerCase().includes(q));
+        const search = c.filterable && (
+          <Input type="search" aria-label={`Search: ${name || "options"}`} placeholder="Search…" value={filter[cid] || ""}
+            onChange={(e) => setFilter((f) => ({ ...f, [cid]: e.target.value }))} />
+        );
+        const none = q && options.length === 0 && <p className="m-0 text-caption text-muted">Nothing matches.</p>;
         if (c.displayStyle === "chips") {
           // Options as chips (Basic Catalog displayStyle "chips"): one tap answers.
           const multi = c.variant === "multipleSelection";
+          // Tapping the chosen chip again: back to the "" option (Default) if there is one.
+          const offNone = (c.options || []).some((o) => o.value === "") ? [""] : [];
           return (
-            <div key={cid} role={multi ? "group" : "radiogroup"} aria-label={c.label} className="flex flex-wrap gap-2">
-              {(c.options || []).map((o) => {
-                const on = current.includes(o.value);
-                return (
-                  <button key={o.value} type="button" role={multi ? "checkbox" : "radio"} aria-checked={on}
-                    onClick={() => store(multi ? (on ? current.filter((v) => v !== o.value) : [...current, o.value]) : (on ? [] : [o.value]))}
-                    className={`min-h-9 rounded-md border px-3 py-1.5 text-left text-table transition-colors duration-150 pointer-coarse:min-h-11 ${on ? "border-brand bg-brand-soft font-medium text-brand" : "border-line-strong bg-surface text-fg hover:bg-hover"}`}>
-                    {o.label}
-                  </button>
-                );
-              })}
+            <div key={cid} className="flex flex-col gap-1.5">
+              {label && <span className="text-label" id={`${id}-${cid}-label`}>{label}</span>}
+              {search}
+              <div role={multi ? "group" : "radiogroup"} aria-label={label ? undefined : name} aria-labelledby={label ? `${id}-${cid}-label` : undefined} className="flex flex-wrap gap-2">
+                {options.map((o) => {
+                  const on = current.includes(o.value);
+                  return (
+                    <button key={o.value} type="button" role={multi ? "checkbox" : "radio"} aria-checked={on}
+                      onClick={() => store(multi ? (on ? current.filter((v) => v !== o.value) : [...current, o.value]) : (on ? offNone : [o.value]))}
+                      className={`min-h-9 rounded-md border px-3 py-1.5 text-left text-table transition-colors duration-150 pointer-coarse:min-h-11 ${on ? "border-brand bg-brand-soft font-medium text-brand" : "border-line-strong bg-surface text-fg hover:bg-hover"}`}>
+                      {o.label}
+                    </button>
+                  );
+                })}
+              </div>
+              {none}
             </div>
           );
         }
         return (
           <fieldset key={cid} className="m-0 flex min-w-0 flex-col gap-1.5 border-0 p-0">
-            <legend className="mb-1.5 p-0 text-label">{c.label}</legend>
-            {c.variant === "multipleSelection"
-              ? (c.options || []).map((o, n) => (
-                <CheckItem key={o.value} id={`${id}-${cid}-${n}`} label={o.label} checked={current.includes(o.value)}
-                  onCheckedChange={(on) => store(on ? [...current, o.value] : current.filter((v) => v !== o.value))} />))
-              : <RadioGroup value={current[0] || ""} onValueChange={(v) => store([v])} aria-label={c.label}>
-                  {(c.options || []).map((o, n) => <RadioItem key={o.value} id={`${id}-${cid}-${n}`} value={o.value} label={o.label} />)}
-                </RadioGroup>}
+            <legend className="mb-1.5 p-0 text-label">{label}</legend>
+            {search}
+            <div className={c.filterable ? "flex max-h-64 flex-col gap-1.5 overflow-y-auto" : "contents"}>
+              {c.variant === "multipleSelection"
+                ? options.map((o, n) => (
+                  <CheckItem key={o.value} id={`${id}-${cid}-${n}`} label={o.label} checked={current.includes(o.value)}
+                    onCheckedChange={(on) => store(on ? [...current, o.value] : current.filter((v) => v !== o.value))} />))
+                : <RadioGroup value={current[0] || ""} onValueChange={(v) => store([v])} aria-label={name}>
+                    {options.map((o) => <RadioItem key={o.value} id={`${id}-${cid}-${o.value}`} value={o.value} label={o.label} />)}
+                  </RadioGroup>}
+            </div>
+            {none}
           </fieldset>
         );
       }

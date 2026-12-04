@@ -764,3 +764,159 @@ func TestRestartedSessions(t *testing.T) {
 		t.Fatalf("unknown session: %d", resp.StatusCode)
 	}
 }
+
+// TestNewSessionFormChoices: the tab layout, folder suggestions from the
+// agent's sessions and repositories, claude's options, and how a start reads
+// the tab it came from.
+func TestNewSessionFormChoices(t *testing.T) {
+	h := newHarness(t)
+	const old = "44444444-cc31-43cc-969b-72055bac7d71"
+	now := time.Now().Unix()
+	report, _ := json.Marshal(map[string]any{"sessions": []map[string]any{
+		{"agent": "claude-2", "id": old, "title": "Old work", "cwd": "/w/shop", "lastActivity": now - 600},
+		{"agent": "claude-2", "id": "55555555-cc31-43cc-969b-72055bac7d71", "cwd": "/w/live", "lastActivity": now - 60, "live": map[string]any{"status": "busy"}},
+	}})
+	h.b.host.mu.Lock()
+	h.b.host.sessions = report
+	h.b.host.mu.Unlock()
+	relay := func(body map[string]any) {
+		body["agent"], body["sessions"] = "claude-2", []any{}
+		h.post(context.Background(), h.hook.URL, "/relay/activity", "hook", body, map[string]string{"X-Agent": "claude-2"})
+	}
+	relay(map[string]any{"features": []string{"team"}, "repos": []string{"/w/shop", "/w/docs"}})
+	relay(map[string]any{"features": []string{"team"}}) // without repos: the last list stays
+	h.b.store.mu.Lock()
+	h.b.store.relaySeen["claude-2"] = time.Now()
+	h.b.store.mu.Unlock()
+
+	form := func(q string) (comps map[string]map[string]any, data map[string]any) {
+		_, out := uiCall(t, h, http.MethodGet, "/api/new-session?agent=claude-2"+q, nil)
+		raw, _ := json.Marshal(out["a2ui"])
+		var s []struct {
+			CreateSurface struct {
+				Components []map[string]any `json:"components"`
+				DataModel  map[string]any   `json:"dataModel"`
+			} `json:"createSurface"`
+		}
+		_ = json.Unmarshal(raw, &s)
+		comps = map[string]map[string]any{}
+		for _, c := range s[0].CreateSurface.Components {
+			comps[c["id"].(string)] = c
+		}
+		return comps, s[0].CreateSurface.DataModel
+	}
+	values := func(c map[string]any) (out []string) {
+		for _, o := range c["options"].([]any) {
+			out = append(out, o.(map[string]any)["value"].(string))
+		}
+		return out
+	}
+
+	// Old relay: no options, and the form says why.
+	c, _ := form("")
+	if _, ok := c["model"]; ok || c["options_old"] == nil || c["where"] != nil {
+		t.Fatalf("old relay form: model %v, note %v, tabs %v", c["model"], c["options_old"], c["where"])
+	}
+	// Folders: the recent ones (running session included), then the repositories, each once.
+	if got := strings.Join(values(c["folder_pick"]), ","); got != ",/w/live,/w/shop,/w/docs" {
+		t.Fatalf("folders %s", got)
+	}
+	// Continuing lists finished sessions only, without the agent's name.
+	if got := values(c["resume"]); strings.Join(got, ",") != ",claude-2/"+old {
+		t.Fatalf("resume %v", got)
+	}
+	if l := c["resume"]["options"].([]any)[1].(map[string]any)["label"].(string); strings.Contains(l, "claude-2") || !strings.Contains(l, "Old work") {
+		t.Fatalf("resume label %q", l)
+	}
+
+	relay(map[string]any{"features": []string{"team", "start-options"}})
+	h.b.looks = newAgentLooks("") // in memory
+	_ = h.b.looks.set("claude-2", agentLook{Name: "Shop builder"}) // its given name
+	c, data := form("&layout=tabs")
+	if l := c["agent"]["options"].([]any)[0].(map[string]any)["label"]; l != "Shop builder (claude-2)" {
+		t.Fatalf("agent label %v", l)
+	}
+	if c["add_dirs"] == nil || c["add_dirs_text"] == nil || fmt.Sprint(values(c["add_dirs"])) != "[/w/live /w/shop /w/docs]" {
+		t.Fatalf("more folders: %v %v", c["add_dirs"], c["add_dirs_text"])
+	}
+	if c["where"] == nil || c["model"] == nil || c["options_old"] != nil || c["buttons"] != nil {
+		t.Fatalf("tabs form: %v", c)
+	}
+	if fmt.Sprint(data["resume"]) != "[claude-2/"+old+"]" {
+		t.Fatalf("the newest session is chosen in its tab: %v", data["resume"])
+	}
+
+	// Starting: the delivery the relay gets.
+	start := func(ctx map[string]any) (int, map[string]any, *Delivery) {
+		ctx["agent"] = []any{"claude-2"}
+		type res struct {
+			code int
+			out  map[string]any
+		}
+		done := make(chan res, 1)
+		go func() {
+			resp, out := h.post(context.Background(), h.ui.URL, "/api/action", "ui", action(newSessionSurface, "new_session.start", ctx), nil)
+			done <- res{resp.StatusCode, out}
+		}()
+		got := make(chan *Delivery, 1)
+		poll, stop := context.WithCancel(context.Background())
+		defer stop() // a refused start leaves no delivery to wait for
+		go func() {
+			req, _ := http.NewRequestWithContext(poll, http.MethodGet, h.hook.URL+"/relay/next?agent=claude-2", nil)
+			req.Header.Set("Authorization", "Bearer hook")
+			resp, err := http.DefaultClient.Do(req)
+			if err != nil || resp.StatusCode != 200 {
+				got <- nil
+				return
+			}
+			var d Delivery
+			_ = json.NewDecoder(resp.Body).Decode(&d)
+			resp.Body.Close()
+			h.post(context.Background(), h.hook.URL, "/relay/done", "hook", map[string]any{"id": d.ID, "ok": true, "pane": "%3"}, nil)
+			got <- &d
+		}()
+		r := <-done
+		if r.code != http.StatusOK {
+			return r.code, r.out, nil
+		}
+		return r.code, r.out, <-got
+	}
+	// The "New session" tab: the picked folder, claude's options; a session
+	// chosen in the other tab is ignored.
+	code, out, d := start(map[string]any{"mode": "new", "folder": "", "folderPick": []any{"/w/docs"}, "resume": []any{"claude-2/" + old},
+		"prompt": "Go", "model": []any{"opus"}, "permissionMode": []any{"plan"}, "effort": []any{""}})
+	if code != 200 || d == nil || d.Session != "" || d.Cwd != "/w/docs" || d.Options == nil || fmt.Sprint(*d.Options) != fmt.Sprint(StartOptions{Model: "opus", PermissionMode: "plan"}) {
+		t.Fatalf("new tab: %d %v %+v", code, out, d)
+	}
+	// More folders: picked and typed, each once; only absolute ones.
+	code, out, d = start(map[string]any{"mode": "new", "addDirs": []any{"/w/shop", "/w/docs"}, "addDirsText": " /w/docs \n\n/w/extra one\n"})
+	if code != 200 || d.Options == nil || strings.Join(d.Options.AddDirs, "|") != "/w/shop|/w/docs|/w/extra one" || d.Options.Model != "" {
+		t.Fatalf("more folders: %d %v %+v", code, out, d)
+	}
+	for _, bad := range []string{"relative/dir", "/w/../etc", "/w/a\tb"} {
+		if code, out, _ = start(map[string]any{"addDirsText": bad}); code != http.StatusBadRequest {
+			t.Fatalf("folder %q accepted: %d %v", bad, code, out)
+		}
+	}
+	// A folder typed wins over the one picked; all defaults send no options.
+	if code, out, d = start(map[string]any{"mode": "new", "folder": " /w/typed ", "folderPick": []any{"/w/docs"}, "model": []any{""}}); code != 200 || d.Cwd != "/w/typed" || d.Options != nil {
+		t.Fatalf("typed folder: %d %v %+v", code, out, d)
+	}
+	// The "Continue earlier" tab.
+	if code, out, d = start(map[string]any{"mode": "resume", "folderPick": []any{"/w/docs"}, "resume": []any{"claude-2/" + old}}); code != 200 || d.Session != old || d.Cwd != "" {
+		t.Fatalf("resume tab: %d %v %+v", code, out, d)
+	}
+	if code, out, _ = start(map[string]any{"mode": "resume", "resume": []any{""}}); code != http.StatusBadRequest {
+		t.Fatalf("resume without a session: %d %v", code, out)
+	}
+	for _, bad := range []map[string]any{{"model": []any{"gpt-9"}}, {"permissionMode": []any{"bypassPermissions"}}, {"effort": []any{"huge"}}, {"mode": "other"}} {
+		if code, out, _ = start(bad); code != http.StatusBadRequest {
+			t.Fatalf("%v accepted: %d %v", bad, code, out)
+		}
+	}
+	// A relay without start-options is not sent options it would drop.
+	relay(map[string]any{"features": []string{"team"}})
+	if code, out, _ = start(map[string]any{"model": []any{"sonnet"}}); code != http.StatusConflict || !strings.Contains(fmt.Sprint(out["error"]), "recreate") {
+		t.Fatalf("old relay with options: %d %v", code, out)
+	}
+}
