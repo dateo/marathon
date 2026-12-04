@@ -5,7 +5,7 @@ description: "Publish the web UI on a VPN interface, allow your phone's address,
 tags: [howto, web-ui, phone, vpn, access, sessions]
 aliases: [mobile, handy, wireguard, qr code, session switcher, rename]
 status: stable
-timestamp: "2026-12-03T17:00:00Z"
+timestamp: "2026-12-04T06:15:00Z"
 generated: {by: claude-code/opus-5-5, at: "2026-11-30T11:21:00Z"}
 sources:
   - broker/webui/src/components/dictate.jsx
@@ -135,7 +135,9 @@ tabs:
   With Docker switched off the tab says so.
 - **Session**: what the session worked with: all its pictures, the files it read, wrote and
   edited as a tree (relative to its folder, each file marked read, written or edited), the pages
-  its browser visited and the VMs it started.
+  its browser visited, the VMs it started, the skills it used (marked **by you** when you started
+  one with `/name`) and the MCP servers it called, each with its tools, the number of calls and
+  how many failed.
 
 The pane opens on what the session did: a running VM, then Docker when it ran `docker`, then
 the browser, else the session; once you pick a tab it stays. It remembers whether it was open,
@@ -205,7 +207,7 @@ the field empty to go back to Claude Code's own title. Ended sessions can be ren
 8. `broker/webui/src/pages/Terminal.jsx`: an agent's tmux in the browser.
 9. `broker/webui/src/components/chatmedia.jsx`: pictures in a conversation.
 10. `broker/webui/src/components/livepane.jsx`: the live view beside a conversation: the Browser, VM, Docker and Session tabs.
-11. `broker/webui/src/lib/sessionmedia.js`: a session's pictures, files, pages and VMs, and the file tree.
+11. `broker/webui/src/lib/sessionmedia.js`: a session's pictures, files, pages, VMs, skills and MCP servers, and the file tree.
 12. `broker/live.go`: `/api/live/browser`, `/api/live/vm/…` and `/api/live/docker/…`, what the live view shows.
 13. `broker/webui/src/components/panel.jsx`: the flyouts and how they push the page aside.
 14. `broker/webui/src/pages/Panels.jsx`: the inbox flyout with Open chat and tmux in its footer, and New session.

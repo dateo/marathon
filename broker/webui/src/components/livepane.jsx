@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ChevronLeft, ChevronRight, Container, File, Folder, Globe, Images, MonitorPlay, Server, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, Container, File, Folder, Globe, Images, MonitorPlay, Plug, Server, Sparkles, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { imageURL, Lightbox } from "@/components/chatmedia";
@@ -12,8 +12,8 @@ import { api } from "@/lib/api";
 // picture of the session's own browser every 1.5 s while you watch (broker
 // live.go); without one it shows the screenshots the session took. VM: the
 // screen and the serial console from qemu-mcp. Docker: the agent's containers
-// and their logs from docker-gate. Session: pictures, files, pages and VMs
-// from the conversation.
+// and their logs from docker-gate. Session: pictures, files, pages, VMs,
+// skills and MCP servers from the conversation.
 
 const PICTURE_EVERY = 1500;
 
@@ -321,6 +321,31 @@ function SessionTab({ agent, session, media, cwd }) {
       {group("VMs", Server, media.vms.length, media.vms.length === 0 ? <p className="m-0 text-caption text-muted">No VMs started.</p> : (
         <ul className="m-0 flex list-none flex-col gap-1 p-0">
           {media.vms.map((v) => <li key={v.name} className="flex items-center gap-2 text-table"><span translate="no">{v.name}</span>{v.ended ? <Badge tone="neutral">stopped</Badge> : <Badge tone="success">started</Badge>}</li>)}
+        </ul>
+      ))}
+      {group("Skills", Sparkles, media.skills.length, media.skills.length === 0 ? <p className="m-0 text-caption text-muted">No skills used.</p> : (
+        <ul className="m-0 flex list-none flex-col gap-1 p-0">
+          {media.skills.map((k) => (
+            <li key={k.name} className="flex items-center gap-2 text-table">
+              <span className="min-w-0 flex-1 truncate" translate="no" title={k.name}>{k.name}</span>
+              {k.by.includes("you") && <Badge tone="info">by you</Badge>}
+              <span className="text-caption tabular-nums text-faint">{k.uses}×</span>
+            </li>
+          ))}
+        </ul>
+      ))}
+      {group("MCP servers", Plug, media.mcps.length, media.mcps.length === 0 ? <p className="m-0 text-caption text-muted">No MCP servers called.</p> : (
+        <ul className="m-0 flex list-none flex-col gap-2 p-0">
+          {media.mcps.map((m) => (
+            <li key={m.server} className="flex flex-col gap-0.5">
+              <div className="flex items-center gap-2 text-table">
+                <span className="min-w-0 flex-1 truncate font-medium" translate="no" title={m.server}>{m.server}</span>
+                {m.errors > 0 && <Badge tone="danger">{m.errors} failed</Badge>}
+                <span className="text-caption tabular-nums text-faint">{m.calls} {m.calls === 1 ? "call" : "calls"}</span>
+              </div>
+              <p className="m-0 text-caption text-muted" translate="no">{m.tools.map((t) => (t.calls > 1 ? `${t.name} ${t.calls}×` : t.name)).join(" · ")}</p>
+            </li>
+          ))}
         </ul>
       ))}
       <Lightbox src={big ? imageURL(agent, session, big.ref) : null} alt={big?.caption || "Picture"} caption={big ? `${big.caption}${big.ts ? ` · ${absFmt.format(new Date(big.ts))}` : ""}` : ""} onClose={() => setBig(null)} />

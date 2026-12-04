@@ -61,6 +61,10 @@ describe("LivePane", () => {
     expect(screen.getByText("main.go")).toBeTruthy();
     expect(screen.getByText("edited")).toBeTruthy();
     expect(screen.getByText("fw6d")).toBeTruthy();
+    expect(screen.getByText("No skills used.")).toBeTruthy();
+    expect(screen.getByText("playwright")).toBeTruthy(); // MCP servers with their tools
+    expect(screen.getByText("browser_navigate")).toBeTruthy();
+    expect(screen.getByText("vm_start")).toBeTruthy();
   });
 
   it("picks the first tab by what the session did", () => {

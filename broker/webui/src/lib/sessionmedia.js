@@ -1,12 +1,17 @@
 // What a session worked with, from its conversation's entries: the pictures
 // (tool screenshots and pasted ones), the files it read and changed, the pages
-// its browser visited, the VMs it started and its docker commands. For the session tree and the
-// live pane beside the chat.
+// its browser visited, the VMs it started, its docker commands, the skills it
+// used and the MCP servers it called. For the session tree and the live pane
+// beside the chat.
 
 import { BROWSER_TOOL } from "@/components/chatmedia";
 
 const QEMU_TOOL = /^mcp__qemu__/;
 const DOCKER_CMD = /(^|[\s;&|(])docker(\s|$)/;
+// mcp__<server>__<tool>; a server's name has no double underscore.
+const MCP_TOOL = /^mcp__(.+?)__(.+)$/;
+// Claude Code's own tools that read an MCP server's resources ({server}).
+const MCP_RESOURCE_TOOLS = { ListMcpResourcesTool: "list resources", ReadMcpResourceTool: "read resource" };
 const FILE_OPS = { Read: "read", Write: "written", Edit: "edited", MultiEdit: "edited", NotebookEdit: "edited" };
 
 // field: a string field of a tool's input JSON, also when the relay cut the
@@ -23,7 +28,22 @@ export function sessionMedia(entries) {
   const results = new Map();
   for (const e of entries || []) if (e.kind === "result") results.set(e.tool, e);
   const pictures = [], files = new Map(), pages = [], vms = new Map(), shots = [], docker = [];
+  const skills = new Map(), mcps = new Map();
+  const useSkill = (name, by, ts) => {
+    const s = skills.get(name) || { name, uses: 0, by: [], ts };
+    s.uses++;
+    if (!s.by.includes(by)) s.by.push(by);
+    s.ts = ts;
+    skills.set(name, s);
+  };
   for (const e of entries || []) {
+    // A skill you started with /name (the relay marks it: Claude Code loaded
+    // the skill right after the command).
+    if (e.kind === "marker" && e.skill) {
+      const name = (e.text || "").replace(/^Command\s+\/?/, "").trim();
+      if (name) useSkill(name, "you", e.ts);
+      continue;
+    }
     if (e.kind === "user" && e.images?.length) {
       for (const img of e.images) pictures.push({ ...img, ts: e.ts, caption: "Your picture", source: "you" });
       continue;
@@ -50,6 +70,22 @@ export function sessionMedia(entries) {
       const url = r?.page?.url || (/__(browser_navigate|navigate_page|new_page)$/.test(e.name) ? field(e.detail, "url") : "");
       if (url && pages[pages.length - 1]?.url !== url) pages.push({ url, title: r?.page?.title || "", ts: r?.ts || e.ts });
     }
+    if (e.name === "Skill") {
+      const name = field(e.detail, "skill");
+      if (name && !r?.error) useSkill(name, "claude", e.ts);
+    }
+    const mcp = MCP_TOOL.exec(e.name || "");
+    const server = mcp ? mcp[1] : MCP_RESOURCE_TOOLS[e.name] ? field(e.detail, "server") : "";
+    if (server) {
+      const tool = mcp ? mcp[2] : MCP_RESOURCE_TOOLS[e.name];
+      const m = mcps.get(server) || { server, calls: 0, errors: 0, tools: [], ts: e.ts };
+      m.calls++;
+      if (r?.error) m.errors++;
+      const t = m.tools.find((x) => x.name === tool);
+      if (t) t.calls++; else m.tools.push({ name: tool, calls: 1 });
+      m.ts = e.ts;
+      mcps.set(server, m);
+    }
     if (e.name === "Bash") {
       const cmd = field(e.detail, "command");
       if (cmd && DOCKER_CMD.test(cmd)) docker.push({ command: cmd, ts: e.ts });
@@ -60,7 +96,7 @@ export function sessionMedia(entries) {
       else if (name && /__vm_stop$/.test(e.name) && vms.has(name)) vms.get(name).ended = true;
     }
   }
-  return { pictures, shots, files: [...files.values()], pages, vms: [...vms.values()], docker };
+  return { pictures, shots, files: [...files.values()], pages, vms: [...vms.values()], docker, skills: [...skills.values()], mcps: [...mcps.values()] };
 }
 
 // fileTree: the files as nested folders, relative to the session's folder

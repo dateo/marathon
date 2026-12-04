@@ -170,6 +170,17 @@ class MidTurnMessageTest(RelayCase):
         self.assertTrue(mine[1]["midTurn"])
         self.assertEqual(mine[1]["ts"], "2026-12-03T10:00:00Z")
 
+    def test_command_that_loaded_a_skill_is_marked(self):
+        def command(name):
+            return prompt("<command-message>%s</command-message>\n<command-name>/%s</command-name>" % (name, name))
+        self.transcript(command("deploy"), entry("user", isMeta=True, message={"content": [{"type": "text", "text": "Base directory for this skill: /s/deploy\n\n# Deploy"}]}),
+                        command("mcpskill"), entry("user", isMeta=True, message={"content": 'This skill is served by MCP server "x"'}),
+                        command("clear"), entry("user", isMeta=True, message={"content": "<local-command-stdout></local-command-stdout>"}))
+        data, err = self.relay.conversation(SID)
+        self.assertIsNone(err)
+        self.assertEqual([(e["text"], e.get("skill", False)) for e in data["entries"]],
+                         [("Command /deploy", True), ("Command /mcpskill", True), ("Command /clear", False)])
+
 
 class ChatImagesTest(RelayCase):
     """Screenshots in tool results and pasted pictures reach the chat by reference."""
