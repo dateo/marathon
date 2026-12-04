@@ -282,6 +282,25 @@ def steps_for(s):
             ("Bash", {"command": "go test ./orders/... -run Integration", "description": "Run the integration tests"},
              "ok  \tshop-api/orders\t6.214s\n218 passed"),
         ]
+    if s["n"] == 22:  # release notes: merged pull requests, a checklist issue, a new pull request
+        gh = {"owner": "example-shop", "repo": "shop-web"}
+        board = "https://gitlab.example.org/shop/backlog/-/issues/87"
+        return [
+            ("mcp__github__list_pull_requests", {**gh, "state": "closed", "base": "main"},
+             '[{"number":412,"title":"Wishlist sharing links"},{"number":418,"title":"Cart badge rounding"}]'),
+            ("mcp__github__pull_request_read", {"method": "get", **gh, "pullNumber": 412},
+             '{"html_url":"https://github.com/example-shop/shop-web/pull/412","title":"Wishlist sharing links","merged":true}'),
+            ("mcp__github__pull_request_read", {"method": "get", **gh, "pullNumber": 418},
+             '{"html_url":"https://github.com/example-shop/shop-web/pull/418","title":"Cart badge rounding","merged":true}'),
+            ("mcp__gitlab__get_issue", {"project_id": "shop/backlog", "issue_iid": 87},
+             '{"iid":87,"title":"Release 3.2 checklist","web_url":"%s"}' % board),
+            ("Edit", {"file_path": s["cwd"] + "/CHANGELOG.md", "old_string": "## Unreleased",
+                      "new_string": "## 3.2.0\n\n- Share your wishlist with a link (#412)\n- Cart totals round to cents (#418)"}, "ok"),
+            ("mcp__github__create_pull_request", {**gh, "head": "release-notes-3.2", "base": "main", "title": "Release notes for 3.2"},
+             '{"html_url":"https://github.com/example-shop/shop-web/pull/421","title":"Release notes for 3.2"}'),
+            ("mcp__gitlab__create_issue_note", {"project_id": "shop/backlog", "issue_iid": 87, "body": "Release notes: #421"},
+             '{"id":5521,"noteable_iid":87}'),
+        ]
     if s.get("tool") and s["tool"][0] == "Bash":
         return [("Read", {"file_path": s["cwd"] + "/Makefile"}, "96 lines"),
                 ("Bash", {"command": "docker compose up -d postgres redis", "description": "Start the test databases"},

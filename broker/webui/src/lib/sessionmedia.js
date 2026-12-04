@@ -1,10 +1,11 @@
 // What a session worked with, from its conversation's entries: the pictures
 // (tool screenshots and pasted ones), the files it read and changed, the pages
 // its browser visited, the VMs it started, its docker commands, the skills it
-// used and the MCP servers it called. For the session tree and the live pane
-// beside the chat.
+// used, the MCP servers it called, and the issues and merge requests it worked
+// on (lib/workitems.js). For the session tree and the live pane beside the chat.
 
 import { BROWSER_TOOL } from "@/components/chatmedia";
+import { workItems } from "@/lib/workitems";
 
 const QEMU_TOOL = /^mcp__qemu__/;
 const DOCKER_CMD = /(^|[\s;&|(])docker(\s|$)/;
@@ -96,7 +97,10 @@ export function sessionMedia(entries) {
       else if (name && /__vm_stop$/.test(e.name) && vms.has(name)) vms.get(name).ended = true;
     }
   }
-  return { pictures, shots, files: [...files.values()], pages, vms: [...vms.values()], docker, skills: [...skills.values()], mcps: [...mcps.values()] };
+  return {
+    pictures, shots, files: [...files.values()], pages, vms: [...vms.values()], docker,
+    skills: [...skills.values()], mcps: [...mcps.values()], work: workItems(entries, field),
+  };
 }
 
 // fileTree: the files as nested folders, relative to the session's folder

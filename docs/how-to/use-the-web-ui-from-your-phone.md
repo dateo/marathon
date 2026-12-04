@@ -5,7 +5,7 @@ description: "Publish the web UI on a VPN interface, allow your phone's address,
 tags: [howto, web-ui, phone, vpn, access, sessions]
 aliases: [mobile, handy, wireguard, qr code, session switcher, rename]
 status: stable
-generated: {by: claude-code/opus-5-5, at: "2026-12-04T08:00:00Z"}
+generated: {by: claude-code/opus-5-5, at: "2026-12-04T10:00:00Z"}
 sources:
   - {id: access, resource: ../../broker/access.go, title: "Who may reach the web UI (BROKER_ALLOW)"}
   - {id: web, resource: ../../broker/web.go, title: "The web UI's sign-in, cookie and pages"}
@@ -21,6 +21,7 @@ sources:
   - {id: chatmedia, resource: ../../broker/webui/src/components/chatmedia.jsx, title: "Pictures and the browser bar in a conversation"}
   - {id: livepane, resource: ../../broker/webui/src/components/livepane.jsx, title: "The live view: Browser, VM, Docker and Session tabs"}
   - {id: sessionmedia, resource: ../../broker/webui/src/lib/sessionmedia.js, title: "A session's pictures, files, pages, VMs, skills and MCP servers"}
+  - {id: workitems, resource: ../../broker/webui/src/lib/workitems.js, title: "The issues, work items, merge and pull requests a session worked on"}
   - {id: live, resource: ../../broker/live.go, title: "The live view's endpoints in the broker"}
   - {id: gate-live, resource: ../../docker-gate/live.go, title: "The containers and logs the Docker tab shows"}
   - {id: panel, resource: ../../broker/webui/src/components/panel.jsx, title: "Flyouts and how they push the page aside"}
@@ -138,9 +139,16 @@ tabs:
   With Docker switched off the tab says so.
 - **Session**: what the session worked with: all its pictures, the files it read, wrote and
   edited as a tree (relative to its folder, each file marked read, written or edited), the pages
-  its browser visited, the VMs it started, the skills it used (marked **by you** when you started
-  one with `/name`) and the MCP servers it called, each with its tools, the number of calls and
-  how many failed.[^sessionmedia]
+  its browser visited, the VMs it started, the issues and merge requests it worked on, the skills
+  it used (marked **by you** when you started one with `/name`) and the MCP servers it called,
+  each with its tools, the number of calls and how many failed.[^sessionmedia]
+- **Issues and merge requests** in the Session tab: the GitHub and GitLab issues, pull and
+  merge requests, GitLab and Azure DevOps work items and Jira issues the session named or opened:
+  linked in your messages (**from you**), opened in the browser or fetched, named in a command,
+  or read, created, commented on, changed or merged through the GitHub and GitLab MCP servers
+  (marked **created**, **commented**, **updated**, **merged**). Each one links to its page, with
+  its title when the tool's answer had it; a GitLab one without its link shows as
+  `project!number`. Lists and searches do not count, and neither do failed calls.[^workitems]
 
 The pane opens on what the session did: a running VM, then Docker when it ran `docker`, then
 the browser, else the session; once you pick a tab it stays. It remembers whether it was open,
@@ -238,6 +246,7 @@ the field empty to go back to Claude Code's own title. Ended sessions can be ren
 [^chatmedia]: `broker/webui/src/components/chatmedia.jsx`: pictures in a conversation and the browser bar that goes away after ten idle minutes.
 [^livepane]: `broker/webui/src/components/livepane.jsx`: the live view beside a conversation: the Browser, VM, Docker and Session tabs and how often they refresh.
 [^sessionmedia]: `broker/webui/src/lib/sessionmedia.js`: a session's pictures, files, pages, VMs, skills and MCP servers, and the file tree.
+[^workitems]: `broker/webui/src/lib/workitems.js`: the links it recognises (GitHub, GitLab, Azure DevOps, Jira), the GitHub and GitLab MCP tools and what each did, and leaving out lists, searches and failed calls.
 [^live]: `broker/live.go`: `/api/live/browser`, `/api/live/vm/…` and `/api/live/docker/…`, what the live view shows.
 [^gate-live]: `docker-gate/live.go`: the containers and logs the **Docker** tab shows.
 [^panel]: `broker/webui/src/components/panel.jsx`: the flyouts, full screen below 900 pixels and beside the page above.

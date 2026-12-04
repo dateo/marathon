@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ChevronLeft, ChevronRight, Container, File, Folder, Globe, Images, MonitorPlay, Plug, Server, Sparkles, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, CircleDot, Container, File, Folder, GitMerge, GitPullRequest, Globe, Images, MonitorPlay, Plug, Server, Sparkles, SquareCheck, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { imageURL, Lightbox } from "@/components/chatmedia";
@@ -285,6 +285,45 @@ function TreeNode({ node, depth = 0 }) {
   );
 }
 
+const WORK_KIND = {
+  pr: ["Pull request", GitPullRequest], mr: ["Merge request", GitPullRequest],
+  issue: ["Issue", CircleDot], "work item": ["Work item", SquareCheck],
+};
+const WORK_ACTION_TONE = { created: "success", merged: "success", commented: "info", updated: "info", linked: "neutral" };
+
+// workItemURL: the item's link; GitHub's can be built from what the MCP call named.
+export function workItemURL(w) {
+  if (w.url) return w.url;
+  if (w.host === "github.com") return `https://github.com/${w.project}/${w.kind === "pr" ? "pull" : "issues"}/${w.number}`;
+  return "";
+}
+
+function WorkItem({ item: w }) {
+  const [label, Icon] = WORK_KIND[w.kind] || WORK_KIND.issue;
+  const url = workItemURL(w);
+  const ref = w.key || `${w.project}${w.kind === "mr" ? "!" : "#"}${w.number}`;
+  const merged = w.actions.includes("merged");
+  const name = (
+    <>
+      <span className="font-medium" translate="no">{ref}</span>
+      {w.title && <span className="text-muted"> · {w.title}</span>}
+    </>
+  );
+  // "viewed" is the default and "linked" is said by "from you": neither gets a badge.
+  const badges = w.actions.filter((a) => a !== "viewed" && a !== "linked");
+  return (
+    <li className="flex items-center gap-2 text-table" title={`${label} ${ref}${w.title ? `: ${w.title}` : ""}`}>
+      {merged ? <GitMerge className="size-4 shrink-0 text-faint" aria-hidden /> : <Icon className="size-4 shrink-0 text-faint" aria-hidden />}
+      <span className="sr-only">{label} </span>
+      <span className="min-w-0 flex-1 truncate">
+        {url ? <a href={url} target="_blank" rel="noopener noreferrer" className="text-brand underline decoration-brand/40 underline-offset-2 hover:decoration-brand">{name}</a> : name}
+      </span>
+      {badges.map((a) => <Badge key={a} tone={WORK_ACTION_TONE[a]}>{a}</Badge>)}
+      {w.by.includes("you") && <Badge tone="neutral">from you</Badge>}
+    </li>
+  );
+}
+
 function SessionTab({ agent, session, media, cwd }) {
   const tree = useMemo(() => fileTree(media.files, cwd), [media.files, cwd]);
   const [big, setBig] = useState(null);
@@ -321,6 +360,11 @@ function SessionTab({ agent, session, media, cwd }) {
       {group("VMs", Server, media.vms.length, media.vms.length === 0 ? <p className="m-0 text-caption text-muted">No VMs started.</p> : (
         <ul className="m-0 flex list-none flex-col gap-1 p-0">
           {media.vms.map((v) => <li key={v.name} className="flex items-center gap-2 text-table"><span translate="no">{v.name}</span>{v.ended ? <Badge tone="neutral">stopped</Badge> : <Badge tone="success">started</Badge>}</li>)}
+        </ul>
+      ))}
+      {group("Issues and merge requests", GitPullRequest, media.work.length, media.work.length === 0 ? <p className="m-0 text-caption text-muted">No issues or merge requests worked on.</p> : (
+        <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
+          {media.work.map((w) => <WorkItem key={`${w.kind}|${w.project}|${w.number}`} item={w} />)}
         </ul>
       ))}
       {group("Skills", Sparkles, media.skills.length, media.skills.length === 0 ? <p className="m-0 text-caption text-muted">No skills used.</p> : (

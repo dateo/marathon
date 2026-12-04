@@ -62,9 +62,31 @@ describe("LivePane", () => {
     expect(screen.getByText("edited")).toBeTruthy();
     expect(screen.getByText("fw6d")).toBeTruthy();
     expect(screen.getByText("No skills used.")).toBeTruthy();
+    expect(screen.getByText("No issues or merge requests worked on.")).toBeTruthy();
     expect(screen.getByText("playwright")).toBeTruthy(); // MCP servers with their tools
     expect(screen.getByText("browser_navigate")).toBeTruthy();
     expect(screen.getByText("vm_start")).toBeTruthy();
+  });
+
+  it("lists the issues and merge requests the session worked on, with their links", () => {
+    const work = [
+      ...entries,
+      { kind: "user", ts: "2026-12-03T08:59:00Z", text: "Please look at https://jira.example.org/browse/SHOP-17" },
+      { kind: "tool", id: "g", name: "mcp__github__create_pull_request", detail: JSON.stringify({ owner: "dateo", repo: "marathon", title: "fix" }), ts: "2026-12-03T09:04:00Z" },
+      { kind: "result", tool: "g", ts: "2026-12-03T09:04:01Z", text: '{"html_url":"https://github.com/dateo/marathon/pull/66","title":"fix: the hook"}' },
+      { kind: "tool", id: "h", name: "mcp__gitlab__get_merge_request", detail: JSON.stringify({ project_id: 42, merge_request_iid: 12 }), ts: "2026-12-03T09:05:00Z" },
+    ];
+    render(<LivePane agent="claude-1" session="s" entries={work} live cwd="/w/app" onClose={() => {}} />);
+    fireEvent.click(screen.getByRole("tab", { name: /Session/ }));
+    const pr = screen.getByRole("link", { name: /dateo\/marathon#66/ });
+    expect(pr.getAttribute("href")).toBe("https://github.com/dateo/marathon/pull/66");
+    expect(pr.getAttribute("target")).toBe("_blank");
+    expect(pr.textContent).toContain("fix: the hook");
+    expect(screen.getByText("created")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "SHOP-17" }).getAttribute("href")).toBe("https://jira.example.org/browse/SHOP-17");
+    expect(screen.getByText("from you")).toBeTruthy();
+    expect(screen.getByText("42!12")).toBeTruthy(); // a GitLab MR without its link: no link
+    expect(screen.queryByRole("link", { name: "42!12" })).toBeNull();
   });
 
   it("picks the first tab by what the session did", () => {
