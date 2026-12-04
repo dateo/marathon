@@ -579,6 +579,7 @@ func (b *Broker) uiMux() http.Handler {
 	mux.HandleFunc("GET /api/chat", b.authUI(b.handleChat))
 	mux.HandleFunc("GET /api/chat/image", b.authUI(b.handleChatImage))
 	mux.HandleFunc("POST /api/chat/send", b.authUI(b.handleChatSend))
+	mux.HandleFunc("POST /api/chat/upload", b.authUI(b.handleChatUpload))
 	mux.HandleFunc("POST /api/chat/interrupt", b.authUI(b.handleChatInterrupt))
 	mux.HandleFunc("POST /api/session/rename", b.authUI(b.handleSessionRename))
 	mux.HandleFunc("GET /api/mcp", b.authUI(b.handleMCP))

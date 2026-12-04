@@ -114,9 +114,11 @@ type Delivery struct {
 	// transcript: which session and from which byte on; start: the session to resume
 	Session string `json:"session,omitempty"`
 	Cursor  int64  `json:"cursor,omitempty"`
-	queued  time.Time
-	handed  time.Time
-	result  chan DeliveryResult // "start": the caller waits for the relay's answer
+	// upload: the file's content, base64 (Text is its name)
+	Data   string `json:"data,omitempty"`
+	queued time.Time
+	handed time.Time
+	result chan DeliveryResult // "start": the caller waits for the relay's answer
 }
 
 // StartOptions are the Claude Code options New session may set (claude --model,

@@ -262,7 +262,8 @@ var styleSrc = strings.Join([]string{
 	"'sha256-SgZQWsfLqFIbXUavZS4pxgi9Pr0JFuIh5pAp0LdrHPU='", // style="mask-type:luminance"
 }, " ")
 
-var csp = "default-src 'self'; img-src 'self' data:; style-src " + styleSrc + "; script-src 'self'; " +
+// img-src blob: shows the pictures you add to a chat message before they are sent.
+var csp = "default-src 'self'; img-src 'self' data: blob:; style-src " + styleSrc + "; script-src 'self'; " +
 	"font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 
 func setSecurityHeaders(w http.ResponseWriter) {

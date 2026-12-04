@@ -3,8 +3,10 @@ package main
 import (
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"log"
 	"net/http"
+	pathpkg "path"
 	"regexp"
 	"strconv"
 	"strings"
@@ -91,6 +93,65 @@ func (b *Broker) handleChatImage(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; sandbox")
 	w.Header().Set("Cache-Control", "private, max-age=3600") // a transcript only grows: the line stays
 	_, _ = w.Write(raw)
+}
+
+// chatUploadMax is the largest file the chat takes (as base64 it is a third more).
+const chatUploadMax = 20 << 20
+
+// handleChatUpload: POST /api/chat/upload {agent, session, name, data}: a
+// file for a conversation (a photo, a PDF, a log), base64. The relay saves it
+// in the agent under ~/chat-uploads/<session>/ and answers its path, which the
+// web UI puts into the message; Claude reads it from there.
+func (b *Broker) handleChatUpload(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Agent   string `json:"agent"`
+		Session string `json:"session"`
+		Name    string `json:"name"`
+		Data    string `json:"data"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, (chatUploadMax+2)/3*4+(64<<10))).Decode(&req); err != nil {
+		var tooBig *http.MaxBytesError
+		if errors.As(err, &tooBig) {
+			fail(w, http.StatusRequestEntityTooLarge, "The file is too large: at most 20 MB.")
+		} else {
+			fail(w, http.StatusBadRequest, "agent, session, name and data are required")
+		}
+		return
+	}
+	name := strings.TrimSpace(req.Name)
+	if !agentRe.MatchString(req.Agent) || !sessionIDRe.MatchString(req.Session) || name == "" || len(name) > 255 {
+		fail(w, http.StatusBadRequest, "agent, session, name and data are required")
+		return
+	}
+	raw, err := base64.StdEncoding.DecodeString(req.Data)
+	switch {
+	case err != nil:
+		fail(w, http.StatusBadRequest, "data must be base64")
+		return
+	case len(raw) == 0:
+		fail(w, http.StatusBadRequest, "The file is empty.")
+		return
+	case len(raw) > chatUploadMax:
+		fail(w, http.StatusRequestEntityTooLarge, "The file is too large: at most 20 MB.")
+		return
+	}
+	if !b.relayHas(req.Agent, "uploads") {
+		fail(w, http.StatusConflict, "The relay in "+req.Agent+" cannot take files yet. Rebuild the agent image once (Containers, Update).")
+		return
+	}
+	res, ok := b.relayCall(w, r, &Delivery{Kind: "upload", Agent: req.Agent, Session: req.Session, Text: name, Data: req.Data}, 60*time.Second)
+	if !ok {
+		return
+	}
+	var saved struct {
+		Path  string `json:"path"`
+		Bytes int    `json:"bytes"`
+	}
+	if json.Unmarshal(res.Data, &saved) != nil || saved.Path == "" {
+		fail(w, http.StatusBadGateway, "The relay in "+req.Agent+" did not say where it saved the file.")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"path": saved.Path, "bytes": saved.Bytes, "name": pathpkg.Base(saved.Path)})
 }
 
 // liveSession finds a running session in the agents' activity reports.

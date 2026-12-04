@@ -1087,7 +1087,7 @@ class DevToolingTests(unittest.TestCase):
         settings = json.loads((ROOT / 'agents/managed-settings.json').read_text())
         allow = settings['permissions']['allow']
         self.assertEqual(allow, ['mcp__marathon__report_turn', 'mcp__marathon__list_library_artifacts',
-                                 'mcp__marathon__read_library_artifact', 'Bash(docker:*)'])
+                                 'mcp__marathon__read_library_artifact', 'Read(~/chat-uploads/**)', 'Bash(docker:*)'])
         # docker compose asks in Claude first (ask outranks allow), so the
         # user sees the whole command; the wrapper's compose check stays.
         self.assertEqual(settings['permissions']['ask'], ['Bash(docker compose:*)'])

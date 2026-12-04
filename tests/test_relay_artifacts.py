@@ -104,7 +104,7 @@ class RelayArtifactsTest(unittest.TestCase):
 
     def test_the_relay_announces_artifacts(self):
         src = (ROOT / "agents" / "inbox-relay.py").read_text()
-        self.assertIn('"start-options", "artifacts"]', src)
+        self.assertIn('"start-options", "artifacts", "uploads"]', src)
         self.assertIn("threading.Thread(target=artifact_loop, daemon=True).start()", src)
 
 
