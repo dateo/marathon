@@ -12,6 +12,7 @@ import { MCPPage } from "@/pages/MCP";
 import { SignInSettingsPage } from "@/pages/SignInSettings";
 import { AdminOnly, SettingsPage } from "@/pages/Settings";
 import { ChannelsPage } from "@/pages/Channels";
+import { ArtifactsPage } from "@/pages/Artifacts";
 import { TeamsPage } from "@/pages/Teams";
 import { TabBar } from "@/components/tabbar";
 import { HostJobBar } from "@/components/hostjob";
@@ -55,13 +56,14 @@ import { api, signIn, sleep, SignedOut } from "@/lib/api";
 export function parseRoute(hash) {
   const [path, query = ""] = hash.replace(/^#/, "").split("?");
   const parts = path.split("/").filter(Boolean);
-  const page = ["inbox", "usage", "containers", "mcp", "signin", "settings", "channels", "teams", "sessions", "chat", "terminal"].includes(parts[0]) ? parts[0] : "agents";
+  const page = ["inbox", "usage", "containers", "mcp", "signin", "settings", "channels", "teams", "sessions", "chat", "terminal", "artifacts"].includes(parts[0]) ? parts[0] : "agents";
   const q = new URLSearchParams(query);
   let panel = null;
   if (parts[1] === "r" && parts[2]) panel = { type: "item", id: parts[2] };
   if (parts[1] === "new") panel = { type: "new", agent: q.get("agent") || "", team: q.get("team") || "" };
   if (parts[1] === "job" && parts[2]) panel = { type: "job", id: parts[2] };
   if (parts[1] === "s" && parts[2] && parts[3]) panel = { type: "session", agent: parts[2], id: parts[3] };
+  if (page === "artifacts") return { page, panel: null, query: q, slug: decodeURIComponent(parts[1] || "") };
   if (page === "terminal") return { page, panel: null, query: q, terminal: { agent: parts[1] || "", pane: q.get("pane") || "", back: q.get("back") || "#/agents" } };
   if (page === "chat") {
     const from = q.get("from") || "";
@@ -187,7 +189,7 @@ export default function App() {
 
   useEffect(() => {
     const n = inbox.items.length;
-    document.title = `${n ? `(${n}) ` : ""}${{ inbox: "Inbox", usage: "Usage", containers: "Containers", mcp: "MCP servers", signin: "Sign-in", settings: "Settings", channels: "Channels", teams: "Teams", sessions: "Sessions", chat: "Conversation", terminal: "Terminal" }[route.page] || "Agents"} · marathon`;
+    document.title = `${n ? `(${n}) ` : ""}${{ inbox: "Inbox", usage: "Usage", containers: "Containers", mcp: "MCP servers", signin: "Sign-in", settings: "Settings", channels: "Channels", artifacts: "Artifacts", teams: "Teams", sessions: "Sessions", chat: "Conversation", terminal: "Terminal" }[route.page] || "Agents"} · marathon`;
   }, [inbox.items.length, route.page]);
 
   // Keyboard: ↑ ↓ (or j k) walk the inbox, n starts a session.
@@ -269,6 +271,7 @@ export default function App() {
           {route.page === "signin" && (me?.admin ? <SignInSettingsPage onSignedOut={signedOut} /> : me && <AdminOnly />)}
           {route.page === "settings" && <SettingsPage admin={me ? !!me.admin : undefined} onSignedOut={signedOut} />}
           {route.page === "channels" && <ChannelsPage onSignedOut={signedOut} />}
+          {route.page === "artifacts" && <ArtifactsPage slug={route.slug} admin={!!me?.admin} onSignedOut={signedOut} />}
           {route.page === "teams" && <TeamsPage activity={activity} onSignedOut={signedOut} />}
           <AppSwitcher activity={activity} page={route.page} chat={route.chat || null} />
           {route.page === "containers" && <ContainersPage activity={activity} admin={!!me?.admin} jobId={route.panel?.type === "job" ? route.panel.id : ""} onSignedOut={signedOut} />}

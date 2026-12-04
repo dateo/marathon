@@ -1,7 +1,7 @@
 ---
 type: Howto
 title: "How do I use the web UI from my phone?"
-description: "Publish the web UI on a VPN interface, allow your phone's address, sign in with the QR code, find your way around the Agents, Sessions, Inbox, Usage, Containers, MCP, Teams, Channels and Sign-in pages, switch between sessions and rename them."
+description: "Publish the web UI on a VPN interface, allow your phone's address, sign in with the QR code, find your way around the Agents, Sessions, Inbox, Usage, Containers, MCP, Teams, Artifacts, Channels and Sign-in pages, switch between sessions and rename them."
 tags: [howto, web-ui, phone, vpn, access, sessions]
 aliases: [mobile, handy, wireguard, qr code, session switcher, rename]
 status: stable
@@ -92,6 +92,7 @@ not use the stack inbox" instead, the phone's address is not in `BROKER_ALLOW`.[
 | **Containers** | State, image freshness, config sync and Claude Code version per service; the **Local models** card lists the models the local model server offers | Check, update, restart, logs, update all, apply configuration; choose the local agents' model |
 | **MCP** | The stack's MCP servers with their status in each agent, and servers agents added themselves | Add, edit, switch off, delete for all agents; check now; remove an agent's own server |
 | **Teams** | phei's teams, one tab each: standing teams you made from agents and teams the agents formed themselves. Each team's board shows its sessions as a tree (leader, spawned sessions under it, members) with what each does now, its open tasks, who talks to whom and its conversation | Make, edit and delete standing teams, see [Work in teams](work-in-teams.md)[^teamboard] |
+| **Artifacts** | The claude.ai artifacts of every account in the stack, with their account and the state of marathon's copy; one opens with its copy in a sandboxed frame, its files and history | Filter, open on claude.ai, add an account's older artifacts once, remove a copy (admins); see [See the artifacts of the other accounts](share-artifacts-between-accounts.md) |
 | **Channels** | The channels phei reaches you on (inbox, Matrix, mail, …), internal or external cloud, and what each can do | Read how to add another channel; nothing is changed from here |
 | **Sign-in** | How people sign in to the web UI (admins only) | See [Sign in with OIDC](sign-in-with-oidc.md) |
 | **Settings** | Admins only. **Connect a phone**: the address, who may connect and the sign-in QR code (shown on request). **Environment (.env)**: the keys of `.env` and `.env.example` in folding groups (Agents, Local models, Web UI and access, Sign-in, iPhone push, phei, MCP servers, Host and folders, Speech to text, Docker for agents, Other) with their description and stackctl's check; a group with a wrong value opens by itself, the filter opens the groups that match. Keys the stack sets itself (`AGENT_COUNT` and `LOCAL_AGENT_COUNT`, set with + and − on Containers › Agents, the local agents' tokens, the compose settings) show under **Show N more keys** or when wrong; secrets show only whether they are set[^envgroups] | Copy the sign-in link; change values (a secret only by typing a new one), **Save** (the host worker writes `.env`), then **Apply to the containers** (as Containers › Apply) |

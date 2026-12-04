@@ -416,10 +416,64 @@ def activity(agent):
         })
     identity = AGENTS.get(agent) or LOCAL_AGENTS.get(agent) or {}
     local = agent in LOCAL_AGENTS
-    return {"agent": agent, "identity": identity, "features": ["interrupt", "mcp", "dialog", "rename", "team", "spawn", "start-options"],
+    features = ["interrupt", "mcp", "dialog", "rename", "team", "spawn", "start-options"]
+    if not local and agent != "claude-4":  # claude-4's relay is older: it cannot add older artifacts
+        features.append("artifacts")
+    return {"agent": agent, "identity": identity, "features": features,
             "sessions": out,
             # New session's folder suggestions
             "repos": ["/home/dev/src/local/notes"] if local else [REPOS + r for r in ("shop-api", "shop-infra", "shop-web")]}
+
+
+ART_PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>%s</title>
+<link rel="stylesheet" href="%s"></head><body style="font:16px Arial,Helvetica,sans-serif;margin:2rem;color:#1d2433">
+<h1>%s</h1>%s</body></html>"""
+ART_SLUGS = {k: "%08x-5a1e-4d2b-9c3f-%012x" % (0xa17ef000 + i, i) for i, k in enumerate(("roadmap", "checkout", "cdn", "notes"))}
+
+
+def art_url(slug):
+    return "https://claude.ai/artifact/" + slug
+
+
+def art_event(n, tool, inp, result, minutes_ago, files=None):
+    e = {"id": "demo-art-%d" % n, "tool": tool, "session": sid(1), "ts": ts(minutes_ago * 60), "input": inp,
+         "result": json.dumps(result) if isinstance(result, dict) else result}
+    if files:
+        e["files"] = files
+    return e
+
+
+def artifact_reports():
+    """What the relays of alice's and bob's agents saw of claude.ai artifacts."""
+    roadmap, checkout, cdn, notes = (ART_SLUGS[k] for k in ("roadmap", "checkout", "cdn", "notes"))
+    rows = "".join("<tr><td>%s</td><td>%s</td><td>%s</td></tr>" % r for r in (
+        ("Q1", "Checkout retries", "done"), ("Q2", "Image CDN", "in progress"), ("Q3", "Search v2", "planned")))
+    css = "table{border-collapse:collapse}td{border:1px solid #ccd3e0;padding:.4rem .8rem}h1{color:#1f5fbf}"
+    alice = [
+        art_event(1, "publish_files", {"title": "Shop roadmap 2027", "files": [{"as": "index.html"}, {"as": "site.css"}]},
+                  {"slug": roadmap, "version": "v1", "url": art_url(roadmap), "read": "owner"}, 180,
+                  files=[{"as": "index.html", "data": base64.b64encode((ART_PAGE % ("Shop roadmap 2027", "site.css", "Shop roadmap 2027",
+                          "<table>%s</table>" % rows)).encode()).decode()},
+                         {"as": "site.css", "data": base64.b64encode(css.encode()).decode()}]),
+        art_event(2, "edit_version", {"slug": roadmap, "base_version": "v1", "edits": [{"old_text": "in progress", "new_text": "rolling out"}]},
+                  {"slug": roadmap, "version": "v2", "url": art_url(roadmap)}, 40),
+        art_event(3, "publish_version", {"title": "Checkout funnel, November", "content": ART_PAGE % (
+            "Checkout funnel", "", "Checkout funnel, November",
+            "<p>Cart → payment: <b>71 %</b> (+4). Payment → order: <b>93 %</b>.</p><p>Retries saved 212 orders.</p>")},
+                  {"slug": checkout, "version": "v1", "url": art_url(checkout), "read": "owner"}, 95),
+        # Changed since on claude.ai: the copy is outdated until an agent reads it again.
+        art_event(6, "get_artifact", {"slug": checkout}, {"slug": checkout, "version": "v2", "url": art_url(checkout), "read": "owner"}, 15),
+    ]
+    bob = [
+        art_event(4, "publish_version", {"title": "CDN comparison", "content": ART_PAGE % (
+            "CDN comparison", "", "CDN comparison for product images",
+            "<ul><li>Bunny: cheapest, EU edge</li><li>Fastly: image optimizer, highest price</li><li>Cloudflare: Polish, R2 egress free</li></ul>")},
+                  {"slug": cdn, "version": "v3", "url": art_url(cdn), "read": "owner"}, 25),
+        # Listed, never read: marathon knows only its title and link.
+        art_event(5, "list_artifacts", {}, '{"artifacts":[{"slug":"%s","title":"Team notes","version":"v7","rel":"mine",'
+                  '"updated_at":"%s","url":"%s"}]}' % (notes, ts(600), art_url(notes)), 10),
+    ]
+    return [("claude-1", "alice@example.org", alice), ("claude-3", "bob@example.org", bob)]
 
 
 def usage(agent):
@@ -941,6 +995,8 @@ def main():
     report_all()
     for a in AGENTS:
         hook_post("/relay/usage", usage(a))
+    for agent, account, events in artifact_reports():
+        hook_post("/relay/artifacts", {"agent": agent, "account": account, "events": events})
     time.sleep(1)
     start_hooks()
     keep = start_mcp()

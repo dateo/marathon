@@ -1,6 +1,6 @@
 {
   "permissions": {
-    "allow": ["mcp__marathon__report_turn", "Bash(docker:*)"],
+    "allow": ["mcp__marathon__report_turn", "mcp__marathon__list_library_artifacts", "mcp__marathon__read_library_artifact", "Bash(docker:*)"],
     "ask": ["Bash(docker compose:*)"]
   },
   "hooks": {

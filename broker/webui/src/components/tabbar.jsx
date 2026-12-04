@@ -9,7 +9,7 @@ import { isLocalAgent } from "@/lib/agentlooks";
 // below 640 px, where the top bar has no room for every page; hidden on the
 // conversation, which has its own back button and a composer at the bottom.
 export const MORE_PAGES = [
-  ["usage", "Usage"], ["containers", "Containers"], ["mcp", "MCP"], ["teams", "Teams"], ["channels", "Channels"],
+  ["usage", "Usage"], ["containers", "Containers"], ["mcp", "MCP"], ["teams", "Teams"], ["artifacts", "Artifacts"], ["channels", "Channels"],
 ];
 const ADMIN_PAGES = [["signin", "Sign-in"], ["settings", "Settings"]];
 

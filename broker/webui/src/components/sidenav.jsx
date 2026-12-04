@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import {
-  Bot, ChartColumn, Container, History, Inbox, KeyRound, LogOut, PanelLeftClose, PanelLeftOpen, Plug, Radio, Settings, Users,
+  Bot, ChartColumn, Library, Container, History, Inbox, KeyRound, LogOut, PanelLeftClose, PanelLeftOpen, Plug, Radio, Settings, Users,
 } from "lucide-react";
 import { SessionList } from "@/components/switcher";
 import { flattenSessions, touchMru } from "@/lib/sessions";
@@ -28,7 +28,7 @@ const saveCollapsed = (on) => { try { localStorage.setItem(KEY, on ? "1" : "0");
 
 export const NAV_PAGES = [
   ["agents", "Agents", Bot], ["sessions", "Sessions", History], ["inbox", "Inbox", Inbox], ["usage", "Usage", ChartColumn],
-  ["containers", "Containers", Container], ["mcp", "MCP", Plug], ["teams", "Teams", Users], ["channels", "Channels", Radio],
+  ["containers", "Containers", Container], ["mcp", "MCP", Plug], ["teams", "Teams", Users], ["artifacts", "Artifacts", Library], ["channels", "Channels", Radio],
 ];
 export const ADMIN_NAV_PAGES = [["signin", "Sign-in", KeyRound], ["settings", "Settings", Settings]];
 
