@@ -4,6 +4,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { imageURL, Lightbox } from "@/components/chatmedia";
 import { fileTree, sessionMedia } from "@/lib/sessionmedia";
+import { viewerHref } from "@/lib/agentlinks";
 import { absFmt, rel } from "@/lib/format";
 import { api } from "@/lib/api";
 
@@ -262,7 +263,20 @@ function DockerLogs({ id, name, running }) {
   );
 }
 
-function TreeNode({ node, depth = 0 }) {
+// absPath: a file of the session as an absolute path (Claude's tools give one;
+// a relative one is taken from the session's folder).
+export const absPath = (p, cwd) => (p.startsWith("/") || !cwd ? p : `${cwd.replace(/\/+$/, "")}/${p.replace(/^\.\//, "")}`);
+
+// publicURL: a page the user's browser can open too (not the agent's own
+// localhost or a stack-internal host name).
+export const publicURL = (u) => {
+  try {
+    const { protocol, hostname } = new URL(u);
+    return /^https?:$/.test(protocol) && hostname.includes(".") && !/^(127\.|0\.0\.0\.0$|\[?::1)/.test(hostname);
+  } catch { return false; }
+};
+
+function TreeNode({ node, depth = 0, agent, cwd }) {
   if (node.children) {
     return (
       <li>
@@ -270,16 +284,20 @@ function TreeNode({ node, depth = 0 }) {
           <summary className="flex cursor-pointer items-center gap-1.5 py-0.5 text-table">
             <Folder className="size-3.5 shrink-0 text-faint" aria-hidden /><span className="truncate" translate="no">{node.name}</span>
           </summary>
-          <ul className="m-0 list-none border-l border-line pl-3">{node.children.map((c) => <TreeNode key={c.path} node={c} depth={depth + 1} />)}</ul>
+          <ul className="m-0 list-none border-l border-line pl-3">{node.children.map((c) => <TreeNode key={c.path} node={c} depth={depth + 1} agent={agent} cwd={cwd} />)}</ul>
         </details>
       </li>
     );
   }
   const f = node.file;
+  const path = absPath(f.path, cwd);
   return (
-    <li className="flex items-center gap-1.5 py-0.5 text-table" title={f.path}>
+    <li className="flex items-center gap-1.5 py-0.5 text-table" title={path}>
       <File className="size-3.5 shrink-0 text-faint" aria-hidden />
-      <span className="min-w-0 flex-1 truncate" translate="no">{node.name}</span>
+      {path.startsWith("/")
+        ? <a href={viewerHref(agent, path)} target="_blank" rel="noopener noreferrer" aria-label={`Open ${node.name}`}
+            className="min-w-0 flex-1 truncate text-brand underline decoration-brand/40 underline-offset-2 hover:decoration-brand" translate="no">{node.name}</a>
+        : <span className="min-w-0 flex-1 truncate" translate="no">{node.name}</span>}
       {f.ops.map((op) => <Badge key={op} tone={op === "read" ? "neutral" : "info"}>{op}</Badge>)}
     </li>
   );
@@ -350,11 +368,17 @@ function SessionTab({ agent, session, media, cwd }) {
         </ul>
       ))}
       {group("Files", Folder, media.files.length, tree.length === 0 ? <p className="m-0 text-caption text-muted">No files read or changed yet.</p> : (
-        <ul className="m-0 list-none p-0">{tree.map((n) => <TreeNode key={n.path} node={n} />)}</ul>
+        <ul className="m-0 list-none p-0">{tree.map((n) => <TreeNode key={n.path} node={n} agent={agent} cwd={cwd} />)}</ul>
       ))}
       {group("Pages", Globe, media.pages.length, media.pages.length === 0 ? <p className="m-0 text-caption text-muted">No pages visited.</p> : (
         <ul className="m-0 flex list-none flex-col gap-1 p-0">
-          {media.pages.map((p, i) => <li key={`${p.url}-${i}`} className="truncate text-data" translate="no" title={p.url}>{p.title ? `${p.title} · ` : ""}{p.url}</li>)}
+          {media.pages.map((p, i) => (
+            <li key={`${p.url}-${i}`} className="truncate text-data" translate="no" title={p.url}>
+              {publicURL(p.url)
+                ? <a href={p.url} target="_blank" rel="noopener noreferrer" className="text-brand underline decoration-brand/40 underline-offset-2 hover:decoration-brand">{p.title ? `${p.title} · ` : ""}{p.url}</a>
+                : <>{p.title ? `${p.title} · ` : ""}{p.url}</>}
+            </li>
+          ))}
         </ul>
       ))}
       {group("VMs", Server, media.vms.length, media.vms.length === 0 ? <p className="m-0 text-caption text-muted">No VMs started.</p> : (

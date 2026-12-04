@@ -660,7 +660,55 @@ func (b *Broker) handleInbox(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	b.titleItems(items)
 	writeJSON(w, http.StatusOK, map[string]any{"version": version, "items": items})
+}
+
+// titleItems names each item's session: the title or first prompt its relay
+// reports while it runs, else the host's session list (ended sessions).
+func (b *Broker) titleItems(items []Item) {
+	var missing bool
+	b.activity.mu.Lock()
+	for i := range items {
+		if act := b.activity.agents[items[i].Agent]; act != nil {
+			for _, s := range act.Sessions {
+				if s.SessionID == items[i].SessionID && items[i].SessionID != "" {
+					items[i].SessionTitle = sessionLabel(firstNonEmptyStr(s.Title, s.Prompt))
+				}
+			}
+		}
+		missing = missing || (items[i].SessionTitle == "" && items[i].SessionID != "")
+	}
+	b.activity.mu.Unlock()
+	if !missing {
+		return
+	}
+	b.host.mu.Lock()
+	raw := b.host.sessions
+	b.host.mu.Unlock()
+	var rep struct{ Sessions []reportedSession }
+	if len(raw) == 0 || json.Unmarshal(raw, &rep) != nil {
+		return
+	}
+	for i := range items {
+		if items[i].SessionTitle != "" || items[i].SessionID == "" {
+			continue
+		}
+		for _, s := range rep.Sessions {
+			if s.Agent == items[i].Agent && s.ID == items[i].SessionID {
+				items[i].SessionTitle = sessionLabel(firstNonEmptyStr(s.Title, s.FirstPrompt))
+			}
+		}
+	}
+}
+
+// sessionLabel is a title's first line, at most 120 characters.
+func sessionLabel(s string) string {
+	s, _, _ = strings.Cut(strings.TrimSpace(s), "\n")
+	if r := []rune(strings.TrimSpace(s)); len(r) > 120 {
+		return string(r[:119]) + "…"
+	}
+	return strings.TrimSpace(s)
 }
 
 // actionMessage is an A2UI renderer-to-agent message (v1.0; v0.9 has the same shape).

@@ -80,7 +80,7 @@ export function ItemPanel({ item, onClose, onDone, onReplied, onSignedOut }) {
             <SessionLinks item={item} />
             {error && <ErrorLine>{error}</ErrorLine>}
           </>}>
-          <Facts rows={[["Folder", shortPath(item.cwd), true], ["Tmux pane", item.pane, true],
+          <Facts rows={[["Session", item.sessionTitle || ""], ["Folder", shortPath(item.cwd), true], ["Tmux pane", item.pane, true],
             ["Waiting", `${rel(created)} (since ${absFmt.format(created)})`],
             item.kind === "ask"
               ? ["Open until", item.deadline ? `${absFmt.format(new Date(item.deadline))} (${untilLong(item.deadline)})` : ""]

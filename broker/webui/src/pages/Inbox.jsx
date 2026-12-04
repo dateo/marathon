@@ -8,6 +8,9 @@ import { absFmt, rel, shortPath, timeFmt } from "@/lib/format";
 
 export function InboxPage({ items, updated, openId, panelOpen }) {
   useTick(30000);
+  // The Session column needs room: from 1024 px, and not beside an open flyout.
+  const col = panelOpen ? "hidden" : "max-lg:hidden";
+  const under = panelOpen ? "" : "lg:hidden";
   const blocking = items.filter((it) => it.kind !== "idle" || it.openItems?.length > 0).length;
   return (
     <main id="main" className={`flex flex-col gap-4 p-3 sm:p-6 ${panelOpen ? "max-[899px]:hidden" : ""}`}>
@@ -42,6 +45,7 @@ export function InboxPage({ items, updated, openId, panelOpen }) {
                     <span className="text-caption text-faint tabular-nums" title={absFmt.format(new Date(it.created))}>{rel(it.created)}</span>
                   </span>
                   <span className="line-clamp-2 font-medium">{it.summary || "Request"}</span>
+                  {it.sessionTitle && <span data-session className="truncate text-caption text-muted">{it.sessionTitle}</span>}
                   <span className="flex min-w-0 items-center gap-2 text-caption">
                     <AgentChip agent={it.agent} />
                     <span className="truncate text-data text-faint" translate="no">{shortPath(it.cwd)}</span>
@@ -59,6 +63,7 @@ export function InboxPage({ items, updated, openId, panelOpen }) {
                 <TableHead>Kind</TableHead>
                 <TableHead className="max-sm:hidden">Agent</TableHead>
                 <TableHead>Request</TableHead>
+                <TableHead className={col}>Session</TableHead>
                 <TableHead className="text-right max-sm:hidden">Waiting</TableHead>
               </tr>
             </thead>
@@ -70,10 +75,12 @@ export function InboxPage({ items, updated, openId, panelOpen }) {
                   <TableCell className="w-full max-w-0">
                     <a href={`#/inbox/r/${it.id}`} className="block truncate font-medium text-fg no-underline hover:text-brand hover:underline">{it.summary || "Request"}</a>
                     <span className="sm:hidden"><AgentChip agent={it.agent} className="text-caption" /></span>
+                    {it.sessionTitle && <span data-session-under className={`block truncate text-caption text-muted ${under}`}>{it.sessionTitle}</span>}
                     <span className="block truncate text-data text-faint" translate="no">{shortPath(it.cwd)}</span>
                     {it.status === "sending" && <span className="text-caption text-faint">Sending…</span>}
                     {it.status === "failed" && <span className="text-caption text-danger">Not delivered</span>}
                   </TableCell>
+                  <TableCell data-session className={`max-w-[16rem] truncate text-muted ${col}`} title={it.sessionTitle || undefined}>{it.sessionTitle || "–"}</TableCell>
                   <TableCell className="text-right tabular-nums max-sm:hidden" title={absFmt.format(new Date(it.created))}>{rel(it.created)}</TableCell>
                 </TableRow>
               ))}
