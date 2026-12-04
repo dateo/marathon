@@ -70,7 +70,7 @@ func (f *fakePhei) set(qs ...map[string]any) {
 
 func pheiQ(id, kind, prompt string, extra map[string]any) map[string]any {
 	q := map[string]any{"id": id, "sessionId": "cc-1", "agent": "claude-2", "prompt": prompt, "kind": kind,
-		"urgency": "normal", "status": "pending", "created": time.Now(), "expires": time.Now().Add(time.Hour)}
+		"urgency": "normal", "status": "pending", "created": time.Now().Add(-10 * time.Second), "expires": time.Now().Add(time.Hour)}
 	for k, v := range extra {
 		q[k] = v
 	}
@@ -140,6 +140,39 @@ func TestPheiQuestionsInInbox(t *testing.T) {
 	f.set()
 	_ = h.b.syncPhei(ctx)
 	h.waitItems(t, 0)
+}
+
+// TestPheiSkipsQuestionsTheBrokerShows: phei's hooks mirror a permission
+// prompt or an AskUserQuestion the broker's hooks already show; the inbox
+// keeps only the broker's item, also after it is answered, and shows a fresh
+// question of a session only once it has settled.
+func TestPheiSkipsQuestionsTheBrokerShows(t *testing.T) {
+	h := newHarness(t)
+	f := newFakePhei(t)
+	h.b.phei = newPheiSource(f.srv.URL, "phei-tok")
+	ctx := context.Background()
+	h.b.store.Add(&entry{Item: Item{ID: "own", Kind: "question", Agent: "claude-2", SessionID: "1", Status: "pending", Created: time.Now()}})
+	f.set(pheiQ("q_1", "choice", "Which port?", nil), pheiQ("q_2", "text", "Name?", map[string]any{"sessionId": "cc-2"}))
+	if err := h.b.syncPhei(ctx); err != nil {
+		t.Fatal(err)
+	}
+	items := h.waitItems(t, 2)
+	for _, it := range items {
+		if it.ID == "phei-q_1" {
+			t.Fatalf("the mirrored question shows twice: %+v", items)
+		}
+	}
+	// The broker's item is answered; phei has not withdrawn its copy yet.
+	h.b.store.Remove("own")
+	_ = h.b.syncPhei(ctx)
+	if items := h.waitItems(t, 1); items[0].ID != "phei-q_2" {
+		t.Fatalf("items: %+v", items)
+	}
+	// A question only seconds old waits a sync.
+	f.set(pheiQ("q_2", "text", "Name?", map[string]any{"sessionId": "cc-2"}),
+		pheiQ("q_3", "confirm", "Allow it?", map[string]any{"sessionId": "cc-3", "created": time.Now()}))
+	_ = h.b.syncPhei(ctx)
+	h.waitItems(t, 1)
 }
 
 // TestPheiOff: without phei configured the broker works as before.

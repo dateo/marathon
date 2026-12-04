@@ -51,13 +51,20 @@ describe("AgentsPage after a restart", () => {
     render(<AgentsPage activity={{ agents: [restarted(agent("claude-2", "dev@example.org"))], now: new Date().toISOString() }} theme="light" />);
     const box = screen.getByText(/Stopped by restart/).closest("[data-restarted]");
     expect(within(box).getByText("Port the API")).toBeTruthy();
-    fireEvent.click(within(box).getByRole("button", { name: "Resume Port the API" }));
-    await waitFor(() => expect(calls).toContainEqual(["/api/restarted/resume", { agent: "claude-2", session: "s1" }]));
-    fireEvent.click(within(box).getByRole("button", { name: "Forget Write the docs" }));
-    await waitFor(() => expect(calls).toContainEqual(["/api/restarted/dismiss", { agent: "claude-2", session: "s2" }]));
-    calls.length = 0;
     fireEvent.click(within(box).getByRole("button", { name: "Resume all" }));
     await waitFor(() => expect(calls.filter((c) => c[0] === "/api/restarted/resume")).toHaveLength(2));
+  });
+
+  it("drops a resumed or forgotten session from the list at once", async () => {
+    render(<AgentsPage activity={{ agents: [restarted(agent("claude-2", "dev@example.org"))], now: new Date().toISOString() }} theme="light" />);
+    const box = screen.getByText(/Stopped by restart/).closest("[data-restarted]");
+    fireEvent.click(within(box).getByRole("button", { name: "Resume Port the API" }));
+    await waitFor(() => expect(calls).toContainEqual(["/api/restarted/resume", { agent: "claude-2", session: "s1" }]));
+    await waitFor(() => expect(screen.queryByText("Port the API")).toBeNull());
+    expect(screen.queryByRole("button", { name: "Resume all" })).toBeNull(); // one left
+    fireEvent.click(screen.getByRole("button", { name: "Forget Write the docs" }));
+    await waitFor(() => expect(calls).toContainEqual(["/api/restarted/dismiss", { agent: "claude-2", session: "s2" }]));
+    await waitFor(() => expect(screen.queryByText(/Stopped by restart/)).toBeNull());
   });
 
   it("shows why a resume failed", async () => {

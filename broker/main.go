@@ -26,6 +26,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -145,16 +146,18 @@ type Broker struct {
 	access   accessList
 	term     termStore
 	files    fileStore
-	restore  restoreState   // finished turns put back after restarts (restore.go)
-	phei     *pheiSource    // phei's questions in the inbox (phei.go)
-	mcp      mcpStore       // MCP status reports of the agents (mcpadmin.go)
-	oidc     *oidcAuth      // OIDC sign-in for the web UI, nil when off (oidc.go)
-	push     *pusher        // APNs notifications for new items (push.go)
-	llm      *llmGateway    // the local agents' model gateway (llm.go); nil: off
-	turns    turnReports    // report_turn of each session's current turn (turnreport.go)
-	looks    *agentLooks    // the agents' names and icons in the web UI (agentlook.go)
-	browsers *browserLive   // the agents' browser MCP sessions, for the live view (live.go)
-	arts     *artifactStore // the agents' claude.ai artifacts, copied locally (artifacts.go)
+	restore  restoreState // finished turns put back after restarts (restore.go)
+	phei     *pheiSource  // phei's questions in the inbox (phei.go)
+	pheiMu   sync.Mutex
+	pheiSame map[string]bool // phei questions that repeat a broker item (phei.go)
+	mcp      mcpStore        // MCP status reports of the agents (mcpadmin.go)
+	oidc     *oidcAuth       // OIDC sign-in for the web UI, nil when off (oidc.go)
+	push     *pusher         // APNs notifications for new items (push.go)
+	llm      *llmGateway     // the local agents' model gateway (llm.go); nil: off
+	turns    turnReports     // report_turn of each session's current turn (turnreport.go)
+	looks    *agentLooks     // the agents' names and icons in the web UI (agentlook.go)
+	browsers *browserLive    // the agents' browser MCP sessions, for the live view (live.go)
+	arts     *artifactStore  // the agents' claude.ai artifacts, copied locally (artifacts.go)
 
 	ports      []portForward            // the agents' forwarded ports (ports.go); nil: off
 	portTarget func(portForward) string // test hook: where a forward goes; nil: the agent in Compose DNS
