@@ -9,6 +9,7 @@
 // Environment: BASE (default http://127.0.0.1:18791), TOKEN (the test UI token),
 // OUT (default docs/images next to this script's repository).
 import { createRequire } from "node:module";
+import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -126,6 +127,17 @@ try {
   await page.getByRole("button", { name: "Send to Claude" }).last().evaluate((el) => el.scrollIntoView({ block: "end" }));
   await sleep(800);
   await shot(page, "phone-chat-answer.png");
+  // A photo and a log added to the next message (the demo relay answers the upload).
+  const chooser = page.waitForEvent("filechooser");
+  await page.getByRole("button", { name: "Add photos or files" }).click();
+  await (await chooser).setFiles([
+    { name: "checkout-error.png", mimeType: "image/png", buffer: await readFile(path.join(OUT, "agents.png")) },
+    { name: "payment.log", mimeType: "text/plain", buffer: Buffer.from("POST /orders 502 retry=3\n".repeat(40)) },
+  ]);
+  await page.locator('[data-file="ready"]').nth(1).waitFor({ timeout: 15000 });
+  await page.locator("#chat-box").fill("The checkout still fails on staging, screenshot and log attached.");
+  await sleep(800);
+  await shot(page, "phone-chat-files.png");
   await dark.close();
 } finally {
   await browser.close();

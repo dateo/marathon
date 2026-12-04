@@ -5,7 +5,7 @@ description: "Publish the web UI on a VPN interface, allow your phone's address,
 tags: [howto, web-ui, phone, vpn, access, sessions]
 aliases: [mobile, handy, wireguard, qr code, session switcher, rename]
 status: stable
-generated: {by: claude-code/opus-5-5, at: "2026-12-04T10:00:00Z"}
+generated: {by: claude-code/opus-5-5, at: "2026-12-04T11:50:00Z"}
 sources:
   - {id: access, resource: ../../broker/access.go, title: "Who may reach the web UI (BROKER_ALLOW)"}
   - {id: web, resource: ../../broker/web.go, title: "The web UI's sign-in, cookie and pages"}
@@ -217,6 +217,8 @@ camera and its files. On a computer you can also drop files anywhere on the conv
 paste a picture into the box. Each file uploads at once and shows as a chip with a thumbnail or
 its size; **×** takes it off again. Send works once every file is up, with or without text. Up to
 10 files of 20 MB each per message, any type: photos, screenshots, PDFs, logs.[^uploads]
+
+![A screenshot and a log added to a message on a phone](../images/phone-chat-files.png)
 
 The agent's relay saves each file under `~/chat-uploads/<session>/` in the agent, with a safe
 name and never over an earlier file, and the message names it on an `Attached: <path>` line.

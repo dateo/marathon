@@ -4,7 +4,7 @@ title: "Security model"
 description: "Who can reach what in the stack: the two broker listeners and their tokens, the web access list, browser protections, secrets in .env, the local-model agent's boundary, and the limits of agent isolation."
 tags: [architecture, security, tokens, access, csp]
 status: stable
-generated: {by: claude-code/opus-5-5, at: "2026-12-03T12:40:00Z"}
+generated: {by: claude-code/opus-5-5, at: "2026-12-04T11:50:00Z"}
 sources:
   - {id: compose, resource: ../../compose.yaml, title: "Published ports, networks, environment per service, no-new-privileges"}
   - {id: broker-main, resource: ../../broker/main.go, title: "The two listeners and bearerOnly for /host/*"}
@@ -25,6 +25,8 @@ sources:
   - {id: live, resource: ../../broker/live.go, title: "The browser MCP traffic through the hook port"}
   - {id: ports, resource: ../../broker/ports.go, title: "The agent ports' access check and cookie stripping"}
   - {id: files, resource: ../../broker/files.go, title: "The file grants, the size limit and the sandbox header"}
+  - {id: artifacts, resource: ../../broker/artifacts.go, title: "The artifact library's signed view and its CSP"}
+  - {id: chat, resource: ../../broker/chat.go, title: "Files for chat messages and their size limit"}
 ---
 
 # Security model
@@ -147,6 +149,16 @@ let what an agent shows reach your browser. They are kept narrow:
   the credential for that hour: it works without a sign-in, it survives a logout, and only
   `BROKER_ALLOW` limits who can use it. Anyone who gets the link can read that folder of that
   agent until it expires. Without `BROKER_TOKEN` no link is made at all.[^files]
+- **Artifact copies.** The artifact library serves a copy of an account's claude.ai artifact
+  with the same sandbox CSP plus `frame-ancestors 'self'` (only the web UI's Artifacts page may
+  frame it) from a one-hour link for one artifact, so the page has no cookie and no API. Everyone
+  signed in to the web UI, and every agent with the gateway key, can read every artifact in the
+  library; agents get its text marked as data, not instructions.[^artifacts]
+- **Files in chat messages.** Up to 20 MB each, sent as JSON to the broker, which hands them to
+  the agent's relay; the relay keeps only the base name (no folders), saves under
+  `~/chat-uploads/<session>/` without overwriting, and Claude may read that folder without a
+  prompt (`Read(~/chat-uploads/**)`). The web UI's CSP allows `blob:` images, made by the page
+  itself, for the previews.[^chat]
 - Only the agent's own ports are forwarded; `dind` containers are not.
 
 **Residual risk.** A page an agent serves on its port, or an HTML file it wrote, runs in your
@@ -255,3 +267,5 @@ See [Run local-model agents](../how-to/run-local-model-agents.md).
 [^live]: `broker/live.go`: the browser MCP traffic through the hook port, without the `X-Phei-*` headers.
 [^ports]: `broker/ports.go`: the agent ports' access check and cookie stripping.
 [^files]: `broker/files.go`: the file grants (one hour, 5 MB) and the sandbox header.
+[^artifacts]: `broker/artifacts.go`: the one-hour link of an artifact copy, its CSP and `frame-ancestors 'self'`.
+[^chat]: `broker/chat.go`: `POST /api/chat/upload` and its 20 MB limit; `agents/inbox-relay.py` `save_upload`.

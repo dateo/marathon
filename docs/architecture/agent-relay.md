@@ -4,7 +4,7 @@ title: "The agent relay"
 description: "What stack-inbox-relay does inside each agent: deliveries from the broker (replies, new and spawned sessions, transcripts, Stop, rename), activity and usage reports with status and current step, the list of sessions a restart stopped, and the safety checks before it types into tmux or runs git."
 tags: [architecture, relay, tmux, agents]
 status: stable
-generated: {by: claude-code/opus-5-5, at: "2026-12-04T08:00:00Z"}
+generated: {by: claude-code/opus-5-5, at: "2026-12-04T11:50:00Z"}
 sources:
   - {id: relay, resource: ../../agents/inbox-relay.py, title: "The relay: deliveries, activity, usage and MCP reports, restarts, worktrees"}
   - {id: entrypoint, resource: ../../agents/agent-entrypoint.sh, title: "Starts stack-inbox-relay and restarts it when it ends"}
@@ -14,6 +14,7 @@ sources:
   - {id: chat, resource: ../../broker/chat.go, title: "Stop, rename and the relay feature check"}
   - {id: main, resource: ../../broker/main.go, title: "New session: refuses options for an older relay"}
   - {id: compose, resource: ../../compose.yaml, title: "STACK_REPO_ROOTS from REPOS_TARGET"}
+  - {id: artifacts, resource: ../../broker/artifacts.go, title: "The artifact library the relay's reports build"}
 ---
 
 # The agent relay
@@ -40,6 +41,7 @@ The relay long-polls `GET /relay/next` (25 seconds) and answers each delivery wi
 | `mcp_remove` | Removes a server the agent added itself (`claude mcp remove`) | Remove on the MCP page |
 | `rename` | Appends the same `custom-title` record to the session's transcript that `/rename` writes; an empty name goes back to Claude Code's title | Rename in the conversation header and the Sessions panel |
 | `dismiss_restarted` | Takes a session off the list of sessions a restart stopped | **X** under **Stopped by restart** |
+| `upload` | Saves a file of a chat message (base64, at most 20 MB) under `~/chat-uploads/<session>/` with a safe name, never over an earlier file (folder 0700, file 0600), and answers `{path, bytes}` | Photos and files in the conversation's composer |
 
 ```mermaid
 sequenceDiagram
@@ -101,6 +103,7 @@ while a process still has its current folder inside the worktree, and logs each 
 |---|---|---|---|
 | Activity[^activity] | `POST /relay/activity` | 4 seconds | Each running Claude process: session ID, pane, window, folder, title, first prompt, status (`busy`, `idle` or `waiting`) with `waitingFor`, the current step, current tool, last text, model, context size, background shells, stopped background commands, and for a session without a transcript a startup question on its screen. Also the account identity, the sessions a restart stopped (`restarted`), the relay's `features`, and after each scan (every 5 minutes) or once a minute the git repositories below `~/src` and the shared roots, at most three folders deep (`repos`, New session's folder suggestions; the broker keeps the last list). |
 | MCP status | `POST /relay/mcp` | 10 minutes, after each change of the stack list, and on request | Every MCP server Claude Code knows in this agent with its health-check result and where it comes from (stack list, the agent itself, a plugin, claude.ai). Before reporting, the relay applies the stack list when it changed. |
+| Artifacts[^artifacts] | `POST /relay/artifacts` | 10 seconds, when there is something new | The claude-artifacts tool calls (`publish_version`, `publish_files` with its files, `edit_version`, `read_artifact`, `get_artifact`, `list_artifacts`) found in the transcripts since the last report, each with its answer, and the account. The read offset per transcript is kept in `~/.claude/stack-artifacts.json`; the first run reads every transcript from the start. See [the artifact library](../how-to/share-artifacts-between-accounts.md). |
 | Usage | `POST /relay/usage` | 1 minute (plan limits every 5 minutes) | Token counts from the agent's transcripts (35 days) per hour, model and session, and the plan limits from the same endpoint Claude Code's `/usage` reads; only percentages leave the container. |
 
 The `alive` list on every poll lets the broker drop finished-turn items of Claude processes
@@ -136,11 +139,11 @@ again leaves the list; `dismiss_restarted` takes one off. The web UI offers them
 # How does the broker know what an older relay can do?
 
 The relay lists the delivery kinds beyond replies it understands in `features` (currently
-`interrupt`, `mcp`, `dialog`, `team`, `restarted`, `spawn`, `rename`, `images` and
-`start-options`). An older relay treats an unknown kind as a reply and would press Enter, so the
+`interrupt`, `mcp`, `dialog`, `team`, `restarted`, `spawn`, `rename`, `images`,
+`start-options`, `artifacts` and `uploads`). An older relay treats an unknown kind as a reply and would press Enter, so the
 broker only offers Stop for agents whose relay announced it,[^chat] and refuses team starts, spawned
-sessions, renames and New session's options and folders with a message to recreate the
-agent.[^main] Relay changes reach an agent only when its image is rebuilt and the container
+sessions, renames, New session's options and folders, adding an account's older artifacts and
+files in chat messages with a message to recreate the agent.[^main] Relay changes reach an agent only when its image is rebuilt and the container
 recreated.
 
 [^relay]: `agents/inbox-relay.py`: `main`, `inject`, `interrupt`, `check_pane`, `start_flags`, `start_session`, `conversation`, `collect_activity`, `repo_folders`, `status_of`, `session_title`, `step_of_tool`, `make_worktree`, `drop_worktree`, `restart_report`, `rename_session`.
@@ -148,6 +151,7 @@ recreated.
 [^inbox]: `broker/inbox.go`: `Delivery`, the relay queue and its long poll.
 [^activity]: `broker/activity.go`: `Activity`, `SessionActivity`, `RestartedSession`.
 [^spawn]: `broker/spawn.go`: the `start` delivery of a spawned session.
+[^artifacts]: `agents/inbox-relay.py`: `artifact_scan`, `artifact_round` and `artifact_loop`; `broker/artifacts.go` builds the library from the reports.
 [^chat]: `broker/chat.go`: Stop and rename, and `relayHas`, the check of the relay's `features`.
 [^main]: `broker/main.go`: New session refuses options and more folders for a relay without `start-options`.
 [^compose]: `compose.yaml`: `STACK_REPO_ROOTS` set from `REPOS_TARGET`.
