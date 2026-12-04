@@ -4,7 +4,7 @@ title: "State and restarts"
 description: "Where the stack keeps its state, what survives a broker redeploy or an agent recreation, and how finished turns, interrupted tasks, sessions stopped by a restart and MCP sessions are recovered."
 tags: [architecture, state, volumes, restarts, session-broker]
 status: stable
-generated: {by: claude-code/opus-5-5, at: "2026-12-04T08:00:00Z"}
+generated: {by: claude-code/opus-5-5, at: "2026-12-04T11:50:00Z"}
 sources:
   - {id: compose, resource: ../../compose.yaml, title: "The volumes, bind mounts and phei's state and env file"}
   - {id: restore, resource: ../../broker/restore.go, title: "Restoring finished turns"}
@@ -17,6 +17,7 @@ sources:
   - {id: llm, resource: ../../broker/llm.go, title: "The local agents' model choice in llm.json"}
   - {id: relay, resource: ../../agents/inbox-relay.py, title: "stack-live.json and the restart list"}
   - {id: phei-config, resource: ../../scripts/phei-config.py, title: "Writes phei/phei.yaml"}
+  - {id: artifacts, resource: ../../broker/artifacts.go, title: "The artifact library's files in BROKER_STATE_DIR"}
 ---
 
 # State and restarts
@@ -45,6 +46,9 @@ matters.
 | Push devices of the iOS app | Broker volume `broker_state` (`/var/lib/session-broker/push-devices.json`)[^push] | not affected | yes |
 | Agents' names and icons | Broker volume `broker_state` (`/var/lib/session-broker/agent-looks.json`)[^agentlook] | not affected | yes |
 | Local agents' model choice | Broker volume `broker_state` (`/var/lib/session-broker/llm.json`)[^llm] | not affected | yes |
+| Artifact library (copies of the accounts' claude.ai artifacts) | Broker volume `broker_state` (`/var/lib/session-broker/artifacts/`)[^artifacts] | not affected | yes |
+| Files sent with chat messages | Agent volume `claude_N_home` (`~/chat-uploads/<session>/`) | yes; kept until deleted by hand | not affected |
+| Which transcript lines the relay reported to the artifact library | Agent volume `claude_N_state` (`~/.claude/stack-artifacts.json`) | yes | not affected |
 | phei's questions, runs, teams and tasks | phei volume `phei_state` (`/var/lib/phei/phei.db`) | not affected | not affected |
 | phei's config and channel secrets | Host files `phei/phei.yaml` (written by `scripts/phei-config.py`)[^phei-config], `phei/channels.yaml`, `phei/phei.env` | not affected | not affected |
 | Usage and container status | Broker memory, re-sent by relays and the host worker | rebuilt within a minute | rebuilt within a minute |
@@ -118,5 +122,6 @@ keeps them in a bbolt file) is the next step in
 [^agentlook]: `broker/agentlook.go`: agents' names and icons in `BROKER_STATE_DIR/agent-looks.json`.
 [^activity]: `broker/activity.go`: `handleRestarted`, Resume and Forget.
 [^llm]: `broker/llm.go`: the model choice in `llm.json`.
+[^artifacts]: `broker/artifacts.go`: the library's `index.json` and the copies' files in `BROKER_STATE_DIR/artifacts`.
 [^relay]: `agents/inbox-relay.py`: `RESTART_FILE`, `restart_start`, `restart_pass`, `restart_report`.
 [^phei-config]: `scripts/phei-config.py`: writes phei's config `phei/phei.yaml`.

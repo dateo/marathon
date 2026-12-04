@@ -46,8 +46,8 @@ from there.
 - **Agents page.** Every agent as a card, every running session saying in plain words what it does
   and which step of its to-do list it is on. An agent that is not logged in yet has a Log in button
   that opens `claude auth login` in the browser.
-- **Conversations.** Markdown, tables and highlighted code with a Copy button; type a reply,
-  rename the session or stop a turn. The agent's tmux opens in the browser when you need the real
+- **Conversations.** Markdown, tables and highlighted code with a Copy button; type or dictate a
+  reply, add photos and files (paperclip, drop or paste), rename the session or stop a turn. The agent's tmux opens in the browser when you need the real
   terminal, with clickable links and copy to your clipboard.
 - **Switch sessions fast.** A rail beside the conversation and the terminal lists every session;
   on a keyboard, Alt+` goes back to the last one and Alt+K searches them all.
@@ -60,6 +60,9 @@ from there.
   and can start sessions on the other agents, each in its own git worktree: after you allow each one,
   or without asking if you set the team so.
   See [Work in teams](docs/how-to/work-in-teams.md).
+- **Artifacts of every account.** The Artifacts page and the agents' library tools show the
+  claude.ai artifacts all accounts in the stack published, edited or read, without sharing each
+  one ([See the artifacts of the other accounts](docs/how-to/share-artifacts-between-accounts.md)).
 - **Channels.** The Channels page shows how phei reaches you, and how to add Matrix,
   Rocket.Chat, mail or a cloud channel ([Choose how phei reaches you](docs/how-to/set-up-phei-channels.md)).
 - **Local-model agents.** `claude-local-1` runs Claude Code on your own vLLM through the broker,
@@ -97,8 +100,8 @@ from there.
 | ![Inbox with a selected request](docs/images/inbox.png) | ![Usage with plan limits and cost](docs/images/usage.png) | ![MCP servers with their status per agent](docs/images/mcp.png) |
 | **Sessions** | **Containers** | **Conversation on a phone** |
 | ![Sessions with tokens and state](docs/images/sessions.png) | ![Containers with update status and the local model](docs/images/containers.png) | ![Open points in a conversation, with the session rail](docs/images/phone-chat-answer.png) |
-| **Teams** | **Channels** | |
-| ![Teams with their leader, members and spawned sessions](docs/images/teams.png) | ![Channels phei runs and how to add others](docs/images/channels.png) | |
+| **Teams** | **Channels** | **Artifacts** |
+| ![Teams with their leader, members and spawned sessions](docs/images/teams.png) | ![Channels phei runs and how to add others](docs/images/channels.png) | ![Artifacts of every account with the state of their copy](docs/images/artifacts.png) |
 
 ## Quick start
 

@@ -4,7 +4,7 @@ title: "UI design: stackctl and the web UI"
 description: "How stackctl and the web UI apply the dateo Design System: the marathon mark and its rules, tokens, components, wording and accessibility rules."
 tags: [design, dateo, stackctl, web-ui]
 status: stable
-generated: {by: claude-code/opus-5-5, at: "2026-12-04T07:00:00Z"}
+generated: {by: claude-code/opus-5-5, at: "2026-12-04T11:50:00Z"}
 ---
 
 # Design: stackctl (TUI) and the web inbox
@@ -207,6 +207,20 @@ a sign-in link and a QR code). Source in `broker/webui/` (React, built by `make 
   external cloud (`warning`) or unknown (`neutral`) badge and their capabilities in words; "Add a
   channel" has one collapsed section per missing channel with the `phei/channels.yaml` snippet,
   the secrets for `phei/phei.env` and a link to phei's docs.
+- **Artifacts**: the library as rows (title, account, agent, relative time, file count) with a
+  StatusBadge for the copy (`success` current, `warning` outdated or may be incomplete, `neutral`
+  link only) and a filter field; "Add older artifacts" is a Card with one row per agent and a
+  ConfirmDialog, since it spends that account's tokens. An artifact opens on its own route
+  (`#/artifacts/<slug>`): title with its badge, On claude.ai, Open the copy and, for admins,
+  Remove the copy (`danger`, confirmed); the copy in a sandboxed iframe (75 dvh, no
+  `allow-same-origin`), Files and History as two Cards.
+- **Composer files**: a ghost icon button (Paperclip) left of the box opens the file picker
+  (photo library and camera on a phone); files dropped anywhere on the conversation (a dashed
+  `brand` overlay says "Drop to add to your message") or pasted into the box join the message.
+  Each is a chip above the box with a 36 px thumbnail (a `blob:` URL) or a file icon, its name
+  and size, a spinner while it uploads, a `danger` ground with the reason when it failed, and
+  ×; two chips share a row on a phone. Send waits for the uploads. In the conversation the
+  files of a message are chips under the bubble that open the file viewer.
 - **Session rail and switcher**: beside the Terminal, and beside the Conversation on a phone (from 640 px the
   side navigation holds the sessions), a 44 px rail (agent
   number in its chart colour, one dot per session: `warning` pulsing when waiting, `brand` when
@@ -234,7 +248,8 @@ a sign-in link and a QR code). Source in `broker/webui/` (React, built by `make 
 - **Sign-in**: the inbox token (`BROKER_TOKEN`) once, typed or from stackctl's sign-in link or QR
   code (the token sits in the URL fragment, which browsers do not send); the browser then holds a
   signed, HttpOnly, SameSite=Strict session cookie for 30 days, valid until the token changes.
-- **Security**: strict Content-Security-Policy (only same-origin scripts, styles and fonts). The
+- **Security**: strict Content-Security-Policy (only same-origin scripts, styles and fonts;
+  images also from `data:` and `blob:`). The
   one library that injects styles, BoopFace, is allowed exactly its inline styles by SHA-256 hash
   (with `'unsafe-hashes'` for its attribute style); a test renders a real face and checks each
   hash, so an update that changes them fails the build. `/terminal.html` keeps
