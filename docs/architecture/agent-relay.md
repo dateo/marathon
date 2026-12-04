@@ -4,7 +4,7 @@ title: "The agent relay"
 description: "What stack-inbox-relay does inside each agent: deliveries from the broker (replies, new and spawned sessions, transcripts, Stop, rename), activity and usage reports with status and current step, the list of sessions a restart stopped, and the safety checks before it types into tmux or runs git."
 tags: [architecture, relay, tmux, agents]
 status: stable
-timestamp: "2026-12-03T12:40:00Z"
+timestamp: "2026-12-04T07:00:00Z"
 generated: {by: claude-code/opus-5-5, at: "2026-11-30T11:21:00Z"}
 sources:
   - agents/inbox-relay.py
@@ -30,7 +30,7 @@ The relay long-polls `GET /relay/next` (25 seconds) and answers each delivery wi
 | Delivery kind | Does | Used by |
 |---|---|---|
 | `reply` | Pastes text into a tmux pane (bracketed paste, then Enter) | Inbox replies, chat messages, "Continue the task" |
-| `start` | Opens a new tmux window with `claude` (optionally `--resume <id>` and a first prompt). With a team it sets `PHEI_TEAM` in Claude's environment, with a task `PHEI_TASK`; with a worktree it first creates a git worktree for the session | New session, resume, Resume after a restart, chat to an ended session, a team leader's spawned session |
+| `start` | Opens a new tmux window with `claude` (optionally `--resume <id>`, New session's `options` as `--model`, `--permission-mode` and `--effort`, checked against fixed lists, and `--add-dir` for each of `addDirs`, which must be absolute and exist, and a first prompt). With a team it sets `PHEI_TEAM` in Claude's environment, with a task `PHEI_TASK`; with a worktree it first creates a git worktree for the session | New session, resume, Resume after a restart, chat to an ended session, a team leader's spawned session |
 | `transcript` | Reads a session's transcript from a byte position on, as chat entries | Conversation view, restoring finished turns |
 | `image` | Reads one picture of a session's transcript (a tool's screenshot, a pasted picture) by its reference, png, jpeg, gif or webp only | Pictures in the conversation view |
 | `interrupt` | Sends Esc to a pane | Stop button |
@@ -98,7 +98,7 @@ while a process still has its current folder inside the worktree, and logs each 
 
 | Report | Endpoint | Every | Content |
 |---|---|---|---|
-| Activity | `POST /relay/activity` | 4 seconds | Each running Claude process: session ID, pane, window, folder, title, first prompt, status (`busy`, `idle` or `waiting`) with `waitingFor`, the current step, current tool, last text, model, context size, background shells, stopped background commands, and for a session without a transcript a startup question on its screen. Also the account identity, the sessions a restart stopped (`restarted`) and the relay's `features`. |
+| Activity | `POST /relay/activity` | 4 seconds | Each running Claude process: session ID, pane, window, folder, title, first prompt, status (`busy`, `idle` or `waiting`) with `waitingFor`, the current step, current tool, last text, model, context size, background shells, stopped background commands, and for a session without a transcript a startup question on its screen. Also the account identity, the sessions a restart stopped (`restarted`), the relay's `features`, and after each scan (every 5 minutes) or once a minute the git repositories below `~/src` and the shared roots, at most three folders deep (`repos`, New session's folder suggestions; the broker keeps the last list). |
 | MCP status | `POST /relay/mcp` | 10 minutes, after each change of the stack list, and on request | Every MCP server Claude Code knows in this agent with its health-check result and where it comes from (stack list, the agent itself, a plugin, claude.ai). Before reporting, the relay applies the stack list when it changed. |
 | Usage | `POST /relay/usage` | 1 minute (plan limits every 5 minutes) | Token counts from the agent's transcripts (35 days) per hour, model and session, and the plan limits from the same endpoint Claude Code's `/usage` reads; only percentages leave the container. |
 

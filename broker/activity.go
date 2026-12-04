@@ -20,7 +20,10 @@ type Activity struct {
 	// Restarted are the sessions a container restart stopped (the relay's
 	// stack-live.json); the web UI offers to resume them.
 	Restarted []RestartedSession `json:"restarted,omitempty"`
-	Updated   time.Time          `json:"updated"`
+	// Repos are the git repositories in the agent, sent after each new scan;
+	// a report without them keeps the last list.
+	Repos   []string  `json:"repos,omitempty"`
+	Updated time.Time `json:"updated"`
 }
 
 // RestartedSession is a session a container restart stopped.
@@ -85,6 +88,9 @@ func (a *activityStore) put(act *Activity) bool {
 		a.agents, a.last = map[string]*Activity{}, map[string]string{}
 	}
 	act.Updated = time.Now()
+	if prev := a.agents[act.Agent]; act.Repos == nil && prev != nil {
+		act.Repos = prev.Repos
+	}
 	a.agents[act.Agent] = act
 	raw, _ := json.Marshal(act.Sessions)
 	changed := a.last[act.Agent] != string(raw)

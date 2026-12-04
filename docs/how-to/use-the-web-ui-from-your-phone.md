@@ -5,7 +5,7 @@ description: "Publish the web UI on a VPN interface, allow your phone's address,
 tags: [howto, web-ui, phone, vpn, access, sessions]
 aliases: [mobile, handy, wireguard, qr code, session switcher, rename]
 status: stable
-timestamp: "2026-12-04T06:15:00Z"
+timestamp: "2026-12-04T07:00:00Z"
 generated: {by: claude-code/opus-5-5, at: "2026-11-30T11:21:00Z"}
 sources:
   - broker/webui/src/components/dictate.jsx
@@ -170,6 +170,32 @@ conversation, in the terminal the session's window in place, elsewhere the sessi
 its conversation when it has no terminal window). The order of recently used sessions is kept per
 browser.
 
+# How do I start a session?
+
+**New session** (on an agent's card, or from any page) opens a form, top to bottom:
+
+1. **Agent**, by the name you gave it on the Agents page (with its id): the one you came from,
+   or the one with the most plan usage left. Switching it keeps what you typed and chose.
+2. **Team**, when phei has standing teams for that agent. A team the next agent is not in is
+   dropped, and the form says so.
+3. **New session** or **Continue earlier** (tabs; the second only when the agent has earlier
+   sessions). A new session runs in a **Folder**: the agent's working folder, a folder recent
+   sessions worked in (marked *recent*), one of its repositories, or **Or another folder**
+   typed in, which wins. **Continue earlier** lists the agent's sessions that do not run, newest
+   first and chosen, with a search field; it continues the chosen one in its own folder
+   (`claude --resume`).
+4. **Also give access to**: more folders the session may work in, new or continued
+   (`claude --add-dir`): tick suggested ones, or type absolute paths, one per line, in **More
+   folders to give access to**. Each must exist in the agent; at most 20.
+5. **First prompt** (optional; Ctrl+Enter starts).
+6. **Model**, **Permission mode** (Ask, Accept edits, Auto, Plan) and **Effort**: **Default**
+   keeps the agent's own settings. Not for a local-model agent; an agent whose relay is older
+   says so until it is recreated.
+
+The button in the footer starts the session (**Start session**) or continues the chosen one
+(**Continue session**). On a phone the panel moves above the on-screen keyboard, so the button
+stays reachable while you type.
+
 # How do I rename a session?
 
 Tap the pencil next to the session's title, on the Conversation page or in the Sessions page's
@@ -210,7 +236,7 @@ the field empty to go back to Claude Code's own title. Ended sessions can be ren
 11. `broker/webui/src/lib/sessionmedia.js`: a session's pictures, files, pages, VMs, skills and MCP servers, and the file tree.
 12. `broker/live.go`: `/api/live/browser`, `/api/live/vm/…` and `/api/live/docker/…`, what the live view shows.
 13. `broker/webui/src/components/panel.jsx`: the flyouts and how they push the page aside.
-14. `broker/webui/src/pages/Panels.jsx`: the inbox flyout with Open chat and tmux in its footer, and New session.
+14. `broker/webui/src/pages/Panels.jsx`: the inbox flyout with Open chat and tmux in its footer, and New session (keeps its input when the agent changes).
 15. `broker/webui/src/components/teamboard.jsx`: a team's board on the Teams page.
 21. `docker-gate/live.go`: the containers and logs the **Docker** tab shows.
 22. `broker/webui/src/components/dictate.jsx`: the microphone beside the chat box.

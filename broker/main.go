@@ -886,30 +886,85 @@ func permissionReply(decision map[string]any) map[string]any {
 const newSessionSurface = "new-session"
 
 func (b *Broker) handleNewSessionSurface(w http.ResponseWriter, r *http.Request) {
-	agents := b.store.Agents()
+	q := r.URL.Query()
+	f := newSessionForm{Agents: b.store.Agents(), Team: q.Get("team"), Tabs: q.Get("layout") == "tabs"}
 	// The form starts on one agent (?agent=, else the one with the most plan
 	// usage left before its reset): only its earlier sessions can be continued there.
-	chosen, note := r.URL.Query().Get("agent"), ""
-	if !slices.Contains(agents, chosen) && len(agents) > 0 {
+	f.Chosen = q.Get("agent")
+	if !slices.Contains(f.Agents, f.Chosen) && len(f.Agents) > 0 {
 		b.usage.mu.Lock()
-		chosen, note = suggestAgent(agents, b.usage.agents, time.Now())
+		f.Chosen, f.Note = suggestAgent(f.Agents, b.usage.agents, time.Now())
 		b.usage.mu.Unlock()
 	}
-	var past []pastSession
-	if chosen != "" {
-		past = b.pastSessions([]string{chosen}, 10)
+	f.Names = map[string]string{}
+	for _, a := range f.Agents {
+		f.Names[a] = b.agentName(a)
 	}
-	var teams []pheiTeam
-	if chosen != "" {
-		teams, _ = b.pheiTeamsOf(r.Context(), chosen) // phei away: the form just has no team field
+	if f.Chosen != "" {
+		f.Past = b.pastSessions([]string{f.Chosen}, 30)
+		f.Teams, _ = b.pheiTeamsOf(r.Context(), f.Chosen) // phei away: the form just has no team field
+		// A team carried over from another agent that this one is not in.
+		f.TeamGone = f.Team != "" && q.Get("teamFrom") != "" && !slices.ContainsFunc(f.Teams, func(t pheiTeam) bool { return t.ID == f.Team })
+		limit := 10 // a client without a search field gets a short list
+		if f.Tabs {
+			limit = 60
+		}
+		f.Folders = b.folderChoices(f.Chosen, limit)
+		f.AddDirs = b.relayHas(f.Chosen, "start-options")
+		if !b.llm.IsLocal(f.Chosen) {
+			f.Options = f.AddDirs
+			f.OptionsOld = !f.Options && b.relayReported(f.Chosen)
+		}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"agents": agents, "agent": chosen,
-		"a2ui": NewSessionSurface(agents, past, chosen, note, teams, r.URL.Query().Get("team"))})
+	if !f.Tabs && len(f.Past) > 10 {
+		f.Past = f.Past[:10]
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"agents": f.Agents, "agent": f.Chosen, "a2ui": NewSessionSurface(f)})
 }
 
-// pastSessions are the n most recent finished sessions of the given agents, as
-// the host worker last reported them (the Sessions page's list).
-func (b *Broker) pastSessions(agents []string, n int) []pastSession {
+// agentName is agent's given name (Agents page, or AGENT_N_LABEL), "" if none.
+func (b *Broker) agentName(agent string) string {
+	b.activity.mu.Lock()
+	var identity map[string]string
+	if act := b.activity.agents[agent]; act != nil {
+		identity = act.Identity
+	}
+	b.activity.mu.Unlock()
+	return b.lookOf(agent, identity)["name"]
+}
+
+// folderChoices are the folders New session suggests for agent, at most n: the
+// folders of its recent sessions (newest first), then its repositories.
+func (b *Broker) folderChoices(agent string, n int) []folderChoice {
+	var out []folderChoice
+	seen := map[string]bool{}
+	addFolder := func(p string, recent bool) {
+		if p != "" && !seen[p] && len(out) < n {
+			seen[p] = true
+			out = append(out, folderChoice{Path: p, Recent: recent})
+		}
+	}
+	for _, s := range b.agentSessions(agent) {
+		if len(out) >= 8 {
+			break
+		}
+		addFolder(s.Cwd, true)
+	}
+	b.activity.mu.Lock()
+	var repos []string
+	if act := b.activity.agents[agent]; act != nil {
+		repos = act.Repos
+	}
+	b.activity.mu.Unlock()
+	for _, p := range repos {
+		addFolder(p, false)
+	}
+	return out
+}
+
+// agentSessions are agent's sessions as the host worker last reported them
+// (the Sessions page's list), running ones included, newest first.
+func (b *Broker) agentSessions(agent string) []pastSession {
 	b.host.mu.Lock()
 	raw := b.host.sessions
 	b.host.mu.Unlock()
@@ -925,17 +980,31 @@ func (b *Broker) pastSessions(agents []string, n int) []pastSession {
 	}
 	var out []pastSession
 	for _, s := range rep.Sessions {
-		running := len(s.Live) > 0 && string(s.Live) != "null"
-		if running || !sessionIDRe.MatchString(s.ID) || !slices.Contains(agents, s.Agent) {
+		if s.Agent != agent || !sessionIDRe.MatchString(s.ID) {
 			continue
 		}
 		title := s.Title
 		if title == "" {
 			title = s.FirstPrompt
 		}
-		out = append(out, pastSession{Agent: s.Agent, ID: s.ID, Title: title, Cwd: s.Cwd, Last: time.Unix(s.LastActivity, 0)})
+		running := len(s.Live) > 0 && string(s.Live) != "null"
+		out = append(out, pastSession{Agent: s.Agent, ID: s.ID, Title: title, Cwd: s.Cwd, Last: time.Unix(s.LastActivity, 0), running: running})
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Last.After(out[j].Last) })
+	sort.SliceStable(out, func(i, j int) bool { return out[i].Last.After(out[j].Last) })
+	return out
+}
+
+// pastSessions are the n most recent finished sessions of the given agents.
+func (b *Broker) pastSessions(agents []string, n int) []pastSession {
+	var out []pastSession
+	for _, a := range agents {
+		for _, s := range b.agentSessions(a) {
+			if !s.running {
+				out = append(out, s)
+			}
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].Last.After(out[j].Last) })
 	if len(out) > n {
 		out = out[:n]
 	}
@@ -965,11 +1034,28 @@ func (b *Broker) handleStartSession(w http.ResponseWriter, r *http.Request, name
 			", so no session can be started from here. Rebuild the agent image (stackctl, Containers, u)")
 		return
 	}
+	// The folder typed wins over the one picked; neither: the agent's working folder.
 	cwd, _ := ctx["folder"].(string)
+	if strings.TrimSpace(cwd) == "" {
+		if list := strList(ctx["folderPick"]); len(list) > 0 {
+			cwd = list[0]
+		}
+	}
 	prompt, _ := ctx["prompt"].(string)
+	// mode (from the form's tabs): "new" ignores a session chosen in the other
+	// tab, "resume" needs one; without it (the flat form) a chosen session wins.
+	mode, _ := ctx["mode"].(string)
+	if mode != "" && mode != "new" && mode != "resume" {
+		fail(w, http.StatusBadRequest, "unknown mode "+mode)
+		return
+	}
 	// Continuing an earlier session: its agent and its own folder.
 	resume := ""
-	if list := strList(ctx["resume"]); len(list) > 0 && list[0] != "" {
+	if list := strList(ctx["resume"]); mode == "resume" && (len(list) == 0 || list[0] == "") {
+		fail(w, http.StatusBadRequest, "choose an earlier session from the list")
+		return
+	}
+	if list := strList(ctx["resume"]); mode != "new" && len(list) > 0 && list[0] != "" {
 		a, id, _ := strings.Cut(list[0], "/")
 		if !agentRe.MatchString(a) || !sessionIDRe.MatchString(id) {
 			fail(w, http.StatusBadRequest, "choose an earlier session from the list")
@@ -1000,12 +1086,29 @@ func (b *Broker) handleStartSession(w http.ResponseWriter, r *http.Request, name
 			return
 		}
 	}
+	opts, err := startOptions(ctx)
+	if err != nil {
+		fail(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if opts != nil && (opts.Model != "" || opts.PermissionMode != "" || opts.Effort != "") && b.llm.IsLocal(agent) {
+		fail(w, http.StatusBadRequest, agent+" runs on the local model: its model and options cannot be chosen here")
+		return
+	}
+	if opts != nil && !b.relayHas(agent, "start-options") {
+		msg := agent + " cannot start sessions with a model, permission mode, effort or more folders yet: recreate the agent once (its relay is older)"
+		if !b.relayReported(agent) {
+			msg = "no report from " + agent + "'s relay yet: wait a few seconds and try again"
+		}
+		fail(w, http.StatusConflict, msg)
+		return
+	}
 	if resume != "" && !b.store.RelayConnected(agent) {
 		fail(w, http.StatusConflict, "no stack-inbox-relay is running in "+agent+", so its session cannot be continued from here")
 		return
 	}
 	d := &Delivery{ID: newID(), Kind: "start", Agent: agent, Cwd: strings.TrimSpace(cwd), Session: resume, Team: team,
-		Text: strings.TrimSpace(prompt), result: make(chan DeliveryResult, 1)}
+		Text: strings.TrimSpace(prompt), Options: opts, result: make(chan DeliveryResult, 1)}
 	b.store.Enqueue(d)
 	log.Printf("%s: new session requested", agent)
 	select {
@@ -1020,6 +1123,54 @@ func (b *Broker) handleStartSession(w http.ResponseWriter, r *http.Request, name
 	case <-r.Context().Done():
 	}
 }
+
+// startOptions are New session's model, permission mode and effort, each one
+// of the form's choices; nil when all keep the agent's settings.
+func startOptions(ctx map[string]any) (*StartOptions, error) {
+	pick := func(key string, choices [][2]string) (string, error) {
+		v := ""
+		if list := strList(ctx[key]); len(list) > 0 {
+			v = list[0]
+		}
+		if !slices.ContainsFunc(choices, func(c [2]string) bool { return c[0] == v }) {
+			return "", fmt.Errorf("%q is not a choice for %s", v, key)
+		}
+		return v, nil
+	}
+	var o StartOptions
+	var err error
+	if o.Model, err = pick("model", startModels); err != nil {
+		return nil, err
+	}
+	if o.PermissionMode, err = pick("permissionMode", startPermissions); err != nil {
+		return nil, err
+	}
+	if o.Effort, err = pick("effort", startEfforts); err != nil {
+		return nil, err
+	}
+	// More folders: the ones picked and the ones typed, one per line, each once.
+	text, _ := ctx["addDirsText"].(string)
+	for _, d := range append(strList(ctx["addDirs"]), strings.Split(text, "\n")...) {
+		d = strings.TrimSpace(d)
+		if d == "" || slices.Contains(o.AddDirs, d) {
+			continue
+		}
+		if !addDirRe.MatchString(d) || len(d) > 500 || slices.Contains(strings.Split(d, "/"), "..") {
+			return nil, fmt.Errorf("%q is not an absolute folder path", d)
+		}
+		o.AddDirs = append(o.AddDirs, d)
+	}
+	if len(o.AddDirs) > 20 {
+		return nil, fmt.Errorf("at most 20 more folders")
+	}
+	if o.Model == "" && o.PermissionMode == "" && o.Effort == "" && len(o.AddDirs) == 0 {
+		return nil, nil
+	}
+	return &o, nil
+}
+
+// addDirRe is an absolute folder path without control characters or "..".
+var addDirRe = regexp.MustCompile(`^/[^\x00-\x1f\x7f]*$`)
 
 func capitalizeFirst(s string) string {
 	if s == "" {

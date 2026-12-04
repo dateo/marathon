@@ -18,13 +18,28 @@ export function SidePanel({ title, titleKey = title, head, onClose, children, fo
     };
   }, []);
   useEffect(() => { titleRef.current?.focus(); }, [titleKey]);
+  // iOS Safari lays the on-screen keyboard over the page (it ignores
+  // interactive-widget=resizes-content): lift the panel above it, so the
+  // footer's buttons stay reachable while a field is being typed in.
+  const asideRef = useRef(null);
+  useEffect(() => {
+    const vv = window.visualViewport;
+    if (!vv) return undefined;
+    const fit = () => {
+      const covered = Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop));
+      if (asideRef.current) asideRef.current.style.bottom = covered > 0 ? `${covered}px` : "";
+    };
+    vv.addEventListener("resize", fit);
+    vv.addEventListener("scroll", fit);
+    return () => { vv.removeEventListener("resize", fit); vv.removeEventListener("scroll", fit); };
+  }, []);
   useEffect(() => {
     const onKey = (e) => { if (e.key === "Escape") onClose(); };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
   return (
-    <aside aria-labelledby="panel-title"
+    <aside ref={asideRef} aria-labelledby="panel-title"
       className="fixed right-0 left-(--nav-w) bottom-0 top-(--top-h) z-20 flex flex-col overscroll-contain border-l border-line bg-surface shadow-lg min-[900px]:left-auto min-[900px]:w-(--side-panel-w)">
       <div className="flex flex-col gap-2 border-b border-line px-5 pb-4 pt-4">
         <div className="flex items-center justify-between gap-2">

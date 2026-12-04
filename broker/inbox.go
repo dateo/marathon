@@ -109,12 +109,24 @@ type Delivery struct {
 	Team     string    `json:"team,omitempty"`
 	Task     string    `json:"task,omitempty"`
 	Worktree *Worktree `json:"worktree,omitempty"`
+	// start: claude's command line options from New session
+	Options *StartOptions `json:"options,omitempty"`
 	// transcript: which session and from which byte on; start: the session to resume
 	Session string `json:"session,omitempty"`
 	Cursor  int64  `json:"cursor,omitempty"`
 	queued  time.Time
 	handed  time.Time
 	result  chan DeliveryResult // "start": the caller waits for the relay's answer
+}
+
+// StartOptions are the Claude Code options New session may set (claude --model,
+// --permission-mode, --effort); empty ones keep the agent's own settings.
+type StartOptions struct {
+	Model          string `json:"model,omitempty"`
+	PermissionMode string `json:"permissionMode,omitempty"`
+	Effort         string `json:"effort,omitempty"`
+	// AddDirs: more folders the session may work in (claude --add-dir).
+	AddDirs []string `json:"addDirs,omitempty"`
 }
 
 // Worktree is a new git worktree of Root on Branch, made by the relay.

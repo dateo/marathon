@@ -265,6 +265,75 @@ SAFE_PATH = re.compile(r"^/[A-Za-z0-9._@+/-]+$")
 GIT_SAFE = ["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false"]  # no repository code runs
 
 
+# New session's folder suggestions: the git repositories below ~/src and the
+# shared roots, at most three folders deep, read again every 5 minutes.
+_repos = {"at": 0.0, "list": []}
+
+
+def repo_folders(limit=300):
+    if time.time() - _repos["at"] < 300:
+        return _repos["list"]
+    found = []
+
+    def walk(path, depth):
+        if len(found) >= limit:
+            return
+        if os.path.exists(os.path.join(path, ".git")):
+            found.append(path)  # a repository: its own folders are not offered
+            return
+        if depth >= 3:
+            return
+        try:
+            names = sorted(os.listdir(path))
+        except OSError:
+            return
+        for n in names:
+            sub = os.path.join(path, n)
+            if not n.startswith(".") and n != "node_modules" and not n.endswith(".worktrees") \
+                    and os.path.isdir(sub) and not os.path.islink(sub):
+                walk(sub, depth + 1)
+
+    for root in dict.fromkeys([os.path.join(os.path.expanduser("~"), "src"), *REPO_ROOTS]):
+        walk(root, 0)
+    _repos.update(at=time.time(), list=list(dict.fromkeys(found)))
+    return _repos["list"]
+
+
+# Claude Code options New session may set (claude --help); bypassPermissions and
+# dontAsk are left out on purpose.
+MODEL_NAME = re.compile(r"^[a-z][a-z0-9.-]{0,63}(\[1m\])?$")
+PERMISSION_MODES = ("manual", "acceptEdits", "auto", "plan")
+EFFORTS = ("low", "medium", "high", "xhigh", "max")
+
+
+def start_flags(options):
+    """The claude command line flags for New session's options, or an error."""
+    o = options if isinstance(options, dict) else {}
+    model, mode, effort = o.get("model") or "", o.get("permissionMode") or "", o.get("effort") or ""
+    if model and not MODEL_NAME.match(model):
+        return None, "invalid model %r" % model
+    if mode and mode not in PERMISSION_MODES:
+        return None, "invalid permission mode %r" % mode
+    if effort and effort not in EFFORTS:
+        return None, "invalid effort %r" % effort
+    flags = ""
+    for name, v in (("--model", model), ("--permission-mode", mode), ("--effort", effort)):
+        if v:
+            flags += " %s %s" % (name, shlex.quote(v))
+    # More folders the session may work in, each its own --add-dir (the option
+    # takes several; the prompt comes after "--").
+    dirs = o.get("addDirs") or []
+    if not isinstance(dirs, list) or len(dirs) > 20:
+        return None, "invalid list of folders"
+    for d in dirs:
+        if not isinstance(d, str) or not d.startswith("/") or ".." in d.split("/") or re.search(r"[\x00-\x1f\x7f]", d):
+            return None, "invalid folder %r" % d
+        if not os.path.isdir(d):
+            return None, "the folder %s does not exist in this agent" % d
+        flags += " --add-dir " + shlex.quote(d)
+    return flags, None
+
+
 def make_worktree(root, task, branch):
     """A new git worktree of root for a spawned task, beside it on its own branch:
     <root>.worktrees/<task> on spawn/<team>/<task>. Returns (path, error)."""
@@ -359,10 +428,14 @@ def spawn_cleanup_later(entries):
 PROMPT_DIR = "/tmp"
 
 
-def start_session(cwd, prompt, resume="", team="", task="", worktree=None):
+def start_session(cwd, prompt, resume="", team="", task="", worktree=None, options=None):
     """New Claude session in a new window of the "code" tmux session; returns (pane, error).
     With resume (a session ID) it continues that conversation, in its own folder. A
-    spawned session (task, for team) works in a new worktree ({root, branch})."""
+    spawned session (task, for team) works in a new worktree ({root, branch}).
+    options: {model, permissionMode, effort, addDirs} for claude's command line."""
+    flags, err = start_flags(options)
+    if err:
+        return None, err
     if resume:
         if not UUID.match(resume):
             return None, "invalid session id"
@@ -383,7 +456,8 @@ def start_session(cwd, prompt, resume="", team="", task="", worktree=None):
     cwd = cwd or os.getcwd()
     if not os.path.isdir(cwd):
         return None, "the folder %s does not exist in this agent" % cwd
-    cmd = "claude" + (" --resume " + resume if resume else "") + "; exec bash -l"
+    args = (" --resume " + resume if resume else "") + flags
+    cmd = "claude" + args + "; exec bash -l"
     pfile = None
     if prompt:
         # The prompt goes through a file: a tmux command has a size limit, and
@@ -392,7 +466,7 @@ def start_session(cwd, prompt, resume="", team="", task="", worktree=None):
         with os.fdopen(fd, "w") as f:
             f.write(prompt)
         q = shlex.quote(pfile)
-        cmd = "p=$(cat %s); rm -f %s; claude%s -- \"$p\"; exec bash -l" % (q, q, " --resume " + resume if resume else "")
+        cmd = "p=$(cat %s); rm -f %s; claude%s -- \"$p\"; exec bash -l" % (q, q, args)
     fmt = "#{pane_id}"
     # A team session: phei's hooks join PHEI_TEAM from Claude's environment,
     # and a spawned one takes PHEI_TASK.
@@ -758,10 +832,18 @@ def collect_activity():
             # A session without a transcript may be waiting at a startup question.
             "dialog": pane_dialog(pane) if pane and not path else None,
         })
+    at = _repos["at"]
+    repos = repo_folders()
+    if _repos["at"] != at or time.time() - _repos.get("sent", 0) > 60:  # also for a broker that restarted
+        _repos["sent"] = time.time()
+    else:
+        repos = None
     # features: deliveries beyond replies that this relay understands (an older
     # relay would take an unknown kind for a reply).
     return {"agent": AGENT, "identity": identity(), "sessions": sessions, "restarted": restart_report(sessions),
-            "features": ["interrupt", "mcp", "dialog", "team", "restarted", "spawn", "rename", "images"]}
+            # The repositories only after a new scan (5 minutes) or once a minute: the broker keeps the last list.
+            **({"repos": repos} if repos is not None else {}),
+            "features": ["interrupt", "mcp", "dialog", "team", "restarted", "spawn", "rename", "images", "start-options"]}
 
 
 # ---- sessions stopped by a restart ---------------------------------------------------------
@@ -1499,7 +1581,7 @@ def main():
             pane, data = d.get("pane", ""), None
             if d.get("kind") == "start":
                 pane, err = start_session(d.get("cwd", ""), d.get("text", ""), d.get("session", ""), d.get("team", ""),
-                                          d.get("task", ""), d.get("worktree") or None)
+                                          d.get("task", ""), d.get("worktree") or None, d.get("options"))
             elif d.get("kind") == "dismiss_restarted":
                 with _restart["lock"]:
                     # Forget: the session will not be resumed, so a spawned one's worktree can go.
