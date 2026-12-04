@@ -4,19 +4,19 @@ title: "State and restarts"
 description: "Where the stack keeps its state, what survives a broker redeploy or an agent recreation, and how finished turns, interrupted tasks, sessions stopped by a restart and MCP sessions are recovered."
 tags: [architecture, state, volumes, restarts, session-broker]
 status: stable
-timestamp: "2026-11-30T12:06:00Z"
-generated: {by: claude-code/opus-5-5, at: "2026-11-30T11:21:00Z"}
+generated: {by: claude-code/opus-5-5, at: "2026-12-04T08:00:00Z"}
 sources:
-  - compose.yaml
-  - broker/restore.go
-  - broker/interrupted.go
-  - broker/mcprevive.go
-  - broker/web.go
-  - broker/push.go
-  - broker/activity.go
-  - broker/llm.go
-  - agents/inbox-relay.py
-  - scripts/phei-config.py
+  - {id: compose, resource: ../../compose.yaml, title: "The volumes, bind mounts and phei's state and env file"}
+  - {id: restore, resource: ../../broker/restore.go, title: "Restoring finished turns"}
+  - {id: interrupted, resource: ../../broker/interrupted.go, title: "Interrupted items and AutoContinue"}
+  - {id: mcprevive, resource: ../../broker/mcprevive.go, title: "MCP session revival"}
+  - {id: web, resource: ../../broker/web.go, title: "The sign-in cookie and its lifetime"}
+  - {id: push, resource: ../../broker/push.go, title: "The push devices file"}
+  - {id: agentlook, resource: ../../broker/agentlook.go, title: "Agents' names and icons in agent-looks.json"}
+  - {id: activity, resource: ../../broker/activity.go, title: "handleRestarted: Resume and Forget"}
+  - {id: llm, resource: ../../broker/llm.go, title: "The local agents' model choice in llm.json"}
+  - {id: relay, resource: ../../agents/inbox-relay.py, title: "stack-live.json and the restart list"}
+  - {id: phei-config, resource: ../../scripts/phei-config.py, title: "Writes phei/phei.yaml"}
 ---
 
 # State and restarts
@@ -29,9 +29,9 @@ matters.
 
 | State | Where | Survives agent recreation | Survives broker restart |
 |---|---|---|---|
-| Claude login, settings, MCP registrations, plugins | Agent volume `claude_N_home` (the home directory) | yes | not affected |
+| Claude login, settings, MCP registrations, plugins | Agent volume `claude_N_home` (the home directory)[^compose] | yes | not affected |
 | Transcripts, history, file history | Agent volume `claude_N_state` (`~/.claude`) | yes | not affected |
-| Sessions that were running, and those a restart stopped | Agent volume `claude_N_state` (`~/.claude/stack-live.json`) | yes: listed under **Stopped by restart** | not affected |
+| Sessions that were running, and those a restart stopped | Agent volume `claude_N_state` (`~/.claude/stack-live.json`)[^relay] | yes: listed under **Stopped by restart** | not affected |
 | Local agent's home and transcripts | Volumes `claude_local_1_home` and `claude_local_1_state` | yes | not affected |
 | Local agent's workspace | Host directory `LOCAL_REPOS_DIR` (default `~/src/local`, bind mount) | yes | not affected |
 | Stack MCP list | Host file `config/mcp-servers.json`; applied into each agent's `~/.claude.json` | yes, re-applied at relay start | not affected |
@@ -41,11 +41,12 @@ matters.
 | Background Bash commands of a session | Inside the agent container | **no**: reported as interrupted | not affected |
 | Inbox items (prompts, questions, finished turns) | Broker memory | see below | see below |
 | `ask_user` questions and runs | Broker memory | not affected | **no** |
-| Web sign-in | Cookie signed with `BROKER_TOKEN` (30 days) | not affected | yes; ends when the token changes |
-| Push devices of the iOS app | Broker volume `broker_state` (`/var/lib/session-broker/push-devices.json`) | not affected | yes |
-| Local agents' model choice | Broker volume `broker_state` (`/var/lib/session-broker/llm.json`) | not affected | yes |
+| Web sign-in | Cookie signed with `BROKER_TOKEN` (30 days)[^web] | not affected | yes; ends when the token changes |
+| Push devices of the iOS app | Broker volume `broker_state` (`/var/lib/session-broker/push-devices.json`)[^push] | not affected | yes |
+| Agents' names and icons | Broker volume `broker_state` (`/var/lib/session-broker/agent-looks.json`)[^agentlook] | not affected | yes |
+| Local agents' model choice | Broker volume `broker_state` (`/var/lib/session-broker/llm.json`)[^llm] | not affected | yes |
 | phei's questions, runs, teams and tasks | phei volume `phei_state` (`/var/lib/phei/phei.db`) | not affected | not affected |
-| phei's config and channel secrets | Host files `phei/phei.yaml` (written by `scripts/phei-config.py`), `phei/channels.yaml`, `phei/phei.env` | not affected | not affected |
+| phei's config and channel secrets | Host files `phei/phei.yaml` (written by `scripts/phei-config.py`)[^phei-config], `phei/channels.yaml`, `phei/phei.env` | not affected | not affected |
 | Usage and container status | Broker memory, re-sent by relays and the host worker | rebuilt within a minute | rebuilt within a minute |
 
 `make down` and `docker compose down` keep the volumes. `docker compose down -v` deletes every
@@ -73,10 +74,10 @@ flowchart TD
 - **Finished turns** are restored: when an agent reports an idle session that has no inbox item,
   the broker fetches the end of its transcript through the relay. If the last turn ended with a
   `Still open:` list and nobody has answered it since, the item comes back. Messages that were
-  answered or dismissed are remembered and not restored again, until the broker restarts.
+  answered or dismissed are remembered and not restored again, until the broker restarts.[^restore]
 - **Interrupted tasks** are detected by the relay from the transcript, so they reappear after any
-  restart until someone continues or dismisses them.
-- **MCP sessions** are revived on the agent's next call, see
+  restart until someone continues or dismisses them.[^interrupted]
+- **MCP sessions** are revived on the agent's next call,[^mcprevive] see
   [The stack MCP server](stack-mcp-server.md).
 
 # What happens when an agent container is recreated?
@@ -96,7 +97,7 @@ stopped by the restart. The web UI shows them on the Agents page, in the agent's
 - If a background command was running, the resumed session continues its task by itself: the
   broker types **Continue the task** for the session's next **Interrupted** report within
   10 minutes of the Resume.
-- **X** (Forget) takes a session off the list. A session that runs again leaves it by itself.
+- **X** (Forget) takes a session off the list. A session that runs again leaves it by itself.[^activity]
 
 Nothing restarts without a click. Sessions can also be resumed from stackctl's Sessions tab or
 the web UI's Sessions page; resumed that way, a session keeps no team, and an interrupted task
@@ -108,16 +109,14 @@ Open `ask_user` questions and runs, and the memory of dismissed items. Persistin
 keeps them in a bbolt file) is the next step in
 [What to adopt from phei](../developer/phei-adoption.md).
 
-# Citations
-
-1. `compose.yaml`: volumes `claude_N_home` and `claude_N_state`.
-2. `broker/restore.go`: restoring finished turns.
-3. `broker/interrupted.go`: interrupted items.
-4. `broker/mcprevive.go`: MCP session revival.
-5. `broker/web.go`: `sessionValue`, cookie lifetime.
-6. `broker/push.go`: the push devices file in `BROKER_STATE_DIR`.
-7. `agents/inbox-relay.py`: `RESTART_FILE`, `restart_start`, `restart_pass`, `restart_report`.
-8. `broker/activity.go`: `handleRestarted`; `broker/interrupted.go`: `AutoContinue`,
-   `autoContinueFor`.
-9. `broker/llm.go`: the model choice in `llm.json`.
-10. `scripts/phei-config.py` and `compose.yaml`: phei's config, `phei_state`, `phei/phei.env`.
+[^compose]: `compose.yaml`: volumes `claude_N_home`, `claude_N_state`, `broker_state` and `phei_state`, the bind mounts, and phei's `phei/phei.env`.
+[^restore]: `broker/restore.go`: restoring finished turns.
+[^interrupted]: `broker/interrupted.go`: interrupted items, `AutoContinue` and `autoContinueFor` (10 minutes).
+[^mcprevive]: `broker/mcprevive.go`: MCP session revival.
+[^web]: `broker/web.go`: `sessionValue`, `cookieTTL` (30 days).
+[^push]: `broker/push.go`: the push devices file in `BROKER_STATE_DIR`.
+[^agentlook]: `broker/agentlook.go`: agents' names and icons in `BROKER_STATE_DIR/agent-looks.json`.
+[^activity]: `broker/activity.go`: `handleRestarted`, Resume and Forget.
+[^llm]: `broker/llm.go`: the model choice in `llm.json`.
+[^relay]: `agents/inbox-relay.py`: `RESTART_FILE`, `restart_start`, `restart_pass`, `restart_report`.
+[^phei-config]: `scripts/phei-config.py`: writes phei's config `phei/phei.yaml`.

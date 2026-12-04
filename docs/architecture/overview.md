@@ -4,16 +4,17 @@ title: "Architecture overview"
 description: "The services of the stack, how they connect, and which part does what: agents, the local-model agent, session-broker, phei, MCP services, MegaLinter and the stackctl host tool."
 tags: [architecture, compose, overview]
 status: stable
-timestamp: "2026-12-03T15:00:00Z"
-generated: {by: claude-code/opus-5-5, at: "2026-11-30T11:21:00Z"}
+generated: {by: claude-code/opus-5-5, at: "2026-12-04T08:00:00Z"}
 sources:
-  - compose.yaml
-  - agents/Dockerfile
-  - broker/main.go
-  - broker/llm.go
-  - agents/bootstrap.mjs
-  - tui/main.go
-  - broker/live.go
+  - {id: compose, resource: ../../compose.yaml, title: "Services, networks, volumes and the published broker port"}
+  - {id: agents-config, resource: ../../scripts/agents-config.py, title: "The agent services, their count and the forwarded ports"}
+  - {id: overlays, resource: ../../compose.docker.yaml, title: "The optional docker-gate and dind services"}
+  - {id: dockerfile, resource: ../../agents/Dockerfile, title: "Agent image contents and installed paths"}
+  - {id: entrypoint, resource: ../../agents/agent-entrypoint.sh, title: "What an agent does when it starts"}
+  - {id: bootstrap, resource: ../../agents/bootstrap.mjs, title: "MCP registration, and phei and marathon only in a local agent"}
+  - {id: llm, resource: ../../broker/llm.go, title: "The /llm gateway between the local agent and vLLM"}
+  - {id: live, resource: ../../broker/live.go, title: "The browsers through the broker and the live view"}
+  - {id: stackctl, resource: ../../tui/main.go, title: "stackctl and its serve subcommand"}
 ---
 
 # Architecture overview
@@ -21,7 +22,7 @@ sources:
 The stack is one Docker Compose project (`marathon`) that runs up to 64 Claude Code
 agents (`AGENT_COUNT` in `.env`, two by default) next to shared MCP services, a session broker
 and phei. Local-model agents (`claude-local-1` and up, `LOCAL_AGENT_COUNT`, one by default) run
-Claude Code on your own vLLM model server instead of Anthropic, on a network with no route out.
+Claude Code on your own vLLM model server instead of Anthropic, on a network with no route out.[^compose]
 A host program, stackctl, manages the stack and does the Docker work the containers are not
 allowed to do.
 
@@ -79,13 +80,13 @@ flowchart LR
 ```
 
 The broker and phei are on both networks. `local-net` is `internal`, so the local agent reaches
-only those two; the broker talks to vLLM over `mcp-net`.
+only those two; the broker talks to vLLM over `mcp-net`.[^llm]
 
 # Which services are there?
 
 | Service | Image | Role |
 |---|---|---|
-| `claude-1` … `claude-N` | `local/claude-tmux` (built from `agents/Dockerfile`) | Claude Code in tmux, one login per agent. `AGENT_COUNT` in `.env` says how many run; `scripts/agents-config.py` writes them into `compose.agents.yaml` from the template `agent-base`. |
+| `claude-1` … `claude-N` | `local/claude-tmux` (built from `agents/Dockerfile`) | Claude Code in tmux, one login per agent. `AGENT_COUNT` in `.env` says how many run; `scripts/agents-config.py` writes them into `compose.agents.yaml` from the template `agent-base`.[^agents-config] |
 | `claude-local-1` | `local/claude-tmux` | Claude Code on your vLLM through the broker's `/llm` gateway; no Claude login. Only on `local-net`; works in `LOCAL_REPOS_DIR`. `LOCAL_AGENT_COUNT` says how many run (template `local-agent-base`). See [Run local-model agents](../how-to/run-local-model-agents.md). |
 | `session-broker` | `local/session-broker` (built from `broker/Dockerfile`) | Inbox for permission prompts, questions and finished turns; the stack MCP server; the web UI and its API; the `/llm` gateway to vLLM for the local agents. |
 | `phei` | `local/phei` (built from `PHEI_SRC`, or a placeholder) | Notifies and asks you through its channels, and runs the agents' teams. Config from `phei/phei.yaml`, written by `scripts/phei-config.py`. See [Work in teams](../how-to/work-in-teams.md) and [Set up phei's channels](../how-to/set-up-phei-channels.md). |
@@ -93,27 +94,31 @@ only those two; the broker talks to vLLM over `mcp-net`.
 | `github-mcp` | GitHub's `github-mcp-server` (pinned v2.1.0), bridged from stdio to HTTP | GitHub tools; the token stays in this container. |
 | `sentry-mcp` | `srcgrp/sentry-mcp-server`, bridged to HTTP | Tools for a self-hosted Sentry. |
 | `sonarqube-mcp` | `mcp/sonarqube` | SonarQube tools. |
-| `playwright-mcp` | Microsoft Playwright MCP, headless Chromium | Browser automation; the agents reach it through the broker, which shows each session's browser live in the web UI. |
+| `playwright-mcp` | Microsoft Playwright MCP, headless Chromium | Browser automation; the agents reach it through the broker, which shows each session's browser live in the web UI.[^live] |
 | `chrome-devtools-mcp` | Google Chrome DevTools MCP, headless Chromium | Browser debugging, through the broker like Playwright. |
 | `megalinter` | MegaLinter v10 with a small HTTP wrapper | Linting of the shared repositories, started by `megalint` in an agent. |
 | `qemu-mcp` | QEMU, qemu-img and OVMF with a small Go MCP server (`qemu-mcp/`) | VMs for testing Linux images, with `/dev/kvm` when the host has it. See [Test images in VMs](../how-to/test-images-in-vms.md). |
 
 Every service except `claude-local-1` joins the bridge network `mcp-net` and reaches the
 others by service name. `claude-local-1` is only on `local-net`, an internal network that it
-shares with the session-broker and phei. Only the session-broker publishes a port to the host:
-its web UI listener, on `BROKER_BIND:BROKER_PORT` (loopback by default).
+shares with the session-broker and phei. Only the session-broker publishes ports to the host:
+its web UI listener, on `BROKER_BIND:BROKER_PORT` (loopback by default), and the agents'
+forwarded ports from `AGENT_PORT_BASE` (`AGENT_PORTS`), on the same interface. Optional
+Compose files add services: `compose.docker.yaml` adds `docker-gate` and `dind` (see
+[Let agents use Docker](../how-to/let-agents-use-docker.md)),[^overlays] and `compose.speech.yaml`
+adds `whisper` (see [Dictate in the chat](../how-to/dictate-in-the-chat.md)).
 
 # What is inside an agent container?
 
 An agent image is `node:22-bookworm-slim` with Claude Code (`CLAUDE_CODE_VERSION`), tmux, kubectl,
 helm, golangci-lint, the GitHub CLI `gh` (`GH_VERSION`; it signs in with `GH_TOKEN`,
 `GITHUB_TOKEN` or `gh auth login`), Google Chrome with a local `chrome-devtools-mcp`, and the
-stack's own scripts:
+stack's own scripts:[^dockerfile]
 
 | Path in the container | From | Does |
 |---|---|---|
-| `/usr/local/bin/agent-entrypoint` | `agents/agent-entrypoint.sh` | Links the shared skills, starts the relay (restarted if it exits), sets the account-aware shell prompt, installs the browser plugin and runs the bootstrap. tmux sessions are started later, by `scripts/agent.sh` or stackctl. |
-| `/opt/claude-stack/bootstrap.mjs` | `agents/bootstrap.mjs` | Without the stack MCP list: registers the built-in MCP servers in the agent's own `~/.claude.json`. With it, the relay does that. In a local-model agent (`STACK_LOCAL_MODEL=1`) it registers only `phei` and `marathon` and removes the others. |
+| `/usr/local/bin/agent-entrypoint` | `agents/agent-entrypoint.sh` | Links the shared skills, starts the relay (restarted if it exits), sets the account-aware shell prompt, removes the old browser plugin once and runs the bootstrap. tmux sessions are started later, by `scripts/agent.sh` or stackctl.[^entrypoint] |
+| `/opt/claude-stack/bootstrap.mjs` | `agents/bootstrap.mjs` | Without the stack MCP list: registers the built-in MCP servers in the agent's own `~/.claude.json`. With it, the relay does that. In a local-model agent (`STACK_LOCAL_MODEL=1`) it registers only `phei` and `marathon` and removes the others, unless `LOCAL_AGENT_ACCESS=shared`.[^bootstrap] |
 | `/etc/claude-stack/mcp-servers.json` | `config/mcp-servers.json` (folder mounted read-only) | The stack MCP list; the relay applies it, see [Manage MCP servers](../how-to/manage-mcp-servers.md). |
 | `/usr/local/bin/stack-inbox-hook` | `agents/inbox-hook.py` | Claude Code hook: hands events to the broker. |
 | `/usr/local/bin/stack-turn-mcp` | `agents/turn-mcp.py` | The built-in `marathon` MCP server (stdio): `report_turn`, the structured end of a turn for the inbox. |
@@ -136,7 +141,7 @@ makes it work like the Claude agents, with their network, MCP servers and folder
 stackctl (`tui/`, built to `bin/stackctl`) is the operator's tool on the host. As a terminal UI
 it shows containers, accounts, sessions, the inbox, the `.env` file and a setup wizard. As a
 **host worker** (`stackctl serve`, or stackctl itself while it is open) it runs the Docker
-operations that the web UI asks for, because the broker has no Docker access.
+operations that the web UI asks for, because the broker has no Docker access.[^stackctl]
 
 # What does the web UI look like?
 
@@ -151,11 +156,12 @@ operations that the web UI asks for, because the broker has no Docker access.
 - [State and restarts](state-and-restarts.md): what survives a restart, and how.
 - [Security model](security.md): tokens, ports, the access list and the content policy.
 
-# Citations
-
-1. `compose.yaml`: services, profiles, networks, volumes and the published broker port.
-2. `agents/Dockerfile`: agent image contents and installed paths.
-3. `tui/main.go`: the `serve` subcommand of stackctl.
-4. `broker/llm.go`: the `/llm` gateway between the local agent and vLLM.
-5. `agents/bootstrap.mjs`: local mode registers only phei.
-6. `broker/live.go`: the browsers through the broker and the live view.
+[^compose]: `compose.yaml`: services, profiles, networks (`local-net` is `internal`), volumes and the published broker port.
+[^agents-config]: `scripts/agents-config.py`: the agent services from `AGENT_COUNT` and `LOCAL_AGENT_COUNT` in `compose.agents.yaml`, and the forwarded ports the broker publishes on `BROKER_BIND`.
+[^overlays]: `compose.docker.yaml`: the optional `docker-gate` and `dind` services; `compose.speech.yaml` beside it adds `whisper`.
+[^dockerfile]: `agents/Dockerfile`: agent image contents and installed paths.
+[^entrypoint]: `agents/agent-entrypoint.sh`: skill links, the relay loop, the shell prompt, removing the old `shared-browser-tools` plugin and the bootstrap.
+[^bootstrap]: `agents/bootstrap.mjs`: a fenced local agent registers only `phei` and `marathon`.
+[^llm]: `broker/llm.go`: the `/llm` gateway between the local agent and vLLM.
+[^live]: `broker/live.go`: the browsers through the broker and the live view.
+[^stackctl]: `tui/main.go`: the `serve` subcommand of stackctl.

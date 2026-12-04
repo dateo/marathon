@@ -8,7 +8,7 @@
 
 **Tech Stack:** Go (bubbletea, midterm v0.2.5), Python unittest for the cross-check.
 
-**Spec:** `docs/superpowers/specs/2026-12-03-tui-agent-links-design.md`
+**Spec:** `notes/superpowers/specs/2026-12-03-tui-agent-links-design.md`
 
 ## Global Constraints
 

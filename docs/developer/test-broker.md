@@ -5,11 +5,14 @@ description: "Run a second session-broker on local ports with test tokens, feed 
 tags: [developer, testing, session-broker, web-ui]
 aliases: [local broker, dev server]
 status: stable
-timestamp: "2026-12-03T10:50:00Z"
-generated: {by: claude-code/opus-5-5, at: "2026-11-28T12:00:00Z"}
+generated: {by: claude-code/opus-5-5, at: "2026-12-04T08:00:00Z"}
 sources:
-  - broker/main.go
-  - broker/webui/vite.config.js
+  - {id: main, resource: ../../broker/main.go, title: "The broker's settings, listeners and hook routes"}
+  - {id: vite, resource: ../../broker/webui/vite.config.js, title: "The web UI's dev server proxy and build"}
+  - {id: makefile, resource: ../../Makefile, title: "make web"}
+  - {id: keycloak, resource: ../../scripts/keycloak/, title: "Throwaway Keycloak and its test broker"}
+  - {id: demo, resource: ../../scripts/demo/, title: "Test broker with demo data and the screenshots"}
+  - {id: activity, resource: ../../broker/activity.go, title: "Activity reports and when an agent counts as disconnected"}
 ---
 
 # How do I run a test broker?
@@ -19,14 +22,14 @@ agents: you play the hooks and the relay with `curl`.
 
 # Steps
 
-1. Build the web UI and the broker (the binary embeds `broker/web/`):
+1. Build the web UI and the broker (the binary embeds `broker/web/`):[^makefile]
 
    ```bash
    make web
    cd broker && go build -o /tmp/test-broker .
    ```
 
-2. Start it on other ports than the real stack, with test tokens:
+2. Start it on other ports than the real stack, with test tokens:[^main]
 
    ```bash
    BROKER_HOOK_TOKEN=hooktest BROKER_UI_TOKEN=uitest-0123456789abcdef \
@@ -39,15 +42,16 @@ agents: you play the hooks and the relay with `curl`.
 
 `scripts/keycloak/compose.yaml` starts a throwaway Keycloak on `127.0.0.1:18180` with test users,
 and `scripts/keycloak/test-broker.sh` starts a test broker on the ports above that signs in
-through it. [Sign in with OIDC](../how-to/sign-in-with-oidc.md) lists the users and what each
+through it.[^keycloak] [Sign in with OIDC](../how-to/sign-in-with-oidc.md) lists the users and what each
 should see.
 
 # How do I fill it with demo data?
 
 `scripts/demo/start.sh` builds and starts a test broker on these ports and runs `demo.py`, which
-plays four agents, their relays and the host worker with a fictional shop project, so every page
-has content. `scripts/demo/shots.mjs` then retakes the screenshots in `docs/images/`; see
-`scripts/demo/README.md`.
+plays four agents and a local-model agent, their hooks and relays, the stack MCP server and the
+host worker with a fictional shop project, and answers as phei and as the vLLM server on
+`127.0.0.1:18792`, so every page has content. `scripts/demo/shots.mjs` then retakes the
+screenshots in `docs/images/`; see `scripts/demo/README.md`.[^demo]
 
 # How do I create inbox items by hand?
 
@@ -87,11 +91,11 @@ curl -s -H "Authorization: Bearer hooktest" -H "Content-Type: application/json" 
 ```
 
 A report replaces the agent's previous one; a session missing from the next report is gone.
-Without a fresh report the agent counts as disconnected after a minute.
+Without a fresh report the agent counts as disconnected after a minute.[^activity]
 
 # How do I work on the web UI with hot reload?
 
-`cd broker/webui && npm run dev` starts Vite; it proxies `/api` to `127.0.0.1:8791`. Point it at
+`cd broker/webui && npm run dev` starts Vite; it proxies `/api` to `127.0.0.1:8791`.[^vite] Point it at
 the test broker by changing the proxy target locally, or run the test broker's UI listener on
 `127.0.0.1:8791` while the real stack's broker is published elsewhere.
 
@@ -106,7 +110,9 @@ no sideways scroll, inputs use at least 16-pixel text, and tap targets are large
   `stackctl serve` against it.
 - Never use the real `BROKER_TOKEN` or `MCP_GATEWAY_KEY` for tests.
 
-# Citations
-
-1. `broker/main.go`: the broker's settings and listeners.
-2. `broker/webui/vite.config.js`: the web UI's dev server and build.
+[^main]: `broker/main.go`: the broker's settings (`BROKER_HOOK_TOKEN`, `BROKER_UI_TOKEN`, `BROKER_HOOK_ADDR`, `BROKER_UI_ADDR`), its listeners and the `/hook` and `/relay/*` routes.
+[^vite]: `broker/webui/vite.config.js`: the web UI's dev server, its `/api` proxy, and the build.
+[^makefile]: `Makefile`: `make web`.
+[^keycloak]: `scripts/keycloak/`: `compose.yaml` (Keycloak on `127.0.0.1:18180`) and `test-broker.sh`.
+[^demo]: `scripts/demo/`: `start.sh`, `demo.py`, `shots.mjs` and `README.md`.
+[^activity]: `broker/activity.go`: an agent counts as connected while its last report is younger than a minute.

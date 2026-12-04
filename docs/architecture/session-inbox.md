@@ -4,23 +4,30 @@ title: "The session inbox"
 description: "How permission prompts, questions, finished turns, MCP questions and interrupted sessions travel from Claude Code through the session-broker to stackctl and the web UI, and how answers travel back."
 tags: [architecture, inbox, hooks, a2ui, session-broker]
 status: stable
-timestamp: "2026-12-03T12:40:00Z"
-generated: {by: claude-code/opus-5-5, at: "2026-11-30T11:21:00Z"}
+generated: {by: claude-code/opus-5-5, at: "2026-12-03T12:40:00Z"}
 sources:
-  - agents/inbox-hook.py
-  - agents/managed-settings.json
-  - broker/main.go
-  - broker/inbox.go
-  - broker/a2ui.go
-  - broker/openpoints.go
-  - broker/interrupted.go
+  - {id: hook, resource: ../../agents/inbox-hook.py, title: "The hook that reports to the broker and waits for a decision"}
+  - {id: managed-settings, resource: ../../agents/managed-settings.json, title: "The hooks that report to the broker, and report_turn allowed"}
+  - {id: managed-claude, resource: ../../agents/managed-CLAUDE.md, title: "The instruction to end a turn with report_turn and a Still open list"}
+  - {id: turn-mcp, resource: ../../agents/turn-mcp.py, title: "The report_turn tool and what it refuses"}
+  - {id: turnreport, resource: ../../broker/turnreport.go, title: "Turning a turn report into an idle item"}
+  - {id: relay, resource: ../../agents/inbox-relay.py, title: "Deliveries into tmux, interrupted sessions and startup questions"}
+  - {id: main, resource: ../../broker/main.go, title: "Hook handling, actions and reply composition"}
+  - {id: inbox, resource: ../../broker/inbox.go, title: "Item, the store and the relay's Delivery"}
+  - {id: openpoints, resource: ../../broker/openpoints.go, title: "Classifying open points"}
+  - {id: interrupted, resource: ../../broker/interrupted.go, title: "Interrupted sessions and the continue text"}
+  - {id: dialog, resource: ../../broker/dialog.go, title: "Startup questions and the trust default"}
+  - {id: a2ui, resource: ../../broker/a2ui.go, title: "The A2UI surface of each item kind"}
+  - {id: a2ui-render, resource: ../../broker/webui/src/components/a2ui.jsx, title: "The web UI's A2UI renderer"}
+  - {id: a2ui-schemas, resource: ../../broker/testdata/a2ui/v1_0/, title: "The vendored A2UI v1.0 schemas the tests validate against"}
+  - {id: a2ui-spec, resource: "https://a2ui.org", title: "A2UI, the protocol the surfaces follow"}
 ---
 
 # The session inbox
 
 The inbox is the one list of everything the agents' Claude sessions wait for. The
 session-broker builds it from Claude Code hooks, the agents' relays and its own MCP server, and
-stackctl and the web UI show the same items and send answers back.
+stackctl and the web UI show the same items and send answers back.[^inbox]
 
 # Which items are there?
 
@@ -34,11 +41,11 @@ stackctl and the web UI show the same items and send answers back.
 | `dialog` | Relay activity report: a selection list on the screen of a session without a transcript (trust this folder, a project's `.mcp.json` servers) | Pick an option, or answer in the terminal | The relay moves the selection to the option and presses Enter |
 
 Each item has a status: `pending`, `sending` while a reply is on its way, `failed` with the
-reason if the relay could not deliver it.
+reason if the relay could not deliver it.[^inbox]
 
 # How does a permission prompt reach me?
 
-The hook blocks while the broker waits for a decision. The terminal dialog stays usable at the
+The hook blocks while the broker waits for a decision.[^managed-settings] The terminal dialog stays usable at the
 same time, and the first answer wins.
 
 ```mermaid
@@ -58,8 +65,8 @@ sequenceDiagram
 ```
 
 If the broker cannot be reached, the hook prints nothing, which Claude reads as "no decision":
-it asks in the terminal as usual. A question (`AskUserQuestion`) waits `BROKER_QUESTION_WAIT`
-seconds (default 300) for a remote answer, then the terminal asks; if Claude then raises a
+it asks in the terminal as usual.[^hook] A question (`AskUserQuestion`) waits `BROKER_QUESTION_WAIT`
+seconds (default 300) for a remote answer, then the terminal asks;[^main] if Claude then raises a
 `PermissionRequest` for the same question, the inbox shows the question again instead of its
 raw tool input, so the same question never appears twice.
 
@@ -68,16 +75,16 @@ raw tool input, so the same question never appears twice.
 When a turn ends, the `Stop` hook sends Claude's last message.
 
 If Claude called **`report_turn`** in that turn (MCP server `marathon`, `agents/turn-mcp.py`,
-built into every agent), the item comes from that call instead: the broker takes the
+built into every agent), the item comes from that call instead:[^turnreport] the broker takes the
 arguments from the `PostToolUse` hook (`broker/turnreport.go`). `summary` becomes the
 inbox line and the push text when nothing is open, and each of `open_points` becomes an open
 point: `options` `["yes", "no"]` give `yesno`, other options `choice`, none `text`. The report
 is used once, at the end of its turn; a new prompt drops one that was not used. Arguments the
 inbox cannot show (an empty or multi-line summary, a point without a question, one option)
-are refused by the tool, and the broker then parses the message as below.
+are refused by the tool, and the broker then parses the message as below.[^turn-mcp]
 
 Without a report, the broker parses a `Still open:` list at the end of the message into
-**open points** and classifies each one, so the inbox can offer the right control:
+**open points** and classifies each one, so the inbox can offer the right control:[^openpoints]
 
 | Point looks like | Kind | Control |
 |---|---|---|
@@ -88,7 +95,7 @@ Without a report, the broker parses a `Still open:` list at the end of the messa
 | A statement without a question mark | `note` | An optional comment |
 
 `agents/managed-CLAUDE.md` asks Claude to end a turn with such a list and to name the options
-in brackets. Each answer is sent back as one numbered reply, followed by the next prompt if
+in brackets.[^managed-claude] Each answer is sent back as one numbered reply, followed by the next prompt if
 one was written.
 
 ```mermaid
@@ -121,7 +128,7 @@ A background command dies with its Claude process, for example when the agent co
 restarts. When the session is resumed, Claude Code records a task notification "stopped …
 before the previous session ended" but starts no turn, so the session would look idle while its
 task is unfinished. The relay finds these notifications in the transcript and reports them; the
-broker turns them into an `interrupted` item. **Continue the task** types an instruction that
+broker turns them into an `interrupted` item.[^interrupted] **Continue the task** types an instruction that
 names the stopped commands and their output files and asks Claude to pick the task up.
 
 A session resumed with **Resume** under **Stopped by restart** on the Agents page does not wait
@@ -136,13 +143,13 @@ folder (and the tool permissions its `.claude/settings.json` pre-approves), whet
 servers of a project's `.mcp.json`. No hook fires for them, so a new session could wait unseen.
 The relay reads the screen (`tmux capture-pane`) of every session that has no transcript yet;
 when it finds a selection list (a `❯` marker and at least two options), it reports the question,
-the options and which one is selected. The broker shows it as a `dialog` item with one button
+the options and which one is selected.[^relay] The broker shows it as a `dialog` item with one button
 per option. Answering moves the marker step by step, checks that it is on the chosen option, and
 presses Enter.
 
 The trust question is answered **Yes, I trust this folder** after 30 seconds if nobody answers:
 the agent runs in its own container, which is the stack's isolation boundary, and a session
-waiting unseen helps nobody. Other questions wait for an answer.
+waiting unseen helps nobody. Other questions wait for an answer.[^dialog]
 
 # How does an item change state?
 
@@ -163,19 +170,25 @@ terminal (`UserPromptSubmit`), a tool call (`PostToolUse`), the end of the sessi
 
 # How are items rendered?
 
-Every item carries an [A2UI](https://a2ui.org) v1.0 `createSurface` message (Basic Catalog:
-Card, Column, Row, Text, TextField, ChoicePicker, Button) in its `a2ui` field. The web UI renders
+Every item carries an [A2UI](https://a2ui.org) v1.0[^a2ui-spec] `createSurface` message (Basic Catalog:
+Card, Column, Row, Text, TextField, ChoicePicker, Button) in its `a2ui` field.[^a2ui] The web UI renders
 it with `broker/webui/src/components/a2ui.jsx`; a button press is sent back as an A2UI action
 message to `POST /api/action`, with action names qualified by the item kind, for example
-`idle.reply` or `interrupted.continue`. The broker's tests validate every surface variant
-against the vendored A2UI v1.0 schemas in `broker/testdata/a2ui/v1_0`.
+`idle.reply` or `interrupted.continue`.[^a2ui-render] The broker's tests validate every surface variant
+against the vendored A2UI v1.0 schemas in `broker/testdata/a2ui/v1_0`.[^a2ui-schemas]
 
-# Citations
-
-1. `agents/inbox-hook.py`: blocking events and the "no decision" fallback.
-2. `broker/main.go`: hook handling, actions, reply composition.
-3. `broker/openpoints.go`: open point classification.
-4. `broker/interrupted.go`: interrupted sessions and the continue text.
-5. `broker/a2ui.go`: surfaces per kind.
-6. `broker/inbox.go`: `Item`, the store and the relay's `Delivery`.
-7. `agents/managed-settings.json`: the hooks that report to the broker and phei, and `report_turn` allowed.
+[^hook]: `agents/inbox-hook.py`: the blocking events, the headers it sends and the "no decision" fallback.
+[^managed-settings]: `agents/managed-settings.json`: the hooks that report to the broker and phei, and `report_turn` allowed.
+[^managed-claude]: `agents/managed-CLAUDE.md`: ending a turn with `report_turn` and a `Still open:` list with options in brackets.
+[^turn-mcp]: `agents/turn-mcp.py`: the `report_turn` tool, its 180-character summary and the arguments it refuses.
+[^turnreport]: `broker/turnreport.go`: a turn report taken from the `PostToolUse` hook, its open points and dropping an unused one.
+[^relay]: `agents/inbox-relay.py`: typing replies into tmux, finding interrupted tasks in the transcript, and reading startup questions with `tmux capture-pane`.
+[^main]: `broker/main.go`: hook handling, `BROKER_QUESTION_WAIT`, actions and reply composition.
+[^inbox]: `broker/inbox.go`: `Item` and its status, the store and the relay's `Delivery`.
+[^openpoints]: `broker/openpoints.go`: open point classification.
+[^interrupted]: `broker/interrupted.go`: interrupted sessions, the continue text and the 10-minute auto-continue after a Resume.
+[^dialog]: `broker/dialog.go`: the `dialog` item and the trust question's default after 30 seconds.
+[^a2ui]: `broker/a2ui.go`: surfaces per kind and action names qualified by the kind.
+[^a2ui-render]: `broker/webui/src/components/a2ui.jsx`: rendering a surface and sending a button press back as an action.
+[^a2ui-schemas]: `broker/testdata/a2ui/v1_0/`: the A2UI v1.0 schemas the broker's tests validate every surface against.
+[^a2ui-spec]: <https://a2ui.org>: the A2UI protocol and its Basic Catalog.

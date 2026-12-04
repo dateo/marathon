@@ -25,14 +25,14 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function signIn(context) {
   const page = await context.newPage();
   await page.goto(`${BASE}/#token=${TOKEN}`);
-  await page.waitForSelector('nav[aria-label="Pages"]', { timeout: 15000 });
+  await page.locator('nav[aria-label="Pages"] >> visible=true').first().waitFor({ timeout: 15000 }); // the side nav or, on a phone, the tab bar
   return page;
 }
 
 // Open a page of the app and wait until its data is there and motion has settled.
 async function open(page, hash, ready) {
   await page.goto(`${BASE}/${hash}`);
-  await page.waitForSelector('nav[aria-label="Pages"]');
+  await page.locator('nav[aria-label="Pages"]').first().waitFor({ state: "attached" }); // a phone hides the tab bar on some pages
   if (ready) await page.locator(`text=${ready} >> visible=true`).first().waitFor({ timeout: 15000 });
   // No "networkidle": the inbox long-polls, so the network is never idle.
   await page.evaluate(() => document.fonts.ready);

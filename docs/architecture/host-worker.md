@@ -4,15 +4,17 @@ title: "The host worker"
 description: "How the web UI's Containers, Sessions and terminal features work although the broker has no Docker access: stackctl on the host reports status, runs a fixed set of operations and bridges tmux into the browser."
 tags: [architecture, stackctl, host-worker, containers, terminal]
 status: stable
-timestamp: "2026-12-03T12:40:00Z"
-generated: {by: claude-code/opus-5-5, at: "2026-11-27T18:00:00Z"}
+generated: {by: claude-code/opus-5-5, at: "2026-12-04T08:00:00Z"}
 sources:
-  - tui/hostworker.go
-  - tui/hostterm.go
-  - tui/stackops.go
-  - broker/containers.go
-  - broker/term.go
-  - scripts/stackctl-serve.service
+  - {id: hostworker, resource: ../../tui/hostworker.go, title: "The worker: report and session intervals, operations"}
+  - {id: hostterm, resource: ../../tui/hostterm.go, title: "The worker side of terminals"}
+  - {id: hostfile, resource: ../../tui/hostfile.go, title: "The worker side of the file viewer"}
+  - {id: stackops, resource: ../../tui/stackops.go, title: "The steps of update, apply, restart and logs"}
+  - {id: containers, resource: ../../broker/containers.go, title: "The operations, unclaimedAfter and the /host/* handlers"}
+  - {id: term, resource: ../../broker/term.go, title: "The WebSocket bridge"}
+  - {id: files, resource: ../../broker/files.go, title: "The file viewer's queue for the worker"}
+  - {id: main, resource: ../../broker/main.go, title: "The /host/* routes, Bearer token only"}
+  - {id: serve-unit, resource: ../../scripts/stackctl-serve.service, title: "The systemd user unit of stackctl serve"}
 ---
 
 # The host worker
@@ -22,27 +24,29 @@ UI does with Docker (update or restart a service, list or delete sessions, open 
 done by a **host worker**: stackctl on the host, either `stackctl serve` (for example as a systemd
 user service) or the stackctl TUI while it is open. It connects to the broker with
 `BROKER_TOKEN` as a Bearer token on the `/host/*` endpoints; a browser session cannot act as a
-worker.
+worker.[^main]
 
 # What does the worker do?
 
 | Job | How | Interval |
 |---|---|---|
-| Container status | `POST /host/report`: state, image freshness, config drift, Claude Code version per service | every 20 seconds, and after each operation |
+| Container status | `POST /host/report`: state, image freshness, config drift, Claude Code version per service | every 20 seconds, and after each operation[^hostworker] |
 | Operations | Long-polls `GET /host/next`, runs the operation, streams output to `POST /host/job` | on demand, one at a time |
 | Session list | `POST /host/sessions`: every agent's sessions from stackctl's `sessions.py` | every 30 seconds, and after each operation |
-| Terminals | Long-polls `GET /host/term-next`, opens a pty and connects it to `GET /host/term` (WebSocket) | on demand |
+| Terminals | Long-polls `GET /host/term-next`, opens a pty and connects it to `GET /host/term` (WebSocket)[^hostterm] | on demand |
+| Files | Long-polls `GET /host/file-next`, reads the file for the web UI's file viewer and posts it to `POST /host/file`[^hostfile][^files] | on demand |
 
 The operations are a fixed list for services that exist in the stack: `check` (look for newer
 images and a newer Claude Code), `update` (rebuild or pull,
 then recreate every container on that image), `restart`, `logs`, `update_all` and `apply`
 (apply `.env` and compose changes through `scripts/up.sh`), plus the session operations
 `session_resume` and `session_delete` (a running session whose turn has finished is ended first:
-its Claude process gets SIGTERM and its tmux pane is closed; one working on a turn is refused), and `mcp_save`, which validates and writes the
-stack MCP list (`config/mcp-servers.json`) that the web UI sends. The status report also carries
+its Claude process gets SIGTERM and its tmux pane is closed; one working on a turn is refused), `mcp_save`, which validates and writes the
+stack MCP list (`config/mcp-servers.json`) that the web UI sends, and `oidc_save` and `env_save`,
+which write the Settings page's changes into `.env`.[^stackops] The status report also carries
 that list, so the web UI can show it. New sessions do not need the worker: the agent's relay
 starts them. An operation that no worker picks up within 30 seconds fails with an
-explanation.
+explanation.[^containers]
 
 ```mermaid
 sequenceDiagram
@@ -83,19 +87,20 @@ sequenceDiagram
 
 Frames pass through unchanged: binary frames carry terminal bytes, text frames carry control
 JSON such as `{"type":"resize","cols":…,"rows":…}`. If no worker opens the terminal within 15
-seconds, the browser gets a clear error.
+seconds, the browser gets a clear error.[^term]
 
 # How do I keep the worker running without stackctl open?
 
 Install it as a systemd user service with `make serve-install`, then
-`systemctl --user enable --now stackctl-serve`. Add `loginctl enable-linger $USER` to keep it
+`systemctl --user enable --now stackctl-serve`.[^serve-unit] Add `loginctl enable-linger $USER` to keep it
 running after you log out. See [Run the host worker](../how-to/run-the-host-worker.md).
 
-# Citations
-
-1. `tui/hostworker.go`: `reportEvery`, `sessionsEvery`, `steps`, `sessionOp`.
-2. `tui/hostterm.go`: the worker side of terminals.
-3. `broker/containers.go`: `unclaimedAfter`, the `/host/*` handlers.
-4. `broker/term.go`: the WebSocket bridge.
-5. `tui/stackops.go`: the steps of update, apply, restart and logs that the worker runs.
-6. `scripts/stackctl-serve.service`: the systemd user unit that keeps the worker running.
+[^hostworker]: `tui/hostworker.go`: `reportEvery`, `sessionsEvery`, `steps`, `sessionOp`, `workerOps`, and the `mcp_save`, `oidc_save` and `env_save` operations.
+[^hostterm]: `tui/hostterm.go`: the worker side of terminals.
+[^hostfile]: `tui/hostfile.go`: the worker side of the file viewer.
+[^stackops]: `tui/stackops.go`: the steps of update, apply, restart and logs that the worker runs.
+[^containers]: `broker/containers.go`: `hostOps`, `unclaimedAfter`, the `/host/*` handlers.
+[^term]: `broker/term.go`: the WebSocket bridge and its 15-second wait for a worker.
+[^files]: `broker/files.go`: the file viewer's requests, queued for the worker.
+[^main]: `broker/main.go`: the `/host/*` routes, which take only the Bearer token.
+[^serve-unit]: `scripts/stackctl-serve.service`: the systemd user unit that keeps the worker running.

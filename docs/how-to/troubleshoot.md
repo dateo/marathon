@@ -5,26 +5,28 @@ description: "Symptom, cause and fix for the problems seen most: the web UI not 
 tags: [troubleshooting, logs, inbox, web-ui, mcp, teams, local-model]
 aliases: [fehlersuche, debugging, problems]
 status: stable
-timestamp: "2026-12-03T10:50:00Z"
-generated: {by: claude-code/opus-5-5, at: "2026-11-30T11:21:00Z"}
+generated: {by: claude-code/opus-5-5, at: "2026-12-03T10:50:00Z"}
 sources:
-  - agents/inbox-relay.py
-  - broker/errors.go
-  - broker/files.go
-  - broker/main.go
-  - broker/access.go
-  - broker/chat.go
-  - broker/spawn.go
-  - broker/phei.go
-  - broker/llm.go
-  - broker/webui/src/lib/clipboard.js
-  - scripts/smoke.sh
+  - {id: smoke, resource: ../../scripts/smoke.sh, title: "make check: containers, MCP registrations, accounts and skills"}
+  - {id: relay, resource: ../../agents/inbox-relay.py, title: "The relay's delivery errors and spawned-session checks"}
+  - {id: entrypoint, resource: ../../agents/agent-entrypoint.sh, title: "Starts the relay with its log file"}
+  - {id: access, resource: ../../broker/access.go, title: "The access list BROKER_ALLOW"}
+  - {id: errors, resource: ../../broker/errors.go, title: "The broker's error pages for clients and agent ports"}
+  - {id: broker-main, resource: ../../broker/main.go, title: "The broker's handlers, including the missing-relay answers"}
+  - {id: inbox, resource: ../../broker/inbox.go, title: "The headings that start a list of open points"}
+  - {id: chat, resource: ../../broker/chat.go, title: "Renaming a session through the relay"}
+  - {id: clipboard, resource: ../../broker/webui/src/lib/clipboard.js, title: "Copying text outside a secure context"}
+  - {id: phei, resource: ../../broker/phei.go, title: "The broker's phei settings and their errors"}
+  - {id: spawn, resource: ../../broker/spawn.go, title: "Starting team and spawned sessions"}
+  - {id: llm, resource: ../../broker/llm.go, title: "The local agents' model gateway and its errors"}
+  - {id: compose, resource: ../../compose.yaml, title: "BROKER_BIND and the Playwright MCP flags"}
+  - {id: files, resource: ../../broker/files.go, title: "The file viewer and its 15-second wait for the host worker"}
 ---
 
 # Troubleshoot the stack
 
 Start with `make check` (`scripts/smoke.sh`): it shows container status, MCP registrations,
-account labels and skills. The tables below go from what you see to what to do.
+account labels and skills.[^smoke] The tables below go from what you see to what to do.
 
 # Where are the logs?
 
@@ -32,7 +34,7 @@ account labels and skills. The tables below go from what you see to what to do.
 |---|---|
 | Any service | `docker compose logs --tail=100 <service>`, or stackctl Containers, `l` |
 | session-broker | `docker compose logs session-broker`: hook events, restored items, revived MCP sessions |
-| Relay in an agent | `/tmp/stack-inbox-relay.log` in the agent container |
+| Relay in an agent | `/tmp/stack-inbox-relay.log` in the agent container[^entrypoint] |
 | Host worker | `journalctl --user -u stackctl-serve` |
 | MCP registrations | `docker compose exec claude-1 claude mcp list` |
 | Plugins | `docker compose exec claude-1 claude plugin list` |
@@ -41,17 +43,17 @@ account labels and skills. The tables below go from what you see to what to do.
 
 | What you see | Cause | Fix |
 |---|---|---|
-| Connection refused or timeout | `BROKER_BIND` is loopback or another interface, or the broker was not restarted after a change | Set the interface in stackctl (Inbox, `b`, or Setup, "Web inbox access"); stackctl restarts the broker |
-| "This device may not use the stack inbox" | The client's address is not in `BROKER_ALLOW` | Add the address or network |
+| Connection refused or timeout | `BROKER_BIND` is loopback or another interface, or the broker was not restarted after a change | Set the interface in stackctl (Inbox, `b`, or Setup, "Web inbox access"); stackctl restarts the broker[^compose] |
+| "This device may not use the stack inbox" | The client's address is not in `BROKER_ALLOW` | Add the address or network[^access] |
 | Sign-in fails | Wrong token, or `BROKER_TOKEN` changed | Open the sign-in link or QR code from stackctl (`W`) again |
 
 # Why was my reply not delivered?
 
 | What you see | Cause | Fix |
 |---|---|---|
-| "Not delivered: that Claude session is no longer running in pane %N" | The Claude process the request belongs to has ended or was restarted | Resume the session and answer again, or answer in the terminal |
+| "Not delivered: that Claude session is no longer running in pane %N" | The Claude process the request belongs to has ended or was restarted | Resume the session and answer again, or answer in the terminal[^relay] |
 | "Not delivered: pane %N no longer runs Claude (now: …)" | Another program runs in the pane | Answer in the terminal |
-| "No stack-inbox-relay is running in claude-N" | The relay is not running, or the agent image predates it | Check the relay log; rebuild the agent image |
+| "no stack-inbox-relay is running in claude-N" | The relay is not running, or the agent image predates it | Check the relay log; rebuild the agent image[^broker-main] |
 | The terminal also showed the dialog and I answered there | Both work; the first answer wins | Nothing to do: the inbox item disappears |
 
 # Why does a session show the wrong state?
@@ -59,7 +61,7 @@ account labels and skills. The tables below go from what you see to what to do.
 | What you see | Cause | Fix |
 |---|---|---|
 | "Idle" although Claude said it waits for background shells | Background Bash commands still run | It shows as **Background**; Claude continues when they finish |
-| "Idle" although the last message has a `Still open:` list | The item was lost and not restored yet, or the list is not in the expected form | Wait one report (a few seconds) after a restart. The list needs a heading line such as `Still open:`, `Open points` or `Open questions` (also German: `Noch offen`, `Offene Punkte`), followed by `-`, `*` or `1.` items |
+| "Idle" although the last message has a `Still open:` list | The item was lost and not restored yet, or the list is not in the expected form | Wait one report (a few seconds) after a restart. The list needs a heading line such as `Still open:`, `Open points` or `Open questions` (also German: `Noch offen`, `Offene Punkte`), followed by `-`, `*` or `1.` items[^inbox] |
 | **Needs you**, or "Waits for you in the terminal" on the Agents page, with nothing in the inbox | A question, permission prompt or dialog is on the session's screen that the inbox does not carry (Claude Code reports the session as waiting, with the reason underneath) | Open the session's terminal and answer there. This wins over running background shells |
 | A session is listed under **Stopped by restart** | Its container was recreated or restarted while it ran | **Resume** starts it again in its folder, with its team and task; an interrupted task then continues by itself. The X forgets it |
 | **Interrupted** after an update | Background commands died with the old container | Sessions resumed from **Stopped by restart** continue by themselves. Otherwise **Continue the task**, or dismiss it |
@@ -69,18 +71,18 @@ account labels and skills. The tables below go from what you see to what to do.
 
 | What you see | Cause | Fix |
 |---|---|---|
-| Renaming says "The relay in claude-N cannot rename sessions yet" | The agent's relay predates renaming | Rebuild the agent image once (Containers, **Update**) |
-| A copy in the web terminal does not reach the clipboard | Over plain HTTP the browser has no clipboard API; the page falls back to a copy that only works right after you clicked or typed | Copy again with a mouse drag or the keyboard in the terminal; on HTTPS or `localhost` the clipboard API is used |
+| Renaming says "The relay in claude-N cannot rename sessions yet" | The agent's relay predates renaming | Rebuild the agent image once (Containers, **Update**)[^chat] |
+| A copy in the web terminal does not reach the clipboard | Over plain HTTP the browser has no clipboard API; the page falls back to a copy that only works right after you clicked or typed | Copy again with a mouse drag or the keyboard in the terminal; on HTTPS or `localhost` the clipboard API is used[^clipboard] |
 | **Log in** on the Agents page opens nothing, or the terminal says no host worker is connected | The web login runs `claude auth login` through the host worker | [Run the host worker](run-the-host-worker.md), or log in from stackctl (Accounts, `l`) |
 
 # Why do teams or spawned sessions fail?
 
 | What you see | Cause | Fix |
 |---|---|---|
-| "phei is not configured for the broker (PHEI_URL, PHEI_TOKEN)" on Teams or Channels | The broker has no phei address or token | Run `./scripts/phei-config.py`, then `make up` |
+| "phei is not configured for the broker (PHEI_URL, PHEI_TOKEN)" on Teams or Channels | The broker has no phei address or token | Run `./scripts/phei-config.py`, then `make up`[^phei] |
 | "phei: it does not accept the broker's token; run ./scripts/phei-config.py and recreate phei" | phei's config predates the broker's token | `./scripts/phei-config.py && docker compose up -d --force-recreate phei` |
 | "claude-N cannot start team sessions yet: recreate the agent once" (or "cannot start spawned sessions yet") | The agent's relay is older than teams | Recreate the agent once (`make up`, or Containers, **Update**) |
-| A team leader's `team_spawn` fails with "spawning is off: set PHEI_SPAWN_TOKEN" | The spawn token is missing for phei and the broker | Run `./scripts/phei-config.py`, then `make up` |
+| A team leader's `team_spawn` fails with "spawning is off: set PHEI_SPAWN_TOKEN" | The spawn token is missing for phei and the broker | Run `./scripts/phei-config.py`, then `make up`[^spawn] |
 | A spawned session fails with "is not in the shared repositories" | The leader asked for a folder outside `REPOS_TARGET`, or for a local agent | Use a repository under the shared repositories; local agents cannot be spawned, start their session from the web UI |
 
 See [Work in teams](work-in-teams.md).
@@ -89,7 +91,7 @@ See [Work in teams](work-in-teams.md).
 
 | What you see | Cause | Fix |
 |---|---|---|
-| "no local model configured (VLLM_URL, VLLM_API_KEY)" | The broker has no model server address or key | Set both in `.env`, then `make up` |
+| "no local model configured (VLLM_URL, VLLM_API_KEY)" | The broker has no model server address or key | Set both in `.env`, then `make up`[^llm] |
 | "the local model server did not answer" or "no model from the local model server" | vLLM is down or unreachable from the broker | Check vLLM; the broker log shows its errors. A failure is remembered for 15 seconds |
 | "bad token", or the local agent shows **Not logged in** | `LLM_TOKEN_LOCAL_1` was empty when the broker or the agent started | `make up` (it adds the token and recreates the broker and the local agent) |
 | The local agent has no `phei` tools | `PHEI_TOKEN_LOCAL_1` is missing (installs older than local agents) | `python3 scripts/phei-config.py`, then `make up` |
@@ -119,9 +121,9 @@ See [Run local-model agents](run-local-model-agents.md).
 
 | What you see | Cause | Fix |
 |---|---|---|
-| "Nothing answers on this port" (502) on an agent port | Nothing runs on that port in the agent, or the app listens on `localhost` only | Start the app and bind it to `0.0.0.0` |
+| "Nothing answers on this port" (502) on an agent port | Nothing runs on that port in the agent, or the app listens on `localhost` only | Start the app and bind it to `0.0.0.0`[^errors] |
 | "Sign in to the web UI first" on an agent port | No web UI session for this host | Sign in at the linked address, then reload the page |
-| The file viewer says no host worker answered | Neither stackctl nor `stackctl serve` runs, or it did not answer within 15 s | [Run the host worker](run-the-host-worker.md) |
+| The file viewer says no host worker answered | Neither stackctl nor `stackctl serve` runs, or it did not answer within 15 s[^files] | [Run the host worker](run-the-host-worker.md) |
 | The file viewer says the host worker is older than the broker and cannot read files | The running stackctl (TUI or `stackctl serve`) was built before the file viewer | `make tui-build`, then `systemctl --user restart stackctl-serve`, or quit and start stackctl again |
 
 More in [Open what an agent shows me](open-agent-links-and-ports.md#troubleshooting).
@@ -140,15 +142,17 @@ reach the broker. See [Run the host worker](run-the-host-worker.md).
 | HTTP 429 while pulling | Docker Hub rate limit | Set `DOCKER_REGISTRY` to a pull-through cache |
 | TLS errors to internal services | The company CA is not trusted | Mount the CA certificate into the affected services; `NODE_EXTRA_CA_CERTS` covers Node processes only, not Java (SonarQube) or Chromium |
 
-# Citations
-
-1. `agents/inbox-relay.py`: the relay's errors and its log.
-2. `broker/main.go`: the broker's start and its settings.
-3. `broker/access.go`: the access list (`BROKER_ALLOW`).
-4. `broker/chat.go`: the conversation view.
-5. `broker/spawn.go`: starting sessions for teams.
-6. `broker/phei.go`: phei beside the broker.
-7. `broker/llm.go`: the local agents' model gateway.
-8. `broker/webui/src/lib/clipboard.js`: copying text outside a secure context.
-9. `scripts/smoke.sh`: `make check` and its messages.
-10. `broker/errors.go`, `broker/files.go`: the agent port error pages and the viewer's answers.
+[^smoke]: `scripts/smoke.sh`: `make check`, with container status, MCP registrations, account display and mounted skills per agent.
+[^relay]: `agents/inbox-relay.py`: the relay's "Not delivered" errors and the check that a spawned session's folder is in the shared repositories.
+[^entrypoint]: `agents/agent-entrypoint.sh`: starts the relay with its log at `/tmp/stack-inbox-relay.log`.
+[^access]: `broker/access.go`: the access list (`BROKER_ALLOW`).
+[^errors]: `broker/errors.go`: the error pages for refused clients and agent ports ("Nothing answers on this port", "Sign in to the web UI first").
+[^broker-main]: `broker/main.go`: the answers when no stack-inbox-relay runs in an agent, and the relay too old for team sessions.
+[^inbox]: `broker/inbox.go`: `openHeading`, the headings that start a list of open points.
+[^chat]: `broker/chat.go`: renaming a session, refused by a relay that predates it.
+[^clipboard]: `broker/webui/src/lib/clipboard.js`: the clipboard API in a secure context, `execCommand("copy")` otherwise.
+[^phei]: `broker/phei.go`: phei beside the broker, `PHEI_URL`, `PHEI_TOKEN` and the errors when they are missing or refused.
+[^spawn]: `broker/spawn.go`: starting sessions for teams, `PHEI_SPAWN_TOKEN` and the relay check.
+[^llm]: `broker/llm.go`: the local agents' model gateway, its errors and the 15-second memory of a failure.
+[^compose]: `compose.yaml`: `BROKER_BIND` (default loopback) and `playwright-mcp` with `--isolated` and `--allowed-hosts`.
+[^files]: `broker/files.go`: the file viewer and its 15-second wait for the host worker.

@@ -5,11 +5,12 @@ description: "Click-by-click setup of a Keycloak client for the web UI's OIDC si
 tags: [howto, keycloak, oidc, sso, roles, security]
 aliases: [keycloak client, keycloak roles, client role, sso setup]
 status: stable
-timestamp: "2026-11-30T18:00:00Z"
 generated: {by: claude-code/opus-5-5, at: "2026-11-30T18:00:00Z"}
 sources:
-  - broker/oidc.go
-  - scripts/keycloak/marathon-realm.json
+  - {id: oidc, resource: ../../broker/oidc.go, title: "Which ID token claims count, the callback path and the refusal log"}
+  - {id: discover, resource: ../../broker/oidcdiscover.go, title: "The Well-Known import keeps only the issuer"}
+  - {id: login, resource: ../../broker/webui/src/pages/Login.jsx, title: "The sign-in error messages"}
+  - {id: realm, resource: ../../scripts/keycloak/marathon-realm.json, title: "The client, role, group and mappers of this guide as an import"}
 ---
 
 # How do I set up Keycloak for marathon?
@@ -18,7 +19,7 @@ Create a confidential client `marathon` with PKCE, give it a client role `inbox-
 mapper that puts that role into the ID token, assign the role to the people (or groups) who may
 use the web UI, and set `BROKER_OIDC_ALLOW_ROLES=inbox-user`. The steps below follow the
 Keycloak 26 admin console; `scripts/keycloak/marathon-realm.json` is the same setup as an
-importable file.
+importable file.[^realm]
 
 ```mermaid
 flowchart LR
@@ -82,7 +83,7 @@ Client `marathon`, tab **Roles**, **Create role**: Role name `inbox-user`, Descr
 `May use the marathon web UI`, **Save**.
 
 A client role belongs to this client only, so its name cannot clash with other applications, and
-the broker only accepts `inbox-user` from `resource_access.marathon`, never from another client.
+the broker only accepts `inbox-user` from `resource_access.marathon`, never from another client.[^oidc]
 Use a realm role (step 5, optional part) only if the role is meant to cover several
 applications.
 
@@ -142,7 +143,7 @@ Endpoint Configuration** (`https://keycloak.example/realms/marathon/.well-known/
 Then, in the web UI, page **Sign-in**: paste it, **Import**, enter client ID `marathon`, the
 secret from step 3 and the role `inbox-user`, and **Save and restart the broker**. The same
 import is in stackctl, **Setup**, configuration guide, step **Web inbox sign-in (OIDC)**. Only
-the issuer is taken from the document; client ID and secret are always typed in.
+the issuer is taken from the document; client ID and secret are always typed in.[^discover]
 
 Or by hand in `.env` (stackctl, Environment tab):
 
@@ -186,7 +187,7 @@ session at once, change any `BROKER_OIDC_ALLOW_*` value or `BROKER_TOKEN` and re
 |---|---|---|
 | Keycloak: "Invalid parameter: redirect_uri" | `BROKER_OIDC_REDIRECT_URL` is not in Valid redirect URIs | Make both exactly the same, scheme and port included |
 | Sign-out stops at Keycloak with "Invalid redirect uri" | Valid post logout redirect URIs lacks `https://inbox.example/` | Add it |
-| "this stack does not allow your account" | The role is not in the ID token | Check with **Evaluate** (above) |
+| "this stack does not allow your account"[^login] | The role is not in the ID token | Check with **Evaluate** (above) |
 | "The sign-in provider cannot be reached" | The broker cannot reach the issuer URL | Check DNS, the CA and `KC_HOSTNAME` from inside the `session-broker` container |
 | "could not complete the sign-in" | Wrong client secret | Copy it again from **Credentials** |
 
@@ -195,7 +196,7 @@ session at once, change any `BROKER_OIDC_ALLOW_*` value or `BROKER_TOKEN` and re
 `scripts/keycloak/` imports exactly this setup into a throwaway Keycloak, with test users for
 each case; see [Sign in with OIDC](sign-in-with-oidc.md#how-do-i-try-it-against-a-local-keycloak).
 
-# Citations
-
-1. `broker/oidc.go`: which claims count (`resource_access.<client ID>.roles`, `realm_access.roles`, `groups`, verified `email`).
-2. `scripts/keycloak/marathon-realm.json`: the client, role, group and mappers of this guide as an import.
+[^oidc]: `broker/oidc.go`: which claims count (`resource_access.<client ID>.roles`, `realm_access.roles`, `groups` without a leading `/`, verified `email`), the `/api/oidc/callback` path, the session hours and the refusal log line.
+[^discover]: `broker/oidcdiscover.go`: the import of the discovery document keeps only the issuer; client ID and secret are typed in.
+[^login]: `broker/webui/src/pages/Login.jsx`: the messages for a refused, unreachable or failed sign-in.
+[^realm]: `scripts/keycloak/marathon-realm.json`: the client, role, group and mappers of this guide as an import.
