@@ -1129,6 +1129,10 @@ class DevToolingTests(unittest.TestCase):
             'case x in x) docker $C up;; esac', 'timeout -s KILL 5 docker $C up', 'stdbuf -o L docker $C up',
             '>/dev/null docker $C up', 'coproc docker $C up', '2>&1 docker $C up', '! docker $C up',
             'xargs -a f docker', 'xargs --arg-file f -0 docker', 'parallel -j 2 docker ::: ps',
+            # compose as a word next to compose file names and settings
+            'docker compose -f compose.yaml up', 'docker-compose -f docker-compose.yml up',
+            'COMPOSE_FILE=compose.yaml docker compose up', 'grep -n compose scripts/up.sh',
+            'cat compose.yaml; docker compose up', 'Compose up',
         ):
             with self.subTest(command=command):
                 r = self.run_docker_hook({'tool_name': 'Bash', 'tool_input': {'command': command}})
@@ -1142,7 +1146,13 @@ class DevToolingTests(unittest.TestCase):
         for command in ('docker ps', 'docker build -t x .', 'git status', 'docker container ls',
                         'docker run --rm -v "$PWD":/src alpine id', 'docker -D ps', 'docker',
                         'docker --log-level debug images', 'cd repo && docker ps -a', 'grep -r docker docs',
-                        'docker run --rm alpine sh -c "echo $HOME"', 'ls docker-gate'):
+                        'docker run --rm alpine sh -c "echo $HOME"', 'ls docker-gate',
+                        # reading the compose files and settings is not running compose
+                        'grep -rn "MEGALINTER_CLIENT_TIMEOUT\\|MEGALINTER_TIMEOUT" .env.example compose.yaml '
+                        'scripts/agents-config.py | head',
+                        'cat compose.docker.yaml', 'git diff compose.yaml compose.speech.yaml',
+                        'sed -n 1,20p compose.override.example.yaml', 'ls docker-compose.yml',
+                        'grep COMPOSE_FILE .env', 'python3 -c "import yaml" < Compose.yaml'):
             with self.subTest(command=command):
                 r = self.run_docker_hook({'tool_name': 'Bash', 'tool_input': {'command': command}})
                 self.assertEqual((r.returncode, r.stdout), (0, ''), r.stderr)
