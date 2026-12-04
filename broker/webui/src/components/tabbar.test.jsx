@@ -15,7 +15,7 @@ describe("TabBar", () => {
     expect(within(bar).getByLabelText("3 waiting")).toBeTruthy();
     fireEvent.click(within(bar).getByRole("button", { name: "More" }));
     const sheet = screen.getByRole("dialog", { name: "More pages" });
-    expect(within(sheet).getAllByRole("link").map((a) => a.textContent)).toEqual(["Usage", "Containers", "MCP", "Teams", "Channels"]);
+    expect(within(sheet).getAllByRole("link").map((a) => a.textContent)).toEqual(["Usage", "Containers", "MCP", "Teams", "Artifacts", "Channels"]);
     fireEvent.click(within(sheet).getByRole("button", { name: "Sign out" }));
     expect(out).toHaveBeenCalled();
   });

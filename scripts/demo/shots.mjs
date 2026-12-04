@@ -88,6 +88,12 @@ try {
   await shot(page, "teams.png");
   await open(page, "#/channels", "Add a channel");
   await shot(page, "channels.png");
+  await open(page, "#/artifacts", "Shop roadmap 2027");
+  await shot(page, "artifacts.png");
+  await page.locator("text=Shop roadmap 2027").first().click();
+  await page.frameLocator("iframe").locator("text=rolling out").waitFor({ timeout: 15000 });
+  await sleep(800);
+  await shot(page, "artifact.png");
   await desk.close();
 
   // ---- phone, light ----

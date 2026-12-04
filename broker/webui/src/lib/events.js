@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 
 // Live updates from the broker (/api/events, Server-Sent Events): it says
-// what changed (activity, host, sessions) and the pages fetch it at once
+// what changed (activity, host, sessions, artifacts) and the pages fetch it at once
 // instead of at their next poll. One stream per browser tab, opened on the
 // first subscription; it reconnects by itself. Without EventSource (older
 // browsers, tests) nothing arrives and the pages poll as before.
@@ -15,7 +15,7 @@ function open() {
   source = new EventSource("/api/events");
   source.addEventListener("hello", () => { connected = true; });
   source.onerror = () => { connected = false; };
-  for (const topic of ["activity", "host", "sessions"]) {
+  for (const topic of ["activity", "host", "sessions", "artifacts"]) {
     source.addEventListener(topic, (e) => {
       let data = "";
       try { data = JSON.parse(e.data); } catch { /* not JSON */ }

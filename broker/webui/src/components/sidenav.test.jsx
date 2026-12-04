@@ -19,7 +19,7 @@ describe("SideNav", () => {
     localStorage.setItem("stack.nav.collapsed", "0");
     nav({ page: "inbox" });
     const pages = screen.getByRole("navigation", { name: "Pages" });
-    expect(within(pages).getAllByRole("link").map((a) => a.textContent)).toEqual(["Agents", "Sessions", "Inbox2", "Usage", "Containers", "MCP", "Teams", "Channels"]);
+    expect(within(pages).getAllByRole("link").map((a) => a.textContent)).toEqual(["Agents", "Sessions", "Inbox2", "Usage", "Containers", "MCP", "Teams", "Artifacts", "Channels"]);
     expect(within(pages).getByRole("link", { name: /Inbox/ }).getAttribute("aria-current")).toBe("page");
     cleanup();
     nav({ admin: true });

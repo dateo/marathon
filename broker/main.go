@@ -99,6 +99,7 @@ func main() {
 	}
 	b.push = newPusher(apnsConfigFromEnv(), stateDir)
 	b.looks = newAgentLooks(stateDir)
+	b.arts = newArtifactStore(stateDir)
 	b.browsers = newBrowserLive()
 	b.store.onAdd = b.push.itemAdded
 	go b.push.run()
@@ -144,15 +145,16 @@ type Broker struct {
 	access   accessList
 	term     termStore
 	files    fileStore
-	restore  restoreState // finished turns put back after restarts (restore.go)
-	phei     *pheiSource  // phei's questions in the inbox (phei.go)
-	mcp      mcpStore     // MCP status reports of the agents (mcpadmin.go)
-	oidc     *oidcAuth    // OIDC sign-in for the web UI, nil when off (oidc.go)
-	push     *pusher      // APNs notifications for new items (push.go)
-	llm      *llmGateway  // the local agents' model gateway (llm.go); nil: off
-	turns    turnReports  // report_turn of each session's current turn (turnreport.go)
-	looks    *agentLooks  // the agents' names and icons in the web UI (agentlook.go)
-	browsers *browserLive // the agents' browser MCP sessions, for the live view (live.go)
+	restore  restoreState   // finished turns put back after restarts (restore.go)
+	phei     *pheiSource    // phei's questions in the inbox (phei.go)
+	mcp      mcpStore       // MCP status reports of the agents (mcpadmin.go)
+	oidc     *oidcAuth      // OIDC sign-in for the web UI, nil when off (oidc.go)
+	push     *pusher        // APNs notifications for new items (push.go)
+	llm      *llmGateway    // the local agents' model gateway (llm.go); nil: off
+	turns    turnReports    // report_turn of each session's current turn (turnreport.go)
+	looks    *agentLooks    // the agents' names and icons in the web UI (agentlook.go)
+	browsers *browserLive   // the agents' browser MCP sessions, for the live view (live.go)
+	arts     *artifactStore // the agents' claude.ai artifacts, copied locally (artifacts.go)
 
 	ports      []portForward            // the agents' forwarded ports (ports.go); nil: off
 	portTarget func(portForward) string // test hook: where a forward goes; nil: the agent in Compose DNS
@@ -195,6 +197,9 @@ func (b *Broker) hookMux() http.Handler {
 	mux.HandleFunc("POST /relay/activity", auth(b.handleRelayActivity))
 	mux.HandleFunc("POST /relay/usage", auth(b.handleRelayUsage))
 	mux.HandleFunc("POST /relay/mcp", auth(b.handleRelayMCP))
+	mux.HandleFunc("POST /relay/artifacts", auth(b.handleRelayArtifacts))
+	mux.HandleFunc("GET /relay/artifacts", auth(b.handleAgentArtifacts))
+	mux.HandleFunc("GET /relay/artifacts/{slug}", auth(b.handleAgentArtifact))
 	// phei starting a team leader's spawned session: its own token, not the hook token.
 	mux.HandleFunc("POST /hook/spawn", b.handleSpawn)
 	// docker-gate asking before Docker pulls and starts: its own token as well (docker.go).
@@ -608,6 +613,12 @@ func (b *Broker) uiMux() http.Handler {
 	// No cookie: sandboxed pages fetch their files here. The signed token is the credential.
 	mux.HandleFunc("GET /files/{token}/{path...}", b.handleGrantedFile)
 	mux.HandleFunc("GET /api/sessions", b.authUI(b.handleSessions))
+	mux.HandleFunc("GET /api/artifacts", b.authUI(b.handleArtifacts))
+	mux.HandleFunc("GET /api/artifacts/{slug}", b.authUI(b.handleArtifact))
+	mux.HandleFunc("DELETE /api/artifacts/{slug}", b.adminUI(b.handleArtifactForget))
+	mux.HandleFunc("POST /api/artifacts/import", b.authUI(b.handleArtifactImport))
+	// No cookie, like /files/: the signed token is the credential (artifacts.go).
+	mux.HandleFunc("GET /artifact-view/{token}/{path...}", b.handleArtifactView)
 	mux.HandleFunc("GET /api/ports", b.authUI(b.handlePorts))
 	mux.HandleFunc("POST /api/login", b.handleLogin)
 	mux.HandleFunc("GET /api/node", b.handleNode) // before sign-in: which stack this is

@@ -843,7 +843,7 @@ def collect_activity():
     return {"agent": AGENT, "identity": identity(), "sessions": sessions, "restarted": restart_report(sessions),
             # The repositories only after a new scan (5 minutes) or once a minute: the broker keeps the last list.
             **({"repos": repos} if repos is not None else {}),
-            "features": ["interrupt", "mcp", "dialog", "team", "restarted", "spawn", "rename", "images", "start-options"]}
+            "features": ["interrupt", "mcp", "dialog", "team", "restarted", "spawn", "rename", "images", "start-options", "artifacts"]}
 
 
 # ---- sessions stopped by a restart ---------------------------------------------------------
@@ -1564,6 +1564,131 @@ def mcp_loop():
         _mcp["event"].wait(4)
 
 
+# ---- the artifact library (broker/artifacts.go) ---------------------------------
+# The claude.ai artifacts this agent's sessions publish, edit or read go to the
+# broker, which keeps a local copy for the web UI's Artifacts page and for every
+# agent. The relay reads each transcript's new lines, pairs the claude-artifacts
+# tool calls with their answers and sends both; publish_files' files are read
+# from this agent's disk. The broker ignores a call it has seen, so a resend
+# (after a restart, or while an answer is still missing) changes nothing.
+ARTIFACT_TOOL = re.compile(r"^mcp__[\w-]*artifact[\w-]*__(publish_version|publish_files|edit_version|"
+                           r"read_artifact|get_artifact|list_artifacts)$")
+ARTIFACT_STATE = os.path.join(os.path.expanduser("~"), ".claude", "stack-artifacts.json")
+ARTIFACT_FILE_MAX = 16 << 20
+ARTIFACT_BATCH_MAX = 40 << 20  # bytes of events per report (the broker takes 64 MiB)
+ARTIFACT_EVERY = 10  # seconds between rounds
+
+
+def artifact_files(inp):
+    """publish_files' files as this agent sees them: [{as, data (base64)} or {as, error}]."""
+    import base64
+    out, total = [], 0
+    for f in (inp or {}).get("files") or []:
+        if not isinstance(f, dict) or not isinstance(f.get("as"), str):
+            continue
+        path = f.get("path")
+        item = {"as": f["as"]}
+        try:
+            if not isinstance(path, str) or not os.path.isabs(path):
+                raise OSError("no absolute path")
+            size = os.path.getsize(path)
+            if size > ARTIFACT_FILE_MAX or total + size > ARTIFACT_BATCH_MAX:
+                raise OSError("too large")
+            with open(path, "rb") as fh:
+                data = fh.read(ARTIFACT_FILE_MAX + 1)
+            total += len(data)
+            item["data"] = base64.b64encode(data).decode()
+        except OSError as e:
+            item["error"] = str(e)[:200]
+        out.append(item)
+    return out
+
+
+def artifact_scan(path, start):
+    """The artifact tool calls answered in a transcript after byte offset start:
+    (events, offset to resume from). A call whose answer is not there yet keeps
+    the offset at its line, so the next round sees it again."""
+    with open(path, "rb") as fh:
+        fh.seek(start)
+        data = fh.read()
+    end = data.rfind(b"\n") + 1  # complete lines only
+    sid = os.path.basename(path)[:-len(".jsonl")]
+    pending, events, pos = {}, [], start
+    for raw in data[:end].splitlines(keepends=True):
+        off, pos = pos, pos + len(raw)
+        if b"artifact" not in raw and not any(k.encode() in raw for k in pending):
+            continue
+        try:
+            d = json.loads(raw)
+        except ValueError:
+            continue
+        msg = d.get("message") if isinstance(d, dict) and isinstance(d.get("message"), dict) else {}
+        content = msg.get("content")
+        for block in content if isinstance(content, list) else []:
+            if not isinstance(block, dict):
+                continue
+            if block.get("type") == "tool_use":
+                m = ARTIFACT_TOOL.match(block.get("name") or "")
+                if m and block.get("id"):
+                    pending[block["id"]] = (off, m.group(1), block.get("input") if isinstance(block.get("input"), dict) else {})
+            elif block.get("type") == "tool_result" and block.get("tool_use_id") in pending:
+                _, tool, inp = pending.pop(block["tool_use_id"])
+                e = {"id": block["tool_use_id"], "tool": tool, "session": sid, "ts": d.get("timestamp") or "",
+                     "input": inp, "result": _text_of(block.get("content")), "error": bool(block.get("is_error"))}
+                if tool == "publish_files" and not e["error"]:
+                    e["files"] = artifact_files(inp)
+                events.append(e)
+    resume = min([o for o, _, _ in pending.values()] or [start + end])
+    return events, resume
+
+
+def artifact_round(offsets):
+    """Scans the transcripts that grew and reports their artifact calls; returns the new offsets."""
+    account = (identity() or {}).get("email", "")
+    for path in glob.iglob(os.path.join(CLAUDE_DIR, "projects", "**", "*.jsonl"), recursive=True):
+        try:
+            size = os.path.getsize(path)
+            start = offsets.get(path, 0)
+            if size < start:
+                start = 0  # rewritten
+            if size == start:
+                continue
+            events, resume = artifact_scan(path, start)
+        except OSError:
+            continue
+        batch, used = [], 0
+        for e in events + [None]:
+            n = 0 if e is None else len(e["result"]) + sum(len(f.get("data", "")) for f in e.get("files", [])) + 4096
+            if batch and (e is None or used + n > ARTIFACT_BATCH_MAX):
+                call("POST", "/relay/artifacts", {"agent": AGENT, "account": account, "events": batch}, timeout=60)
+                batch, used = [], 0
+            if e is not None:
+                batch.append(e)
+                used += n
+        offsets[path] = resume
+    return offsets
+
+
+def artifact_loop():
+    try:
+        with open(ARTIFACT_STATE) as fh:
+            offsets = json.load(fh)
+        if not isinstance(offsets, dict):
+            offsets = {}
+    except (OSError, ValueError):
+        offsets = {}  # first run: every transcript from the start, so earlier artifacts come too
+    while True:
+        try:
+            offsets = artifact_round(dict(offsets))
+            tmp = ARTIFACT_STATE + ".tmp"
+            with open(tmp, "w") as fh:
+                json.dump(offsets, fh)
+            os.replace(tmp, ARTIFACT_STATE)
+        except (urllib.error.URLError, OSError, ValueError) as e:
+            print("artifacts: %s" % e, file=sys.stderr, flush=True)
+        time.sleep(ARTIFACT_EVERY)
+
+
 def main():
     with _restart["lock"]:
         _restart["state"] = restart_start(restart_load(RESTART_FILE))
@@ -1571,6 +1696,7 @@ def main():
     threading.Thread(target=report_activity, daemon=True).start()
     threading.Thread(target=report_usage, daemon=True).start()
     threading.Thread(target=mcp_loop, daemon=True).start()
+    threading.Thread(target=artifact_loop, daemon=True).start()
     print("stack-inbox-relay: agent %s, broker %s" % (AGENT, BASE), flush=True)
     while True:
         try:
