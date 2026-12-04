@@ -61,6 +61,8 @@ class RelayStatusTest(RelayCase):
         st = self.relay.status_of
         self.assertEqual(st({"status": "waiting", "waitingFor": "input needed"}, None, 0), ("waiting", "input needed"))
         self.assertEqual(st({"status": "busy"}, None, 0), ("busy", ""))
+        # "shell": the turn ended, background work runs; never judged by the transcript
+        self.assertEqual(st({"status": "shell"}, {"last": "tool_result"}, time.time()), ("idle", ""))
         self.assertEqual(st({}, {"last": "user"}, time.time()), ("busy", ""))
         self.assertEqual(st({}, {"last": "assistant_text"}, time.time()), ("idle", ""))
 

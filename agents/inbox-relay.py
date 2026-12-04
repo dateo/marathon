@@ -660,12 +660,16 @@ def identity():
 
 
 def status_of(reg, scan, mtime):
-    """(status, waitingFor) of a session: Claude Code's registry says busy, idle or
-    waiting (a question, permission or other dialog on screen, waitingFor says
-    which); an older Claude Code without it is judged by its transcript."""
+    """(status, waitingFor) of a session: Claude Code's registry says busy, idle,
+    shell (the turn ended, background work still runs: counted as idle here, the
+    caller marks it as background) or waiting (a question, permission or other
+    dialog on screen, waitingFor says which); an older Claude Code without it is
+    judged by its transcript."""
     status = reg.get("status") or ""
     if status == "waiting":
         return status, reg.get("waitingFor") or ""
+    if status == "shell":
+        return "idle", ""
     if status not in ("busy", "idle"):
         recent = time.time() - mtime < 120
         status = "busy" if scan and recent and scan["last"] in ("user", "tool_result", "assistant_tool") else "idle"
@@ -714,6 +718,8 @@ def collect_activity():
         except (OSError, ValueError, IndexError):
             continue
         reg = registry.get(pid, {})
+        if reg.get("procStart") and str(reg["procStart"]) != start:
+            reg = {}  # left by an earlier process with the same pid (a container restart reuses pids)
         sid = reg.get("sessionId")
         started = btime + int(start) // tick
         proj = os.path.join(CLAUDE_DIR, "projects", re.sub(r"[^a-zA-Z0-9]", "-", cwd))
@@ -745,7 +751,9 @@ def collect_activity():
             "since": int(mtime), "started": started,
             "tool": (scan or {}).get("tool"), "text": (scan or {}).get("text") or "",
             "model": (scan or {}).get("model") or "", "context": (scan or {}).get("context") or 0,
-            "new": not path, "shells": shells.get(pid, 0), "proc": "%d:%s" % (pid, start),
+            # Claude Code's "shell": background work it waits on that the
+            # /proc scan may not see (a Monitor, a background agent).
+            "new": not path, "shells": max(shells.get(pid, 0), 1 if reg.get("status") == "shell" else 0), "proc": "%d:%s" % (pid, start),
             "interrupted": (scan or {}).get("stopped") or [] if status != "busy" else [],
             # A session without a transcript may be waiting at a startup question.
             "dialog": pane_dialog(pane) if pane and not path else None,
