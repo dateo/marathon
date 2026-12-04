@@ -3,6 +3,7 @@
 ## 2026-12-04
 
 * **Update**: The **Session** tab beside a conversation lists the skills the session used and the MCP servers it called. A skill shows how often it ran and **by you** when you started it with `/name`; an MCP server shows its tools with their calls and how many calls failed. Skills that Claude Code could not load are left out. The relay marks a `/name` command whose skill Claude Code loaded (`skill` on the conversation's marker), so a skill you started needs rebuilt agent images; the rest works from the conversation as it is ([Use the web UI from your phone](how-to/use-the-web-ui-from-your-phone.md#how-do-i-watch-the-browser-vms-and-containers-beside-the-conversation)).
+* **Fix**: A session's status in the web UI follows Claude Code again. Claude Code 2.1.335 reports `shell` when a turn has ended but background work still runs; the relay did not know it and judged such a session by its transcript, so it showed as working (with a Stop button) or as idle. It now shows as **Background**. The relay also ignores a session registry file left by an earlier process with the same pid after a container restart ([Agent relay](architecture/agent-relay.md#where-do-status-title-and-current-step-come-from)).
 
 ## 2026-12-03
 
