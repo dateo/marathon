@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 """Minimal fixed-target MegaLinter API using only Python stdlib.
 
-Only five fixed agent identities are accepted; all scan the same bind-mounted
-host directory. No caller-supplied shell commands, CLI arguments or paths.
+Every agent (agent-N, agent-local-N) scans the same bind-mounted host
+directory, MEGALINTER_WORKSPACE: the shared repositories at the path the agents
+see them. No caller-supplied shell commands, CLI arguments or paths.
 """
 import hmac
 import json
 import os
+import re
 import signal
 import subprocess
 import threading
@@ -15,7 +17,10 @@ import tempfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-WORKSPACES = {f"agent-{i}": Path("/workspace") for i in range(1, 6)}
+# compose.yaml sets it to REPOS_TARGET, where SHARED_REPOS_DIR is mounted.
+WORKSPACE = Path(os.environ.get("MEGALINTER_WORKSPACE", "/workspace"))
+# AGENT_ID of an agent (scripts/agents-config.py): it only names the caller.
+AGENT_ID = re.compile(r"agent-(local-)?[1-9][0-9]{0,2}")
 SCAN_LOCK = threading.Lock()
 API_KEY = os.environ.get("MEGALINTER_API_KEY", "")
 TIMEOUT = max(30, min(int(os.environ.get("MEGALINTER_TIMEOUT", "1200")), 3600))
@@ -55,7 +60,7 @@ class Handler(BaseHTTPRequestHandler):
             if not isinstance(request, dict) or set(request) != {"agent"}:
                 return self._response(400, {"error": "only agent is permitted"})
             agent = request["agent"]
-            if not isinstance(agent, str) or agent not in WORKSPACES:
+            if not isinstance(agent, str) or not AGENT_ID.fullmatch(agent):
                 return self._response(400, {"error": "invalid agent"})
         except (ValueError, TypeError, UnicodeDecodeError, json.JSONDecodeError):
             return self._response(400, {"error": "invalid JSON body"})
@@ -63,7 +68,7 @@ class Handler(BaseHTTPRequestHandler):
         if not SCAN_LOCK.acquire(blocking=False):
             return self._response(409, {"error": "another MegaLinter run is in progress"})
         try:
-            workspace = WORKSPACES[agent]
+            workspace = WORKSPACE
             if not workspace.is_dir():
                 return self._response(500, {"error": "workspace not mounted"})
             env = os.environ.copy()
