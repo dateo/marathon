@@ -22,7 +22,7 @@ vi.mock("@/lib/api", () => ({
     return {};
   }),
 }));
-const { LivePane, livePaneTab } = await import("@/components/livepane");
+const { LivePane, livePaneTab, absPath, publicURL } = await import("@/components/livepane");
 
 afterEach(() => { cleanup(); calls.length = 0; });
 
@@ -58,7 +58,8 @@ describe("LivePane", () => {
     fireEvent.click(screen.getByRole("tab", { name: /Session/ }));
     expect(screen.getByRole("button", { name: "Show large: Opened example.org" })).toBeTruthy();
     expect(screen.getByText("src")).toBeTruthy(); // relative to the session's folder
-    expect(screen.getByText("main.go")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Open main.go" }).getAttribute("href")).toBe("/view.html?agent=claude-1&path=%2Fw%2Fapp%2Fsrc%2Fmain.go");
+    expect(screen.getByRole("link", { name: /Example · https:\/\/example.org\// }).getAttribute("href")).toBe("https://example.org/");
     expect(screen.getByText("edited")).toBeTruthy();
     expect(screen.getByText("fw6d")).toBeTruthy();
     expect(screen.getByText("No skills used.")).toBeTruthy();
@@ -132,5 +133,18 @@ describe("LivePane first tab", () => {
     rerender(<LivePane agent="claude-1" session="s" entries={[...entries]} live cwd="/w/app" onClose={() => {}} />);
     expect(screen.getByRole("tab", { name: /Session/ }).getAttribute("aria-selected")).toBe("true");
     cleanup();
+  });
+});
+
+describe("Session tab links", () => {
+  it("makes relative files absolute and links only pages the user's browser can open", () => {
+    expect(absPath("/abs/a.go", "/w")).toBe("/abs/a.go");
+    expect(absPath("./src/a.go", "/w/app/")).toBe("/w/app/src/a.go");
+    expect(absPath("a.go", "")).toBe("a.go");
+    expect(publicURL("https://example.org/x")).toBe(true);
+    expect(publicURL("http://localhost:3000/")).toBe(false);
+    expect(publicURL("http://127.0.0.1:8080/")).toBe(false);
+    expect(publicURL("http://session-broker:8790/")).toBe(false);
+    expect(publicURL("about:blank")).toBe(false);
   });
 });

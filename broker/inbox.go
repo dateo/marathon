@@ -18,13 +18,16 @@ type Item struct {
 	ID   string `json:"id"`
 	Kind string `json:"kind"` // permission | question | idle | ask | interrupted | dialog
 	// Source "phei": a question phei holds (phei.go); answers go to phei.
-	Source    string    `json:"source,omitempty"`
-	Agent     string    `json:"agent"`
-	SessionID string    `json:"sessionId"`
-	Cwd       string    `json:"cwd"`
-	Pane      string    `json:"pane,omitempty"` // tmux pane (%N) the session runs in
-	Proc      string    `json:"proc,omitempty"` // "pid:starttime" of the Claude process
-	Created   time.Time `json:"created"`
+	Source    string `json:"source,omitempty"`
+	Agent     string `json:"agent"`
+	SessionID string `json:"sessionId"`
+	// SessionTitle is filled in by /api/inbox from the relays and the host's
+	// session list: the session's name, or its first prompt.
+	SessionTitle string    `json:"sessionTitle,omitempty"`
+	Cwd          string    `json:"cwd"`
+	Pane         string    `json:"pane,omitempty"` // tmux pane (%N) the session runs in
+	Proc         string    `json:"proc,omitempty"` // "pid:starttime" of the Claude process
+	Created      time.Time `json:"created"`
 
 	// permission / question
 	Tool    string         `json:"tool,omitempty"`
