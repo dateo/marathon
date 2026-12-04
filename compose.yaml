@@ -353,6 +353,8 @@ services:
       HOME: /tmp
       MEGALINTER_API_KEY: ${MCP_GATEWAY_KEY:?Set MCP_GATEWAY_KEY}
       MEGALINTER_TIMEOUT: ${MEGALINTER_TIMEOUT:-1200}
+      # The folder it scans: where the volume below mounts the shared repositories.
+      MEGALINTER_WORKSPACE: ${REPOS_TARGET:-/home/${USER_NAME:-developer}/src/repos}
       LOG_LEVEL: ERROR
       VALIDATE_ALL_CODEBASE: "true"
       APPLY_FIXES: none
