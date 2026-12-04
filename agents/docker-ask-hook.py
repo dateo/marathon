@@ -11,14 +11,22 @@ wrapper sees the same argv as for `docker compose` and cannot tell. This hook
 looks at the text and returns "ask" (shown as a normal permission prompt, in
 auto mode too) when the command:
 
-- mentions compose in any case (docker-compose, sh -c '... compose ...'), except
-  as a file name (compose.yaml, docker-compose.yml: "compose" followed by a dot
-  and a name) or a setting's name (COMPOSE_FILE): reading, grepping or diffing
-  the compose files does not ask;
+- mentions compose in any case as a word of its own, or docker-compose
+  (docker compose, sh -c '... compose ...', C=compose, {compose,}); inside a
+  longer name it does not count: compose.yaml, compose*.yaml,
+  docker-compose.yml, COMPOSE_FILE, a branch fix/docker-ask-compose-files;
 - names docker by a path (/usr/bin/docker is the real CLI behind the wrapper);
 - has the word docker anywhere with a next word that is not a plain word
   right after a single space: quotes, $, backticks, backslashes, braces, a
-  tab or two spaces; or hands docker its arguments from stdin (xargs).
+  tab or two spaces; or hands docker its arguments from stdin (xargs). docker
+  on its own (`-- docker | head`, `command -v docker &&`) and docker before a
+  path (`ls docker docker/*`: no subcommand has a slash) are fine.
+
+The body of a quoted heredoc (<<'EOF') that cat, tee, git, python or node
+reads as data is left out (a commit message, a script on stdin): the shell
+expands nothing in it. Piped on (<<'EOF' | sh), read by any other program,
+or in a command that names a shell, eval or source anywhere, it counts like
+the rest of the command.
 
 It is a text heuristic on top of the wrapper and leans towards asking. A
 command that hides both docker and compose behind variables gets past it, as
@@ -29,6 +37,7 @@ allows anything. Input it cannot read gets no decision either; Claude's own
 rules still ask for whatever they do not allow.
 """
 import json
+import os
 import re
 import sys
 
@@ -48,6 +57,39 @@ PREFIXES = {"env", "command", "exec", "builtin", "sudo", "nohup", "time", "nice"
 VALUED = {"-l", "--log-level", "-H", "--host", "-c", "--context", "--config"}
 # A plain subcommand word, ended by a space, the end, or a shell operator.
 PLAIN = re.compile(r"[a-z][a-z0-9-]*(?=$|[ ;&|)\n])")
+# Expansion and quoting characters: a word with any of them is not literal.
+EXPANDS = re.compile(r"[$`'\"\\{]")
+# A quoted heredoc: its body is literal text.
+QUOTED_HEREDOC = re.compile(r"<<-?[ \t]*(?:'(\w+)'|\"(\w+)\"|\\(\w+))")
+# Programs that read a heredoc as data, not as shell commands.
+DATA_READERS = {"cat", "tee", "git", "python", "python3", "node"}
+# A shell anywhere in the command could get a heredoc's text in the end
+# ((cat <<'EOF' ...) | sh, tee >(bash)): then every heredoc counts.
+SHELL = re.compile(r"(?<![\w./-])(?:sh|bash|zsh|dash|ksh|ash|mksh|busybox|eval|source)(?![\w.-])"
+                   r"|(?:^|[;&|(]\s*)\.\s", re.M)
+
+
+def without_data_heredocs(command):
+    """The command without the bodies of quoted heredocs that a data reader
+    takes on stdin (cat > file <<'EOF', python3 - <<'EOF', git commit -F -)."""
+    if SHELL.search(command):
+        return command
+    out, pos = [], 0
+    while True:
+        m = QUOTED_HEREDOC.search(command, pos)
+        line_end = command.find("\n", m.end()) if m else -1
+        if line_end < 0:
+            return "".join(out) + command[pos:]
+        delim = m.group(1) or m.group(2) or m.group(3)
+        start = max(command.rfind(c, 0, m.start()) for c in ";&|(\n") + 1
+        words = [w for w in command[start:m.start()].split() if not re.match(r"\w+=", w)]
+        reader = os.path.basename(words[0]) if words else ""
+        end = re.compile(r"^\t*" + re.escape(delim) + r"$", re.M).search(command, line_end + 1)
+        out.append(command[pos:line_end + 1])
+        if reader in DATA_READERS and "|" not in command[m.end():line_end] and end:
+            pos = end.start()  # skip the body, keep the delimiter line
+        else:
+            pos = line_end + 1
 
 
 def in_command_position(before):
@@ -83,9 +125,11 @@ def odd_docker(command):
         while True:
             if rest == "" or rest[0] in ";&|)\n":
                 break  # docker on its own
-            if not rest.startswith(" ") or rest.startswith("  ") or rest[1:2] in ("\t", ""):
+            if not rest.startswith(" ") or rest.startswith("  ") or rest[1:2] == "\t":
                 return True
             rest = rest[1:]
+            if rest == "" or rest[0] in ";&|)\n":
+                break  # docker on its own: `-- docker | head`, `command -v docker &&`
             word = re.match(r"[^ \t\n;&|)]*", rest).group(0)
             if word.startswith("-"):
                 if re.search(r"[$`'\"\\{]", word):
@@ -99,6 +143,8 @@ def odd_docker(command):
                         return True
                     rest = rest[len(value):]
                 continue
+            if "/" in word and not EXPANDS.search(word):
+                break  # a path, not a subcommand: `ls docker docker/*`
             if not PLAIN.match(rest):
                 return True
             break
@@ -106,18 +152,15 @@ def odd_docker(command):
 
 
 def mentions_compose(command):
-    """compose in any case, but not in a file name or a COMPOSE_* setting."""
-    for m in re.finditer(r"compose", command, re.IGNORECASE):
-        after = command[m.end():]
-        if re.match(r"\.[\w-]", after):
-            continue  # compose.yaml, compose.docker.yaml, docker-compose.yml
-        if m.group(0) == "COMPOSE" and re.match(r"_[A-Z]", after):
-            continue  # COMPOSE_FILE, COMPOSE_PROFILES
-        return True
+    """compose (or docker-compose) as a word of its own, in any case."""
+    for m in re.finditer(r"[\w.*?-]*compose[\w.*?-]*", command, re.IGNORECASE):
+        if m.group(0).lower() in ("compose", "docker-compose"):
+            return True
     return False
 
 
 def needs_ask(command):
+    command = without_data_heredocs(command)
     if mentions_compose(command):
         return True
     if DOCKER_PATH.search(command):

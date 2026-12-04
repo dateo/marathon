@@ -274,11 +274,14 @@ After a change to `agent-mounts.yaml`, run `make up`.
     `docker  compose` (two spaces), `docker "compose"` or `docker $C` would slip past it to the
     allow rule. A PreToolUse hook on Bash (`stack-docker-ask-hook`), a text heuristic on top of
     the wrapper, makes such commands ask: any command that mentions compose in any spelling
-    (but not a compose file's name such as `compose.yaml`, or a `COMPOSE_*` setting, so `grep`,
-    `cat` and `git diff` on the compose files do not ask), names docker by a path (`/usr/bin/docker`), has the word docker followed by something other
+    as a word of its own (not inside a name such as `compose.yaml`, `compose*.yaml` or
+    `COMPOSE_FILE`, so `grep`, `cat` and `git diff` on the compose files do not ask), names docker by a path (`/usr/bin/docker`), has the word docker followed by something other
     than a plain word after a single space (wherever it stands: in `if`/`while`/`case` bodies,
     behind `timeout`, `stdbuf` or a redirect), or feeds docker its arguments through `xargs`
-    asks, also in auto mode. The hook never allows anything.[^ask-hook] A command that does not start with
+    asks, also in auto mode. docker on its own (`command -v docker &&`, `-- docker | head`) or
+    before a path (`ls docker docker/*`) does not, and neither does the text of a quoted heredoc
+    that `cat`, `tee`, `git`, `python3` or `node` reads as data, such as a commit message, unless
+    the command names a shell, `eval` or `source` anywhere. The hook never allows anything.[^ask-hook] A command that does not start with
     docker (an obfuscated `sh` pipeline, say) is not covered by `Bash(docker:*)` at all; in auto
     mode the auto-mode classifier decides it instead of a prompt. In
     `bypassPermissions` mode nothing asks, so that mode is not supported with Docker for the
