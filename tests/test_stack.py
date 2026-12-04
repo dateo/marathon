@@ -1129,6 +1129,19 @@ class DevToolingTests(unittest.TestCase):
             'case x in x) docker $C up;; esac', 'timeout -s KILL 5 docker $C up', 'stdbuf -o L docker $C up',
             '>/dev/null docker $C up', 'coproc docker $C up', '2>&1 docker $C up', '! docker $C up',
             'xargs -a f docker', 'xargs --arg-file f -0 docker', 'parallel -j 2 docker ::: ps',
+            # compose as a word next to compose file names and settings
+            'docker compose -f compose.yaml up', 'docker-compose -f docker-compose.yml up',
+            'COMPOSE_FILE=compose.yaml docker compose up', 'grep -n compose scripts/up.sh',
+            'cat compose.yaml; docker compose up', 'Compose up',
+            # heredocs a shell runs, that are not quoted, or that end late
+            "cat <<'EOF' | sh\ndocker compose up\nEOF", "sh <<'EOF'\ndocker compose up\nEOF",
+            "bash -s <<'EOF'\ndocker compose up\nEOF", 'cat <<EOF\n$(docker compose up)\nEOF',
+            "cat <<'EOF'\nx\nEOF\ndocker compose up", "cat <<'EOF'\ndocker compose up",
+            "cat > f <<'EOF' && docker compose up\nx\nEOF", "sudo sh <<'EOF'\ndocker $C up\nEOF",
+            # globs and paths that could still name a subcommand
+            'docker compose* up', 'docker comp?se up', 'docker {compose,}/x', 'docker $(echo compose)/x',
+            "(cat <<'EOF'\ndocker compose up\nEOF\n) | sh", "tee >(bash) <<'EOF'\ndocker compose up\nEOF",
+            "cat > x <<'EOF'\ndocker compose up\nEOF\n. ./x", "python3 - <<'EOF' | sh -s\ndocker compose up\nEOF",
         ):
             with self.subTest(command=command):
                 r = self.run_docker_hook({'tool_name': 'Bash', 'tool_input': {'command': command}})
@@ -1142,7 +1155,22 @@ class DevToolingTests(unittest.TestCase):
         for command in ('docker ps', 'docker build -t x .', 'git status', 'docker container ls',
                         'docker run --rm -v "$PWD":/src alpine id', 'docker -D ps', 'docker',
                         'docker --log-level debug images', 'cd repo && docker ps -a', 'grep -r docker docs',
-                        'docker run --rm alpine sh -c "echo $HOME"', 'ls docker-gate'):
+                        'docker run --rm alpine sh -c "echo $HOME"', 'ls docker-gate',
+                        # reading the compose files and settings is not running compose
+                        'grep -rn "MEGALINTER_CLIENT_TIMEOUT\\|MEGALINTER_TIMEOUT" .env.example compose.yaml '
+                        'scripts/agents-config.py | head',
+                        'cat compose.docker.yaml', 'git diff compose.yaml compose.speech.yaml',
+                        'sed -n 1,20p compose.override.example.yaml', 'ls docker-compose.yml',
+                        'grep COMPOSE_FILE .env', 'python3 -c "import yaml" < Compose.yaml',
+                        # compose inside a longer name, docker on its own or before a path
+                        'for f in compose*.yaml; do wc -l "$f"; done', 'git checkout -b fix/docker-ask-compose-files',
+                        'echo recomposed', 'git grep -n FROM origin/dev -- docker | head',
+                        'command -v docker && echo ok', 'ls docker docker/* seaweedfs',
+                        # quoted heredocs read as data: a commit message, a script on stdin
+                        "cat > msg.txt <<'EOF'\nfix: docker compose up asks\nEOF\ngit commit -F msg.txt",
+                        "git commit -F - <<'EOF'\nThe docker compose check, $C and `x`\nEOF",
+                        "PYTHONPATH=x python3 - \"$f\" <<'EOF'\nprint('docker $C', 'compose')\nEOF",
+                        'git commit -m "$(cat <<\'EOF\'\nuse docker compose\nEOF\n)"'):
             with self.subTest(command=command):
                 r = self.run_docker_hook({'tool_name': 'Bash', 'tool_input': {'command': command}})
                 self.assertEqual((r.returncode, r.stdout), (0, ''), r.stderr)
