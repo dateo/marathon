@@ -1,5 +1,9 @@
 # Documentation update log
 
+## 2026-12-04
+
+* **Fix**: A session's status in the web UI follows Claude Code again. Claude Code 2.1.335 reports `shell` when a turn has ended but background work still runs; the relay did not know it and judged such a session by its transcript, so it showed as working (with a Stop button) or as idle. It now shows as **Background**. The relay also ignores a session registry file left by an earlier process with the same pid after a container restart ([Agent relay](architecture/agent-relay.md#where-do-status-title-and-current-step-come-from)).
+
 ## 2026-12-03
 
 * **Update**: stackctl's embedded terminal links agent URLs and absolute file paths like the web terminal does (OSC 8): Cmd+click in iTerm2 opens the agent's port through the broker or the file viewer. It needs `BROKER_PUBLIC_URL`; wrapped URLs are not linked. See [How do I open what an agent shows me?](how-to/open-agent-links-and-ports.md#in-stackctl).

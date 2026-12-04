@@ -109,7 +109,11 @@ that ended without a `SessionEnd` hook, for example when their tmux window was c
 
 - **Status** comes from Claude Code's own session registry (`~/.claude/sessions/*.json`):
   `busy`, `idle`, or `waiting` when a question, permission prompt or dialog is on the session's
-  screen; `waitingFor` carries Claude Code's reason, such as "input needed". An older Claude Code
+  screen; `waitingFor` carries Claude Code's reason, such as "input needed". Claude Code's
+  `shell` (the turn ended, background work still runs) is reported as `idle` with at least one
+  background shell, so the web UI shows **Background**. A registry file whose `procStart` does
+  not match the running process belongs to an earlier process with the same pid and is ignored.
+  An older Claude Code
   without a status is judged by its transcript: busy if it changed in the last 2 minutes and
   ended with a prompt or a tool call.
 - **Title**: a name set by hand (Rename, or `/rename`) wins. If the first prompt only set the
