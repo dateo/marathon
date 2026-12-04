@@ -4,7 +4,7 @@ title: "What to adopt from phei"
 description: "What the session-broker took from phei, what to take next and what to leave out, ranked by value."
 tags: [phei, mcp, session-broker]
 status: stable
-generated: {by: claude-code/opus-5-5, at: "2026-12-02T16:14:00Z"}
+generated: {by: claude-code/opus-5-5, at: "2026-12-04T15:10:00Z"}
 ---
 
 # What to adopt from phei
@@ -113,8 +113,9 @@ answers. Without replacing the stack's MCP server, these are worth taking:
    adding to `agents/managed-CLAUDE.md` together with 3.
 
 Not needed: question modes (mirror, phei, local). They exist because a client can ask the
-human itself as well as through phei; in the stack, AskUserQuestion already reaches the same
-inbox through the hooks, so a question never appears twice.
+human itself as well as through phei. In the stack, phei's default (`mirror`) puts permission
+prompts and AskUserQuestion to phei as well, while the broker's hooks already show them; the
+broker leaves those phei questions out of the inbox (`syncPhei`), so a question appears once.
 
 ## From phei `3d982cd` (reviewed 2026-11-28)
 
