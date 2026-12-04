@@ -1,5 +1,9 @@
 # Documentation update log
 
+## 2026-12-04
+
+* **Update**: The **Session** tab beside a conversation lists the skills the session used and the MCP servers it called. A skill shows how often it ran and **by you** when you started it with `/name`; an MCP server shows its tools with their calls and how many calls failed. Skills that Claude Code could not load are left out. The relay marks a `/name` command whose skill Claude Code loaded (`skill` on the conversation's marker), so a skill you started needs rebuilt agent images; the rest works from the conversation as it is ([Use the web UI from your phone](how-to/use-the-web-ui-from-your-phone.md#how-do-i-watch-the-browser-vms-and-containers-beside-the-conversation)).
+
 ## 2026-12-03
 
 * **Update**: stackctl's embedded terminal links agent URLs and absolute file paths like the web terminal does (OSC 8): Cmd+click in iTerm2 opens the agent's port through the broker or the file viewer. It needs `BROKER_PUBLIC_URL`; wrapped URLs are not linked. See [How do I open what an agent shows me?](how-to/open-agent-links-and-ports.md#in-stackctl).

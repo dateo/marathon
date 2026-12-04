@@ -42,6 +42,34 @@ describe("fileTree", () => {
   });
 });
 
+describe("sessionMedia skills and MCP servers", () => {
+  it("lists the skills used, by Claude and by you, and the MCP servers with their tools", () => {
+    const m = sessionMedia([
+      { kind: "marker", ts: "t0", text: "Command /deploy", skill: true },
+      { kind: "marker", ts: "t1", text: "Command /clear" }, // a built-in command, not a skill
+      { kind: "tool", id: "a", name: "Skill", detail: JSON.stringify({ skill: "pdf", args: "x" }), ts: "t2" },
+      { kind: "tool", id: "b", name: "Skill", detail: JSON.stringify({ skill: "deploy" }), ts: "t3" },
+      { kind: "tool", id: "c", name: "Skill", detail: JSON.stringify({ skill: "nope" }), ts: "t4" },
+      { kind: "result", tool: "c", ts: "t4", error: true },
+      { kind: "tool", id: "d", name: "mcp__playwright__browser_navigate", detail: "{}", ts: "t5" },
+      { kind: "tool", id: "e", name: "mcp__playwright__browser_click", detail: "{}", ts: "t6" },
+      { kind: "tool", id: "f", name: "mcp__playwright__browser_click", detail: "{}", ts: "t7" },
+      { kind: "result", tool: "f", ts: "t7", error: true },
+      { kind: "tool", id: "g", name: "mcp__claude_ai_Claude_Docs__batch", detail: "{}", ts: "t8" },
+      { kind: "tool", id: "h", name: "ReadMcpResourceTool", detail: JSON.stringify({ server: "sentry", uri: "x" }), ts: "t9" },
+    ]);
+    expect(m.skills).toEqual([
+      { name: "deploy", uses: 2, by: ["you", "claude"], ts: "t3" },
+      { name: "pdf", uses: 1, by: ["claude"], ts: "t2" },
+    ]);
+    expect(m.mcps).toEqual([
+      { server: "playwright", calls: 3, errors: 1, ts: "t7", tools: [{ name: "browser_navigate", calls: 1 }, { name: "browser_click", calls: 2 }] },
+      { server: "claude_ai_Claude_Docs", calls: 1, errors: 0, ts: "t8", tools: [{ name: "batch", calls: 1 }] },
+      { server: "sentry", calls: 1, errors: 0, ts: "t9", tools: [{ name: "read resource", calls: 1 }] },
+    ]);
+  });
+});
+
 describe("sessionMedia docker", () => {
   it("keeps the session's docker commands and nothing that only mentions docker", () => {
     const m = sessionMedia([

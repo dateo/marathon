@@ -961,6 +961,8 @@ def _text_of(c):
 
 
 COMMAND = re.compile(r"<command-name>([^<]*)</command-name>")
+# Claude Code's hidden message with a skill's text, right after the /name that started it.
+SKILL_LOADED = ("Base directory for this skill:", 'This skill is served by MCP server "')
 # Images in the conversation (a tool's screenshot, a pasted picture) are listed
 # by reference: "<line offset>/<block>" or "<line offset>/<block>/<item>"; the
 # web UI loads each one on its own (delivery kind "image", chat_image).
@@ -1078,6 +1080,10 @@ def conversation(sid, cursor=0, limit=400):
                 if pasted:
                     e["images"] = pasted
                 entries.append(e)
+        elif t == "user":  # isMeta: hidden from the conversation
+            if entries and entries[-1].get("kind") == "marker" and entries[-1]["text"].startswith("Command ") \
+                    and _text_of(msg.get("content")).lstrip().startswith(SKILL_LOADED):
+                entries[-1]["skill"] = True  # the command was a skill, not a built-in like /clear
         elif t == "attachment":
             # A message typed while Claude worked and read within the running
             # turn: Claude Code keeps it as an attachment, not a user message.
