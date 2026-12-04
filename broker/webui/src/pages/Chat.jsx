@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { ArrowDown, ArrowUp, Check, ChevronDown, ChevronLeft, CircleX, Clock, MessageSquareText, Hand, LoaderCircle, PanelRight, SquareTerminal, TriangleAlert, Unplug } from "lucide-react";
+import { ArrowDown, ArrowUp, Check, ChevronDown, ChevronLeft, CircleX, Clock, FileText, MessageSquareText, Hand, LoaderCircle, PanelRight, Paperclip, SquareTerminal, TriangleAlert, Unplug, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { AgentChip, KindBadge, toast, useTick } from "@/components/common";
@@ -16,6 +16,9 @@ import { isLocalAgent } from "@/lib/agentlooks";
 import { api, SignedOut } from "@/lib/api";
 import { eventsLive, useEvent } from "@/lib/events";
 import { absFmt, chatHash, compact, rel, shortPath, termLink } from "@/lib/format";
+import { viewerHref } from "@/lib/agentlinks";
+import { bytes } from "@/lib/artifacts";
+import { MAX_FILES, UPLOAD_MAX, UPLOAD_MAX_WORDS, composeMessage, fileToBase64, filesFrom, hasFiles, isImage, splitAttached } from "@/lib/uploads";
 
 // One session's conversation (dateo ConversationThread.Page): your messages as
 // brand bubbles on the right, Claude's answers as documents across the width,
@@ -65,7 +68,26 @@ export function unseen(sent, entries) {
     && (!e.ts || Date.parse(e.ts) >= m.at - 60000)));
 }
 
-function SentTurn({ m, busy, now }) {
+// The files a message names ("Attached: <path>" lines), as chips that open
+// the file viewer.
+function AttachedFiles({ files, agent, tone = "brand" }) {
+  if (!files.length) return null;
+  return (
+    <ul aria-label="Attached files" className="m-0 flex max-w-[min(85%,44rem)] list-none flex-wrap justify-end gap-1.5 p-0">
+      {files.map((f) => (
+        <li key={f.path}>
+          <a href={viewerHref(agent, f.path)} target="_blank" rel="noreferrer" title={f.path}
+            className={`flex max-w-[16rem] items-center gap-1.5 rounded-md border px-2 py-1 text-caption no-underline ${tone === "brand" ? "border-brand bg-brand-soft text-fg" : "border-line bg-surface text-fg"}`}>
+            <FileText className="size-3.5 shrink-0" aria-hidden /><span className="truncate">{f.name}</span>
+          </a>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function SentTurn({ m, busy, now, agent }) {
+  const { text, files } = splitAttached(m.text);
   const stale = m.state === "sent" && now - m.at > SENT_STALE_MS;
   const note = m.state === "sending" ? "Sending…"
     : stale ? "Not in the conversation yet. Look in the terminal whether Claude got it."
@@ -73,7 +95,8 @@ function SentTurn({ m, busy, now }) {
     : "Sent. Waiting for Claude to read it.";
   return (
     <div className="flex flex-col items-end gap-1" aria-label="Your message, not read yet">
-      <div className="max-w-[min(85%,44rem)] whitespace-pre-wrap break-words rounded-lg rounded-br-sm border border-dashed border-brand bg-brand-soft px-3 py-2 text-body text-fg">{m.text}</div>
+      {text && <div className="max-w-[min(85%,44rem)] whitespace-pre-wrap break-words rounded-lg rounded-br-sm border border-dashed border-brand bg-brand-soft px-3 py-2 text-body text-fg">{text}</div>}
+      <AttachedFiles files={files} agent={agent} tone="plain" />
       <span className={`flex items-center gap-1 text-caption ${stale ? "text-warning" : "text-faint"}`} role="status">
         {m.state === "sending" ? <LoaderCircle className="size-3 animate-spin" aria-hidden /> : stale ? <TriangleAlert className="size-3" aria-hidden /> : <Clock className="size-3" aria-hidden />}
         {note}
@@ -183,12 +206,14 @@ function AnswerTurn({ turn, live, ongoing, agent, session }) {
 }
 
 function UserTurn({ e, agent, session }) {
+  const { text, files } = splitAttached(e.text);
   return (
     <div className="flex flex-col items-end gap-1.5" data-anchor>
-      {e.text && (
+      {text && (
         <div className="max-w-[min(85%,44rem)] whitespace-pre-wrap break-words rounded-lg rounded-br-sm bg-brand px-3 py-2 text-body text-brand-ink"
-          title={e.ts ? absFmt.format(new Date(e.ts)) : undefined}>{e.text}</div>
+          title={e.ts ? absFmt.format(new Date(e.ts)) : undefined}>{text}</div>
       )}
+      <AttachedFiles files={files} agent={agent} />
       {e.images?.length > 0 && <div className="max-w-[min(85%,44rem)]"><ChatImages agent={agent} session={session} images={e.images} label="Your picture" /></div>}
       {e.midTurn && <span className="text-caption text-faint">Read while Claude worked</span>}
     </div>
@@ -227,48 +252,117 @@ function Waiting({ item }) {
   );
 }
 
-export function Composer({ live, act, onSend }) {
+// A file of the message being written: uploading, ready (with its path in
+// the agent) or failed.
+function FileChip({ f, onRemove }) {
+  return (
+    <li data-file={f.state} className={`flex max-w-[15rem] min-w-0 items-center max-sm:max-w-[calc(50%-0.2rem)] gap-2 rounded-md border py-1 pr-1 pl-1 text-caption ${f.state === "error" ? "border-danger bg-danger-soft" : "border-line bg-sunken"}`}>
+      {f.preview ? <img src={f.preview} alt="" className="size-9 shrink-0 rounded-sm object-cover" />
+        : <span className="flex size-9 shrink-0 items-center justify-center rounded-sm bg-surface"><FileText className="size-4 text-muted" aria-hidden /></span>}
+      <span className="flex min-w-0 flex-1 flex-col">
+        <span className="truncate text-fg" title={f.name}>{f.name}</span>
+        <span className={f.state === "error" ? "truncate text-danger" : "text-muted"} title={f.error || undefined}>
+          {f.state === "uploading" ? "Uploading…" : f.state === "error" ? f.error : bytes(f.size)}
+        </span>
+      </span>
+      {f.state === "uploading" ? <LoaderCircle className="size-4 shrink-0 animate-spin text-brand" aria-hidden />
+        : <Button size="icon" variant="ghost" aria-label={`Remove ${f.name}`} title="Remove" className="size-6 shrink-0" onClick={onRemove}><X /></Button>}
+    </li>
+  );
+}
+
+export function Composer({ live, act, onSend, onUpload, canUpload = false, dropRef }) {
   const [text, setText] = useState("");
+  const [files, setFiles] = useState([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const box = useRef(null);
+  const picker = useRef(null);
   useLayoutEffect(() => { // two lines empty, growing to eight
     const el = box.current; if (!el) return;
     el.style.height = "auto";
     el.style.height = `${Math.min(Math.max(el.scrollHeight, 48), 8 * 20 + 16)}px`;
   }, [text]);
+  const previews = useRef(new Set());
+  useEffect(() => () => { for (const u of previews.current) URL.revokeObjectURL?.(u); }, []);
   const outside = live && !act?.pane;
+  const uploads = canUpload && !outside && !!onUpload;
   const touch = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches; // phones: Enter is a new line, Send sends
+
+  const patch = (id, change) => setFiles((xs) => xs.map((f) => (f.id === id ? { ...f, ...change } : f)));
+  const addFiles = (list) => {
+    if (!uploads) { if (list.length) setError(outside ? "This session runs outside tmux; files cannot go to it from here." : "This agent cannot take files yet: rebuild its image once (Containers, Update)."); return; }
+    setError("");
+    const room = MAX_FILES - files.length;
+    if (list.length > room) setError(`At most ${MAX_FILES} files per message.`);
+    for (const file of list.slice(0, Math.max(room, 0))) {
+      const id = `${Date.now()}-${Math.random()}`;
+      let preview = "";
+      if (isImage(file) && typeof URL.createObjectURL === "function") { preview = URL.createObjectURL(file); previews.current.add(preview); }
+      const f = { id, name: file.name || "file", size: file.size, type: file.type, preview, state: "uploading" };
+      if (file.size > UPLOAD_MAX) { setFiles((xs) => [...xs, { ...f, state: "error", error: `larger than ${UPLOAD_MAX_WORDS}` }]); continue; }
+      setFiles((xs) => [...xs, f]);
+      onUpload(file).then((r) => patch(id, { state: "ready", path: r.path }), (e) => patch(id, { state: "error", error: e.message || "upload failed" }));
+    }
+  };
+  if (dropRef) dropRef.current = addFiles;
+  const remove = (f) => {
+    if (f.preview) { URL.revokeObjectURL?.(f.preview); previews.current.delete(f.preview); }
+    setFiles((xs) => xs.filter((x) => x.id !== f.id));
+  };
+
+  const uploading = files.some((f) => f.state === "uploading");
+  const ready = files.filter((f) => f.state === "ready");
+  const canSend = !busy && !outside && !uploading && (!!text.trim() || ready.length > 0);
   const send = async () => {
-    if (!text.trim() || busy || outside) return;
+    if (!canSend) return;
     setBusy(true); setError("");
-    try { const r = await onSend(text); setText(""); if (r?.how === "resumed") toast("Session resumed with your message."); }
-    catch (e) { setError(e.message); } finally { setBusy(false); box.current?.focus(); }
+    try {
+      const r = await onSend(composeMessage(text, ready));
+      setText("");
+      for (const f of files) if (f.preview) { URL.revokeObjectURL?.(f.preview); previews.current.delete(f.preview); }
+      setFiles([]);
+      if (r?.how === "resumed") toast("Session resumed with your message.");
+    } catch (e) { setError(e.message); } finally { setBusy(false); box.current?.focus(); }
   };
   const hint = outside ? "This session runs outside tmux; write in its terminal."
     : live ? `Goes to tmux ${act?.window || act?.pane} as if typed there.` : "Claude continues this conversation in a new tmux window.";
   return (
     <div className="flex flex-col gap-1.5">
-      <div className="flex items-end gap-2 rounded-lg border border-line-strong bg-surface p-2 shadow-sm focus-within:outline-2 focus-within:outline-brand">
-        <label htmlFor="chat-box" className="sr-only">Message to Claude</label>
-        <textarea id="chat-box" ref={box} rows={2} value={text} disabled={outside}
-          placeholder={live ? "Write to Claude…" : "Continue the conversation…"}
-          onChange={(e) => setText(e.target.value)}
-          onKeyDown={(e) => {
-            // Ctrl/Cmd+Enter always sends; plain Enter too, except on phones (a new line there).
-            if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return;
-            if (e.ctrlKey || e.metaKey || !touch) { e.preventDefault(); send(); }
-          }}
-          className="min-h-12 flex-1 resize-none border-0 bg-transparent px-1.5 py-1 text-body text-fg outline-none placeholder:text-faint" />
-        <DictateButton disabled={outside || busy} onError={setError}
-          onText={(t) => { setText((cur) => (cur.trim() ? `${cur.replace(/\s+$/, "")} ${t}` : t)); box.current?.focus(); }} />
-        <Button variant="primary" size="icon" aria-label={live ? "Send" : "Resume and send"} title={live ? "Send (Enter or Ctrl+Enter)" : "Resume and send (Enter or Ctrl+Enter)"}
-          disabled={busy || outside || !text.trim()} onClick={send}>
-          {busy ? <LoaderCircle className="animate-spin" /> : <ArrowUp />}
-        </Button>
+      <div className="flex flex-col gap-2 rounded-lg border border-line-strong bg-surface p-2 shadow-sm focus-within:outline-2 focus-within:outline-brand">
+        {files.length > 0 && <ul aria-label="Files for this message" className="m-0 flex list-none flex-wrap gap-1.5 p-0">{files.map((f) => <FileChip key={f.id} f={f} onRemove={() => remove(f)} />)}</ul>}
+        <div className="flex items-end gap-2">
+          {uploads && (
+            <>
+              <input ref={picker} type="file" multiple hidden data-testid="file-input"
+                onChange={(e) => { addFiles([...(e.target.files || [])]); e.target.value = ""; }} />
+              <Button size="icon" variant="ghost" aria-label="Add photos or files" title={`Add photos or files (up to ${UPLOAD_MAX_WORDS} each); you can also drop or paste them`}
+                disabled={busy || files.length >= MAX_FILES} onClick={() => picker.current?.click()}>
+                <Paperclip />
+              </Button>
+            </>
+          )}
+          <label htmlFor="chat-box" className="sr-only">Message to Claude</label>
+          <textarea id="chat-box" ref={box} rows={2} value={text} disabled={outside}
+            placeholder={live ? "Write to Claude…" : "Continue the conversation…"}
+            onChange={(e) => setText(e.target.value)}
+            onPaste={(e) => { const list = filesFrom(e.clipboardData); if (list.length) { e.preventDefault(); addFiles(list); } }}
+            onKeyDown={(e) => {
+              // Ctrl/Cmd+Enter always sends; plain Enter too, except on phones (a new line there).
+              if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return;
+              if (e.ctrlKey || e.metaKey || !touch) { e.preventDefault(); send(); }
+            }}
+            className="min-h-12 flex-1 resize-none border-0 bg-transparent px-1.5 py-1 text-body text-fg outline-none placeholder:text-faint" />
+          <DictateButton disabled={outside || busy} onError={setError}
+            onText={(t) => { setText((cur) => (cur.trim() ? `${cur.replace(/\s+$/, "")} ${t}` : t)); box.current?.focus(); }} />
+          <Button variant="primary" size="icon" aria-label={live ? "Send" : "Resume and send"} title={uploading ? "Waiting for the files to upload" : live ? "Send (Enter or Ctrl+Enter)" : "Resume and send (Enter or Ctrl+Enter)"}
+            disabled={!canSend} onClick={send}>
+            {busy || uploading ? <LoaderCircle className="animate-spin" /> : <ArrowUp />}
+          </Button>
+        </div>
       </div>
       {error ? <p role="alert" className="m-0 flex items-start gap-1.5 text-caption text-danger"><CircleX className="mt-px size-3.5 shrink-0" aria-hidden />{error}</p>
-        : <p className="m-0 text-caption text-faint">{hint}{touch ? " Ctrl+Enter sends." : " Enter or Ctrl+Enter sends, Shift+Enter starts a new line."}</p>}
+        : <p className="m-0 text-caption text-faint">{hint}{touch ? " Ctrl+Enter sends." : " Enter or Ctrl+Enter sends, Shift+Enter starts a new line."}{uploads && !touch ? " Drop or paste files to add them." : ""}</p>}
     </div>
   );
 }
@@ -336,6 +430,18 @@ export function ChatPage({ agent, session, from, activity, inbox, onSignedOut })
   }, [entries, waiting.length, pending.length, loaded, atEnd]);
   const onScroll = () => { const el = scroller.current; setAtEnd(el.scrollHeight - el.scrollTop - el.clientHeight < 40); };
 
+  const canUpload = !!agentAct?.features?.includes("uploads"); // relays from before uploads cannot
+  const onUpload = async (file) => api("/api/chat/upload", { agent, session, name: file.name || "file", data: await fileToBase64(file) });
+  // Files dropped anywhere on the conversation go to the composer.
+  const dropRef = useRef(null);
+  const [dragging, setDragging] = useState(false);
+  const drag = {
+    onDragEnter: (e) => { if (hasFiles(e.dataTransfer)) { e.preventDefault(); setDragging(true); } },
+    onDragOver: (e) => { if (hasFiles(e.dataTransfer)) { e.preventDefault(); e.dataTransfer.dropEffect = "copy"; } },
+    onDragLeave: (e) => { if (!e.currentTarget.contains(e.relatedTarget)) setDragging(false); },
+    onDrop: (e) => { if (!hasFiles(e.dataTransfer)) return; e.preventDefault(); setDragging(false); dropRef.current?.(filesFrom(e.dataTransfer)); },
+  };
+
   const onSend = async (text) => {
     const id = `${Date.now()}-${Math.random()}`;
     setSent((xs) => [...xs, { id, text, at: Date.now(), state: "sending" }]);
@@ -357,7 +463,12 @@ export function ChatPage({ agent, session, from, activity, inbox, onSignedOut })
 
   return (
     <main id="main" className={`mx-auto flex h-[calc(100dvh-var(--top-h))] w-full ${pane ? "max-w-[1760px]" : "max-w-[960px]"}`}>
-     <div className="mx-auto flex h-full min-w-0 max-w-[960px] flex-1 flex-col">
+     <div className="relative mx-auto flex h-full min-w-0 max-w-[960px] flex-1 flex-col" {...drag}>
+      {dragging && (
+        <div aria-hidden className="pointer-events-none absolute inset-2 z-30 flex items-center justify-center rounded-lg border-2 border-dashed border-brand bg-brand-soft/80 text-section text-brand">
+          {canUpload && (!live || act?.pane) ? "Drop to add to your message" : "This session cannot take files"}
+        </div>
+      )}
       <header className="flex items-center gap-2 border-b border-line px-2 py-1.5 sm:flex-wrap sm:gap-x-3 sm:gap-y-1 sm:px-6 sm:py-2.5">
         <Button asChild variant="ghost" size="icon" className="shrink-0">
           {/* Back to where the conversation was opened from; without that, its session's details. */}
@@ -411,7 +522,7 @@ export function ChatPage({ agent, session, from, activity, inbox, onSignedOut })
                 {canStop && act.status === "busy" && act.pane && <StopButton agent={agent} session={session} className="shrink-0" />}
               </div>
             )}
-            {pending.map((m) => <SentTurn key={m.id} m={m} busy={live && busy} now={now} />)}
+            {pending.map((m) => <SentTurn key={m.id} m={m} busy={live && busy} now={now} agent={agent} />)}
             {waiting.map((it) => <Waiting key={it.id} item={it} />)}
           </div>
         </div>
@@ -438,7 +549,7 @@ export function ChatPage({ agent, session, from, activity, inbox, onSignedOut })
       </div>
 
       <div className="border-t border-line px-3 pt-3 pb-safe sm:px-6">
-        <Composer live={live} act={act} onSend={onSend} />
+        <Composer live={live} act={act} onSend={onSend} onUpload={onUpload} canUpload={canUpload} dropRef={dropRef} />
         {act?.since && <p className="m-0 mt-1 text-right text-caption text-faint max-sm:hidden">Last activity {rel(new Date(act.since * 1000))} ago</p>}
       </div>
      </div>

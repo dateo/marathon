@@ -31,3 +31,44 @@ describe("Composer keys", () => {
     await waitFor(() => expect(onSend).toHaveBeenCalledTimes(1));
   });
 });
+
+describe("Composer files", () => {
+  const photo = () => new File(["png"], "photo.png", { type: "image/png" });
+  it("uploads a picked file at once and sends its path with the text", async () => {
+    touchScreen(false);
+    let finish;
+    const onUpload = vi.fn(() => new Promise((res) => { finish = res; }));
+    const onSend = vi.fn(async () => ({}));
+    render(<Composer live act={act} onSend={onSend} onUpload={onUpload} canUpload />);
+    fireEvent.change(screen.getByTestId("file-input"), { target: { files: [photo()] } });
+    expect(onUpload).toHaveBeenCalledTimes(1);
+    await screen.findByText("Uploading…");
+    fireEvent.change(screen.getByLabelText("Message to Claude"), { target: { value: "What is wrong here?" } });
+    expect(screen.getByRole("button", { name: "Send" }).disabled).toBe(true); // waits for the upload
+    finish({ path: "/home/dev/chat-uploads/s/photo.png" });
+    await waitFor(() => expect(screen.getByRole("button", { name: "Send" }).disabled).toBe(false));
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    await waitFor(() => expect(onSend).toHaveBeenCalledWith("What is wrong here?\n\nAttached: /home/dev/chat-uploads/s/photo.png"));
+    await waitFor(() => expect(screen.queryByText("photo.png")).toBeNull());
+  });
+
+  it("takes pasted pictures, sends files without text, and shows a failed upload", async () => {
+    touchScreen(false);
+    const onUpload = vi.fn(async (f) => { if (f.name === "bad.pdf") throw new Error("disk full"); return { path: `/u/${f.name}` }; });
+    const onSend = vi.fn(async () => ({}));
+    render(<Composer live act={act} onSend={onSend} onUpload={onUpload} canUpload />);
+    const box = screen.getByLabelText("Message to Claude");
+    fireEvent.paste(box, { clipboardData: { items: [{ kind: "file", getAsFile: () => photo() }] } });
+    fireEvent.change(screen.getByTestId("file-input"), { target: { files: [new File(["x"], "bad.pdf", { type: "application/pdf" })] } });
+    await screen.findByText("disk full");
+    fireEvent.click(screen.getByRole("button", { name: "Remove bad.pdf" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Send" }).disabled).toBe(false));
+    fireEvent.keyDown(box, { key: "Enter" });
+    await waitFor(() => expect(onSend).toHaveBeenCalledWith("Attached: /u/photo.png"));
+  });
+
+  it("has no file button for a relay that cannot take files", () => {
+    render(<Composer live act={act} onSend={async () => ({})} onUpload={async () => ({})} canUpload={false} />);
+    expect(screen.queryByRole("button", { name: "Add photos or files" })).toBeNull();
+  });
+});

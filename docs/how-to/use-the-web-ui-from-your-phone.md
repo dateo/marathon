@@ -30,6 +30,8 @@ sources:
   - {id: start-options, resource: ../../broker/main.go, title: "Checking a new session's options and extra folders"}
   - {id: teamboard, resource: ../../broker/webui/src/components/teamboard.jsx, title: "A team's board on the Teams page"}
   - {id: dictate, resource: ../../broker/webui/src/components/dictate.jsx, title: "The microphone beside the chat box"}
+  - {id: uploads, resource: ../../broker/webui/src/lib/uploads.js, title: "Photos and files in a chat message"}
+  - {id: save-upload, resource: ../../agents/inbox-relay.py, title: "save_upload: where the relay saves a message's files"}
 ---
 
 # How do I use the web UI from my phone?
@@ -86,7 +88,7 @@ not use the stack inbox" instead, the phone's address is not in `BROKER_ALLOW`.[
 | **Agents** | Every Claude session as a face in the agent's colour that works, waits for you, idles or sleeps, with the current tool, its current step (the to-do item in progress or its latest progress report), runs from `notify_*` and the account per agent. A session with a question or dialog on its screen says "Waits for you in the terminal". Each agent shows by its name and icon (see [Manage agents](manage-agents-and-accounts.md)) and its login as **Anthropic · e-mail**. An agent without a Claude login shows **Not logged in**; a local agent shows **Local agent · <model>** (several local agents can share one model server) and has no tmux: its sessions open as conversations. Sessions a container restart stopped are listed under **Stopped by restart** | Answer or continue a waiting session, **Stop** a working one, open the conversation or tmux, start a new session, **Log in** an agent, set an agent's name and icon (pencil, admins), **Resume** (or **Resume all**) sessions stopped by a restart |
 | **Sessions** | All sessions, running and ended, with tokens, context, search and filters; a running session's side panel shows "Now:" and its current step | Resume, delete, rename, open the conversation; a waiting session links to its request. Delete also works for a running session whose turn has finished: it ends the session first. The page says at once what it does ("Ending … then deleting it…") and drops the row when done |
 | **Inbox** | The same requests as stackctl's Inbox tab; a request opens in a flyout beside the list | Answer, see [Answer the inbox](answer-the-inbox.md); the flyout's footer always has **Open chat** and **tmux** for the request's session (switched off, with the reason, when they cannot work) |
-| **Conversation** | Your messages, Claude's answers (Markdown with tables, code highlighted in its language with a Copy button), its steps in words (a step's command and output as copyable code), the screenshots of its steps (Playwright, Chrome DevTools, a QEMU VM) and pictures you pasted, small under the steps without opening them, waiting requests, and the session's current step under its title. The [session rail](#how-do-i-switch-between-sessions) sits at the left edge | Tap a picture to see it large and download it.[^chatmedia] While the session uses a browser (Playwright or Chrome DevTools), a bar under the title says **Playwright at work** or **open**, with the current step, the page and its latest screenshot; it goes away when the browser is closed or after ten idle minutes. The panel button opens the [live view and the session tree](#how-do-i-watch-the-browser-vms-and-containers-beside-the-conversation) beside the conversation. Write into the session, or dictate it with the microphone beside the box[^dictate] ([Dictate a message](dictate-in-the-chat.md); it needs `SPEECH_TO_TEXT=on` and an HTTPS address): your message shows at once, marked **Queued** while Claude works, until Claude reads it (a message it reads within the running turn says "Read while Claude worked") (on a phone Enter adds a line and Ctrl+Enter or the button sends; on a computer Enter sends); resumes an ended session with your message; rename the session with the pencil next to its title |
+| **Conversation** | Your messages, Claude's answers (Markdown with tables, code highlighted in its language with a Copy button), its steps in words (a step's command and output as copyable code), the screenshots of its steps (Playwright, Chrome DevTools, a QEMU VM) and pictures you pasted, small under the steps without opening them, waiting requests, and the session's current step under its title. The [session rail](#how-do-i-switch-between-sessions) sits at the left edge | Tap a picture to see it large and download it.[^chatmedia] While the session uses a browser (Playwright or Chrome DevTools), a bar under the title says **Playwright at work** or **open**, with the current step, the page and its latest screenshot; it goes away when the browser is closed or after ten idle minutes. The panel button opens the [live view and the session tree](#how-do-i-watch-the-browser-vms-and-containers-beside-the-conversation) beside the conversation. Write into the session, add photos and files with the paperclip, by dropping or pasting them ([Send a photo or a file](#how-do-i-send-a-photo-or-a-file)), or dictate it with the microphone beside the box[^dictate] ([Dictate a message](dictate-in-the-chat.md); it needs `SPEECH_TO_TEXT=on` and an HTTPS address): your message shows at once, marked **Queued** while Claude works, until Claude reads it (a message it reads within the running turn says "Read while Claude worked") (on a phone Enter adds a line and Ctrl+Enter or the button sends; on a computer Enter sends); resumes an ended session with your message; rename the session with the pencil next to its title |
 | **Terminal** | The agent's tmux in the browser, with a key bar for Esc, Tab, Ctrl, arrows and the tmux prefix, and the session rail. Links in the output open in a new tab; what you copy in tmux, and what Claude Code copies, lands in your phone's or computer's clipboard | Detach ends only the view. **New session** opens the new session's window here; **Log in** opens `claude auth login` here[^terminal] |
 | **Usage** | Tokens per day, hour, agent, model and session, plan limits per account, and an API-price estimate | |
 | **Containers** | State, image freshness, config sync and Claude Code version per service; the **Local models** card lists the models the local model server offers | Check, update, restart, logs, update all, apply configuration; choose the local agents' model |
@@ -208,6 +210,19 @@ The button in the footer starts the session (**Start session**) or continues the
 (**Continue session**). On a phone the panel moves above the on-screen keyboard, so the button
 stays reachable while you type.[^panels]
 
+# How do I send a photo or a file?
+
+In the conversation, tap the paperclip beside the box: a phone offers the photo library, the
+camera and its files. On a computer you can also drop files anywhere on the conversation or
+paste a picture into the box. Each file uploads at once and shows as a chip with a thumbnail or
+its size; **×** takes it off again. Send works once every file is up, with or without text. Up to
+10 files of 20 MB each per message, any type: photos, screenshots, PDFs, logs.[^uploads]
+
+The agent's relay saves each file under `~/chat-uploads/<session>/` in the agent, with a safe
+name and never over an earlier file, and the message names it on an `Attached: <path>` line.
+Claude reads it from there with its Read tool, pictures included, without asking for
+permission. In the conversation the files show as chips that open the file viewer.[^save-upload]
+
 # How do I rename a session?
 
 Tap the pencil next to the session's title, on the Conversation page or in the Sessions page's
@@ -225,6 +240,7 @@ the field empty to go back to Claude Code's own title. Ended sessions can be ren
 | **Sign in with SSO** comes back with an error | The provider refused, or your account is not allowed | The message says which; see [Sign in with OIDC](sign-in-with-oidc.md#troubleshooting) |
 | Containers or Terminal say no host worker is connected | Neither stackctl nor `stackctl serve` runs | [Run the host worker](run-the-host-worker.md) |
 | No **Stop** button on a working session | The agent's relay predates Stop | Rebuild the agent image once |
+| No paperclip in the conversation, or "cannot take files yet" | The agent's relay predates files in messages | Rebuild the agent image once (Containers, **Update**) |
 | Renaming says the relay "cannot rename sessions yet" | The agent's relay predates renaming | Rebuild the agent image once (Containers, **Update**) |
 | Alt+` or Alt+K does nothing | The phone has no keyboard, or the browser or system uses the keys | Use the rail; on a computer, check for a system shortcut on Alt+` |
 
@@ -256,3 +272,5 @@ the field empty to go back to Claude Code's own title. Ended sessions can be ren
 [^start-options]: `broker/main.go`: a new session's options; more folders must be absolute paths, at most 20.
 [^teamboard]: `broker/webui/src/components/teamboard.jsx`: a team's board on the Teams page.
 [^dictate]: `broker/webui/src/components/dictate.jsx`: the microphone beside the chat box.
+[^uploads]: `broker/webui/src/lib/uploads.js`: uploading each file at once, the limits, and the `Attached:` lines.
+[^save-upload]: `agents/inbox-relay.py`: `save_upload` saves a message's file under `~/chat-uploads/<session>/`; `agents/managed-settings.json` lets Claude read that folder.

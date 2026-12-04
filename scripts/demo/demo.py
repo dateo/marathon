@@ -22,6 +22,7 @@ import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import random
+import re
 import sys
 import threading
 import time
@@ -416,7 +417,7 @@ def activity(agent):
         })
     identity = AGENTS.get(agent) or LOCAL_AGENTS.get(agent) or {}
     local = agent in LOCAL_AGENTS
-    features = ["interrupt", "mcp", "dialog", "rename", "team", "spawn", "start-options"]
+    features = ["interrupt", "mcp", "dialog", "rename", "team", "spawn", "start-options", "uploads"]
     if not local and agent != "claude-4":  # claude-4's relay is older: it cannot add older artifacts
         features.append("artifacts")
     return {"agent": agent, "identity": identity, "features": features,
@@ -706,6 +707,10 @@ def relay_loop(agent):
                 if data is None:
                     hook_post("/relay/done", {"id": d.get("id"), "ok": False, "error": "no image there", "pane": "", "data": None})
                     continue
+            elif d.get("kind") == "upload":  # saves nothing: answers where the relay would have
+                name = re.sub(r"[^\w.+-]+", "_", (d.get("text") or "file").split("/")[-1]).strip("._") or "file"
+                data = {"path": "/home/dev/chat-uploads/%s/%s" % (d.get("session", ""), name),
+                        "bytes": len(d.get("data") or "") * 3 // 4}
             elif d.get("kind") == "mcp_check":
                 STATE["checked"][agent] = int(time.time())
                 hook_post("/relay/mcp", mcp_report(agent))

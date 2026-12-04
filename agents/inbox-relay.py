@@ -5,6 +5,7 @@ Claude sessions in new windows of the agent's "code" tmux session. Runs in the
 background in every agent (started by agent-entrypoint) and long-polls the
 session broker. Installed as /usr/local/bin/stack-inbox-relay.
 """
+import base64
 import datetime
 import json
 import os
@@ -843,7 +844,7 @@ def collect_activity():
     return {"agent": AGENT, "identity": identity(), "sessions": sessions, "restarted": restart_report(sessions),
             # The repositories only after a new scan (5 minutes) or once a minute: the broker keeps the last list.
             **({"repos": repos} if repos is not None else {}),
-            "features": ["interrupt", "mcp", "dialog", "team", "restarted", "spawn", "rename", "images", "start-options", "artifacts"]}
+            "features": ["interrupt", "mcp", "dialog", "team", "restarted", "spawn", "rename", "images", "start-options", "artifacts", "uploads"]}
 
 
 # ---- sessions stopped by a restart ---------------------------------------------------------
@@ -1078,6 +1079,48 @@ def _images(items, prefix):
         if kind:
             out.append({"ref": "%s/%d" % (prefix, j), "type": kind, "bytes": len(c["source"]["data"]) * 3 // 4})
     return out
+
+
+# Files the user adds to a message in the web UI's chat (delivery kind
+# "upload"): saved under ~/chat-uploads/<session>/, which managed-settings.json
+# lets Claude read without asking; the message names the path.
+UPLOAD_DIR = os.path.join(os.path.expanduser("~"), "chat-uploads")
+UPLOAD_MAX = 20 << 20
+
+
+def upload_name(name):
+    """A safe file name from the browser's: no folders, no control or shell characters."""
+    base = re.split(r"[\\/]", str(name or ""))[-1].strip()
+    base = re.sub(r"[^\w.+-]+", "_", base).strip("._") or "file"
+    stem, ext = os.path.splitext(base)
+    return stem[:80] + ext[:16]
+
+
+def save_upload(sid, name, data):
+    """Saves one file of a chat message; returns ({path, bytes}, None) or (None, error)."""
+    if not UUID.match(sid or ""):
+        return None, "invalid session id"
+    try:
+        raw = base64.b64decode(data or "", validate=True)
+    except (ValueError, TypeError):
+        return None, "the file is not base64"
+    if not raw:
+        return None, "the file is empty"
+    if len(raw) > UPLOAD_MAX:
+        return None, "the file is larger than 20 MB"
+    folder = os.path.join(UPLOAD_DIR, sid)
+    os.makedirs(folder, mode=0o700, exist_ok=True)
+    stem, ext = os.path.splitext(upload_name(name))
+    for n in range(1000):
+        path = os.path.join(folder, stem + ("-%d" % n if n else "") + ext)
+        try:
+            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)  # never over an earlier file
+        except FileExistsError:
+            continue
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(raw)
+        return {"path": path, "bytes": len(raw)}, None
+    return None, "too many files with this name"
 
 
 def chat_image(sid, ref):
@@ -1581,7 +1624,6 @@ ARTIFACT_EVERY = 10  # seconds between rounds
 
 def artifact_files(inp):
     """publish_files' files as this agent sees them: [{as, data (base64)} or {as, error}]."""
-    import base64
     out, total = [], 0
     for f in (inp or {}).get("files") or []:
         if not isinstance(f, dict) or not isinstance(f.get("as"), str):
@@ -1732,6 +1774,11 @@ def main():
                     data, err = chat_image(d.get("session", ""), d.get("text", ""))
                 except OSError as e:
                     err = "could not read the transcript: %s" % e
+            elif d.get("kind") == "upload":
+                try:
+                    data, err = save_upload(d.get("session", ""), d.get("text", ""), d.get("data", ""))
+                except OSError as e:
+                    err = "could not save the file: %s" % e
             elif d.get("kind") == "transcript":
                 try:
                     data, err = conversation(d.get("session", ""), int(d.get("cursor") or 0))
