@@ -10,7 +10,7 @@
 <p align="center">
   <a href="https://github.com/dateo/marathon/actions/workflows/ci.yml"><img src="https://github.com/dateo/marathon/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-1f5fd1" alt="License: Apache-2.0"></a>
-  <a href="docs/developer/openssf-baseline.md"><img src="https://img.shields.io/badge/OpenSSF%20Baseline-Level%201%20prepared-1f5fd1" alt="OpenSSF Baseline: prepared for Level 1"></a>
+  <a href="docs/developer/openssf-baseline.md"><img src="https://img.shields.io/badge/OpenSSF%20Baseline-Level%201-1f5fd1" alt="OpenSSF Baseline: Level 1"></a>
 </p>
 
 marathon runs Claude Code agents in Docker, each with its own Claude login, tmux and
@@ -189,14 +189,13 @@ See [Security model](docs/architecture/security.md). Report vulnerabilities priv
 
 ### OpenSSF Baseline Level 1
 
-marathon is prepared for Level 1 of the [OpenSSF Open Source Project Security Baseline](https://baseline.openssf.org/)
+marathon meets Level 1 of the [OpenSSF Open Source Project Security Baseline](https://baseline.openssf.org/)
 (OSPS Baseline, version 2026.08.28): CI treats pull request input as untrusted and scans every
 commit for secrets, build output and binaries stay out of Git, dependencies are pinned and listed,
-and the project documents its contribution process, defect reporting and security contact. Three
-GitHub settings still wait for an admin to apply them with `scripts/github-settings.sh`: the
-ruleset that lets `main` change only through pull requests, private vulnerability reporting, and
-secret scanning with push protection. [OpenSSF Baseline Level 1](docs/developer/openssf-baseline.md)
-shows how each of the 24 controls is met and which are still open.
+and the project documents its contribution process, defect reporting and security contact. The
+ruleset lets `main` change only through pull requests, and private vulnerability reporting is on;
+`scripts/github-settings.sh` applies both, and secret scanning with push protection. [OpenSSF Baseline Level 1](docs/developer/openssf-baseline.md)
+shows how each of the 24 controls is met.
 
 ## Contributing
 
