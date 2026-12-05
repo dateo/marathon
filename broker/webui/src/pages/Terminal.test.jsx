@@ -24,6 +24,9 @@ vi.mock("@xterm/xterm/css/xterm.css", () => ({}));
 let activity;
 vi.mock("@/lib/api", () => ({ SignedOut: class extends Error {}, api: vi.fn(async () => activity) }));
 
+vi.mock("@/components/livepane", () => ({
+  LivePane: ({ agent, session, cwd, onClose }) => <aside data-livepane={`${agent}/${session}`} data-cwd={cwd}><button type="button" onClick={onClose}>close pane</button></aside>,
+}));
 const { TerminalPage, TerminalWithSwitcher } = await import("@/pages/Terminal");
 const last = () => fake.terms[fake.terms.length - 1];
 
@@ -37,13 +40,13 @@ beforeEach(() => {
     close() { this.readyState = 3; fake.log.push(`close ${this.url}`); }
   };
   activity = { agents: [
-    { agent: "claude-1", sessions: [{ sessionId: "a1", pane: "%4", title: "Fix the login", status: "idle", since: 1 },
+    { agent: "claude-1", sessions: [{ sessionId: "a1", pane: "%4", title: "Fix the login", status: "idle", since: 1, cwd: "/src/login" },
       { sessionId: "a2", pane: "%7", title: "Spec freeze", status: "busy", since: 2 }] },
     { agent: "claude-2", sessions: [{ sessionId: "b1", pane: "%2", title: "Import gaps", status: "idle", since: 1 }] },
   ] };
   location.hash = "#agent=claude-1&pane=%254&back=%2F%23%2Fagents";
 });
-afterEach(cleanup);
+afterEach(() => { cleanup(); localStorage.clear(); });
 
 describe("TerminalPage", () => {
   it("links open in a new tab, and tmux's copies (OSC 52) reach the clipboard", () => {
@@ -134,6 +137,24 @@ describe("TerminalPage", () => {
 });
 
 describe("TerminalWithSwitcher", () => {
+  it("Details opens the session's pane beside the terminal; it follows tmux and stays open on reload", async () => {
+    const { container, unmount } = render(<TerminalWithSwitcher />);
+    await screen.findByText("Fix the login", { selector: "[data-session-title]" });
+    expect(container.querySelector("[data-livepane]")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Session details" }));
+    expect(container.querySelector("[data-livepane]").dataset.livepane).toBe("claude-1/a1");
+    expect(container.querySelector("[data-livepane]").dataset.cwd).toBe("/src/login");
+    act(() => { last().titleFn("stack-pane:%7"); });
+    expect(container.querySelector("[data-livepane]").dataset.livepane).toBe("claude-1/a2");
+    unmount();
+    const again = render(<TerminalWithSwitcher />);
+    await screen.findByText("Fix the login", { selector: "[data-session-title]" });
+    expect(again.container.querySelector("[data-livepane]")).toBeTruthy();
+    fireEvent.click(screen.getByText("close pane"));
+    expect(again.container.querySelector("[data-livepane]")).toBeNull();
+    expect(screen.getByRole("button", { name: "Session details" }).getAttribute("aria-pressed")).toBe("false");
+  });
+
   it("the terminal gets its own width beside the rail, no padding xterm would miscount", async () => {
     const { container } = render(<TerminalWithSwitcher />);
     await screen.findByText("Fix the login", { selector: "[data-session-title]" });

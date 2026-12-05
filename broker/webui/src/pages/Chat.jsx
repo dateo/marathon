@@ -7,6 +7,7 @@ import { Markdown, Surface, FootButtons } from "@/components/a2ui";
 import { CodeBlock } from "@/components/code";
 import { BrowserBar, browserState, ChatImages } from "@/components/chatmedia";
 import { LivePane } from "@/components/livepane";
+import { useTranscript } from "@/lib/transcript";
 import { currentStep, toolFor, toolWords } from "@/lib/sessions";
 import { RenameTitle } from "@/components/rename";
 import { StopButton } from "@/components/stop";
@@ -29,34 +30,6 @@ import { MAX_FILES, UPLOAD_MAX, UPLOAD_MAX_WORDS, composeMessage, fileToBase64, 
 // runs; resuming it when it has ended). Route: #/chat/<agent>/<session id>?from=<page>.
 
 const LIMIT_NOTE = "Earlier messages are not shown here; the terminal has the whole conversation.";
-
-// Polls the transcript from the cursor on and merges what was appended.
-function useConversation(agent, session, interval, onSignedOut) {
-  const [state, setState] = useState({ entries: [], loaded: false, more: false, error: "" });
-  const cursor = useRef(0);
-  const load = useCallback(async () => {
-    try {
-      const d = await api(`/api/chat?agent=${encodeURIComponent(agent)}&session=${encodeURIComponent(session)}&cursor=${cursor.current}`);
-      const fresh = cursor.current === 0 || d.reset;
-      cursor.current = d.cursor;
-      setState((s) => ({
-        entries: fresh ? d.entries : (d.entries.length ? [...s.entries, ...d.entries] : s.entries),
-        loaded: true, more: fresh ? d.more : s.more, error: "",
-      }));
-    } catch (e) {
-      if (e instanceof SignedOut) { onSignedOut(); return; }
-      setState((s) => ({ ...s, loaded: true, error: e.message }));
-    }
-  }, [agent, session, onSignedOut]);
-  useEffect(() => { cursor.current = 0; setState({ entries: [], loaded: false, more: false, error: "" }); }, [agent, session]);
-  useEffect(() => {
-    let stop = false, t;
-    const tick = async () => { await load(); if (!stop) t = setTimeout(tick, interval); };
-    tick();
-    return () => { stop = true; clearTimeout(t); };
-  }, [load, interval]);
-  return { ...state, refresh: load };
-}
 
 // Sent messages until the transcript has them. A message typed while Claude
 // works waits in Claude Code's queue and reaches the transcript only when
@@ -396,7 +369,7 @@ export function ChatPage({ agent, session, from, activity, inbox, onSignedOut })
   const busy = !onScreen && (act?.status === "busy" || act?.shells > 0);
   const waiting = (inbox || []).filter((it) => it.sessionId === session && it.agent === agent && (it.kind !== "idle" || it.openItems?.length > 0));
   // Live updates say when this session changed; polling stays as the fallback.
-  const { entries, loaded, more, error, refresh } = useConversation(agent, session, busy || waiting.length ? (eventsLive() ? 5000 : 2000) : live ? 5000 : 15000, onSignedOut);
+  const { entries, loaded, more, error, refresh } = useTranscript(agent, session, busy || waiting.length ? (eventsLive() ? 5000 : 2000) : live ? 5000 : 15000, onSignedOut);
   useEvent("activity", (who) => { if (who === agent) refresh(); }, 200);
   const turns = useMemo(() => turnsOf(entries), [entries]);
   const browser = useMemo(() => browserState(entries), [entries]);

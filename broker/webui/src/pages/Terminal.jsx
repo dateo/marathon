@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ChevronLeft, Keyboard, LoaderCircle, Unplug } from "lucide-react";
+import { ChevronLeft, Keyboard, LoaderCircle, PanelRight, Unplug } from "lucide-react";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import { WebLinksAddon } from "@xterm/addon-web-links";
@@ -10,11 +10,14 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { AgentChip } from "@/components/common";
 import { SessionRail, Switcher } from "@/components/switcher";
+import { LivePane } from "@/components/livepane";
+import { PaneResizer } from "@/components/resize";
 import { api, SignedOut } from "@/lib/api";
 import { findPaths, rewriteAgentURL, viewerHref } from "@/lib/agentlinks";
 import { flattenSessions, touchMru } from "@/lib/sessions";
 import { chatHash } from "@/lib/format";
 import { useTeams } from "@/lib/teams";
+import { useTranscript } from "@/lib/transcript";
 
 // An agent's tmux in the browser: the host worker attaches it in a pty (like
 // stackctl's embedded terminal) and the broker connects it here over a
@@ -53,8 +56,9 @@ export function openLink(uri, agent, ports, onNotice) {
 // mode "login": the host worker runs claude auth login in the agent instead of tmux.
 // keyHandler(e) -> true takes a key away from the shell (the session switcher);
 // onPane(%N) reports the pane tmux shows (its title stack-pane:%N); rail is
-// drawn over the terminal's left edge; sessionTitle names the current session.
-export function TerminalPage({ agent, pane, back, mode, standalone, keyHandler, onPane, rail, sessionTitle, connectKey }) {
+// drawn over the terminal's left edge; sessionTitle names the current session;
+// details is the session pane on the right, which onDetails opens and closes.
+export function TerminalPage({ agent, pane, back, mode, standalone, keyHandler, onPane, rail, sessionTitle, connectKey, details, detailsOpen, onDetails }) {
   const keyRef = useRef(keyHandler);
   keyRef.current = keyHandler;
   const paneRef = useRef(onPane);
@@ -179,6 +183,12 @@ export function TerminalPage({ agent, pane, back, mode, standalone, keyHandler, 
         <Button variant="ghost" size="sm" className="text-nav-fg hover:bg-nav-hover hover:text-nav-active" aria-pressed={legend} onClick={() => setLegend((l) => !l)}>
           <Keyboard />Shortcuts
         </Button>
+        {onDetails && (
+          <Button variant="ghost" size="sm" className="text-nav-fg hover:bg-nav-hover hover:text-nav-active" aria-label="Session details" title="Session details"
+            aria-pressed={!!detailsOpen} onClick={onDetails}>
+            <PanelRight /><span className="max-sm:hidden">Details</span>
+          </Button>
+        )}
         <Button size="sm" onClick={detach}><Unplug />Detach</Button>
       </header>
 
@@ -208,6 +218,7 @@ export function TerminalPage({ agent, pane, back, mode, standalone, keyHandler, 
             ))}
           </aside>
         )}
+        {details}
       </div>
 
       <nav aria-label="Keys" className="flex gap-1 overflow-x-auto border-t border-white/10 px-2 pt-1.5 pb-safe [scrollbar-width:none]">
@@ -231,6 +242,20 @@ function hashParams() {
   return { agent: p.get("agent") || "", pane: p.get("pane") || "", back: p.get("back") || "/#/agents", mode: p.get("mode") === "login" ? "login" : "" };
 }
 
+// The pane beside a conversation, here beside the terminal: the current
+// session's browser, VMs, containers and what it worked with (livepane.jsx).
+const DETAILS_KEY = "marathon.terminal.details";
+
+function SessionDetails({ agent, session, cwd, onClose }) {
+  const { entries } = useTranscript(agent, session, 5000, () => location.replace("/#/agents"));
+  return (
+    <div className="relative shrink-0 border-l border-white/10 max-lg:absolute max-lg:inset-0 max-lg:z-30 lg:w-(--live-pane-w)">
+      <PaneResizer label="Resize the pane" cssVar="--live-pane-w" storageKey="marathon.chat.pane.width" className="max-lg:hidden" />
+      <LivePane key={`${agent}/${session}`} agent={agent} session={session} entries={entries} live cwd={cwd} onClose={onClose} />
+    </div>
+  );
+}
+
 export function TerminalWithSwitcher() {
   const [p, setP] = useState(hashParams);
   const [activity, setActivity] = useState(null);
@@ -238,6 +263,8 @@ export function TerminalWithSwitcher() {
   const [connectKey, setConnectKey] = useState(0); // bumped to reconnect to the same agent and pane
   const keyTarget = useRef(null);
   const teams = useTeams();
+  const [details, setDetails] = useState(() => { try { return localStorage.getItem(DETAILS_KEY) === "1"; } catch { return false; } });
+  const showDetails = (on) => { setDetails(on); try { localStorage.setItem(DETAILS_KEY, on ? "1" : "0"); } catch { /* storage blocked */ } };
 
   useEffect(() => {
     const onHash = () => { setP(hashParams()); setShown(""); };
@@ -276,11 +303,14 @@ export function TerminalWithSwitcher() {
 
   useEffect(() => { document.title = `Terminal ${p.agent}${current ? ` · ${current.title}` : ""} · marathon`; }, [p.agent, current?.title]);
   const switching = p.mode !== "login";
+  const cwd = activity?.agents?.find((a) => a.agent === p.agent)?.sessions?.find((s) => s.sessionId === current?.sessionId)?.cwd || "";
   return (
     <>
       <TerminalPage agent={p.agent} pane={p.pane} back={p.back} mode={p.mode} standalone
         keyHandler={switching ? (e) => keyTarget.current?.(e) || false : undefined}
         onPane={setShown} sessionTitle={current?.title || ""} connectKey={connectKey}
+        onDetails={switching ? () => showDetails(!details) : undefined} detailsOpen={details}
+        details={switching && details && current ? <SessionDetails agent={current.agent} session={current.sessionId} cwd={cwd} onClose={() => showDetails(false)} /> : null}
         rail={switching ? <SessionRail sessions={sessions} current={currentKey} onPick={pick} onAgent={(a) => go(a, "")}
           teams={teams.teams} onAddToTeam={teams.add} onLeaveTeam={teams.leave} teamError={teams.error} /> : null} />
       {switching && <Switcher sessions={sessions} current={currentKey} onPick={pick} keyTarget={keyTarget} />}
