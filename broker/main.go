@@ -615,6 +615,7 @@ func (b *Broker) uiMux() http.Handler {
 	mux.HandleFunc("POST /host/file", b.bearerOnly(b.handleHostFile))
 	mux.HandleFunc("GET /api/term", b.authUI(b.handleTerm))
 	mux.HandleFunc("GET /api/file", b.authUI(b.handleFile))
+	mux.HandleFunc("POST /api/file/open", b.authUI(b.handleFileOpen))
 	// No cookie: sandboxed pages fetch their files here. The signed token is the credential.
 	mux.HandleFunc("GET /files/{token}/{path...}", b.handleGrantedFile)
 	mux.HandleFunc("GET /api/sessions", b.authUI(b.handleSessions))

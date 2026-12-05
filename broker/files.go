@@ -3,6 +3,7 @@ package main
 import (
 	"crypto/hmac"
 	"encoding/base64"
+	"encoding/json"
 	"io"
 	"mime"
 	"net/http"
@@ -20,6 +21,10 @@ import (
 //
 //	browser → GET /api/file → queue → worker GET /host/file-next
 //	                                  worker POST /host/file?id= → browser
+//
+// A directory comes back as a JSON listing (X-Stack-File-Kind: dir). POST
+// /api/file/open asks the worker to open a directory under a bind mount in the
+// host's file manager.
 //
 // HTML never comes back from /api/file as HTML: the broker's origin holds the
 // session. The viewer opens GET /files/<token>/<path> instead, a signed grant
@@ -45,6 +50,7 @@ type fileRequest struct {
 	ID     string `json:"id"`
 	Agent  string `json:"agent"`
 	Path   string `json:"path"`
+	Mode   string `json:"mode,omitempty"` // "" reads, "open" opens on the host
 	picked bool
 	result chan fileResult
 }
@@ -81,20 +87,25 @@ func validFilePath(p string) bool {
 	return strings.HasPrefix(p, "/") && pathpkg.Clean(p) == p && len(p) <= 4096 && !strings.ContainsRune(p, 0)
 }
 
-// relayFile queues one read and waits for the worker. It returns the HTTP
-// status for the browser and, for 200, the bytes; for errors the message.
-func (b *Broker) relayFile(r *http.Request, agent, p string) (code int, body []byte, msg string) {
+// relayFile queues one read (mode "") or open ("open") and waits for the
+// worker. It returns the HTTP status for the browser and, for 200, the bytes,
+// which are a listing when dir is set; for errors the message.
+func (b *Broker) relayFile(r *http.Request, agent, p, mode string) (code int, body []byte, msg string, dir bool) {
+	op, what := "file_read", "cannot read files"
+	if mode == "open" {
+		op, what = "file_open", "cannot open folders on the host"
+	}
 	// A missing or outdated worker is known at once: do not make the user wait for it.
 	b.host.mu.Lock()
-	connected, capable := b.host.workerConnected(), b.host.workerSupports("file_read")
+	connected, capable := b.host.workerConnected(), b.host.workerSupports(op)
 	b.host.mu.Unlock()
 	if !connected {
-		return http.StatusServiceUnavailable, nil, noWorkerText
+		return http.StatusServiceUnavailable, nil, noWorkerText, false
 	}
 	if !capable {
-		return http.StatusServiceUnavailable, nil, "The host worker (stackctl on the host) is older than the broker and cannot read files. " + rebuildWorker + "."
+		return http.StatusServiceUnavailable, nil, "The host worker (stackctl on the host) is older than the broker and " + what + ". " + rebuildWorker + ".", false
 	}
-	req := &fileRequest{ID: newID(), Agent: agent, Path: p, result: make(chan fileResult, 1)}
+	req := &fileRequest{ID: newID(), Agent: agent, Path: p, Mode: mode, result: make(chan fileResult, 1)}
 	b.files.mu.Lock()
 	if b.files.byID == nil {
 		b.files.byID = map[string]*fileRequest{}
@@ -122,28 +133,33 @@ func (b *Broker) relayFile(r *http.Request, agent, p string) (code int, body []b
 		case res := <-req.result:
 			switch res.status {
 			case "ok":
-				return http.StatusOK, res.body, ""
+				return http.StatusOK, res.body, "", false
+			case "dir":
+				return http.StatusOK, res.body, "", true
 			case "missing":
-				return http.StatusNotFound, nil, "No such file in " + agent + ": " + p
+				return http.StatusNotFound, nil, "No such file in " + agent + ": " + p, false
 			case "too-large":
-				return http.StatusRequestEntityTooLarge, nil, "The file is larger than 5 MB."
+				return http.StatusRequestEntityTooLarge, nil, "The file is larger than 5 MB.", false
 			default:
 				m := res.body
 				if len(m) > 500 {
 					m = m[:500]
 				}
-				return http.StatusBadGateway, nil, "The host worker could not read the file: " + strings.TrimSpace(string(m))
+				if mode == "open" {
+					return http.StatusBadGateway, nil, "The host worker could not open the folder: " + strings.TrimSpace(string(m)), false
+				}
+				return http.StatusBadGateway, nil, "The host worker could not read the file: " + strings.TrimSpace(string(m)), false
 			}
 		case <-timer.C:
 			b.files.mu.Lock()
 			picked := req.picked
 			b.files.mu.Unlock()
 			if picked {
-				return http.StatusServiceUnavailable, nil, "The host worker took the request but did not answer in time. Is stackctl serve still running on the host?"
+				return http.StatusServiceUnavailable, nil, "The host worker took the request but did not answer in time. Is stackctl serve still running on the host?", false
 			}
-			return http.StatusServiceUnavailable, nil, noWorkerText
+			return http.StatusServiceUnavailable, nil, noWorkerText, false
 		case <-r.Context().Done():
-			return http.StatusServiceUnavailable, nil, "cancelled"
+			return http.StatusServiceUnavailable, nil, "cancelled", false
 		}
 	}
 }
@@ -156,14 +172,20 @@ func (b *Broker) handleFile(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, "agent (like claude-1) and an absolute, clean path required")
 		return
 	}
-	code, body, msg := b.relayFile(r, agent, p)
+	code, body, msg, dir := b.relayFile(r, agent, p, "")
 	if code != http.StatusOK {
 		fail(w, code, msg)
 		return
 	}
-	ct := sniffType(p, body)
 	h := w.Header()
 	h.Set("X-Content-Type-Options", "nosniff")
+	if dir {
+		h.Set("X-Stack-File-Kind", "dir")
+		h.Set("Content-Type", "application/json")
+		_, _ = w.Write(body)
+		return
+	}
+	ct := sniffType(p, body)
 	h.Set("Content-Disposition", "inline")
 	html := isHTML(p, ct)
 	if html {
@@ -177,6 +199,21 @@ func (b *Broker) handleFile(w http.ResponseWriter, r *http.Request) {
 	h.Set("Content-Type", ct)
 	h.Set("Content-Length", strconv.Itoa(len(body)))
 	_, _ = w.Write(body)
+}
+
+// handleFileOpen opens a directory under one of an agent's bind mounts in the
+// host's file manager. The worker checks that it is one.
+func (b *Broker) handleFileOpen(w http.ResponseWriter, r *http.Request) {
+	var in struct{ Agent, Path string }
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192)).Decode(&in); err != nil || !stackAgentRe.MatchString(in.Agent) || !validFilePath(in.Path) {
+		fail(w, http.StatusBadRequest, "agent (like claude-1) and an absolute, clean path required")
+		return
+	}
+	if code, _, msg, _ := b.relayFile(r, in.Agent, in.Path, "open"); code != http.StatusOK {
+		fail(w, code, msg)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func isHTML(p, ct string) bool {
@@ -277,7 +314,10 @@ func (b *Broker) handleGrantedFile(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusForbidden, "That path is outside the folder this link covers.")
 		return
 	}
-	code, body, msg := b.relayFile(r, agent, full)
+	code, body, msg, isDir := b.relayFile(r, agent, full, "")
+	if isDir {
+		code, msg = http.StatusNotFound, "That is a folder, not a file."
+	}
 	// The sandbox CSP replaces the broker's own, it is not added to it. The file
 	// viewer shows the page in a frame: only the UI itself may frame it.
 	h.Set("Content-Security-Policy", fileCSP+"; frame-ancestors 'self'")
@@ -337,9 +377,9 @@ func (b *Broker) handleHostFile(w http.ResponseWriter, r *http.Request) {
 	}
 	status := r.Header.Get("X-File-Status")
 	switch status {
-	case "ok", "missing", "too-large", "error":
+	case "ok", "dir", "missing", "too-large", "error":
 	default:
-		fail(w, http.StatusBadRequest, "X-File-Status is ok, missing, too-large or error")
+		fail(w, http.StatusBadRequest, "X-File-Status is ok, dir, missing, too-large or error")
 		return
 	}
 	body, err := io.ReadAll(io.LimitReader(r.Body, maxFileBytes+1))
@@ -347,7 +387,7 @@ func (b *Broker) handleHostFile(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, "body not readable")
 		return
 	}
-	if status == "ok" && len(body) > maxFileBytes {
+	if (status == "ok" || status == "dir") && len(body) > maxFileBytes {
 		status, body = "too-large", nil
 	}
 	select {

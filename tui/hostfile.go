@@ -11,6 +11,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
+	"sort"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -19,13 +22,32 @@ import (
 // File reads for the web UI: the broker queues a request, the host worker
 // reads the file and posts the bytes back. A file under a bind mount of the
 // agent is read on the host; anything else is read with docker compose exec.
+// A directory comes back as a listing ("dir"), and with mode "open" a
+// directory under a bind mount opens in the host's file manager.
 
-const maxFileBytes = 5 << 20
+const (
+	maxFileBytes  = 5 << 20
+	maxDirEntries = 2000
+)
 
 type fileReq struct {
 	ID    string `json:"id"`
 	Agent string `json:"agent"`
 	Path  string `json:"path"`
+	Mode  string `json:"mode,omitempty"` // "" reads, "open" opens on the host
+}
+
+// dirListing is the body of a "dir" answer.
+type dirListing struct {
+	Host    string     `json:"host,omitempty"` // the folder on the host, for a bind mount
+	Entries []dirEntry `json:"entries"`
+	More    bool       `json:"more,omitempty"` // cut at maxDirEntries
+}
+
+type dirEntry struct {
+	Name string `json:"name"`
+	Dir  bool   `json:"dir,omitempty"`
+	Size int64  `json:"size"`
 }
 
 type bindMount struct{ Source, Target string }
@@ -89,6 +111,9 @@ func (w *hostWorker) readFile(ctx context.Context, req fileReq) (string, []byte)
 	if _, ok := fileCommand(req.Agent, req.Path); !ok {
 		return "error", []byte("not a valid agent or path")
 	}
+	if req.Mode == "open" {
+		return w.openOnHost(ctx, req)
+	}
 	if binds, err := agentBinds(ctx, w.root, req.Agent); err == nil {
 		if source, rel, ok := resolveFile(binds, req.Path); ok {
 			if status, body, ok := readHostFile(source, rel); ok {
@@ -121,7 +146,7 @@ func readHostFile(source, rel string) (status string, body []byte, ok bool) {
 	}
 	if !st.Mode().IsRegular() {
 		if st.IsDir() {
-			return "error", []byte("is a directory"), true
+			return listHostDir(f, filepath.Join(source, rel))
 		}
 		return "error", []byte("not a regular file"), true
 	}
@@ -165,12 +190,159 @@ func (w *hostWorker) execFile(ctx context.Context, req fileReq) (string, []byte)
 		if strings.Contains(msg, "No such file") {
 			return "missing", nil
 		}
+		if strings.Contains(msg, "Is a directory") {
+			return w.execDir(ctx, req)
+		}
 		if msg == "" {
 			msg = err.Error()
 		}
 		return "error", []byte(msg)
 	}
 	return "ok", data
+}
+
+// listHostDir answers "dir" for an open directory under a bind mount.
+func listHostDir(f *os.File, host string) (string, []byte, bool) {
+	ents, err := f.ReadDir(maxDirEntries + 1)
+	if err != nil && !errors.Is(err, io.EOF) {
+		return "error", []byte(err.Error()), true
+	}
+	l := dirListing{Host: host, Entries: []dirEntry{}}
+	if len(ents) > maxDirEntries {
+		ents, l.More = ents[:maxDirEntries], true
+	}
+	for _, e := range ents {
+		d := dirEntry{Name: e.Name(), Dir: e.IsDir()}
+		if info, err := e.Info(); err == nil && !d.Dir {
+			d.Size = info.Size()
+		}
+		l.Entries = append(l.Entries, d)
+	}
+	return dirStatus(l)
+}
+
+func dirStatus(l dirListing) (string, []byte, bool) {
+	sort.Slice(l.Entries, func(i, j int) bool {
+		a, b := l.Entries[i], l.Entries[j]
+		return a.Dir != b.Dir && a.Dir || a.Dir == b.Dir && a.Name < b.Name
+	})
+	body, err := json.Marshal(l)
+	if err != nil {
+		return "error", []byte(err.Error()), true
+	}
+	return "dir", body, true
+}
+
+// execDir lists a directory in the container: one "type<TAB>size<TAB>name"
+// record per entry, NUL-terminated, so any name survives.
+func (w *hostWorker) execDir(ctx context.Context, req fileReq) (string, []byte) {
+	cmd := exec.CommandContext(ctx, "docker", dirCommand(req.Agent, req.Path)...)
+	cmd.Dir = w.root
+	out, err := cmd.Output()
+	if err != nil {
+		return "error", []byte(err.Error())
+	}
+	status, body, _ := dirStatus(parseDirRecords(out))
+	return status, body
+}
+
+// dirCommand is the docker command line that lists a directory in an agent.
+// The path is checked by fileCommand first; absolute, so find never takes it
+// for an option.
+func dirCommand(agent, path string) []string {
+	return []string{"compose", "exec", "-T", agent, "find", path, "-mindepth", "1", "-maxdepth", "1", "-printf", `%y\t%s\t%f\0`}
+}
+
+func parseDirRecords(out []byte) dirListing {
+	l := dirListing{Entries: []dirEntry{}}
+	for _, rec := range bytes.Split(out, []byte{0}) {
+		typ, rest, ok := bytes.Cut(rec, []byte{'\t'})
+		size, name, ok2 := bytes.Cut(rest, []byte{'\t'})
+		if !ok || !ok2 || len(name) == 0 {
+			continue
+		}
+		if len(l.Entries) == maxDirEntries {
+			l.More = true
+			break
+		}
+		d := dirEntry{Name: string(name), Dir: string(typ) == "d"}
+		if !d.Dir {
+			d.Size, _ = strconv.ParseInt(string(size), 10, 64)
+		}
+		l.Entries = append(l.Entries, d)
+	}
+	return l
+}
+
+// openOnHost opens a directory under a bind mount in the host's file manager.
+// The path is resolved first: a symlink the agent placed must not lead the
+// file manager out of the mount.
+func (w *hostWorker) openOnHost(ctx context.Context, req fileReq) (string, []byte) {
+	binds, err := agentBinds(ctx, w.root, req.Agent)
+	if err != nil {
+		return "error", []byte(err.Error())
+	}
+	source, rel, ok := resolveFile(binds, req.Path)
+	if !ok {
+		return "error", []byte("this folder is not mapped from the host")
+	}
+	dir, err := hostDir(source, rel)
+	if err != nil {
+		return "error", []byte(err.Error())
+	}
+	return runOpener(exec.Command(fileManager(), dir), 3*time.Second)
+}
+
+// runOpener starts the file manager's opener. One that fails does so at once
+// (xdg-open without a desktop session: "no method available"); one still
+// running after wait has opened the folder.
+func runOpener(cmd *exec.Cmd, wait time.Duration) (string, []byte) {
+	var out bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &out
+	if err := cmd.Start(); err != nil {
+		return "error", []byte(err.Error())
+	}
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	select {
+	case err := <-done:
+		if err != nil {
+			lines := strings.Split(strings.TrimSpace(out.String()), "\n")
+			msg := lines[len(lines)-1]
+			if msg == "" {
+				msg = err.Error()
+			}
+			return "error", []byte(msg + " (is anyone logged in to a desktop on the host?)")
+		}
+	case <-time.After(wait):
+	}
+	return "ok", nil
+}
+
+// hostDir is the real path of rel below source, if it is a directory there.
+func hostDir(source, rel string) (string, error) {
+	root, err := filepath.EvalSymlinks(source)
+	if err != nil {
+		return "", err
+	}
+	dir, err := filepath.EvalSymlinks(filepath.Join(source, rel))
+	if err != nil {
+		return "", err
+	}
+	if dir != root && !strings.HasPrefix(dir, root+string(filepath.Separator)) {
+		return "", errors.New("the folder leads out of the mount")
+	}
+	if st, err := os.Stat(dir); err != nil || !st.IsDir() {
+		return "", errors.New("not a folder")
+	}
+	return dir, nil
+}
+
+func fileManager() string {
+	if runtime.GOOS == "darwin" {
+		return "open"
+	}
+	return "xdg-open"
 }
 
 var errTooLarge = errors.New("too large")

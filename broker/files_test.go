@@ -66,13 +66,13 @@ func (r *fileRig) worker(t *testing.T, status string, body []byte) chan string {
 			if err != nil {
 				return
 			}
-			var job struct{ ID, Agent, Path string }
+			var job struct{ ID, Agent, Path, Mode string }
 			ok := resp.StatusCode == http.StatusOK && json.NewDecoder(resp.Body).Decode(&job) == nil
 			resp.Body.Close()
 			if !ok {
 				continue
 			}
-			seen <- job.Agent + " " + job.Path
+			seen <- strings.TrimSpace(job.Agent + " " + job.Path + " " + job.Mode)
 			post, _ := http.NewRequest("POST", r.ui.URL+"/host/file?id="+job.ID, bytes.NewReader(body))
 			post.Header.Set("Authorization", "Bearer ui")
 			post.Header.Set("X-File-Status", status)
@@ -220,6 +220,49 @@ func TestFileHTMLGetsGrant(t *testing.T) {
 	}
 	if !strings.HasPrefix(g.Header.Get("Content-Type"), "text/html") {
 		t.Fatalf("type %q", g.Header.Get("Content-Type"))
+	}
+}
+
+// A directory comes back as the worker's listing, marked as one.
+func TestFileDirListing(t *testing.T) {
+	r := newFileRig(t)
+	listing := `{"host":"/srv/repos/a","entries":[{"name":"b.go","size":1}]}`
+	r.worker(t, "dir", []byte(listing))
+	resp, body := r.apiFile(t, "claude-1", "/r/a")
+	if resp.StatusCode != 200 || body != listing || resp.Header.Get("X-Stack-File-Kind") != "dir" || resp.Header.Get("Content-Type") != "application/json" {
+		t.Fatalf("%d %q %q %q", resp.StatusCode, body, resp.Header.Get("X-Stack-File-Kind"), resp.Header.Get("Content-Type"))
+	}
+	// A grant serves files only.
+	g := r.do(t, "GET", "/files/"+r.b.fileGrant("claude-1", "/r", time.Now().Add(time.Hour))+"/a", nil, nil)
+	g.Body.Close()
+	if g.StatusCode != 404 {
+		t.Fatalf("grant on a folder: %d", g.StatusCode)
+	}
+}
+
+// Opening a folder on the host goes to a worker that can, in mode "open".
+func TestFileOpenOnHost(t *testing.T) {
+	r := newFileRig(t)
+	open := func() int {
+		resp := r.do(t, "POST", "/api/file/open", uiAuth, []byte(`{"agent":"claude-1","path":"/r/a"}`))
+		resp.Body.Close()
+		return resp.StatusCode
+	}
+	if c := open(); c != 503 { // the worker reports file_read only
+		t.Fatalf("old worker: %d", c)
+	}
+	r.connect(`{"ops":["file_read","file_open"]}`)
+	seen := r.worker(t, "ok", nil)
+	if c := open(); c != 204 {
+		t.Fatalf("open: %d", c)
+	}
+	if got := <-seen; got != "claude-1 /r/a open" {
+		t.Fatalf("worker saw %q", got)
+	}
+	resp := r.do(t, "POST", "/api/file/open", uiAuth, []byte(`{"agent":"claude-1","path":"/r/../etc"}`))
+	resp.Body.Close()
+	if resp.StatusCode != 400 {
+		t.Fatalf("unclean path: %d", resp.StatusCode)
 	}
 }
 

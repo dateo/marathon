@@ -2,13 +2,17 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"syscall"
 	"testing"
 	"testing/iotest"
+	"time"
 )
 
 func fileTree(t *testing.T) (repos string, binds []bindMount) {
@@ -91,7 +95,7 @@ func TestReadHostFileStatus(t *testing.T) {
 	}{
 		{"a/b.go", "ok", true},
 		{"a/none", "", false}, // missing: exec decides
-		{"a", "error", true},  // directory
+		{"a", "dir", true},    // directory: a listing
 		{"big", "too-large", true},
 		{"fifo", "error", true}, // must not hang
 		{"x/secret", "", false}, // symlink out of the mount
@@ -100,6 +104,66 @@ func TestReadHostFileStatus(t *testing.T) {
 		status, _, ok := readHostFile(repos, c.rel)
 		if status != c.status || ok != c.ok {
 			t.Errorf("%s: got %q %v, want %q %v", c.rel, status, ok, c.status, c.ok)
+		}
+	}
+}
+
+// A directory comes back as its entries, folders first, with the host folder.
+func TestReadHostDir(t *testing.T) {
+	repos, _ := fileTree(t)
+	status, body, ok := readHostFile(repos, ".")
+	var l dirListing
+	if !ok || status != "dir" || json.Unmarshal(body, &l) != nil {
+		t.Fatalf("got %q %q %v", status, body, ok)
+	}
+	want := dirListing{Host: repos, Entries: []dirEntry{{Name: "a", Dir: true}, {Name: "x", Size: l.Entries[1].Size}}}
+	if !reflect.DeepEqual(l, want) {
+		t.Fatalf("got %+v, want %+v", l, want)
+	}
+}
+
+func TestParseDirRecords(t *testing.T) {
+	out := []byte("f\t12\tb.go\x00d\t4096\tsub dir\x00f\t1\tline\nbreak\x00")
+	_, body, _ := dirStatus(parseDirRecords(out))
+	var l dirListing
+	if err := json.Unmarshal(body, &l); err != nil {
+		t.Fatal(err)
+	}
+	want := []dirEntry{{Name: "sub dir", Dir: true}, {Name: "b.go", Size: 12}, {Name: "line\nbreak", Size: 1}}
+	if !reflect.DeepEqual(l.Entries, want) || l.Host != "" {
+		t.Fatalf("got %+v", l)
+	}
+}
+
+func TestDirCommand(t *testing.T) {
+	got := dirCommand("claude-1", "/tmp/a b")
+	want := []string{"compose", "exec", "-T", "claude-1", "find", "/tmp/a b", "-mindepth", "1", "-maxdepth", "1", "-printf", `%y\t%s\t%f\0`}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %v", got)
+	}
+}
+
+// The file manager opens only a real folder inside the mount.
+func TestHostDir(t *testing.T) {
+	repos, _ := fileTree(t)
+	if dir, err := hostDir(repos, "a"); err != nil || dir != filepath.Join(repos, "a") {
+		t.Fatalf("a: %q %v", dir, err)
+	}
+	for _, rel := range []string{"x", "a/b.go", "none"} { // symlink out, a file, missing
+		if dir, err := hostDir(repos, rel); err == nil {
+			t.Errorf("%s: opened %q", rel, dir)
+		}
+	}
+}
+
+// An opener that fails says why; one that keeps running has opened the folder.
+func TestRunOpener(t *testing.T) {
+	if status, body := runOpener(exec.Command("sh", "-c", "echo noise; echo 'xdg-open: no method available' >&2; exit 3"), time.Second); status != "error" || !strings.HasPrefix(string(body), "xdg-open: no method available") {
+		t.Fatalf("failing opener: %q %q", status, body)
+	}
+	for _, sh := range []string{"exit 0", "sleep 5"} {
+		if status, body := runOpener(exec.Command("sh", "-c", sh), 200*time.Millisecond); status != "ok" {
+			t.Errorf("%s: %q %q", sh, status, body)
 		}
 	}
 }

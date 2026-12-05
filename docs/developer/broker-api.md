@@ -4,7 +4,7 @@ title: "session-broker HTTP API"
 description: "Every endpoint of the session-broker's two listeners: hook and relay endpoints for the agents, the web and stackctl API, and the host worker endpoints, with authentication and purpose."
 tags: [developer, api, session-broker, reference]
 status: stable
-generated: {by: claude-code/opus-5-5, at: "2026-12-04T13:40:00Z"}
+generated: {by: claude-code/opus-5-5, at: "2026-12-05T19:20:00Z"}
 sources:
   - {id: main, resource: ../../broker/main.go, title: "The listeners and every registered route"}
   - {id: relay, resource: ../../agents/inbox-relay.py, title: "The relay's polls and report intervals"}
@@ -129,7 +129,8 @@ sign-in is never an admin's (`broker/admin.go`).[^admin]
 | `POST /api/containers/action` | Queue an operation: `check`, `update`, `restart`, `logs`, `update_all`, `apply`, `session_resume`, `session_delete` (`session_resume` needs an ended session; `session_delete` takes an ended one or a running one that is not working on a turn, which the host worker ends first; 409 otherwise) (`mcp_save`, `oidc_save` and `env_save` go through `/api/mcp/save`, `/api/oidc/save` and `/api/env/save`). |
 | `GET /api/containers/job` | Output and result of the current or last operation.[^containers] |
 | `GET /api/term?agent=&pane=&cols=&rows=&mode=` | WebSocket: the agent's tmux through the host worker; `mode=login` (without a pane) runs `claude auth login` in the agent instead.[^term] |
-| `GET /api/file?agent=&path=` | A file of an agent for the file viewer, read by the host worker (absolute, clean path; at most 5 MB, 413 above; 503 without a host worker). Plain text and common images keep their type, anything else is sent as text or `application/octet-stream`, with `nosniff`. For an HTML file, `X-Stack-File-Grant` names its signed `/files/…` link (only with `BROKER_TOKEN`). |
+| `GET /api/file?agent=&path=` | A file of an agent for the file viewer, read by the host worker (absolute, clean path; at most 5 MB, 413 above; 503 without a host worker). Plain text and common images keep their type, anything else is sent as text or `application/octet-stream`, with `nosniff`. For an HTML file or a PDF, `X-Stack-File-Grant` names its signed `/files/…` link (only with `BROKER_TOKEN`). A folder answers its listing as JSON (`{host, entries: [{name, dir, size}], more}`, `host` set for a bind mount) with `X-Stack-File-Kind: dir`. |
+| `POST /api/file/open` | `{agent, path}`: the host worker opens a folder under one of the agent's bind mounts in the host's file manager. 204, 502 with the opener's error (no desktop session), 503 for a worker without `file_open`.[^files] |
 | `GET /files/{token}/{path...}` | Public; the signed token (one agent, one folder, one hour) is the credential. An HTML file and the files below its folder, sent with a sandbox CSP and no cookie; only the web UI may frame it (`frame-ancestors 'self'`, `X-Frame-Options: SAMEORIGIN`).[^files] |
 | `GET /api/artifacts` | The artifact library `{artifacts, agents}`: each artifact with `slug, title, url, version` (latest heard of), `contentVersion` (of the copy), `agent, account, updated, files: [{path, bytes}], stale`; `agents` are the agents that are no local-model agents, `{agent, account, name, ready}`, `ready` when their relay announces `artifacts`.[^artifacts] |
 | `GET /api/artifacts/{slug}` | One artifact with its last 30 events (`history`: `{at, agent, account, session, action, version}`) and `view`, the signed link of its copy (one hour). 404 if the library does not have it. |
@@ -202,7 +203,7 @@ Bearer `BROKER_TOKEN` only; a cookie or a session value as Bearer is not accepte
 | `GET /host/term-next` | Long poll for the next terminal to open. |
 | `GET /host/term?id=` | WebSocket: the worker's end of a terminal. |
 | `GET /host/file-next?wait=` | Long poll (at most 30 s, 204 when nothing came) for the next file to read. |
-| `POST /host/file?id=` | The file's bytes, with `X-File-Status`: `ok`, `missing`, `too-large` or `error`. |
+| `POST /host/file?id=` | The file's bytes, with `X-File-Status`: `ok`, `dir` (a JSON listing), `missing`, `too-large` or `error`. A request with `mode: "open"` is answered `ok` or `error`. |
 
 # How does the iOS app sign in?
 
