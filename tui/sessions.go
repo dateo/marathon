@@ -217,7 +217,22 @@ exec tmux new-session -t code -s "$v" \; set destroy-unattached on \; set set-ti
 //   - copy-command: tmux 3.3 sends no OSC 52 clipboard sequence for mouse-drag
 //     copies, so every copy is also piped here and written to all attached
 //     clients as OSC 52; the TUI forwards it to the real clipboard.
+//   - viewGuard below.
 const claudeKeyBinding = `tmux bind-key C new-window -n claude -c '#{pane_current_path}' 'claude; exec bash -l' 2>/dev/null || true
-tmux set -s copy-command ` + "'" + tmuxCopyCommand + "'" + ` 2>/dev/null || true`
+tmux set -s copy-command ` + "'" + tmuxCopyCommand + "'" + ` 2>/dev/null || true
+` + viewGuard
+
+// viewGuard keeps a web terminal view's client in its view (also in
+// agents/tmux.conf): ^b ( ) L switch sessions, ^b s and D pick another, and
+// ^b w lists every session's windows. A client that left its view could not be
+// ended when its tab closes (hostterm.go). In a view the switching keys only
+// say so and ^b w lists the view's own windows; elsewhere (stackctl's attach
+// of code) they stay as tmux has them.
+const viewGuard = `tmux bind-key '(' if-shell -F '#{m:view-*,#{session_name}}' "display-message 'A web terminal stays in its own view'" 'switch-client -p' 2>/dev/null || true
+tmux bind-key ')' if-shell -F '#{m:view-*,#{session_name}}' "display-message 'A web terminal stays in its own view'" 'switch-client -n' 2>/dev/null || true
+tmux bind-key L if-shell -F '#{m:view-*,#{session_name}}' "display-message 'A web terminal stays in its own view'" 'switch-client -l' 2>/dev/null || true
+tmux bind-key s if-shell -F '#{m:view-*,#{session_name}}' "display-message 'A web terminal stays in its own view'" 'choose-tree -Zs' 2>/dev/null || true
+tmux bind-key D if-shell -F '#{m:view-*,#{session_name}}' "display-message 'A web terminal stays in its own view'" 'choose-client -Z' 2>/dev/null || true
+tmux bind-key w if-shell -F '#{m:view-*,#{session_name}}' 'choose-tree -Zw -f "#{==:#{session_name},#{client_session}}"' 'choose-tree -Zw' 2>/dev/null || true`
 
 const tmuxCopyCommand = `b=$(base64 -w0); for t in $(tmux list-clients | cut -d: -f1); do printf "\033]52;c;%s\007" "$b" > "$t" 2>/dev/null; done`
