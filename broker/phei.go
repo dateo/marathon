@@ -135,21 +135,61 @@ func (b *Broker) syncPhei(ctx context.Context) error {
 		}
 	}
 	items, _, _ := b.store.Snapshot()
+	// phei's hooks put each permission prompt and AskUserQuestion to phei too
+	// (its default question mode, mirror), while the broker's own hooks already
+	// show them. A phei question of a session that has such an item of the
+	// broker's is the same question: it stays out of the inbox, also after the
+	// broker's item is answered and before phei withdraws its copy.
+	asking := map[string]bool{}
+	for _, it := range items {
+		if it.Source != "phei" && it.SessionID != "" && (it.Kind == "permission" || it.Kind == "question") {
+			asking[it.SessionID] = true
+		}
+	}
+	now := time.Now()
+	b.pheiMu.Lock()
+	defer b.pheiMu.Unlock()
+	if b.pheiSame == nil {
+		b.pheiSame = map[string]bool{}
+	}
+	for id := range b.pheiSame {
+		if _, ok := open[id]; !ok {
+			delete(b.pheiSame, id) // phei closed it
+		}
+	}
+	for id, q := range open {
+		if it := q.item(); it.SessionID != "" && asking[it.SessionID] && (it.AskKind == "confirm" || it.AskKind == "choice" || it.AskKind == "form") {
+			b.pheiSame[id] = true
+		}
+	}
 	for _, it := range items {
 		if it.Source != "phei" {
 			continue
 		}
-		if _, ok := open[it.ID]; ok {
+		if _, ok := open[it.ID]; ok && !b.pheiSame[it.ID] {
 			delete(open, it.ID) // already shown
 		} else {
 			b.store.Remove(it.ID)
 		}
 	}
-	for _, q := range open {
+	for id, q := range open {
+		if b.pheiSame[id] {
+			continue
+		}
+		// Both hooks run at once: a question of a session that is only seconds
+		// old waits for the next sync, so the broker's item can show it is the
+		// same before it pops up (and pushes) twice.
+		if it := q.item(); it.SessionID != "" && now.Sub(q.Created) < pheiSettle {
+			continue
+		}
 		b.store.Add(&entry{Item: q.item()})
 	}
 	return nil
 }
+
+// pheiSettle: how long a fresh phei question of a session waits before it
+// shows, so a broker item for the same prompt arrives first.
+const pheiSettle = 2 * time.Second
 
 // runPhei syncs every second; phei being away only logs, once per change.
 func (b *Broker) runPhei() {

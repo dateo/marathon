@@ -1,6 +1,6 @@
 import { describe, it, expect, afterEach, vi } from "vitest";
-import { render, screen, cleanup, waitFor } from "@testing-library/react";
-import { Viewer } from "@/pages/Viewer";
+import { render, screen, cleanup, waitFor, fireEvent } from "@testing-library/react";
+import { Viewer, highlightLines, languageOf } from "@/pages/Viewer";
 
 function reply(status, body, headers = {}) {
   const h = new Headers(headers);
@@ -25,14 +25,47 @@ describe("Viewer", () => {
     expect(screen.getByText("/tmp/a.txt")).toBeTruthy();
   });
 
-  it("links an HTML page to its grant and shows nothing inline", async () => {
+  it("previews an HTML page in a sandboxed frame of its grant and shows its code on demand", async () => {
     serve(reply(200, "<h1>secret</h1>", { "content-type": "text/plain; charset=utf-8", "x-stack-file-grant": "/files/tok/index.html" }));
     const { container } = render(<Viewer agent="claude-1" path="/tmp/index.html" line={0} />);
     const a = await screen.findByRole("link", { name: /Open page/ });
     expect(a.getAttribute("href")).toBe("/files/tok/index.html");
     expect(a.getAttribute("target")).toBe("_blank");
-    expect(container.textContent).not.toContain("secret");
+    const f = container.querySelector("iframe");
+    expect(f.getAttribute("src")).toBe("/files/tok/index.html");
+    expect(f.getAttribute("sandbox")).toBe("allow-scripts allow-forms allow-popups");
+    expect(container.textContent).not.toContain("secret"); // never rendered on the UI's origin
+    expect(screen.getByRole("button", { name: /Preview/ }).getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(screen.getByRole("button", { name: /Code/ }));
     expect(container.querySelector("iframe")).toBeNull();
+    expect(container.querySelector("#L1").textContent).toContain("<h1>secret</h1>");
+    expect(container.querySelector("h1")).toBeNull();
+  });
+
+  it("renders Markdown and switches to its numbered code", async () => {
+    serve(reply(200, "# Title\n\nSome **bold** text.\n", { "content-type": "text/plain; charset=utf-8" }));
+    const { container } = render(<Viewer agent="claude-1" path="/r/README.md" line={0} />);
+    expect((await screen.findByRole("heading", { name: "Title" })).tagName).toBe("H1");
+    expect(container.querySelector("strong").textContent).toBe("bold");
+    expect(container.querySelector("tr")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /Code/ }));
+    expect(container.querySelectorAll("tr")).toHaveLength(3);
+    expect(container.querySelector("#L1").textContent).toContain("# Title");
+  });
+
+  it("opens Markdown as code when a line is marked", async () => {
+    serve(reply(200, "a\nb\nc\n", { "content-type": "text/plain; charset=utf-8" }));
+    const { container } = render(<Viewer agent="claude-1" path="/r/notes.md" line={2} />);
+    await waitFor(() => expect(container.querySelector("#L2")).not.toBeNull());
+    expect(container.querySelector("#L2").getAttribute("aria-current")).toBe("true");
+    expect(screen.getByRole("button", { name: /Code/ }).getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("has no Preview for plain text", async () => {
+    serve(reply(200, "x\n", { "content-type": "text/plain; charset=utf-8" }));
+    const { container } = render(<Viewer agent="claude-1" path="/r/a.go" line={0} />);
+    await waitFor(() => expect(container.querySelector("#L1")).not.toBeNull());
+    expect(screen.queryByRole("button", { name: /Preview/ })).toBeNull();
   });
 
   it("says what is wrong when the host worker is missing", async () => {
@@ -59,5 +92,28 @@ describe("Viewer", () => {
     const out = vi.fn();
     render(<Viewer agent="claude-1" path="/tmp/a.txt" line={0} onSignedOut={out} />);
     await waitFor(() => expect(out).toHaveBeenCalled());
+  });
+});
+
+describe("highlightLines", () => {
+  it("closes and reopens a token that spans lines", () => {
+    const lines = highlightLines("/* one\ntwo */\nx := 1", "go");
+    expect(lines).toHaveLength(3);
+    for (const l of lines) expect((l.match(/<span/g) || []).length).toBe((l.match(/<\/span>/g) || []).length);
+    expect(lines[1]).toMatch(/^<span class="hljs-comment">two \*\/<\/span>/);
+  });
+
+  it("escapes the text", () => {
+    expect(highlightLines("<b>&", "plaintext")).toEqual(["&lt;b&gt;&amp;"]);
+  });
+});
+
+describe("languageOf", () => {
+  it("knows names and extensions", () => {
+    expect(languageOf("/r/main.go")).toBe("go");
+    expect(languageOf("/r/Dockerfile")).toBe("dockerfile");
+    expect(languageOf("/r/Makefile")).toBe("makefile");
+    expect(languageOf("/r/site/index.HTML")).toBe("xml");
+    expect(languageOf("/r/build.log")).toBe("plaintext");
   });
 });

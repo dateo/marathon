@@ -4,7 +4,7 @@ title: "The session inbox"
 description: "How permission prompts, questions, finished turns, MCP questions and interrupted sessions travel from Claude Code through the session-broker to stackctl and the web UI, and how answers travel back."
 tags: [architecture, inbox, hooks, a2ui, session-broker]
 status: stable
-generated: {by: claude-code/opus-5-5, at: "2026-12-03T12:40:00Z"}
+generated: {by: claude-code/opus-5-5, at: "2026-12-04T15:10:00Z"}
 sources:
   - {id: hook, resource: ../../agents/inbox-hook.py, title: "The hook that reports to the broker and waits for a decision"}
   - {id: managed-settings, resource: ../../agents/managed-settings.json, title: "The hooks that report to the broker, and report_turn allowed"}
@@ -14,6 +14,7 @@ sources:
   - {id: relay, resource: ../../agents/inbox-relay.py, title: "Deliveries into tmux, interrupted sessions and startup questions"}
   - {id: main, resource: ../../broker/main.go, title: "Hook handling, actions and reply composition"}
   - {id: inbox, resource: ../../broker/inbox.go, title: "Item, the store and the relay's Delivery"}
+  - {id: phei, resource: ../../broker/phei.go, title: "phei's questions in the inbox, without those the broker already shows"}
   - {id: openpoints, resource: ../../broker/openpoints.go, title: "Classifying open points"}
   - {id: interrupted, resource: ../../broker/interrupted.go, title: "Interrupted sessions and the continue text"}
   - {id: dialog, resource: ../../broker/dialog.go, title: "Startup questions and the trust default"}
@@ -69,6 +70,13 @@ it asks in the terminal as usual.[^hook] A question (`AskUserQuestion`) waits `B
 seconds (default 300) for a remote answer, then the terminal asks;[^main] if Claude then raises a
 `PermissionRequest` for the same question, the inbox shows the question again instead of its
 raw tool input, so the same question never appears twice.
+
+phei's hooks run beside the broker's and, in phei's default question mode (`mirror`), put
+every permission prompt and `AskUserQuestion` to phei as well. The broker shows phei's open
+questions in the inbox, but not one of a session that has a `permission` or `question` item of
+its own: that is the same question. It stays hidden until phei closes it, also after the
+broker's item is answered. A phei question of a session shows only once it is two seconds old,
+so the broker's item comes first and nothing pops up or pushes twice.[^phei]
 
 # How does a finished turn become an item?
 
@@ -192,3 +200,4 @@ against the vendored A2UI v1.0 schemas in `broker/testdata/a2ui/v1_0`.[^a2ui-sch
 [^a2ui-render]: `broker/webui/src/components/a2ui.jsx`: rendering a surface and sending a button press back as an action.
 [^a2ui-schemas]: `broker/testdata/a2ui/v1_0/`: the A2UI v1.0 schemas the broker's tests validate every surface against.
 [^a2ui-spec]: <https://a2ui.org>: the A2UI protocol and its Basic Catalog.
+[^phei]: `broker/phei.go`: `syncPhei` shows phei's open questions, leaves out those of a session with a broker `permission` or `question` item, and holds a fresh one for `pheiSettle` (2 s).

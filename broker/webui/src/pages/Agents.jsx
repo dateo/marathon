@@ -156,24 +156,30 @@ function Runs({ runs }) {
 function Restarted({ agent, list }) {
   const [busy, setBusy] = useState({});
   const [errors, setErrors] = useState({});
+  // Sessions resumed or forgotten here leave the list at once, not with the
+  // next activity report a few seconds later.
+  const [gone, setGone] = useState(() => new Set());
   const act = async (verb, s) => {
     setBusy((b) => ({ ...b, [s.sessionId]: verb })); setErrors((e) => ({ ...e, [s.sessionId]: "" }));
     try {
       await api(`/api/restarted/${verb}`, { agent, session: s.sessionId });
+      setGone((g) => new Set(g).add(s.sessionId));
       toast(verb === "resume" ? `Resuming “${s.title || s.sessionId}” in a new tmux window.` : `Forgot “${s.title || s.sessionId}”.`);
     }
     catch (e) { setErrors((x) => ({ ...x, [s.sessionId]: e.message })); }
     finally { setBusy((b) => ({ ...b, [s.sessionId]: "" })); }
   };
+  const shown = list.filter((s) => !gone.has(s.sessionId));
+  if (!shown.length) return null;
   return (
     <section data-restarted className="mb-4 flex flex-col gap-2 rounded-md border border-line bg-warning-soft/40 p-3">
       <div className="flex items-center gap-2">
         <h3 className="m-0 text-label">Stopped by restart</h3>
         <span className="flex-1" />
-        {list.length > 1 && <Button size="sm" onClick={() => list.forEach((s) => act("resume", s))}><RotateCcw />Resume all</Button>}
+        {shown.length > 1 && <Button size="sm" onClick={() => shown.forEach((s) => act("resume", s))}><RotateCcw />Resume all</Button>}
       </div>
       <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
-        {list.map((s) => (
+        {shown.map((s) => (
           <li key={s.sessionId} className="flex flex-col gap-0.5">
             <div className="flex flex-wrap items-center gap-2 text-table">
               <span className="min-w-0 flex-1 truncate">{s.title || s.sessionId}</span>

@@ -176,16 +176,28 @@ export function Inline({ text }) {
 
 const ALIGN = { left: "text-left", center: "text-center", right: "text-right" };
 
-function Block({ b }) {
+// A document (the file viewer) gets real h1 to h6 at document sizes; a chat
+// message keeps its headings small, as headings inside a message.
+const DOC_HEADING = {
+  1: "mt-4 border-b border-line pb-2 text-[26px] leading-tight first:mt-0",
+  2: "mt-4 border-b border-line pb-1.5 text-[20px] leading-snug first:mt-0",
+  3: "mt-3 text-[17px] first:mt-0",
+};
+
+function Block({ b, doc }) {
   switch (b.t) {
     case "code":
       return <CodeBlock code={b.text} lang={b.lang} />;
     case "hr":
       return <hr className="m-0 border-0 border-t border-line" />;
     case "h":
+      if (doc) {
+        const H = `h${Math.min(6, b.level)}`;
+        return <H className={`m-0 font-semibold text-fg ${DOC_HEADING[b.level] || "mt-2 text-[15px] first:mt-0"}`}><Inline text={b.text} /></H>;
+      }
       return <p role="heading" aria-level={Math.min(6, b.level + 2)} className={`m-0 font-semibold text-fg ${b.level <= 2 ? "text-[15px]" : ""}`}><Inline text={b.text} /></p>;
     case "quote":
-      return <blockquote className="m-0 flex flex-col gap-2 border-l-2 border-line-strong pl-3 text-muted">{b.children.map((c, n) => <Block key={n} b={c} />)}</blockquote>;
+      return <blockquote className="m-0 flex flex-col gap-2 border-l-2 border-line-strong pl-3 text-muted">{b.children.map((c, n) => <Block key={n} b={c} doc={doc} />)}</blockquote>;
     case "table":
       return (
         <div className="max-w-full overflow-x-auto rounded-md border border-line" role="region" aria-label="Table" tabIndex={0}>
@@ -208,7 +220,7 @@ function Block({ b }) {
       const items = b.items.map((it, n) => (
         <li key={n} className="pl-0.5">
           {it.head.length > 0 && <Lines lines={it.head} />}
-          {it.children.length > 0 && <div className="mt-1 flex flex-col gap-1.5">{it.children.map((c, ci) => <Block key={ci} b={c} />)}</div>}
+          {it.children.length > 0 && <div className="mt-1 flex flex-col gap-1.5">{it.children.map((c, ci) => <Block key={ci} b={c} doc={doc} />)}</div>}
         </li>
       ));
       return b.ordered
@@ -224,11 +236,11 @@ function Lines({ lines }) {
   return lines.flatMap((l, n) => (n ? [<br key={`b${n}`} />, <Inline key={n} text={l} />] : [<Inline key={n} text={l} />]));
 }
 
-export function Markdown({ text, caption }) {
+export function Markdown({ text, caption, doc = false }) {
   const blocks = parseBlocks(String(text ?? "").replace(/\r\n?/g, "\n").split("\n"));
   return (
-    <div className={caption ? "flex min-w-0 flex-col gap-2 text-caption text-faint" : "flex min-w-0 flex-col gap-2"}>
-      {blocks.map((b, n) => <Block key={n} b={b} />)}
+    <div className={caption ? "flex min-w-0 flex-col gap-2 text-caption text-faint" : `flex min-w-0 flex-col ${doc ? "gap-3" : "gap-2"}`}>
+      {blocks.map((b, n) => <Block key={n} b={b} doc={doc} />)}
     </div>
   );
 }
