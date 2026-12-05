@@ -235,19 +235,27 @@ tmux set -s copy-command ` + "'" + tmuxCopyCommand + "'" + ` 2>/dev/null || true
 ` + viewGuard
 
 // viewGuard keeps a web terminal view's client in its view (also in
-// agents/tmux.conf): ^b ( ) L switch sessions, ^b s and D pick another, and
-// ^b w lists every session's windows. A client that left its view could not be
-// ended when its tab closes (hostterm.go). In a view the switching keys only
-// say so and ^b w lists the view's own windows; elsewhere (stackctl's attach
-// of code) they stay as tmux has them. choose-tree expands its filter without
-// a client (#{client_session} is empty there, nothing matches and tmux shows
-// the whole tree), so run-shell -C puts the view's name into the filter when
-// the key is pressed.
+// agents/tmux.conf): ^b ( ) L switch sessions, ^b s and D pick another, ^b w
+// lists every session's windows, ^b $ renames the view (hostterm.go then
+// cannot end it by name), and the session menu (right-click on the status
+// left) has Next, Previous, Rename and New Session. A client that left its
+// view could not be ended when its tab closes (hostterm.go). In a view the
+// keys only say so, the menu dims those items, and ^b w lists only the view's
+// windows; elsewhere (stackctl's attach of code) all stay as tmux has them.
+//
+// ^b w, tested on tmux 3.3a: choose-tree expands its filter without a client
+// (#{client_session} is empty, nothing matches and tmux shows the whole tree),
+// so run-shell -C puts the view's name in when the key is pressed. f in the
+// tree can still clear the filter, so choosing checks the item's session too:
+// a template replaces only its first %%, so run-shell -C -t '%%' expands the
+// picked item's session and window and selects it only in the view.
 const viewGuard = `tmux bind-key '(' if-shell -F '#{m:view-*,#{session_name}}' "display-message 'A web terminal stays in its own view'" 'switch-client -p' 2>/dev/null || true
 tmux bind-key ')' if-shell -F '#{m:view-*,#{session_name}}' "display-message 'A web terminal stays in its own view'" 'switch-client -n' 2>/dev/null || true
 tmux bind-key L if-shell -F '#{m:view-*,#{session_name}}' "display-message 'A web terminal stays in its own view'" 'switch-client -l' 2>/dev/null || true
 tmux bind-key s if-shell -F '#{m:view-*,#{session_name}}' "display-message 'A web terminal stays in its own view'" 'choose-tree -Zs' 2>/dev/null || true
 tmux bind-key D if-shell -F '#{m:view-*,#{session_name}}' "display-message 'A web terminal stays in its own view'" 'choose-client -Z' 2>/dev/null || true
-tmux bind-key w if-shell -F '#{m:view-*,#{session_name}}' 'run-shell -C "choose-tree -Zw -f \"##{==:##{session_name},#{session_name}}\""' 'choose-tree -Zw' 2>/dev/null || true`
+tmux bind-key '$' if-shell -F '#{m:view-*,#{session_name}}' "display-message 'A web terminal stays in its own view'" "command-prompt -I '#S' \"rename-session -- '%%'\"" 2>/dev/null || true
+tmux bind-key w if-shell -F '#{m:view-*,#{session_name}}' 'run-shell -C "choose-tree -Zw -f \"##{==:##{session_name},#{session_name}}\" { run-shell -C -t \"%%\" \"##{?##{==:##{session_name},#{session_name}},select-window -t ##{window_id},display-message \\\"A web terminal stays in its own view\\\"}\" }"' 'choose-tree -Zw' 2>/dev/null || true
+tmux bind-key -n MouseDown3StatusLeft display-menu -T '#[align=centre]#{session_name}' -t = -x M -y W '#{?#{m:view-*,#{session_name}},-,}Next' n 'switch-client -n' '#{?#{m:view-*,#{session_name}},-,}Previous' p 'switch-client -p' '' Renumber N 'move-window -r' '#{?#{m:view-*,#{session_name}},-,}Rename' n "command-prompt -I '#S' \"rename-session -- '%%'\"" '' '#{?#{m:view-*,#{session_name}},-,}New Session' s new-session 'New Window' w new-window 2>/dev/null || true`
 
 const tmuxCopyCommand = `b=$(base64 -w0); for t in $(tmux list-clients | cut -d: -f1); do printf "\033]52;c;%s\007" "$b" > "$t" 2>/dev/null; done`
