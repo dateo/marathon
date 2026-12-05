@@ -1,10 +1,11 @@
 import { useEffect, useRef } from "react";
 import { X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { PaneResizer } from "@/components/resize";
 
 // dateo SideSheet: docked to the right below the top bar, no scrim, the list
 // stays usable; full screen below 900px, 560px up to 1400px, then 40% of the
-// screen up to 960px. Focus moves to its title on open and when it shows another
+// screen up to 960px, or as wide as its left edge was dragged. Focus moves to its title on open and when it shows another
 // item; a title that is an element (new on every render) names the item by titleKey.
 export function SidePanel({ title, titleKey = title, head, onClose, children, foot }) {
   const titleRef = useRef(null);
@@ -41,6 +42,7 @@ export function SidePanel({ title, titleKey = title, head, onClose, children, fo
   return (
     <aside ref={asideRef} aria-labelledby="panel-title"
       className="fixed right-0 left-(--nav-w) bottom-0 top-(--top-h) z-20 flex flex-col overscroll-contain border-l border-line bg-surface shadow-lg min-[900px]:left-auto min-[900px]:w-(--side-panel-w)">
+      <PaneResizer label="Resize the panel" cssVar="--side-panel-w" storageKey="marathon.panel.width" className="max-[899px]:hidden" />
       <div className="flex flex-col gap-2 border-b border-line px-5 pb-4 pt-4">
         <div className="flex items-center justify-between gap-2">
           <div className="flex min-w-0 flex-wrap items-center gap-2">{head}</div>

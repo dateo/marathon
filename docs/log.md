@@ -1,5 +1,11 @@
 # Documentation update log
 
+## 2026-12-05
+
+* **Fix**: Web terminals no longer leave tmux behind. Closing one killed the `docker compose exec` on the host, but docker exec outlives its client, so each terminal left an attached tmux client and its `view-<id>` session in the agent (248 over a day, each still drawn to by tmux). The host worker now ends the view with `tmux kill-session` when the terminal closes (`tui/hostterm.go`).
+
+* **Update**: The side panel and the pane beside a conversation are resizable: drag the left edge, or use the arrow keys on it; double-click restores the default width ([UI design](developer/ui-design.md)).
+
 ## 2026-12-04
 
 * **Fix**: The inbox names each request's session: a **Session** column in the table (under the request on narrower screens and on the phone's cards) and a **Session** row in the flyout, from the new `sessionTitle` of `GET /api/inbox` (the relay's title or first prompt, or the host's session list for an ended session). In the conversation's **Session** tab the files open in the file viewer and public pages open in a new tab ([Use the web UI from your phone](how-to/use-the-web-ui-from-your-phone.md), [broker API](developer/broker-api.md)).

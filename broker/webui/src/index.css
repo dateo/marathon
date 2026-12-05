@@ -112,6 +112,9 @@
    the page's main column ends where the panel begins (components/panel.jsx sets
    data-side-panel while one is open). Below that the panel takes the screen. */
 :root { --side-panel-w: clamp(560px, 40vw, 960px); }
+/* The pane beside a conversation (pages/Chat.jsx); both widths follow a drag
+   of the pane's left edge (components/resize.jsx sets them on <html>). */
+:root { --live-pane-w: min(46vw, 780px); }
 @media (min-width: 900px) {
   html[data-side-panel] #main { margin-right: var(--side-panel-w); width: auto; }
 }
