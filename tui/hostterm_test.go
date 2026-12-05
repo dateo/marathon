@@ -106,3 +106,27 @@ func TestViewGuard(t *testing.T) {
 		}
 	}
 }
+
+// TestViewSessionKeys: in a view, where each Claude session is a window of the
+// agent's one tmux session, tmux's session keys move between those windows:
+// ^b ( and ) the previous and next one, ^b s the same list as ^b w.
+func TestViewSessionKeys(t *testing.T) {
+	inView := map[string]string{} // key → what it runs in a view (if-shell's first command)
+	for _, line := range strings.Split(viewGuard, "\n") {
+		const cond = " if-shell -F '#{m:view-*,#{session_name}}' "
+		before, after, ok := strings.Cut(strings.TrimPrefix(line, "tmux bind-key "), cond)
+		if !ok {
+			continue
+		}
+		inView[strings.Trim(before, "'")] = after
+	}
+	for key, want := range map[string]string{"(": "previous-window", ")": "next-window"} {
+		if !strings.HasPrefix(inView[key], "'"+want+"' ") {
+			t.Errorf("^b %s in a view runs %q, want %s", key, inView[key], want)
+		}
+	}
+	w, s := inView["w"], inView["s"]
+	if w == "" || !strings.HasPrefix(s, w[:strings.LastIndex(w, "' '")+1]) {
+		t.Errorf("^b s in a view runs %q, want ^b w's list %q", s, w)
+	}
+}
