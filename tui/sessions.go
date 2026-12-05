@@ -239,12 +239,15 @@ tmux set -s copy-command ` + "'" + tmuxCopyCommand + "'" + ` 2>/dev/null || true
 // ^b w lists every session's windows. A client that left its view could not be
 // ended when its tab closes (hostterm.go). In a view the switching keys only
 // say so and ^b w lists the view's own windows; elsewhere (stackctl's attach
-// of code) they stay as tmux has them.
+// of code) they stay as tmux has them. choose-tree expands its filter without
+// a client (#{client_session} is empty there, nothing matches and tmux shows
+// the whole tree), so run-shell -C puts the view's name into the filter when
+// the key is pressed.
 const viewGuard = `tmux bind-key '(' if-shell -F '#{m:view-*,#{session_name}}' "display-message 'A web terminal stays in its own view'" 'switch-client -p' 2>/dev/null || true
 tmux bind-key ')' if-shell -F '#{m:view-*,#{session_name}}' "display-message 'A web terminal stays in its own view'" 'switch-client -n' 2>/dev/null || true
 tmux bind-key L if-shell -F '#{m:view-*,#{session_name}}' "display-message 'A web terminal stays in its own view'" 'switch-client -l' 2>/dev/null || true
 tmux bind-key s if-shell -F '#{m:view-*,#{session_name}}' "display-message 'A web terminal stays in its own view'" 'choose-tree -Zs' 2>/dev/null || true
 tmux bind-key D if-shell -F '#{m:view-*,#{session_name}}' "display-message 'A web terminal stays in its own view'" 'choose-client -Z' 2>/dev/null || true
-tmux bind-key w if-shell -F '#{m:view-*,#{session_name}}' 'choose-tree -Zw -f "#{==:#{session_name},#{client_session}}"' 'choose-tree -Zw' 2>/dev/null || true`
+tmux bind-key w if-shell -F '#{m:view-*,#{session_name}}' 'run-shell -C "choose-tree -Zw -f \"##{==:##{session_name},#{session_name}}\""' 'choose-tree -Zw' 2>/dev/null || true`
 
 const tmuxCopyCommand = `b=$(base64 -w0); for t in $(tmux list-clients | cut -d: -f1); do printf "\033]52;c;%s\007" "$b" > "$t" 2>/dev/null; done`

@@ -79,6 +79,11 @@ func TestViewGuard(t *testing.T) {
 		if !strings.Contains(cmd, "#{m:view-*,#{session_name}}") {
 			t.Errorf("%q does not check for a view", cmd)
 		}
+		// choose-tree expands its filter without a client: #{client_session}
+		// is empty there, nothing matches and tmux lists every session.
+		if strings.Contains(cmd, "client_session") {
+			t.Errorf("%q filters on #{client_session}, which choose-tree cannot see", cmd)
+		}
 		keys[strings.Trim(f[1], "'")] = true
 	}
 	for _, k := range []string{"(", ")", "L", "s", "D", "w"} {

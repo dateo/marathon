@@ -245,9 +245,11 @@ function hashParams() {
 // The pane beside a conversation, here beside the terminal: the current
 // session's browser, VMs, containers and what it worked with (livepane.jsx).
 const DETAILS_KEY = "marathon.terminal.details";
+// One function for good: useTranscript polls anew whenever onSignedOut changes.
+const signedOut = () => location.replace("/#/agents");
 
 function SessionDetails({ agent, session, cwd, onClose }) {
-  const { entries } = useTranscript(agent, session, 5000, () => location.replace("/#/agents"));
+  const { entries } = useTranscript(agent, session, 5000, signedOut);
   return (
     <div className="relative shrink-0 border-l border-white/10 max-lg:absolute max-lg:inset-0 max-lg:z-30 lg:w-(--live-pane-w)">
       <PaneResizer label="Resize the pane" cssVar="--live-pane-w" storageKey="marathon.chat.pane.width" className="max-lg:hidden" />
