@@ -1,6 +1,7 @@
 package main
 
 import (
+	"os"
 	"strings"
 	"testing"
 )
@@ -53,6 +54,36 @@ func TestTermCleanupCommand(t *testing.T) {
 		got := strings.Join(termCleanupCommand(c.req), " ")
 		if got != c.want {
 			t.Errorf("%+v: %q, want %q", c.req, got, c.want)
+		}
+	}
+}
+
+// TestViewGuard: in a web terminal view the session-switching keys stay in the
+// view (a client that leaves it cannot be ended when its tab closes); the
+// running server gets the guard on every attach, a new one from tmux.conf.
+func TestViewGuard(t *testing.T) {
+	conf, err := os.ReadFile("../agents/tmux.conf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	keys := map[string]bool{}
+	for _, line := range strings.Split(viewGuard, "\n") {
+		cmd := strings.TrimSuffix(strings.TrimPrefix(line, "tmux "), " 2>/dev/null || true")
+		if !strings.Contains(string(conf), cmd+"\n") {
+			t.Errorf("tmux.conf lacks %q", cmd)
+		}
+		if !strings.Contains(claudeKeyBinding, line) {
+			t.Errorf("claudeKeyBinding lacks %q", line)
+		}
+		f := strings.Fields(cmd)
+		if !strings.Contains(cmd, "#{m:view-*,#{session_name}}") {
+			t.Errorf("%q does not check for a view", cmd)
+		}
+		keys[strings.Trim(f[1], "'")] = true
+	}
+	for _, k := range []string{"(", ")", "L", "s", "D", "w"} {
+		if !keys[k] {
+			t.Errorf("^b %s is not guarded", k)
 		}
 	}
 }

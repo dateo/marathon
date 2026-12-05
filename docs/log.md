@@ -2,6 +2,12 @@
 
 ## 2026-12-05
 
+* **Update**: Sessions keep their place. The rail, the switcher's search, the side navigation, the Agents page and stackctl list running sessions by age, each agent's oldest first, instead of by last activity; the Sessions page lists the newest session first by its start. Only Alt+` keeps the recently used order ([Use the web UI from your phone](how-to/use-the-web-ui-from-your-phone.md)).
+
+* **New**: **Details** in the web terminal opens the current session's pane on the right (Browser, VM, Docker, Session); it follows the session tmux shows and stays open for the next terminal.
+
+* **Fix**: In a web terminal, ^b s, ^b ( / ), ^b L and ^b D no longer leave the browser's tmux view, and ^b w lists the view's own windows. A client that left its view could not be ended when its tab closed (`agents/tmux.conf`, `tui/sessions.go` `viewGuard`).
+
 * **Fix**: [OpenSSF Baseline Level 1](developer/openssf-baseline.md) and the README no longer say the GitHub settings are missing. A check of the live repository found the ruleset `main` active since 2026-12-03 and private vulnerability reporting on, so OSPS-AC-03.01, OSPS-AC-03.02 and OSPS-VM-02.01 are met; the README badge reads "Level 1". Secret scanning needs an admin token to check.
 
 * **Fix**: Web terminals no longer leave tmux behind. Closing one killed the `docker compose exec` on the host, but docker exec outlives its client, so each terminal left an attached tmux client and its `view-<id>` session in the agent (248 over a day, each still drawn to by tmux). The host worker now ends the view with `tmux kill-session` when the terminal closes (`tui/hostterm.go`).
