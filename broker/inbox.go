@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"log"
 	"regexp"
 	"sort"
 	"strings"
@@ -172,6 +173,8 @@ type Store struct {
 	dismissed    map[string]time.Time // interrupted sets the person dealt with (stoppedKey)
 	// onAdd is told about every new item (push.go); set before serving.
 	onAdd func(Item)
+	// isLocal names the local-model agents, which never run in tmux (llm.go).
+	isLocal func(agent string) bool
 }
 
 func NewStore() *Store {
@@ -204,7 +207,16 @@ func (s *Store) Add(e *entry) {
 	if !existed && !e.quiet && s.onAdd != nil {
 		s.onAdd(it)
 	}
+	if !existed && needsPane(it) && it.Pane == "" && (s.isLocal == nil || !s.isLocal(it.Agent)) {
+		// Its flyout can only dismiss it: Claude ran outside tmux, so the hook
+		// had no TMUX_PANE. Logged to find out which sessions do that.
+		log.Printf("%s: %s item without a tmux pane (session %s in %s)", it.Agent, it.Kind, it.SessionID, it.Cwd)
+	}
 }
+
+// needsPane: the items answered by typing into the session's pane (a reply,
+// continuing an interrupted task); without one the flyout only dismisses them.
+func needsPane(it Item) bool { return it.Kind == "idle" || it.Kind == "interrupted" }
 
 func (s *Store) Remove(id string) {
 	s.mu.Lock()

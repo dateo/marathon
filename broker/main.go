@@ -103,6 +103,7 @@ func main() {
 	b.arts = newArtifactStore(stateDir)
 	b.browsers = newBrowserLive()
 	b.store.onAdd = b.push.itemAdded
+	b.store.isLocal = b.llm.IsLocal
 	go b.push.run()
 	llmState := "" // the local model choice; with no state dir it lasts until a restart
 	if stateDir != "" {

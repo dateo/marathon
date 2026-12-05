@@ -180,7 +180,7 @@ func Surface(it *Item) []map[string]any {
 			btns = append(btns, button(&c, "reply", "Send to Claude", "reply", true,
 				map[string]any{"open": path("/open"), "choice": path("/choice"), "prompt": path("/prompt")}))
 		} else {
-			children = append(children, c.add(text("no_tmux", "This session does not run in tmux, so replies cannot be sent remotely.", true)))
+			children = append(children, c.add(text("no_tmux", noTmux(it, "replies cannot be sent remotely"), true)))
 		}
 		btns = append(btns, button(&c, "dismiss", "Dismiss", "dismiss", false, map[string]any{}))
 		children = append(children, c.add(map[string]any{"id": "buttons", "component": "Row", "children": btns}))
@@ -217,7 +217,7 @@ func Surface(it *Item) []map[string]any {
 		if it.Pane != "" {
 			btns = append(btns, button(&c, "continue", "Continue the task", "continue", true, map[string]any{"prompt": path("/prompt")}))
 		} else {
-			children = append(children, c.add(text("no_tmux", "This session does not run in tmux, so it cannot be continued remotely.", true)))
+			children = append(children, c.add(text("no_tmux", noTmux(it, "it cannot be continued remotely"), true)))
 		}
 		btns = append(btns, button(&c, "dismiss", "Dismiss", "dismiss", false, map[string]any{}))
 		children = append(children, c.add(map[string]any{"id": "buttons", "component": "Row", "children": btns}))
@@ -621,4 +621,17 @@ func actionName(name, kind string) (string, error) {
 		return "", fmt.Errorf("the action %s is for a %s request, not for this %s request", name, strings.ReplaceAll(k, "_", " "), strings.ReplaceAll(kind, "_", " "))
 	}
 	return act, nil
+}
+
+// noTmux says why an item can only be dismissed, naming the session (the
+// broker logs the same, inbox.go Add).
+func noTmux(it *Item, what string) string {
+	id := it.SessionID
+	if len(id) > 8 {
+		id = id[:8]
+	}
+	if id == "" {
+		return "This session does not run in tmux, so " + what + "."
+	}
+	return fmt.Sprintf("This session (%s, session %s) does not run in tmux, so %s.", it.Agent, id, what)
 }

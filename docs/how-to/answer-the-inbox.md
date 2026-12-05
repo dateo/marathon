@@ -5,7 +5,7 @@ description: "Answer permission prompts, questions, finished turns with open poi
 tags: [howto, inbox, open-points, web-ui, stackctl]
 aliases: [approve, freigeben, open points, still open]
 status: stable
-generated: {by: claude-code/opus-5-5, at: "2026-12-03T10:50:00Z"}
+generated: {by: claude-code/opus-5-5, at: "2026-12-05T14:50:00Z"}
 sources:
   - {id: a2ui, resource: ../../broker/a2ui.go, title: "The answer form built for each inbox item"}
   - {id: openpoints, resource: ../../broker/openpoints.go, title: "Open points and the control offered for each"}
@@ -127,7 +127,7 @@ for agents whose relay supports it.
 |---|---|---|
 | "Not delivered: that Claude session is no longer running in pane %3" | The session ended or was restarted after the request was made | Resume the session, or answer in the terminal |
 | "No stack-inbox-relay is running in claude-1" | The agent's relay is down or the image predates it | Check `/tmp/stack-inbox-relay.log` in the agent; rebuild the agent image |
-| "This session does not run in tmux" | The session was started outside tmux | Answer in its terminal |
+| "This session (…) does not run in tmux" | The session was started outside tmux, so its hook had no `TMUX_PANE`; the note names the agent and session, and the broker logs each such item (`docker logs` of the session broker: "item without a tmux pane") | Answer in its terminal |
 
 [^a2ui]: `broker/a2ui.go`: the A2UI surface built for each inbox item (the answer form).
 [^openpoints]: `broker/openpoints.go`: the shape of an open point and the control the inbox offers for it.
