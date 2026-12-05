@@ -33,7 +33,8 @@ const KEYS = [
 
 const LEGEND = [
   ["Leave", [["Detach", "back to the page; tmux keeps running"], ["^b d", "detach (same)"]]],
-  ["Windows", [["^b C", "new Claude window"], ["^b c", "new shell window"], ["^b n / p", "next / previous"], ["^b 0…9 / w", "go to / pick"]]],
+  // Each Claude session is a window; in this view tmux's session keys move between them too.
+  ["Sessions", [["^b C", "new Claude session"], ["^b c", "new shell window"], ["^b n / p", "next / previous"], ["^b ) / (", "next / previous (same)"], ["^b 0…9", "go to"], ["^b w / s", "pick from the list"]]],
   ["Panes", [["^b % / \"", "split │ / ─"], ["^b ←↑→↓", "move to pane"], ["^b z / x", "zoom / close"]]],
   ["Scroll", [["^b [", "scroll (q ends)"], ["PgUp / PgDn", "in scroll mode"]]],
   ["Claude Code", [["Esc", "interrupt Claude"], ["Esc Esc", "rewind / edit"], ["/", "slash commands"], ["Shift+Tab", "permission mode"]]],
