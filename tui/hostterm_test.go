@@ -79,11 +79,30 @@ func TestViewGuard(t *testing.T) {
 		if !strings.Contains(cmd, "#{m:view-*,#{session_name}}") {
 			t.Errorf("%q does not check for a view", cmd)
 		}
-		keys[strings.Trim(f[1], "'")] = true
+		// choose-tree expands its filter without a client: #{client_session}
+		// is empty there, nothing matches and tmux lists every session.
+		if strings.Contains(cmd, "client_session") {
+			t.Errorf("%q filters on #{client_session}, which choose-tree cannot see", cmd)
+		}
+		// A choose-tree template replaces only its first %%.
+		if strings.Count(cmd, "%%") > 1 && strings.Contains(cmd, "choose-tree") {
+			t.Errorf("%q uses %%%% more than once in a choose-tree template", cmd)
+		}
+		key := f[1]
+		if key == "-n" { // the root table (mouse)
+			key = f[2]
+		}
+		keys[strings.Trim(key, "'")] = true
 	}
-	for _, k := range []string{"(", ")", "L", "s", "D", "w"} {
+	for _, k := range []string{"(", ")", "L", "s", "D", "w", "$", "MouseDown3StatusLeft"} {
 		if !keys[k] {
-			t.Errorf("^b %s is not guarded", k)
+			t.Errorf("%s is not guarded", k)
+		}
+	}
+	// The session menu dims what would leave the view; its other items stay.
+	for _, item := range []string{"Next", "Previous", "Rename", "New Session"} {
+		if !strings.Contains(viewGuard, "'#{?#{m:view-*,#{session_name}},-,}"+item+"'") {
+			t.Errorf("the session menu does not dim %s in a view", item)
 		}
 	}
 }
