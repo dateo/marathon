@@ -2,6 +2,8 @@
 
 ## 2026-12-05
 
+* **Update**: An inbox item that can only be dismissed because its session runs outside tmux names the agent and session, and the broker logs it ("item without a tmux pane", with the session and folder), so such sessions can be found ([Answer the inbox](how-to/answer-the-inbox.md)).
+
 * **Update**: Sessions keep their place. The rail, the switcher's search, the side navigation, the Agents page and stackctl list running sessions by age, each agent's oldest first, instead of by last activity; the Sessions page lists the newest session first by its start. Only Alt+` keeps the recently used order ([Use the web UI from your phone](how-to/use-the-web-ui-from-your-phone.md)).
 
 * **New**: **Details** in the web terminal opens the current session's pane on the right (Browser, VM, Docker, Session); it follows the session tmux shows and stays open for the next terminal.
