@@ -2,6 +2,8 @@
 
 ## 2026-12-05
 
+* **Update**: In a web terminal, tmux's session keys move between the agent's Claude sessions, which are its windows: ^b ( and ) go to the previous and next one, ^b s lists them like ^b w. In stackctl they still switch tmux sessions. The terminal's shortcut list shows them ([Use the web UI from your phone](how-to/use-the-web-ui-from-your-phone.md)).
+
 * **Update**: An inbox item that can only be dismissed because its session runs outside tmux names the agent and session, and the broker logs it ("item without a tmux pane", with the session and folder), so such sessions can be found ([Answer the inbox](how-to/answer-the-inbox.md)).
 
 * **Fix**: Selecting with the mouse in an agent's terminal gives the keys back to Claude's prompt. Claude Code's fullscreen mode tracked the mouse itself, so a drag selected inside Claude and the next key only cleared that selection. The agents set `CLAUDE_CODE_DISABLE_MOUSE=1` (`compose.yaml`): tmux selects, copies to the clipboard (OSC 52) and leaves copy mode; PgUp and PgDn scroll Claude's conversation, the mouse wheel no longer does.
