@@ -155,6 +155,19 @@ describe("TerminalWithSwitcher", () => {
     expect(screen.getByRole("button", { name: "Session details" }).getAttribute("aria-pressed")).toBe("false");
   });
 
+  it("the Details pane does not fetch the conversation again whenever the page renders", async () => {
+    const { api } = await import("@/lib/api");
+    render(<TerminalWithSwitcher />);
+    await screen.findByText("Fix the login", { selector: "[data-session-title]" });
+    fireEvent.click(screen.getByRole("button", { name: "Session details" }));
+    await act(async () => {});
+    const chats = () => api.mock.calls.filter(([u]) => String(u).startsWith("/api/chat?")).length;
+    const before = chats();
+    expect(before).toBeGreaterThan(0);
+    for (let i = 0; i < 3; i++) await act(async () => { window.dispatchEvent(new HashChangeEvent("hashchange")); });
+    expect(chats()).toBe(before);
+  });
+
   it("the terminal gets its own width beside the rail, no padding xterm would miscount", async () => {
     const { container } = render(<TerminalWithSwitcher />);
     await screen.findByText("Fix the login", { selector: "[data-session-title]" });
