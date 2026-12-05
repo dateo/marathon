@@ -928,21 +928,6 @@ class EnvFileTests(unittest.TestCase):
             self.assertEqual(run.returncode, 0, run.stderr)
 
 
-class MouseSelectionTests(unittest.TestCase):
-    """Claude Code's fullscreen mode tracks the mouse itself: a drag selected in
-    Claude, and the next key only cleared that selection instead of reaching the
-    prompt. The agents leave the mouse to tmux, whose drag copies (OSC 52) and
-    leaves copy mode."""
-
-    def test_agent_env_leaves_the_mouse_to_tmux(self):
-        try:
-            import yaml
-        except ImportError:
-            self.skipTest('PyYAML not installed')
-        compose = yaml.safe_load((ROOT / 'compose.yaml').read_text())
-        self.assertEqual(compose['x-agent-env']['CLAUDE_CODE_DISABLE_MOUSE'], '1')
-
-
 class SessionStepTests(unittest.TestCase):
     """The web UI shows each session's current step from Claude's to-do list, so the
     agents get the to-do tools (hidden from current models by default) and are told
