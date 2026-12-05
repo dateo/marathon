@@ -68,6 +68,14 @@ describe("Switcher", () => {
     fireEvent.keyDown(input, { key: "Enter" });
     expect(onPick).toHaveBeenCalledWith(sessions[1]);
   });
+  it("Alt+K lists the sessions in their fixed order, not by recent use", () => {
+    localStorage.setItem("stack.mru", JSON.stringify([...sessions].reverse().map((s) => s.key)));
+    const keyTarget = { current: null };
+    render(<Switcher sessions={sessions} current="" onPick={() => {}} keyTarget={keyTarget} />);
+    act(() => { keyTarget.current(key("KeyK", { key: "k" })); });
+    const items = screen.getAllByRole("listitem").map((o) => o.textContent);
+    sessions.forEach((s, i) => expect(items[i]).toContain(s.title));
+  });
   it("Alt+` twice then Alt keyup picks the third MRU entry", () => {
     localStorage.setItem("stack.mru", JSON.stringify(["claude-1/a1", "claude-2/b1", "claude-1/a2"]));
     const onPick = vi.fn(), keyTarget = { current: null };

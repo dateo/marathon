@@ -187,7 +187,7 @@ export function Switcher({ sessions, current, onPick, keyTarget }) {
           </ul>
         </div>
       )}
-      {search && <SearchOverlay sessions={orderByMru(sessions, readMru())} onPick={(s) => { setSearch(false); onPick(s); }} onClose={() => setSearch(false)} />}
+      {search && <SearchOverlay sessions={sessions} onPick={(s) => { setSearch(false); onPick(s); }} onClose={() => setSearch(false)} />}
     </>
   );
 }

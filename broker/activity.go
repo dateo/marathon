@@ -156,7 +156,13 @@ func (b *Broker) handleActivity(w http.ResponseWriter, r *http.Request) {
 				sessions[i].Waiting, sessions[i].WaitingItem = it.Kind, it.ID
 			}
 		}
-		sort.SliceStable(sessions, func(i, j int) bool { return sessions[i].Since > sessions[j].Since })
+		// By age, the oldest first: a session keeps its place however active it is.
+		sort.SliceStable(sessions, func(i, j int) bool {
+			if sessions[i].Started != sessions[j].Started {
+				return sessions[i].Started < sessions[j].Started
+			}
+			return sessions[i].SessionID < sessions[j].SessionID
+		})
 		row := map[string]any{"agent": act.Agent, "identity": act.Identity, "sessions": sessions, "features": act.Features, "restarted": act.Restarted,
 			"updated": act.Updated, "connected": time.Since(act.Updated) < time.Minute, "runs": b.RunsOf(act.Agent), "local": b.llm.IsLocal(act.Agent),
 			"look": b.lookOf(act.Agent, act.Identity)}

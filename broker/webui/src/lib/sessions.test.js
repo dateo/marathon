@@ -25,6 +25,18 @@ describe("currentStep", () => {
 });
 
 describe("flattenSessions", () => {
+  it("orders by age: agent by agent, the oldest session first, however recently each was active", () => {
+    const act = { agents: [
+      { agent: "claude-10", sessions: [{ sessionId: "z", started: 5, since: 999 }] },
+      { agent: "claude-2", sessions: [
+        { sessionId: "new", started: 300, since: 1 },
+        { sessionId: "old", started: 100, since: 900 },
+        { sessionId: "tie-b", started: 200, since: 5 },
+        { sessionId: "tie-a", started: 200, since: 6 },
+      ] },
+    ] };
+    expect(flattenSessions(act).map((s) => s.key)).toEqual(["claude-2/old", "claude-2/tie-a", "claude-2/tie-b", "claude-2/new", "claude-10/z"]);
+  });
   it("a question on screen waits, even with background shells running", () => {
     const [s] = flattenSessions({ agents: [{ agent: "claude-1", sessions: [
       { sessionId: "q1", status: "waiting", waitingFor: "input needed", shells: 2, step: "Running tests", since: 1 }] }] });

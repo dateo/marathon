@@ -5,7 +5,8 @@ const MRU_KEY = "stack.mru";
 const MRU_MAX = 30;
 
 // flattenSessions turns /api/activity into [{agent, sessionId, pane, title,
-// status, waiting, since, key}], agents by name, sessions by start time.
+// status, waiting, since, started, key}], agents by name, sessions by start
+// time (byAge).
 // A finished turn ("idle" inbox item) waits only when it lists open points, as
 // on the Agents page; one that ended while background shells still run works on.
 // A question or dialog on its screen (Claude Code's "waiting") waits, shells or not.
@@ -15,11 +16,16 @@ export function currentStep(s) {
   return s && (s.status === "busy" || s.status === "waiting" || s.shells > 0) ? s.step || "" : "";
 }
 
+// Sessions keep their place: agent by agent (claude-2 before claude-10), then
+// by age, the oldest first. Never by activity, which would move them around.
+export const byAgent = (a, b) => a.agent.localeCompare(b.agent, "en", { numeric: true });
+export const byAge = (x, y) => (x.started || 0) - (y.started || 0) || x.sessionId.localeCompare(y.sessionId);
+
 export function flattenSessions(activity) {
-  const agents = [...(activity?.agents || [])].sort((a, b) => a.agent.localeCompare(b.agent));
+  const agents = [...(activity?.agents || [])].sort(byAgent);
   return agents.flatMap((a) => (a.sessions || [])
     .filter((s) => s.sessionId)
-    .sort((x, y) => (x.since || 0) - (y.since || 0))
+    .sort(byAge)
     .map((s) => {
       const background = s.shells > 0, onScreen = s.status === "waiting";
       return {
@@ -27,7 +33,7 @@ export function flattenSessions(activity) {
         title: s.title || s.prompt || "untitled", step: currentStep(s),
         status: onScreen ? "waiting" : background ? "busy" : s.status || "",
         waiting: s.waiting === "idle" && !(s.waitingOpen > 0) ? (onScreen ? "terminal" : "") : s.waiting || (onScreen ? "terminal" : ""),
-        since: s.since || 0, key: `${a.agent}/${s.sessionId}`,
+        since: s.since || 0, started: s.started || 0, key: `${a.agent}/${s.sessionId}`,
       };
     }));
 }

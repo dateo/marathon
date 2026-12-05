@@ -445,6 +445,35 @@ func TestActivityMergesInbox(t *testing.T) {
 	h.post(context.Background(), h.hook.URL, "/hook", "hook", map[string]any{"hook_event_name": "Stop", "session_id": "s1"}, hdr)
 }
 
+// Sessions keep their place in the activity: the oldest first, whatever was
+// active last (the Agents page, the rail and the switcher list them in this order).
+func TestActivityOrdersByAge(t *testing.T) {
+	h := newHarness(t)
+	h.post(context.Background(), h.hook.URL, "/relay/activity", "hook", map[string]any{"agent": "claude-1",
+		"sessions": []any{map[string]any{"sessionId": "new", "started": 300, "since": 999},
+			map[string]any{"sessionId": "old", "started": 100, "since": 1},
+			map[string]any{"sessionId": "mid-b", "started": 200, "since": 50},
+			map[string]any{"sessionId": "mid-a", "started": 200, "since": 40}}}, nil)
+	req, _ := http.NewRequest(http.MethodGet, h.ui.URL+"/api/activity", nil)
+	req.Header.Set("Authorization", "Bearer ui")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var out struct {
+		Agents []struct{ Sessions []SessionActivity }
+	}
+	_ = json.NewDecoder(resp.Body).Decode(&out)
+	var got []string
+	for _, s := range out.Agents[0].Sessions {
+		got = append(got, s.SessionID)
+	}
+	if strings.Join(got, " ") != "old mid-a mid-b new" {
+		t.Fatalf("order %v", got)
+	}
+}
+
 // A turn that ends with background shells still running is not "done": the item
 // says so, and it goes away once the session uses a tool again.
 func TestStopWithBackgroundShells(t *testing.T) {
@@ -830,7 +859,7 @@ func TestNewSessionFormChoices(t *testing.T) {
 	}
 
 	relay(map[string]any{"features": []string{"team", "start-options"}})
-	h.b.looks = newAgentLooks("") // in memory
+	h.b.looks = newAgentLooks("")                                  // in memory
 	_ = h.b.looks.set("claude-2", agentLook{Name: "Shop builder"}) // its given name
 	c, data := form("&layout=tabs")
 	if l := c["agent"]["options"].([]any)[0].(map[string]any)["label"]; l != "Shop builder (claude-2)" {

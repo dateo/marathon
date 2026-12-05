@@ -82,7 +82,7 @@ func (s Session) Matches(q string) bool {
 	return false
 }
 
-// Sessions lists every session of every running agent, newest first.
+// Sessions lists every session of every running agent, the newest first (sortByAge).
 func (s *Stack) Sessions(ctx context.Context, snap Snapshot) ([]Session, map[string]string) {
 	var all []Session
 	errs := map[string]string{}
@@ -115,8 +115,20 @@ func (s *Stack) Sessions(ctx context.Context, snap Snapshot) ([]Session, map[str
 		}(st.Name)
 	}
 	wg.Wait()
-	sort.SliceStable(all, func(i, j int) bool { return all[i].LastActivity > all[j].LastActivity })
+	sortByAge(all)
 	return all, errs
+}
+
+// sortByAge lists the newest session first, by when it started, so a session
+// keeps its place in the list however active it is (the web UI's Sessions page
+// and the Sessions tab show this order).
+func sortByAge(all []Session) {
+	sort.SliceStable(all, func(i, j int) bool {
+		if all[i].Started != all[j].Started {
+			return all[i].Started > all[j].Started
+		}
+		return all[i].Agent+"/"+all[i].ID < all[j].Agent+"/"+all[j].ID
+	})
 }
 
 // DeleteSession removes a session's transcript and file history. end first
