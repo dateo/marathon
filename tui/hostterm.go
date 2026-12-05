@@ -80,6 +80,17 @@ func termCommand(req termReq) ([]string, bool) {
 	return args, true
 }
 
+// termCleanupCommand ends a closed terminal's tmux view. Killing the docker CLI
+// does not end the process in the container (docker exec outlives its client),
+// so without it every terminal left an attached tmux client and view behind.
+// Login terminals have no view; nil means nothing to clean up.
+func termCleanupCommand(req termReq) []string {
+	if _, ok := termCommand(req); !ok || req.Mode != "" {
+		return nil
+	}
+	return []string{"compose", "exec", "-T", req.Agent, "tmux", "kill-session", "-t", "=view-" + req.ID}
+}
+
 func (w *hostWorker) serveTerm(ctx context.Context, c *brokerClient, req termReq) {
 	args, ok := termCommand(req)
 	if !ok {
@@ -145,8 +156,16 @@ func (w *hostWorker) serveTerm(ctx context.Context, c *brokerClient, req termReq
 		}
 	}()
 	<-ctx.Done()
+	if cleanup := termCleanupCommand(req); cleanup != nil {
+		// Ends the view and so its client; the code session and Claude keep running.
+		cctx, ccancel := context.WithTimeout(context.Background(), 15*time.Second)
+		kill := exec.CommandContext(cctx, "docker", cleanup...)
+		kill.Dir = w.root
+		_ = kill.Run()
+		ccancel()
+	}
 	if cmd.Process != nil {
-		_ = cmd.Process.Kill() // ends the tmux client; the tmux session and Claude keep running
+		_ = cmd.Process.Kill()
 	}
 	_ = cmd.Wait()
 	conn.Close(websocket.StatusNormalClosure, "detached")

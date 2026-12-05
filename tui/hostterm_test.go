@@ -35,3 +35,24 @@ func TestTermCommand(t *testing.T) {
 		}
 	}
 }
+
+// TestTermCleanupCommand: killing the docker CLI does not end the tmux client
+// in the container (docker exec outlives its client), so a closed terminal
+// ends its view session explicitly. Login terminals have no view to end.
+func TestTermCleanupCommand(t *testing.T) {
+	cases := []struct {
+		req  termReq
+		want string // "" = nothing to clean up
+	}{
+		{termReq{ID: "t1", Agent: "claude-1"}, "compose exec -T claude-1 tmux kill-session -t =view-t1"},
+		{termReq{ID: "t1", Agent: "claude-1", Pane: "%3"}, "compose exec -T claude-1 tmux kill-session -t =view-t1"},
+		{termReq{ID: "t1", Agent: "claude-2", Mode: "login"}, ""},
+		{termReq{ID: "a b;x", Agent: "claude-1"}, ""},
+	}
+	for _, c := range cases {
+		got := strings.Join(termCleanupCommand(c.req), " ")
+		if got != c.want {
+			t.Errorf("%+v: %q, want %q", c.req, got, c.want)
+		}
+	}
+}
