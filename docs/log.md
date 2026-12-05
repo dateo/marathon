@@ -2,6 +2,8 @@
 
 ## 2026-12-05
 
+* **Fix**: [OpenSSF Baseline Level 1](developer/openssf-baseline.md) and the README no longer say the GitHub settings are missing. A check of the live repository found the ruleset `main` active since 2026-12-03 and private vulnerability reporting on, so OSPS-AC-03.01, OSPS-AC-03.02 and OSPS-VM-02.01 are met; the README badge reads "Level 1". Secret scanning needs an admin token to check.
+
 * **Fix**: Web terminals no longer leave tmux behind. Closing one killed the `docker compose exec` on the host, but docker exec outlives its client, so each terminal left an attached tmux client and its `view-<id>` session in the agent (248 over a day, each still drawn to by tmux). The host worker now ends the view with `tmux kill-session` when the terminal closes (`tui/hostterm.go`).
 
 * **Update**: The side panel and the pane beside a conversation are resizable: drag the left edge, or use the arrow keys on it; double-click restores the default width ([UI design](developer/ui-design.md)).
