@@ -5,7 +5,7 @@ description: "How marathon meets each control of the OpenSSF Open Source Project
 tags: [security, openssf, baseline, governance, ci]
 aliases: [osps baseline, security baseline]
 status: stable
-generated: {by: claude-code/opus-5-5, at: "2026-12-04T08:00:00Z"}
+generated: {by: claude-code/opus-5-5, at: "2026-12-05T14:30:00Z"}
 sources:
   - {id: baseline, resource: "https://baseline.openssf.org/versions/2026-08-28.html", title: "OpenSSF OSPS Baseline, version 2026.08.28"}
   - {id: ci, resource: ../../.github/workflows/ci.yml, title: "CI checks: attribution, secrets, build output, builds and tests"}
@@ -22,7 +22,7 @@ sources:
 
 # OpenSSF Baseline Level 1
 
-marathon is prepared for Level 1 of the [OpenSSF Open Source Project Security Baseline](https://baseline.openssf.org/)
+marathon meets Level 1 of the [OpenSSF Open Source Project Security Baseline](https://baseline.openssf.org/)
 (OSPS Baseline), version [2026.08.28](https://baseline.openssf.org/versions/2026-08-28.html). Level 1
 is the minimum for any open source project: who may change what, how CI treats untrusted input,
 no secrets or build output in Git, documentation, licence and a security contact.[^baseline]
@@ -35,16 +35,14 @@ Most controls are met by files in the repository. Some depend on GitHub settings
 written down as code (`.github/rulesets/main.json`) and applied by `scripts/github-settings.sh`
 (see "Which settings does GitHub need?" below).
 
-> **Note (2026-12-03):** a check of the live repository through the GitHub API found that the
-> GitHub settings are not applied yet: there is no ruleset (OSPS-AC-03.01, OSPS-AC-03.02),
-> private vulnerability reporting is off, and secret scanning and push protection are off. An
-> admin still has to run `scripts/github-settings.sh` and upload the social preview. Until then
-> OSPS-AC-03.01 and OSPS-AC-03.02 are not met, and no Baseline scanner run is recorded below.
-> OSPS-VM-02.01 is met: SECURITY.md names the e-mail address <info+security@dateo.io> for when
-> GitHub's **Report a vulnerability** is not offered. OSPS-BR-07.01 rests on the pre-commit
-> hook and the gitleaks scan in CI until secret scanning is on. The same check confirmed the
-> organisation settings: two-factor authentication is required and the default repository
-> permission is "read" (OSPS-AC-01.01, OSPS-AC-02.01).
+> **Note (2026-12-05):** a check of the live repository through the public GitHub API found the
+> ruleset `main` active on the default branch since 2026-12-03 (no deletion, no force push, changes
+> only through pull requests, CI check `test` required), and private vulnerability reporting on.
+> OSPS-AC-03.01, OSPS-AC-03.02 and OSPS-VM-02.01 are met. Whether secret scanning and push
+> protection are on needs an admin token to check; OSPS-BR-07.01 rests on the pre-commit hook and
+> the gitleaks scan in CI either way. The check of 2026-12-03 confirmed the organisation settings:
+> two-factor authentication is required and the default repository permission is "read"
+> (OSPS-AC-01.01, OSPS-AC-02.01). No Baseline scanner run is recorded below yet.
 
 # How is each control met?
 
@@ -58,7 +56,7 @@ written down as code (`.github/rulesets/main.json`) and applied by `scripts/gith
 | OSPS-BR-01.03 | Untrusted code never reaches privileged credentials | Pull requests run on `pull_request` (never `pull_request_target`) with a read-only token, `persist-credentials: false` and no secrets. |
 | OSPS-BR-03.01 | Project URLs only over encrypted channels | The repository, issues, docs and every link in them use HTTPS (or SSH for Git). Plain `http://` appears only for loopback and the stack's internal network. |
 | OSPS-BR-03.02 | Distribution channels authenticated | marathon is distributed as source from GitHub over HTTPS or SSH; images are built locally from that source. No other download channel exists. |
-| OSPS-BR-07.01 | No unencrypted secrets in Git | `.env` and per-install files are ignored; the pre-commit hook (`make hooks`) refuses environment files and lines that look like keys or tokens;[^pre-commit] CI scans the whole history with gitleaks (pinned, checksum verified; `.gitleaks.toml` allows only two documented test values: the test broker token `uitest-0123456789abcdef` and the client secret of the throwaway Keycloak in `scripts/keycloak/`).[^gitleaks] The control rests on these two today; GitHub secret scanning with push protection is off until an admin runs `scripts/github-settings.sh`. |
+| OSPS-BR-07.01 | No unencrypted secrets in Git | `.env` and per-install files are ignored; the pre-commit hook (`make hooks`) refuses environment files and lines that look like keys or tokens;[^pre-commit] CI scans the whole history with gitleaks (pinned, checksum verified; `.gitleaks.toml` allows only two documented test values: the test broker token `uitest-0123456789abcdef` and the client secret of the throwaway Keycloak in `scripts/keycloak/`).[^gitleaks] The control rests on these two today; `scripts/github-settings.sh` also turns on GitHub secret scanning with push protection. |
 | OSPS-DO-01.01 | User guides for the basic functionality | [How-to guides](../how-to/): setup, stackctl, the web UI on the phone, the inbox, MCP servers, agents and accounts, updates, the host worker, troubleshooting; destructive steps carry warnings (for example `docker compose down -v`). |
 | OSPS-DO-02.01 | A guide for reporting defects | [CONTRIBUTING.md](../../CONTRIBUTING.md) "Reporting a bug" and the bug report form in `.github/ISSUE_TEMPLATE/`.[^contributing] |
 | OSPS-GV-02.01 | Public discussion of changes and usage problems | [GitHub issues](https://github.com/dateo/marathon/issues), named in CONTRIBUTING.md. |
@@ -73,7 +71,7 @@ written down as code (`.github/rulesets/main.json`) and applied by `scripts/gith
 | OSPS-QA-04.01 | List of the project's codebases | README "Codebases" and `security-insights.yml`: this repository and [phei](https://github.com/dateo/phei), optional. |
 | OSPS-QA-05.01 | No generated executable artifacts in Git | The web UI build (`broker/web/`) is ignored and built by `make web` and by the broker image; CI fails if it is committed. |
 | OSPS-QA-05.02 | No unreviewable binary artifacts in Git | No compiled binaries or libraries; CI rejects executables. The only binary files are images (`docs/images/`, the logo) and the IBM Plex fonts (SIL OFL 1.1), which the control does not cover. |
-| OSPS-VM-02.01 | Security contacts in the documentation | [SECURITY.md](../../SECURITY.md): private reports through GitHub's "Report a vulnerability" (works once private vulnerability reporting is on), or by e-mail to <info+security@dateo.io>.[^security] |
+| OSPS-VM-02.01 | Security contacts in the documentation | [SECURITY.md](../../SECURITY.md): private reports through GitHub's "Report a vulnerability", or by e-mail to <info+security@dateo.io>.[^security] |
 
 # Which settings does GitHub need?
 
