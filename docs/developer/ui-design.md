@@ -4,7 +4,7 @@ title: "UI design: stackctl and the web UI"
 description: "How stackctl and the web UI apply the dateo Design System: the marathon mark and its rules, tokens, components, wording and accessibility rules."
 tags: [design, dateo, stackctl, web-ui]
 status: stable
-generated: {by: claude-code/opus-5-5, at: "2026-12-04T13:40:00Z"}
+generated: {by: claude-code/opus-5-5, at: "2026-12-05T11:20:00Z"}
 ---
 
 # Design: stackctl (TUI) and the web inbox
@@ -249,7 +249,7 @@ a sign-in link and a QR code). Source in `broker/webui/` (React, built by `make 
   a Switch (radix-ui) for on/off keys, a native drop-down for a fixed set of values (with a short
   label, and a value outside the set kept and named), a number field with its range, a URL field,
   else text; secrets a write-only password field. A key missing from `.env` shows its default.
-- **Side panel width**: `clamp(560px, 40vw, 960px)` above 900 px, full screen below.
+- **Side panel width**: `clamp(560px, 40vw, 960px)` above 900 px, full screen below. Dragging its left edge (or the arrow keys on it) resizes it, as it does the pane beside a conversation (`min(46vw, 780px)` from 1024 px); each width is remembered in the browser, keeps 360 px for the pane and the page, and a double-click restores the default (`components/resize.jsx`).
 - **Feedback**: a danger banner while the broker cannot be reached, toasts bottom left for done
   actions, errors inline at the action, a polite live region for new requests.
 - **Sign-in**: the inbox token (`BROKER_TOKEN`) once, typed or from stackctl's sign-in link or QR

@@ -11,6 +11,7 @@ import { currentStep, toolFor, toolWords } from "@/lib/sessions";
 import { RenameTitle } from "@/components/rename";
 import { StopButton } from "@/components/stop";
 import { DictateButton } from "@/components/dictate";
+import { PaneResizer } from "@/components/resize";
 import { sendAction, DONE } from "@/pages/Panels";
 import { isLocalAgent } from "@/lib/agentlooks";
 import { api, SignedOut } from "@/lib/api";
@@ -554,7 +555,8 @@ export function ChatPage({ agent, session, from, activity, inbox, onSignedOut })
       </div>
      </div>
       {pane && (
-        <div className="border-line max-lg:fixed max-lg:right-0 max-lg:left-(--nav-w) max-lg:bottom-0 max-lg:top-(--top-h) max-lg:z-40 lg:w-[min(46vw,780px)] lg:shrink-0 lg:border-l">
+        <div className="border-line max-lg:fixed max-lg:right-0 max-lg:left-(--nav-w) max-lg:bottom-0 max-lg:top-(--top-h) max-lg:z-40 lg:relative lg:w-(--live-pane-w) lg:shrink-0 lg:border-l">
+          <PaneResizer label="Resize the pane" cssVar="--live-pane-w" storageKey="marathon.chat.pane.width" className="max-lg:hidden" />
           <LivePane key={`${agent}/${session}`} agent={agent} session={session} entries={entries} live={live} cwd={act?.cwd || ""} onClose={() => togglePane(false)} />
         </div>
       )}

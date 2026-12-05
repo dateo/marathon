@@ -1,5 +1,11 @@
 # Documentation update log
 
+## 2026-12-05
+
+* **Fix**: Web terminals no longer leave tmux behind. Closing one killed the `docker compose exec` on the host, but docker exec outlives its client, so each terminal left an attached tmux client and its `view-<id>` session in the agent (248 over a day, each still drawn to by tmux). The host worker now ends the view with `tmux kill-session` when the terminal closes (`tui/hostterm.go`).
+
+* **Update**: The side panel and the pane beside a conversation are resizable: drag the left edge, or use the arrow keys on it; double-click restores the default width ([UI design](developer/ui-design.md)).
+
 ## 2026-12-04
 
 * **Fix**: A permission prompt or a question of Claude's (`AskUserQuestion`) no longer shows twice in the inbox, once as phei's question with plain choices and once as the broker's with the details. phei's hooks put them to phei too (its default question mode, `mirror`); the broker now leaves a phei question out while the session has its own item for it, and shows a fresh phei question of a session only after two seconds, so nothing pops up or pushes twice. Under **Stopped by restart** on the Agents page, a session you resume or forget leaves the list at once instead of a few seconds after the message. Needs the rebuilt session-broker only ([Session inbox](architecture/session-inbox.md)).
