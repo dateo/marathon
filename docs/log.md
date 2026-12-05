@@ -2,11 +2,13 @@
 
 ## 2026-12-05
 
+* **Fix**: After selecting text in the web terminal, the keys go to the terminal again. The web UI runs over plain http, so copying falls back to a hidden textarea; selecting it took the focus, and once it was removed the focus stayed on the page. Copying now gives the focus back (`lib/clipboard.js`).
+
 * **Update**: In a web terminal, tmux's session keys move between the agent's Claude sessions, which are its windows: ^b ( and ) go to the previous and next one, ^b s lists them like ^b w. In stackctl they still switch tmux sessions. The terminal's shortcut list shows them ([Use the web UI from your phone](how-to/use-the-web-ui-from-your-phone.md)).
 
 * **Update**: An inbox item that can only be dismissed because its session runs outside tmux names the agent and session, and the broker logs it ("item without a tmux pane", with the session and folder), so such sessions can be found ([Answer the inbox](how-to/answer-the-inbox.md)).
 
-* **Fix**: Selecting with the mouse in an agent's terminal gives the keys back to Claude's prompt. Claude Code's fullscreen mode tracked the mouse itself, so a drag selected inside Claude and the next key only cleared that selection. The agents set `CLAUDE_CODE_DISABLE_MOUSE=1` (`compose.yaml`): tmux selects, copies to the clipboard (OSC 52) and leaves copy mode; PgUp and PgDn scroll Claude's conversation, the mouse wheel no longer does.
+* **Update**: The agents no longer set `CLAUDE_CODE_DISABLE_MOUSE`, so the mouse wheel scrolls Claude's conversation again. Selecting already worked; the keys that went nowhere after a selection were the focus bug in the web UI's copy fixed above.
 
 * **Fix**: In a web terminal, ^b w now lists and opens only the view's own windows (on tmux 3.3a it listed every session, so a client could still leave its view), also after the filter is cleared with f. ^b $ no longer renames the view, and the session menu on the status bar's left end dims Next, Previous, Rename and New Session there (`agents/tmux.conf`, `tui/sessions.go` `viewGuard`).
 

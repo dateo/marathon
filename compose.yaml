@@ -16,10 +16,6 @@ x-agent-env: &agent-env
   # The to-do tools (TaskCreate/TaskUpdate), hidden from current models by default:
   # the web UI shows the item in progress as the session's current step.
   CLAUDE_CODE_ENABLE_TODO_TOOLS: "1"
-  # Claude Code's fullscreen mode tracks the mouse itself: a drag selected in
-  # Claude and the next key only cleared it. tmux takes the mouse instead: a drag
-  # copies (OSC 52, agents/tmux.conf) and gives the keys back; PgUp/PgDn scroll.
-  CLAUDE_CODE_DISABLE_MOUSE: "1"
   GOMODCACHE: /home/${USER_NAME:-developer}/go/pkg/mod
   GOCACHE: /home/${USER_NAME:-developer}/.cache/go-build
   GIT_CONFIG_GLOBAL: /etc/claude-shared/gitconfig
