@@ -2,6 +2,10 @@
 
 ## 2026-12-05
 
+* **New**: The file viewer lists folders (folders first, with sizes, `..` to go up) instead of "is a directory". A folder mapped from the host asks first: list it here, or open it in the host's file manager (`POST /api/file/open`, `xdg-open` on the resolved path, only inside a bind mount). Without a desktop session on the host the viewer shows the opener's error. Needs a rebuilt stackctl (`file_open`) ([Open what an agent shows me](how-to/open-agent-links-and-ports.md)).
+
+* **New**: The file viewer shows PDFs. On the web UI's origin a PDF stays a download (`application/octet-stream`); the viewer frames it from the same one-hour link as an HTML page, served as `application/pdf` under the sandbox header, and **Open PDF** opens it in a tab ([Security](architecture/security.md)).
+
 * **Fix**: After selecting text in the web terminal, the keys go to the terminal again. The web UI runs over plain http, so copying falls back to a hidden textarea; selecting it took the focus, and once it was removed the focus stayed on the page. Copying now gives the focus back (`lib/clipboard.js`).
 
 * **Update**: In a web terminal, tmux's session keys move between the agent's Claude sessions, which are its windows: ^b ( and ) go to the previous and next one, ^b s lists them like ^b w. In stackctl they still switch tmux sessions. The terminal's shortcut list shows them ([Use the web UI from your phone](how-to/use-the-web-ui-from-your-phone.md)).

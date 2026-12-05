@@ -1,6 +1,6 @@
 import { describe, it, expect, afterEach, vi } from "vitest";
 import { render, screen, cleanup, waitFor, fireEvent } from "@testing-library/react";
-import { Viewer, highlightLines, languageOf } from "@/pages/Viewer";
+import { Viewer, highlightLines, languageOf, listHref } from "@/pages/Viewer";
 
 function reply(status, body, headers = {}) {
   const h = new Headers(headers);
@@ -40,6 +40,60 @@ describe("Viewer", () => {
     expect(container.querySelector("iframe")).toBeNull();
     expect(container.querySelector("#L1").textContent).toContain("<h1>secret</h1>");
     expect(container.querySelector("h1")).toBeNull();
+  });
+
+  it("shows a PDF from its grant, sandboxed by the broker and not by the frame", async () => {
+    serve(reply(200, "%PDF-1.7", { "content-type": "application/octet-stream", "x-stack-file-grant": "/files/tok/report.pdf" }));
+    const { container } = render(<Viewer agent="claude-1" path="/tmp/report.pdf" line={0} />);
+    const a = await screen.findByRole("link", { name: /Open PDF/ });
+    expect(a.getAttribute("href")).toBe("/files/tok/report.pdf");
+    const f = container.querySelector("iframe");
+    expect(f.getAttribute("src")).toBe("/files/tok/report.pdf");
+    expect(f.hasAttribute("sandbox")).toBe(false); // Chromium shows no PDF in a sandboxed frame
+    expect(container.textContent).not.toContain("Binary file");
+    expect(screen.queryByRole("button", { name: /Code/ })).toBeNull();
+  });
+
+  const listing = (host) => reply(200, JSON.stringify({ host, entries: [{ name: "sub", dir: true }, { name: "a.txt", size: 2048 }] }),
+    { "content-type": "application/json", "x-stack-file-kind": "dir" });
+
+  it("lists a folder that lives only in the container", async () => {
+    serve(listing(""));
+    render(<Viewer agent="claude-1" path="/tmp/out" line={0} />);
+    expect((await screen.findByRole("link", { name: "sub/" })).getAttribute("href")).toBe("/view.html?agent=claude-1&path=%2Ftmp%2Fout%2Fsub&list=1");
+    expect(screen.getByRole("link", { name: "a.txt" }).getAttribute("href")).toBe("/view.html?agent=claude-1&path=%2Ftmp%2Fout%2Fa.txt");
+    expect(screen.getByText("2.0 KB")).toBeTruthy();
+    expect(screen.getByRole("link", { name: ".." }).getAttribute("href")).toBe("/view.html?agent=claude-1&path=%2Ftmp&list=1");
+    expect(screen.queryByRole("button", { name: /host/ })).toBeNull();
+  });
+
+  it("asks where to open a folder mapped from the host", async () => {
+    const calls = [];
+    globalThis.fetch = vi.fn(async (url, init) => {
+      calls.push([url, init]);
+      return init?.method === "POST" ? reply(204, "") : listing("/srv/repos/out");
+    });
+    render(<Viewer agent="claude-1" path="/r/out" line={0} />);
+    expect((await screen.findByText(/mapped from the host/)).textContent).toContain("/srv/repos/out");
+    expect(screen.queryByRole("link", { name: "sub/" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /file manager/ }));
+    expect((await screen.findByRole("status")).textContent).toContain("Opened");
+    const [url, init] = calls.find(([, i]) => i?.method === "POST");
+    expect(url).toBe("/api/file/open");
+    expect(JSON.parse(init.body)).toEqual({ agent: "claude-1", path: "/r/out" });
+    fireEvent.click(screen.getByRole("button", { name: /List it here/ }));
+    expect(await screen.findByRole("link", { name: "sub/" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Open on host/ })).toBeTruthy();
+  });
+
+  it("lists a mapped folder at once from a listing link and says why opening failed", async () => {
+    globalThis.fetch = vi.fn(async (url, init) => init?.method === "POST"
+      ? reply(503, JSON.stringify({ error: "The host worker is older than the broker." }))
+      : listing("/srv/repos/out"));
+    render(<Viewer agent="claude-1" path="/r/out" line={0} list />);
+    expect(await screen.findByRole("link", { name: "sub/" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Open on host/ }));
+    expect((await screen.findByRole("alert")).textContent).toContain("older than the broker");
   });
 
   it("renders Markdown and switches to its numbered code", async () => {
@@ -92,6 +146,13 @@ describe("Viewer", () => {
     const out = vi.fn();
     render(<Viewer agent="claude-1" path="/tmp/a.txt" line={0} onSignedOut={out} />);
     await waitFor(() => expect(out).toHaveBeenCalled());
+  });
+});
+
+describe("listHref", () => {
+  it("goes up to the root and no further", () => {
+    expect(listHref("claude-1", "/a", "..", true)).toBe("/view.html?agent=claude-1&path=%2F&list=1");
+    expect(listHref("claude-1", "/", "etc", true)).toBe("/view.html?agent=claude-1&path=%2Fetc&list=1");
   });
 });
 

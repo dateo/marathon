@@ -5,7 +5,7 @@ description: "Click a dev server's URL or a file path in the web terminal and se
 tags: [howto, ports, links, web-ui, file-viewer, security]
 aliases: [agent-ports, AGENT_PORTS, AGENT_PORT_BASE, BROKER_PUBLIC_URL, STACK_PORTS, file-viewer]
 status: stable
-generated: {by: claude-code/opus-5-5, at: "2026-12-04T13:40:00Z"}
+generated: {by: claude-code/opus-5-5, at: "2026-12-05T19:20:00Z"}
 sources:
   - {id: agents-config, resource: ../../scripts/agents-config.py, title: "The port ranges per agent, their limits and the overlap checks"}
   - {id: env-example, resource: ../../.env.example, title: "AGENT_PORTS, AGENT_PORT_BASE and BROKER_PUBLIC_URL"}
@@ -121,12 +121,20 @@ Click an absolute path in the terminal. The viewer shows:
   line is highlighted and scrolled into view,
 - Markdown (`.md`) rendered as a document, with headings, lists, tables and code blocks,
 - HTML rendered as a page in the viewer, see below,
+- PDFs in the browser's PDF viewer, from the same signed link as an HTML page,
+- folders as a list of their entries, folders first; a click opens an entry, `..` goes up,
 - images inline,
 - anything else as its type and size only.
 
 Markdown and HTML have a **Preview | Code** switch in the viewer's top bar: Preview shows the
 rendered document or page, Code the source with line numbers. They open in Preview; a link with
 `:line` opens in Code at that line.[^viewer]
+
+A folder mapped from the host (under a bind mount, like the repositories) asks first where to
+open it: **List it here**, or **Open in the host's file manager**, which shows the folder on the
+host's desktop (`xdg-open`, `open` on a Mac). That needs someone logged in to a desktop on the
+host; without one the viewer shows the opener's error. Inside a listing, folders are listed at
+once and **Open on host** stays in the top bar.[^viewer][^hostfile]
 
 The broker has no Docker access and no host mounts, so the **host worker** reads the file:
 `stackctl` running, or `stackctl serve` as a service ([Run the host worker](run-the-host-worker.md)).

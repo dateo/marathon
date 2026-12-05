@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Code2, Eye, ExternalLink } from "lucide-react";
+import { Code2, Eye, ExternalLink, File, Folder, FolderOpen } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Markdown } from "@/components/markdown";
 import { highlight } from "@/components/code";
@@ -11,9 +11,50 @@ import { highlight } from "@/components/code";
 // elements, never as HTML. An HTML page renders in a sandboxed frame of the
 // broker's grant URL: an opaque origin without cookie or broker API, which only
 // the UI may frame; it also opens in a tab of its own.
+//
+// A folder comes back as a listing. One mapped from the host asks first: list
+// it here, or open it in the host's file manager (POST /api/file/open). Links
+// inside a listing carry list=1 and skip that question.
 
 function fileURL(agent, path) {
   return `/api/file?${new URLSearchParams({ agent, path })}`;
+}
+
+// listHref is the viewer link of an entry below path; a folder is listed right away.
+export function listHref(agent, path, name, dir) {
+  const q = new URLSearchParams({ agent, path: name === ".." ? path.replace(/\/[^/]+$/, "") || "/" : `${path.replace(/\/$/, "")}/${name}` });
+  if (dir) q.set("list", "1");
+  return `/view.html?${q}`;
+}
+
+async function openOnHost(agent, path) {
+  const r = await fetch("/api/file/open", {
+    method: "POST", credentials: "same-origin",
+    headers: { "Content-Type": "application/json" }, body: JSON.stringify({ agent, path }),
+  });
+  if (r.ok) return null;
+  try { return (await r.json()).error || r.statusText; } catch { return r.statusText; }
+}
+
+function Listing({ agent, path, res }) {
+  const rows = path === "/" ? res.entries : [{ name: "..", dir: true }, ...res.entries];
+  return (
+    <div className="p-2">
+      <table className="w-full border-collapse text-data">
+        <tbody>
+          {rows.map((e) => (
+            <tr key={e.name} className="hover:bg-hover">
+              <td className="w-px py-1 pl-2 pr-2 align-top text-muted">{e.dir ? <Folder className="size-4" aria-hidden /> : <File className="size-4" aria-hidden />}</td>
+              <td className="break-all py-1 pr-3"><a href={listHref(agent, path, e.name, e.dir)} className="text-fg hover:underline" translate="no">{e.name}{e.dir && e.name !== ".." ? "/" : ""}</a></td>
+              <td className="w-px whitespace-nowrap py-1 pr-2 text-right text-muted">{e.dir ? "" : size(e.size)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {res.entries.length === 0 && <p className="m-0 px-2 py-1 text-table text-muted">Empty folder.</p>}
+      {res.more && <p className="m-0 px-2 py-1 text-table text-muted">Only the first {res.entries.length} entries are shown.</p>}
+    </div>
+  );
 }
 
 const size = (n) => (n < 1024 ? `${n} bytes` : n < 1048576 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1048576).toFixed(1)} MB`);
@@ -95,8 +136,10 @@ function ModeSwitch({ mode, setMode }) {
   );
 }
 
-export function Viewer({ agent, path, line, onSignedOut }) {
-  const [res, setRes] = useState(null); // {kind: text|html|image|binary|error, ...}
+export function Viewer({ agent, path, line, list, onSignedOut }) {
+  const [res, setRes] = useState(null); // {kind: text|html|pdf|dir|image|binary|error, ...}
+  const [listed, setListed] = useState(!!list); // a mapped folder: listed here instead of asking
+  const [opened, setOpened] = useState(null); // {error} after Open on host
   // A marked line asks for the code; otherwise a page or a document opens rendered.
   const [mode, setMode] = useState(line ? "code" : "preview");
   const mark = useRef(null);
@@ -114,6 +157,13 @@ export function Viewer({ agent, path, line, onSignedOut }) {
           let msg = r.statusText;
           try { msg = (await r.json()).error || msg; } catch { /* no JSON body */ }
           out = { kind: "error", status: r.status, message: msg };
+        } else if (r.headers.get("x-stack-file-kind") === "dir") {
+          const d = await r.json();
+          out = { kind: "dir", host: d.host || "", entries: d.entries || [], more: !!d.more };
+        } else if (r.headers.get("x-stack-file-grant") && type !== "text/plain") {
+          // A PDF: a download here, the browser's viewer shows it from the grant.
+          out = { kind: "pdf", grant: r.headers.get("x-stack-file-grant") };
+          r.body?.cancel?.();
         } else if (r.headers.get("x-stack-file-grant")) {
           // The broker sends the page as text, for the code; it renders from the grant.
           out = { kind: "html", grant: r.headers.get("x-stack-file-grant"), text: await r.text() };
@@ -133,6 +183,8 @@ export function Viewer({ agent, path, line, onSignedOut }) {
     return () => { live = false; };
   }, [agent, path]);
 
+  const hostOpen = async () => setOpened({ error: await openOnHost(agent, path).catch(() => "The broker could not be reached.") });
+
   const previewable = res?.kind === "html" || (res?.kind === "text" && isMarkdown(path));
   const shown = previewable ? mode : "code";
 
@@ -142,7 +194,25 @@ export function Viewer({ agent, path, line, onSignedOut }) {
     if (!res) return <p className="m-0 p-4 text-table text-muted">Loading</p>;
     if (res.kind === "error") return <p role="alert" className="m-0 p-4 text-table text-fg">{res.message}</p>;
     if (res.kind === "image") return <div className="p-4"><img src={fileURL(agent, path)} alt={path} className="max-w-full" /></div>;
+    if (res.kind === "dir" && res.host && !listed) {
+      return (
+        <section aria-label="Open the folder" className="mx-auto flex w-full max-w-xl flex-col gap-3 px-4 py-8 text-table">
+          <p className="m-0">This folder is mapped from the host, at <span className="text-data" translate="no">{res.host}</span>. Where do you want to open it?</p>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="outline" onClick={() => setListed(true)}><Folder />List it here</Button>
+            <Button variant="outline" onClick={hostOpen}><FolderOpen />Open in the host's file manager</Button>
+          </div>
+          {opened && <p role={opened.error ? "alert" : "status"} className="m-0 text-muted">{opened.error || "Opened in the file manager on the host."}</p>}
+        </section>
+      );
+    }
+    if (res.kind === "dir") return <Listing agent={agent} path={path} res={res} />;
     if (res.kind === "binary") return <p className="m-0 p-4 text-table text-muted">Binary file, {res.type}, {size(res.bytes)}. Nothing to show.</p>;
+    if (res.kind === "pdf") {
+      // No sandbox attribute: Chromium does not show a PDF in a sandboxed frame. The
+      // grant's CSP sandbox keeps it in an opaque origin all the same.
+      return <iframe title={`Preview of ${path}`} src={res.grant} referrerPolicy="no-referrer" className="block min-h-0 w-full flex-1 border-0" />;
+    }
     if (shown === "preview" && res.kind === "html") {
       // No allow-same-origin: the page stays in an opaque origin, as in a tab of its own.
       return (
@@ -167,10 +237,14 @@ export function Viewer({ agent, path, line, onSignedOut }) {
           <span className="text-muted" translate="no">{agent}</span> <span className="text-data" translate="no">{path}</span>
         </span>
         {previewable && <ModeSwitch mode={shown} setMode={setMode} />}
-        {res?.kind === "html" && (
-          <Button asChild variant="ghost" size="sm"><a href={res.grant} target="_blank" rel="noopener noreferrer"><ExternalLink />Open page</a></Button>
+        {res?.kind === "dir" && res.host && listed && (
+          <Button variant="ghost" size="sm" onClick={hostOpen} title={res.host}><FolderOpen />Open on host</Button>
+        )}
+        {(res?.kind === "html" || res?.kind === "pdf") && (
+          <Button asChild variant="ghost" size="sm"><a href={res.grant} target="_blank" rel="noopener noreferrer"><ExternalLink />{res.kind === "pdf" ? "Open PDF" : "Open page"}</a></Button>
         )}
       </header>
+      {listed && opened && <p role={opened.error ? "alert" : "status"} className="m-0 border-b border-line px-4 py-2 text-table text-muted">{opened.error || `Opened ${res?.host} in the file manager on the host.`}</p>}
       {body()}
     </main>
   );

@@ -65,7 +65,7 @@ type hostReport struct {
 
 // workerOps: operations added after the first host worker; the broker checks
 // this list before it queues one of them (broker/containers.go, workerSupports).
-var workerOps = []string{"mcp_save", "oidc_save", "env_save", "file_read"}
+var workerOps = []string{"mcp_save", "oidc_save", "env_save", "file_read", "file_open"}
 
 type hostMCP struct {
 	Path    string      `json:"path"`

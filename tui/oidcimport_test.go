@@ -82,7 +82,7 @@ func TestSetOIDCEnvTouchesOnlyOIDCKeys(t *testing.T) {
 func TestWorkerReportsItsOperations(t *testing.T) {
 	r := newHostWorker(t.TempDir(), "serve", nil).buildReport()
 	raw, _ := json.Marshal(r)
-	if !strings.Contains(string(raw), `"ops":["mcp_save","oidc_save","env_save","file_read"]`) {
+	if !strings.Contains(string(raw), `"ops":["mcp_save","oidc_save","env_save","file_read","file_open"]`) {
 		t.Fatalf("report %s", raw)
 	}
 }
