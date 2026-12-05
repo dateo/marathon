@@ -4,7 +4,7 @@ title: "Security model"
 description: "Who can reach what in the stack: the two broker listeners and their tokens, the web access list, browser protections, secrets in .env, the local-model agent's boundary, and the limits of agent isolation."
 tags: [architecture, security, tokens, access, csp]
 status: stable
-generated: {by: claude-code/opus-5-5, at: "2026-12-04T13:40:00Z"}
+generated: {by: claude-code/opus-5-5, at: "2026-12-05T19:10:00Z"}
 sources:
   - {id: compose, resource: ../../compose.yaml, title: "Published ports, networks, environment per service, no-new-privileges"}
   - {id: broker-main, resource: ../../broker/main.go, title: "The two listeners and bearerOnly for /host/*"}
@@ -147,7 +147,9 @@ let what an agent shows reach your browser. They are kept narrow:
   `Content-Security-Policy: sandbox allow-scripts allow-forms allow-popups; default-src 'self' 'unsafe-inline' data: blob:; frame-ancestors 'self'`,
   so it has no cookie, no API and no way to load from or call other hosts. Only the web UI
   may frame it: the file viewer shows it in an iframe that is sandboxed the same way, without
-  `allow-same-origin`. Markdown previews are built as React elements, never as HTML. The link itself is
+  `allow-same-origin`. A PDF takes the same link and header, but its frame has no sandbox
+  attribute, because Chromium shows no PDF in a sandboxed frame; the header alone keeps it in
+  an opaque origin. Markdown previews are built as React elements, never as HTML. The link itself is
   the credential for that hour: it works without a sign-in, it survives a logout, and only
   `BROKER_ALLOW` limits who can use it. Anyone who gets the link can read that folder of that
   agent until it expires. Without `BROKER_TOKEN` no link is made at all.[^files]

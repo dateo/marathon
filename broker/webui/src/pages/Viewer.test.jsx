@@ -42,6 +42,18 @@ describe("Viewer", () => {
     expect(container.querySelector("h1")).toBeNull();
   });
 
+  it("shows a PDF from its grant, sandboxed by the broker and not by the frame", async () => {
+    serve(reply(200, "%PDF-1.7", { "content-type": "application/octet-stream", "x-stack-file-grant": "/files/tok/report.pdf" }));
+    const { container } = render(<Viewer agent="claude-1" path="/tmp/report.pdf" line={0} />);
+    const a = await screen.findByRole("link", { name: /Open PDF/ });
+    expect(a.getAttribute("href")).toBe("/files/tok/report.pdf");
+    const f = container.querySelector("iframe");
+    expect(f.getAttribute("src")).toBe("/files/tok/report.pdf");
+    expect(f.hasAttribute("sandbox")).toBe(false); // Chromium shows no PDF in a sandboxed frame
+    expect(container.textContent).not.toContain("Binary file");
+    expect(screen.queryByRole("button", { name: /Code/ })).toBeNull();
+  });
+
   it("renders Markdown and switches to its numbered code", async () => {
     serve(reply(200, "# Title\n\nSome **bold** text.\n", { "content-type": "text/plain; charset=utf-8" }));
     const { container } = render(<Viewer agent="claude-1" path="/r/README.md" line={0} />);

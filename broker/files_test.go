@@ -223,6 +223,28 @@ func TestFileHTMLGetsGrant(t *testing.T) {
 	}
 }
 
+// A PDF is a download on the broker's origin and renders from its grant, by its extension.
+func TestFilePDFGetsGrant(t *testing.T) {
+	r := newFileRig(t)
+	r.worker(t, "ok", []byte("%PDF-1.7\n%\xe2\xe3\xcf\xd3\n"))
+	resp, _ := r.apiFile(t, "claude-1", "/r/out/report.pdf")
+	if got := resp.Header.Get("Content-Type"); got != "application/octet-stream" {
+		t.Fatalf("pdf served as %q", got)
+	}
+	grant := resp.Header.Get("X-Stack-File-Grant")
+	if !strings.HasPrefix(grant, "/files/") || !strings.HasSuffix(grant, "/report.pdf") {
+		t.Fatalf("grant %q", grant)
+	}
+	g := r.do(t, "GET", grant, nil, nil)
+	defer g.Body.Close()
+	if g.StatusCode != 200 || g.Header.Get("Content-Type") != "application/pdf" {
+		t.Fatalf("grant fetch: %d %q", g.StatusCode, g.Header.Get("Content-Type"))
+	}
+	if !strings.HasPrefix(g.Header.Get("Content-Security-Policy"), "sandbox ") {
+		t.Fatalf("CSP %q", g.Header.Get("Content-Security-Policy"))
+	}
+}
+
 // A sniffed-HTML or SVG body must not render on the broker's origin either.
 func TestFileNeverRendersOnBrokerOrigin(t *testing.T) {
 	r := newFileRig(t)

@@ -96,7 +96,7 @@ function ModeSwitch({ mode, setMode }) {
 }
 
 export function Viewer({ agent, path, line, onSignedOut }) {
-  const [res, setRes] = useState(null); // {kind: text|html|image|binary|error, ...}
+  const [res, setRes] = useState(null); // {kind: text|html|pdf|image|binary|error, ...}
   // A marked line asks for the code; otherwise a page or a document opens rendered.
   const [mode, setMode] = useState(line ? "code" : "preview");
   const mark = useRef(null);
@@ -114,6 +114,10 @@ export function Viewer({ agent, path, line, onSignedOut }) {
           let msg = r.statusText;
           try { msg = (await r.json()).error || msg; } catch { /* no JSON body */ }
           out = { kind: "error", status: r.status, message: msg };
+        } else if (r.headers.get("x-stack-file-grant") && type !== "text/plain") {
+          // A PDF: a download here, the browser's viewer shows it from the grant.
+          out = { kind: "pdf", grant: r.headers.get("x-stack-file-grant") };
+          r.body?.cancel?.();
         } else if (r.headers.get("x-stack-file-grant")) {
           // The broker sends the page as text, for the code; it renders from the grant.
           out = { kind: "html", grant: r.headers.get("x-stack-file-grant"), text: await r.text() };
@@ -143,6 +147,11 @@ export function Viewer({ agent, path, line, onSignedOut }) {
     if (res.kind === "error") return <p role="alert" className="m-0 p-4 text-table text-fg">{res.message}</p>;
     if (res.kind === "image") return <div className="p-4"><img src={fileURL(agent, path)} alt={path} className="max-w-full" /></div>;
     if (res.kind === "binary") return <p className="m-0 p-4 text-table text-muted">Binary file, {res.type}, {size(res.bytes)}. Nothing to show.</p>;
+    if (res.kind === "pdf") {
+      // No sandbox attribute: Chromium does not show a PDF in a sandboxed frame. The
+      // grant's CSP sandbox keeps it in an opaque origin all the same.
+      return <iframe title={`Preview of ${path}`} src={res.grant} referrerPolicy="no-referrer" className="block min-h-0 w-full flex-1 border-0" />;
+    }
     if (shown === "preview" && res.kind === "html") {
       // No allow-same-origin: the page stays in an opaque origin, as in a tab of its own.
       return (
@@ -167,8 +176,8 @@ export function Viewer({ agent, path, line, onSignedOut }) {
           <span className="text-muted" translate="no">{agent}</span> <span className="text-data" translate="no">{path}</span>
         </span>
         {previewable && <ModeSwitch mode={shown} setMode={setMode} />}
-        {res?.kind === "html" && (
-          <Button asChild variant="ghost" size="sm"><a href={res.grant} target="_blank" rel="noopener noreferrer"><ExternalLink />Open page</a></Button>
+        {(res?.kind === "html" || res?.kind === "pdf") && (
+          <Button asChild variant="ghost" size="sm"><a href={res.grant} target="_blank" rel="noopener noreferrer"><ExternalLink />{res.kind === "pdf" ? "Open PDF" : "Open page"}</a></Button>
         )}
       </header>
       {body()}

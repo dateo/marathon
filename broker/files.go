@@ -165,13 +165,14 @@ func (b *Broker) handleFile(w http.ResponseWriter, r *http.Request) {
 	h := w.Header()
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("Content-Disposition", "inline")
-	if isHTML(p, ct) {
+	html := isHTML(p, ct)
+	if html {
 		// Not rendered here: this origin holds the session. The viewer opens the grant.
 		ct = "text/plain; charset=utf-8"
-		// Without BROKER_TOKEN the signing key is a public constant: no grant then.
-		if b.cfg.UIToken != "" {
-			h.Set("X-Stack-File-Grant", b.fileGrantURL(agent, p))
-		}
+	}
+	// Without BROKER_TOKEN the signing key is a public constant: no grant then.
+	if (html || isPDF(p, body)) && b.cfg.UIToken != "" {
+		h.Set("X-Stack-File-Grant", b.fileGrantURL(agent, p))
 	}
 	h.Set("Content-Type", ct)
 	h.Set("Content-Length", strconv.Itoa(len(body)))
@@ -181,6 +182,12 @@ func (b *Broker) handleFile(w http.ResponseWriter, r *http.Request) {
 func isHTML(p, ct string) bool {
 	ext := strings.ToLower(pathpkg.Ext(p))
 	return ext == ".html" || ext == ".htm" || strings.HasPrefix(ct, "text/html")
+}
+
+// isPDF: a PDF stays a download here, like every document, and renders from its
+// grant, sandboxed as an HTML page is.
+func isPDF(p string, body []byte) bool {
+	return strings.ToLower(pathpkg.Ext(p)) == ".pdf" || http.DetectContentType(body) == "application/pdf"
 }
 
 // sniffType is what /api/file answers on the broker's origin. Only plain text and
