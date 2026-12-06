@@ -16,6 +16,11 @@ x-agent-env: &agent-env
   # The to-do tools (TaskCreate/TaskUpdate), hidden from current models by default:
   # the web UI shows the item in progress as the session's current step.
   CLAUDE_CODE_ENABLE_TODO_TOOLS: "1"
+  # Plugins from the image's local marketplaces (agents/Dockerfile), installed at
+  # start; the local-model agents get none. pstack's routing hook (send bigger
+  # tasks to /poteto-mode) is off unless PSTACK_SESSION_HOOK=on.
+  STACK_PLUGINS: ${STACK_PLUGINS-pstack gopls-lsp typescript-lsp frontend-design anthropic-skills}
+  PSTACK_SESSION_HOOK: ${PSTACK_SESSION_HOOK:-off}
   GOMODCACHE: /home/${USER_NAME:-developer}/go/pkg/mod
   GOCACHE: /home/${USER_NAME:-developer}/.cache/go-build
   GIT_CONFIG_GLOBAL: /etc/claude-shared/gitconfig

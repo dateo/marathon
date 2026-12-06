@@ -452,8 +452,56 @@ class LocalAgentComposeTests(unittest.TestCase):
         # The browsers come from the stack MCP list, through the broker's live view.
         text = (ROOT / 'agents/agent-entrypoint.sh').read_text()
         self.assertIn('claude plugin uninstall shared-browser-tools@docker-local', text)
-        self.assertNotIn('claude plugin install', text)
+        self.assertNotIn('claude plugin install shared-browser-tools', text)
         self.assertNotIn('claude-marketplace', (ROOT / 'agents/Dockerfile').read_text())
+
+    def test_plugins_are_pinned_and_skip_the_local_agents(self):
+        # Local marketplaces pinned by commit, installed at start for the agents
+        # STACK_PLUGINS names; pstack's routing hook off.
+        docker = (ROOT / 'agents/Dockerfile').read_text()
+        for arg in ('PSTACK_REF', 'ANTHROPIC_PLUGINS_REF', 'ANTHROPIC_SKILLS_REF'):
+            self.assertRegex(docker, arg + r'=[0-9a-f]{40}\n')
+        self.assertIn('fetch -q --depth 1 "https://github.com/$repo" "$ref"', docker)
+        self.assertRegex(docker, r'GOPLS_VERSION=v\d+\.\d+\.\d+\n')
+        self.assertIn('COPY --from=gopls /out/gopls /usr/local/bin/gopls', docker)
+        entry = (ROOT / 'agents/agent-entrypoint.sh').read_text()
+        self.assertIn('claude plugin install "$plugin@$market"', entry)
+        self.assertIn('claude plugin uninstall "$plugin@$market"', entry)
+        compose = (ROOT / 'compose.yaml').read_text()
+        agent_env = compose.split('x-agent-env:', 1)[1].split('\nx-', 1)[0]
+        self.assertIn('STACK_PLUGINS: ${STACK_PLUGINS-pstack gopls-lsp typescript-lsp frontend-design anthropic-skills}', agent_env)
+        self.assertIn('PSTACK_SESSION_HOOK: ${PSTACK_SESSION_HOOK:-off}', agent_env)
+        local_env = compose.split('environment: &local-env', 1)[1].split('networks:', 1)[0]
+        self.assertNotIn('STACK_PLUGINS', local_env)
+
+    def test_plugin_market_keeps_only_the_named_plugins(self):
+        tool = ROOT / 'agents/plugin-market.py'
+        with tempfile.TemporaryDirectory() as tmp:
+            src, dst = Path(tmp) / 'src', Path(tmp) / 'stack-x'
+            for rel in ('plugins/a/x', 'plugins/b/x', 'skills/s1', 'skills/s2'):
+                (src / rel).mkdir(parents=True)
+            (src / '.claude-plugin').mkdir()
+            (src / '.claude-plugin/marketplace.json').write_text(json.dumps({'name': 'claude-plugins-official', 'renames': {}, 'plugins': [
+                {'name': 'a', 'source': './plugins/a'}, {'name': 'b', 'source': './plugins/b'},
+                {'name': 'ext', 'source': {'source': 'url', 'url': 'https://example.org/x.git'}}]}))
+            (src / 'LICENSE').write_text('l')
+            subprocess.run([sys.executable, '-I', str(tool), str(src), str(dst), 'abc', 'a', 'mine=s1'], check=True)
+            market = json.loads((dst / '.claude-plugin/marketplace.json').read_text())
+            self.assertEqual(market['name'], 'stack-x')  # never the upstream name
+            self.assertNotIn('renames', market)
+            self.assertEqual([p['name'] for p in market['plugins']], ['a', 'mine'])
+            self.assertEqual(market['plugins'][1]['skills'], ['./skills/s1'])
+            self.assertTrue((dst / 'plugins/a/x').is_dir())
+            self.assertFalse((dst / 'plugins/b').exists())
+            self.assertFalse((dst / 'skills/s2').exists())
+            self.assertEqual((dst / '.stack-ref').read_text(), 'abc\n')
+            self.assertTrue((dst / 'LICENSE').is_file())
+            bad = subprocess.run([sys.executable, '-I', str(tool), str(src), str(Path(tmp) / 'y'), 'abc', 'ext'], capture_output=True, text=True)
+            self.assertNotEqual(bad.returncode, 0)
+
+    def test_context7_is_in_the_shipped_mcp_list(self):
+        servers = {s['name']: s for s in json.loads((ROOT / 'config/mcp-servers.default.json').read_text())['servers']}
+        self.assertEqual(servers['context7']['config'], {'type': 'http', 'url': 'https://mcp.context7.com/mcp'})
 
     def test_browser_mcps_go_through_the_broker(self):
         servers = {s['name']: s for s in json.loads((ROOT / 'config/mcp-servers.default.json').read_text())['servers']}

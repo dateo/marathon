@@ -2,6 +2,13 @@
 # Docker Hub images come through DOCKER_REGISTRY: docker.io by default, or a
 # pull-through cache to avoid Docker Hub's rate limit.
 ARG DOCKER_REGISTRY=docker.io
+
+# gopls for the Go language server plugin, built static; go install checks the
+# module against the Go checksum database.
+FROM ${DOCKER_REGISTRY}/golang:1.27-bookworm AS gopls
+ARG GOPLS_VERSION=v0.24.0
+RUN CGO_ENABLED=0 GOBIN=/out go install "golang.org/x/tools/gopls@${GOPLS_VERSION}"
+
 FROM ${DOCKER_REGISTRY}/node:22-bookworm-slim
 
 ARG USER_NAME=developer
@@ -13,6 +20,8 @@ ARG HELM_VERSION=v4.3.2
 ARG GOLANGCI_LINT_VERSION=2.15.0
 ARG GH_VERSION=2.106.0
 ARG CHROME_DEVTOOLS_MCP_VERSION=1.14.0
+ARG TYPESCRIPT_LANGUAGE_SERVER_VERSION=6.1.0
+ARG TYPESCRIPT_VERSION=6.0.3
 
 ENV DEBIAN_FRONTEND=noninteractive \
     LANG=C.UTF-8 \
@@ -194,6 +203,40 @@ COPY --from=phei /usr/local/bin/phei /usr/local/bin/phei
 COPY agents/inbox-hook.py /usr/local/bin/stack-inbox-hook
 COPY agents/inbox-relay.py /usr/local/bin/stack-inbox-relay
 COPY agents/turn-mcp.py /usr/local/bin/stack-turn-mcp
+# Plugins, each repository pinned by commit, as local marketplaces under
+# /opt/claude-plugins (agents/plugin-market.py keeps only the plugins named
+# here); the entrypoint installs those STACK_PLUGINS names.
+#   pstack (michael-denyer/pstack-claude, MIT): Lauren Tan's skill pack for Claude Code
+#   stack-anthropic (anthropics/claude-plugins-official, Apache-2.0): the Go and
+#     TypeScript language servers' plugins, and frontend-design
+#   stack-anthropic-skills (anthropics/skills, Apache-2.0): skill-creator,
+#     mcp-builder and claude-api as the plugin anthropic-skills
+ARG PSTACK_REF=12c312016126ccb7243fb2e8103580ffbb1e0dde
+ARG ANTHROPIC_PLUGINS_REF=669039194fe272fe458c3c112cb6441b6dcc25a2
+ARG ANTHROPIC_SKILLS_REF=c82f95bc9d46711013adb11f692bcd915f559ce0
+COPY agents/plugin-market.py /usr/local/lib/claude-stack/plugin-market.py
+RUN set -eux; \
+    market() { \
+      repo=$1 ref=$2 dst=/opt/claude-plugins/$3; shift 3; \
+      src=$(mktemp -d); \
+      git -C "$src" init -q; \
+      git -C "$src" fetch -q --depth 1 "https://github.com/$repo" "$ref"; \
+      git -C "$src" checkout -q FETCH_HEAD; \
+      python3 -I /usr/local/lib/claude-stack/plugin-market.py "$src" "$dst" "$ref" "$@"; \
+      rm -rf "$src"; \
+    }; \
+    market michael-denyer/pstack-claude "$PSTACK_REF" pstack-claude pstack; \
+    market anthropics/claude-plugins-official "$ANTHROPIC_PLUGINS_REF" stack-anthropic \
+      gopls-lsp typescript-lsp frontend-design; \
+    market anthropics/skills "$ANTHROPIC_SKILLS_REF" stack-anthropic-skills \
+      anthropic-skills=skill-creator,mcp-builder,claude-api; \
+    chmod -R a+rX,go-w /opt/claude-plugins
+# The language servers the LSP plugins start: gopls from the gopls stage above,
+# typescript-language-server with a TypeScript for projects without their own.
+COPY --from=gopls /out/gopls /usr/local/bin/gopls
+RUN npm install -g \
+    "typescript-language-server@${TYPESCRIPT_LANGUAGE_SERVER_VERSION}" \
+    "typescript@${TYPESCRIPT_VERSION}"
 COPY agents/managed-settings.json /etc/claude-code/managed-settings.json
 COPY agents/managed-CLAUDE.md /etc/claude-code/CLAUDE.md
 # The docker command Bash(docker:*) allows: it only talks to docker-gate. It
