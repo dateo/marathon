@@ -105,6 +105,40 @@ function Line({ m, names, focus }) {
   );
 }
 
+// TeamFlow: how the team's sessions start (broker teamflow.go): in pstack's
+// poteto-mode, and as a /goal that a check after each turn keeps going until
+// the task's "Done when:" line (or a default) is met.
+export function TeamFlow({ team, onSignedOut }) {
+  const [flow, setFlow] = useState(null);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    let live = true;
+    api("/api/teamflows").then((all) => { if (live) setFlow(all?.[team] || {}); })
+      .catch((err) => { if (err instanceof SignedOut) onSignedOut?.(); else if (live) setError(err.message); });
+    return () => { live = false; };
+  }, [team]);
+  const set = async (key, on) => {
+    const next = { pstack: !!flow?.pstack, goal: !!flow?.goal, [key]: on };
+    setFlow(next); setError("");
+    try { await api(`/api/teamflows/${encodeURIComponent(team)}`, next, "PUT"); }
+    catch (err) { if (err instanceof SignedOut) onSignedOut?.(); else { setError(err.message); setFlow(flow); } }
+  };
+  if (!flow) return error ? <ErrorLine>{error}</ErrorLine> : null;
+  const box = (key, label, hint) => (
+    <label className="flex items-center gap-2 text-caption text-muted" title={hint}>
+      <input type="checkbox" checked={!!flow[key]} onChange={(e) => set(key, e.target.checked)} className="size-4 pointer-coarse:size-5" />
+      {label}
+    </label>
+  );
+  return (
+    <div role="group" aria-label="How its sessions start" className="flex flex-wrap items-center gap-x-4 gap-y-1">
+      {box("pstack", "pstack", "New sessions of the team start in /pstack:poteto-mode")}
+      {box("goal", "Goal", "New sessions run as a /goal until the task's \"Done when:\" line, or a default check, is met")}
+      {error && <ErrorLine>{error}</ErrorLine>}
+    </div>
+  );
+}
+
 export function TeamBoard({ view, activity, conversation, onReload, onEdit, onDelete, onSignedOut }) {
   const t = view.team;
   const standing = (t.agents || []).length > 0;
@@ -165,6 +199,7 @@ export function TeamBoard({ view, activity, conversation, onReload, onEdit, onDe
         <section aria-label="Sessions" className="flex min-w-0 flex-col gap-3">
           <h3 className="m-0 text-label">Sessions</h3>
           {standing && <p className="m-0 flex flex-wrap items-center gap-2 text-caption text-muted">Agents: {t.agents.map((a) => <AgentChip key={a} agent={a} />)}</p>}
+          {standing && <TeamFlow team={t.id} onSignedOut={onSignedOut} />}
           {roster.length === 0
             ? <p className="m-0 text-table text-muted">No session in the team. Start one with Start session.</p>
             : <ul className="m-0 flex list-none flex-col gap-2 p-0">

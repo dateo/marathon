@@ -97,6 +97,18 @@ func TestHookSpawn(t *testing.T) {
 			t.Fatalf("spawn answer: %+v", got)
 		}
 	}
+
+	// A team with pstack and goals: the spawned session starts as a goal.
+	h.b.flows = newTeamFlows("")
+	_ = h.b.flows.set(shop, teamFlow{Pstack: true, Goal: true})
+	done := make(chan int)
+	go func() { resp, _ := spawn("spawn", body(nil)); done <- resp.StatusCode }()
+	d := next()
+	if want := flowPrompt(teamFlow{Pstack: true, Goal: true}, "Fix the tests", true); d.Text != want || !strings.Contains(d.Text, "team_task") {
+		t.Fatalf("spawned with %q, want %q", d.Text, want)
+	}
+	h.post(context.Background(), h.hook.URL, "/relay/done", "hook", map[string]any{"id": d.ID, "ok": true, "pane": "%8"}, nil)
+	<-done
 }
 
 // Review Focus 5: Resume of a spawned session passes its task again.

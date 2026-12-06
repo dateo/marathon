@@ -1,5 +1,17 @@
 # Documentation update log
 
+## 2026-12-06
+
+* **New**: Per team, two switches on its board: **pstack** starts each of the team's sessions in `/pstack:poteto-mode`, **Goal** as a `/goal` that keeps it working until the task's `Done when:` line (or a default check) is met, at most 60 turns. They apply to New session with the team, Start session and a leader's `team_spawn`; the agents are told to end tasks they hand on with a `Done when:` line ([Work in teams](how-to/work-in-teams.md)).
+
+* **New**: The agents get the Go and TypeScript language servers (`gopls-lsp`, `typescript-lsp` from Anthropic's plugin directory, with `gopls` and `typescript-language-server` in the image), Anthropic's `frontend-design`, and `skill-creator`, `mcp-builder` and `claude-api` as `anthropic-skills`, each repository pinned by commit like pstack. `STACK_PLUGINS` lists all five by default ([Share skills](how-to/share-skills.md)).
+
+* **New**: Context7 in the shipped MCP list: current docs of libraries such as React, Vite and Go modules ([Manage MCP servers](how-to/manage-mcp-servers.md)).
+
+* **Fix**: A conversation with a request that waits for you opens with the request's orange border at the top, also when the request loads a moment after the conversation or arrives while you are at the end. Before, it opened just above your last message.
+
+* **New**: The agents get pstack (the Claude Code port of Lauren Tan's skill pack, MIT): `/poteto-mode`, `/arena`, `/swarm`, `/interrogate`, `/how`, `/why` and the rest. The image holds it as a local marketplace pinned by commit (`PSTACK_REF`), and each agent installs what `STACK_PLUGINS` names at start (default `pstack`; the local-model agents get none). Its routing hook is off unless `PSTACK_SESSION_HOOK=on` ([Share skills](how-to/share-skills.md)).
+
 ## 2026-12-05
 
 * **New**: The file viewer lists folders (folders first, with sizes, `..` to go up) instead of "is a directory". A folder mapped from the host asks first: list it here, or open it in the host's file manager (`POST /api/file/open`, `xdg-open` on the resolved path, only inside a bind mount). Without a desktop session on the host the viewer shows the opener's error. Needs a rebuilt stackctl (`file_open`) ([Open what an agent shows me](how-to/open-agent-links-and-ports.md)).

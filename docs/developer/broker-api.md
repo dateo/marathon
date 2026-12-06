@@ -4,7 +4,7 @@ title: "session-broker HTTP API"
 description: "Every endpoint of the session-broker's two listeners: hook and relay endpoints for the agents, the web and stackctl API, and the host worker endpoints, with authentication and purpose."
 tags: [developer, api, session-broker, reference]
 status: stable
-generated: {by: claude-code/opus-5-5, at: "2026-12-05T19:20:00Z"}
+generated: {by: claude-code/opus-5-5, at: "2026-12-06T20:30:00Z"}
 sources:
   - {id: main, resource: ../../broker/main.go, title: "The listeners and every registered route"}
   - {id: relay, resource: ../../agents/inbox-relay.py, title: "The relay's polls and report intervals"}
@@ -93,6 +93,7 @@ sign-in is never an admin's (`broker/admin.go`).[^admin]
 | `GET /api/events` | Live updates as Server-Sent Events: `activity` (data: the agent whose sessions changed; only when its report differs), `host` (the host's report or an operation changed), `sessions` (a new session list from the host), `artifacts` (the artifact library changed). The web UI fetches on an event and still polls, more slowly, as a fallback. A `: ping` comment every 20 s. |
 | `GET /api/activity` | Every agent's sessions with the inbox state merged in (status, `waitingFor`, `step`), runs, identity, relay `features`, the sessions a restart stopped (`restarted`), `local` plus the local `model` for local-model agents, and `look` (`name`, `icon`, `from`: `set` on the Agents page, `env` from `AGENT_N_LABEL`, or empty). |
 | `PUT /api/agents/look` | Admins. `{agent, name, icon}`: the agent's name in the web UI (up to 40 characters) and icon (`""`, `claude`, `anthropic`, `nvidia`, `amd`, `ai`), kept in `agent-looks.json`; an empty name goes back to `AGENT_N_LABEL` or the id. |
+| `GET /api/teamflows`, `PUT /api/teamflows/{team}` | How each team's sessions start: `{team: {pstack, goal}}`; a PUT sets `{pstack, goal}` for one team (both false removes it). New session with the team and `/hook/spawn` turn the first prompt into `/pstack:poteto-mode …` or a `/goal` (`broker/teamflow.go`). |
 | `POST /api/restarted/resume`, `POST /api/restarted/dismiss` | `{agent, session}`: resume a session a container restart stopped (in its folder, with its team and task; an interrupted task then continues by itself), or take it off the list. 404 if the session is no longer listed. |
 | `POST /api/session/rename` | `{agent, session, name}`: renames the session through the relay; an empty name goes back to Claude Code's title. 409 for a relay without `rename`.[^chat] |
 | `GET /api/phei/conversation` | The agents' messages through phei, the last day as phei keeps it: `{messages, sessions}`. `messages` oldest first (at most 300), each `{id, kind, text, fromSession, fromAgent, toSession, toAgent, taskId, created, delivered}`; no `fromSession` is the user's own. `sessions` are the open phei sessions `{id, agent}`. 503 without phei settings, 502 if phei does not answer.[^phei] |
