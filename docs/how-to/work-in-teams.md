@@ -5,7 +5,7 @@ description: "Let several agents work together through phei: the Teams page with
 tags: [howto, teams, phei, spawn, worktree, web-ui]
 aliases: [team, team leader, spawn, team_spawn, standing team, conversation, team_message]
 status: stable
-generated: {by: claude-code/opus-5-5, at: "2026-12-06T20:30:00Z"}
+generated: {by: claude-code/opus-5-5, at: "2026-12-06T21:10:00Z"}
 sources:
   - {id: teams-page, resource: ../../broker/webui/src/pages/Teams.jsx, title: "The Teams page, its reload intervals and the team form"}
   - {id: teamboard, resource: ../../broker/webui/src/components/teamboard.jsx, title: "A team's board: the session tree, who talks to whom and the conversation"}
@@ -19,6 +19,7 @@ sources:
   - {id: new-session, resource: ../../broker/a2ui.go, title: "The Team choice of the New session form"}
   - {id: broker-main, resource: ../../broker/main.go, title: "The New session handler and the relay-too-old answers"}
   - {id: relay, resource: ../../agents/inbox-relay.py, title: "Starting a spawned session in its worktree and cleaning it up"}
+  - {id: managed-settings, resource: ../../agents/managed-settings.json, title: "team_spawn allowed without auto mode's check"}
   - {id: managed-claude, resource: ../../agents/managed-CLAUDE.md, title: "What the agents are told about teams"}
   - {id: phei-config, resource: ../../scripts/phei-config.py, title: "The phei tokens in .env"}
   - {id: compose, resource: ../../compose.yaml, title: "phei's and the agents' settings for teams"}
@@ -115,7 +116,8 @@ kept by the broker, not by phei, and apply to sessions started after the change.
 The condition is the task's last line that starts with `Done when:`, such as
 `Done when: go test ./... passes and the fix is committed on the branch`. Without one it is a
 default: the task is done and checked on the real thing (its tests, the running app or the
-command it is about), and a session a leader started has reported it with `team_task`. The agents
+command it is about), and a session a leader started has given the leader its result: with
+`team_task`, or with `team_message` when the leader already closed the task. The agents
 are told to end every task they hand on with such a line.[^managed-claude]
 
 - A prompt that starts with `/` (a command you typed) is left as it is.
@@ -134,7 +136,9 @@ team…** choice with the standing teams of its agent.[^switcher] In phei a sess
 # How does a leader start sessions on other agents?
 
 The leader calls phei's `team_spawn` tool. phei applies the team's rule (ask you first, or not,
-and the limit) and then asks the broker to start the session:
+and the limit) and then asks the broker to start the session. The agents' managed settings allow
+`team_spawn` without Claude Code's own check, so auto mode's classifier does not block it: the
+team's rule is the check.[^managed-settings]
 
 ```mermaid
 sequenceDiagram
@@ -154,6 +158,10 @@ sequenceDiagram
 
 - **Where it works:** in a new git worktree next to the repository, `<repo>.worktrees/<task>`,
   on the new branch `spawn/<team>/<task>`. The team's name is made safe for a branch name first.[^spawn]
+- **Trust:** Claude Code asks whether to trust a repository before it works in a worktree of it, and a
+  trusted parent folder does not count. The relay marks the repository as trusted in the agent's
+  `~/.claude.json` first, as answering "Yes" would, so the spawned session starts at once. The team's
+  spawn rule is the check: phei asks you first unless the team starts sessions without asking.[^relay]
 - **Which repositories:** only top folders of git repositories below the shared repositories
   (`REPOS_TARGET`, passed to the agents as `STACK_REPO_ROOTS`). Anything else is refused.
 - **Safety:** the relay runs git with the repository's hooks and fsmonitor switched off, so no
@@ -216,6 +224,7 @@ broker.
 [^new-session]: `broker/a2ui.go`: the Team choice of the New session form, shown only when there are teams.
 [^broker-main]: `broker/main.go`: the New session handler and "cannot start team sessions yet".
 [^relay]: `agents/inbox-relay.py`: `start_session`, `make_worktree`, `drop_worktree`, `STACK_REPO_ROOTS`, `GIT_SAFE` and the 20-second `git worktree add`.
+[^managed-settings]: `agents/managed-settings.json`: `mcp__phei__team_spawn` in the allow list.
 [^managed-claude]: `agents/managed-CLAUDE.md`: what the agents are told about teams, and that `team_spawn` does not work for local-model agents.
 [^phei-config]: `scripts/phei-config.py`: `PHEI_TOKEN_<n>`, `PHEI_TOKEN_LOCAL_<n>`, `PHEI_BROKER_TOKEN` and `PHEI_SPAWN_TOKEN`.
 [^teamflow]: `broker/teamflow.go`: the switches per team (`team-flows.json` in the broker's state folder) and the first prompt they make.

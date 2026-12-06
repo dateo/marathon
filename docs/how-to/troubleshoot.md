@@ -5,7 +5,7 @@ description: "Symptom, cause and fix for the problems seen most: the web UI not 
 tags: [troubleshooting, logs, inbox, web-ui, mcp, teams, local-model]
 aliases: [fehlersuche, debugging, problems]
 status: stable
-generated: {by: claude-code/opus-5-5, at: "2026-12-03T10:50:00Z"}
+generated: {by: claude-code/opus-5-5, at: "2026-12-06T21:00:00Z"}
 sources:
   - {id: smoke, resource: ../../scripts/smoke.sh, title: "make check: containers, MCP registrations, accounts and skills"}
   - {id: relay, resource: ../../agents/inbox-relay.py, title: "The relay's delivery errors and spawned-session checks"}
@@ -104,7 +104,8 @@ See [Run local-model agents](run-local-model-agents.md).
 |---|---|---|
 | `stack` tools fail after a broker update | A client did not get its session revived (older broker) | Update the broker; in Claude, `/mcp` reconnects |
 | `ask_user` returns no question after a broker restart | Open questions are kept in memory only | Ask again |
-| The live view says the browser is not live, though Claude uses Playwright | Your `config/mcp-servers.json` entry for `playwright` or `chrome-devtools` still points at the container (you changed it, so `make up` left it), or the agent runs an older image | Point the entry at `http://session-broker:8790/browser/<name>/mcp` with `headersHelper: "phei mcp-headers"` (as in `config/mcp-servers.default.json`) and rebuild the agents. The screenshots the session took still show |
+| A team leader's `team_spawn` says "only the leader of a standing team can start sessions", or `team_message` says "not in your team", though phei lists the session in the team | The MCP entry for phei (or the hooks) runs `phei mcp-headers` without `exec`: Claude Code starts it through `sh -c`, so it names that `sh` instead of the Claude process, and phei cannot link the connection to the session in the team | `make up`: it puts `exec` in front in `config/mcp-servers.json`, and the image's hooks and the bootstrap entries have it. Restart the session, or `/mcp reconnect phei` |
+| The live view says the browser is not live, though Claude uses Playwright | Your `config/mcp-servers.json` entry for `playwright` or `chrome-devtools` still points at the container (you changed it, so `make up` left it), or the agent runs an older image | Point the entry at `http://session-broker:8790/browser/<name>/mcp` with `headersHelper: "exec phei mcp-headers"` (as in `config/mcp-servers.default.json`) and rebuild the agents. The screenshots the session took still show |
 | `stack` missing in `claude mcp list` | The bootstrap did not run or failed. Older agent images could hang forever in the plugin install before the bootstrap (the container log ends at "Registering shared-browser-tools Claude plugin...") | Rebuild the agent image; until then, end the hung `claude plugin marketplace add` process in the agent and the entrypoint continues. The bootstrap prints `[bootstrap] Registered the stack inbox, …` |
 | Playwright: "Browser is already in use for …/mcp-chrome-…, use --isolated" | All MCP sessions shared one browser profile, and another session (another agent, another Claude session, a reconnect) still held it | `compose.yaml` starts `playwright-mcp` with `--isolated`; recreate it with `docker compose up -d --no-deps playwright-mcp` |
 | Playwright or Chrome DevTools: `net::ERR_CONNECTION_REFUSED` at `http://localhost:…` | The browser runs in its own container (`playwright-mcp`, `chrome-devtools-mcp`), where `localhost` is that container, not the agent | Open the agent by name, e.g. `http://claude-2:3000`, and let the dev server listen on `0.0.0.0`, not `127.0.0.1` |

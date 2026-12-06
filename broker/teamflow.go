@@ -105,8 +105,10 @@ var doneWhenRe = regexp.MustCompile(`(?im)^[ \t]*done when:[ \t]*(.+?)[ \t]*$`)
 // Default conditions: a spawned session reports its task to the leader; any
 // other one says what it did.
 const (
+	// The leader may close the task before the report: then a message does.
 	doneSpawned = "the task is done and checked on the real thing (its tests, the running app or the command it is about), " +
-		"and you reported it with team_task (action done, with what you did and where: branch, files)"
+		"and the team leader has your result: reported with team_task (action done, with what you did and where: branch, files), " +
+		"or with team_message when the task is already closed"
 	doneStarted = "what the task asks is done and checked on the real thing (its tests, the running app or the command it is about), " +
 		"and you said what you did and where"
 )

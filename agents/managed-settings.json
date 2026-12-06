@@ -1,38 +1,38 @@
 {
   "permissions": {
-    "allow": ["mcp__marathon__report_turn", "mcp__marathon__list_library_artifacts", "mcp__marathon__read_library_artifact", "Read(~/chat-uploads/**)", "Bash(docker:*)"],
+    "allow": ["mcp__marathon__report_turn", "mcp__marathon__list_library_artifacts", "mcp__marathon__read_library_artifact", "Read(~/chat-uploads/**)", "Bash(docker:*)", "mcp__phei__team_spawn"],
     "ask": ["Bash(docker compose:*)"]
   },
   "hooks": {
     "SessionStart": [
-      {"hooks": [{"type": "command", "command": "phei hook", "timeout": 10}]}
+      {"hooks": [{"type": "command", "command": "exec phei hook", "timeout": 10}]}
     ],
     "UserPromptSubmit": [
-      {"hooks": [{"type": "command", "command": "stack-inbox-hook", "timeout": 10}, {"type": "command", "command": "phei hook", "timeout": 10}]}
+      {"hooks": [{"type": "command", "command": "stack-inbox-hook", "timeout": 10}, {"type": "command", "command": "exec phei hook", "timeout": 10}]}
     ],
     "PreToolUse": [
       {"matcher": "AskUserQuestion", "hooks": [{"type": "command", "command": "stack-inbox-hook", "timeout": 3600}]},
-      {"matcher": "*", "hooks": [{"type": "command", "command": "phei hook", "timeout": 10}]},
+      {"matcher": "*", "hooks": [{"type": "command", "command": "exec phei hook", "timeout": 10}]},
       {"matcher": "Bash", "hooks": [{"type": "command", "command": "stack-docker-ask-hook", "timeout": 10}]}
     ],
     "PermissionRequest": [
-      {"matcher": "*", "hooks": [{"type": "command", "command": "stack-inbox-hook", "timeout": 3600}, {"type": "command", "command": "phei hook --wait 55m", "timeout": 3600}]}
+      {"matcher": "*", "hooks": [{"type": "command", "command": "stack-inbox-hook", "timeout": 3600}, {"type": "command", "command": "exec phei hook --wait 55m", "timeout": 3600}]}
     ],
     "PostToolUse": [
       {"matcher": "Bash|Edit|MultiEdit|Write|NotebookEdit|WebFetch|WebSearch|mcp__.*", "hooks": [{"type": "command", "command": "stack-inbox-hook", "timeout": 10}]},
-      {"matcher": "*", "hooks": [{"type": "command", "command": "phei hook", "timeout": 10}]}
+      {"matcher": "*", "hooks": [{"type": "command", "command": "exec phei hook", "timeout": 10}]}
     ],
     "Stop": [
-      {"hooks": [{"type": "command", "command": "stack-inbox-hook", "timeout": 10}, {"type": "command", "command": "phei hook --wait 55m", "timeout": 3600}]}
+      {"hooks": [{"type": "command", "command": "stack-inbox-hook", "timeout": 10}, {"type": "command", "command": "exec phei hook --wait 55m", "timeout": 3600}]}
     ],
     "StopFailure": [
-      {"hooks": [{"type": "command", "command": "phei hook", "timeout": 10}]}
+      {"hooks": [{"type": "command", "command": "exec phei hook", "timeout": 10}]}
     ],
     "PreCompact": [
-      {"matcher": "auto", "hooks": [{"type": "command", "command": "phei hook", "timeout": 10}]}
+      {"matcher": "auto", "hooks": [{"type": "command", "command": "exec phei hook", "timeout": 10}]}
     ],
     "SessionEnd": [
-      {"hooks": [{"type": "command", "command": "stack-inbox-hook", "timeout": 10}, {"type": "command", "command": "phei hook", "timeout": 5}]}
+      {"hooks": [{"type": "command", "command": "stack-inbox-hook", "timeout": 10}, {"type": "command", "command": "exec phei hook", "timeout": 5}]}
     ]
   }
 }

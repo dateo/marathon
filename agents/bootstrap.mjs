@@ -52,9 +52,11 @@ const managed = {
   // phei: ask the human without blocking, report long work. Its questions show
   // in the stack inbox (broker/phei.go). X-Phei-Agent names this agent, as its
   // hooks do; phei mcp-headers names the Claude process, so team tools act as
-  // the hook session that is in the team.
+  // the hook session that is in the team. exec: Claude Code runs the helper
+  // and the hooks through sh -c, and dash stays the parent, so without it the
+  // helper and each hook name a different, short-lived sh.
   phei: {
-    type: 'http', url: 'http://phei:7777/mcp', headersHelper: 'phei mcp-headers',
+    type: 'http', url: 'http://phei:7777/mcp', headersHelper: 'exec phei mcp-headers',
     headers: { Authorization: 'Bearer ${PHEI_TOKEN}', 'X-Phei-Agent': '${PHEI_AGENT}' },
   },
   // In-agent Chrome. --no-sandbox: no-new-privileges blocks the user-namespace sandbox.
@@ -77,10 +79,10 @@ if (JSON.stringify(mcps.phei) === JSON.stringify(earlierPhei)) mcps.phei = manag
 // (broker/live.go); phei mcp-headers names the Claude process for it.
 const fallbackBrowsers = {
   playwright: {
-    type: 'http', url: 'http://session-broker:8790/browser/playwright/mcp', headers: withBridgeAuth, headersHelper: 'phei mcp-headers',
+    type: 'http', url: 'http://session-broker:8790/browser/playwright/mcp', headers: withBridgeAuth, headersHelper: 'exec phei mcp-headers',
   },
   'chrome-devtools': {
-    type: 'http', url: 'http://session-broker:8790/browser/chrome-devtools/mcp', headers: withBridgeAuth, headersHelper: 'phei mcp-headers',
+    type: 'http', url: 'http://session-broker:8790/browser/chrome-devtools/mcp', headers: withBridgeAuth, headersHelper: 'exec phei mcp-headers',
   },
 };
 // A local-model agent (claude-local-N) needs no login or onboarding. Fenced in
@@ -111,6 +113,11 @@ if (!fenced) {
   for (const [name, value] of Object.entries(fallbackBrowsers)) {
     if (!Object.hasOwn(mcps, name) || JSON.stringify(mcps[name]) === JSON.stringify(olderBrowsers[name])) mcps[name] = value;
   }
+}
+// Entries from before exec named an sh instead of the Claude process: update
+// the helper, whatever else the user changed.
+for (const value of Object.values(mcps)) {
+  if (value && value.headersHelper === 'phei mcp-headers') value.headersHelper = 'exec phei mcp-headers';
 }
 // marathon: report_turn at the end of a turn (agents/turn-mcp.py, read by the
 // broker from the PostToolUse hook). stdio, so every agent has it, local ones too.

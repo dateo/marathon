@@ -2,6 +2,16 @@
 
 ## 2026-12-06
 
+* **New**: `make up` builds first, waits until no team session is in a turn or has background shells left (at most `UP_WAIT` minutes, default 30; `0` restarts at once), recreates the agents, and then resumes the sessions the restart stopped (`UP_RESUME=0` leaves them to the web UI). A restart no longer cuts a team's work off in the middle, and nobody has to click Resume for every session ([Manage agents](how-to/manage-agents-and-accounts.md)).
+
+* **Fix**: A message to a session that is already running (for example one just resumed after a restart that has not reported itself yet) is typed into its pane; before, the broker started the session a second time, and both processes wrote the same conversation. The default goal of a spawned session also counts a `team_message` to the leader when the leader closed the task first, so the session no longer loops on a report it cannot write ([Work in teams](how-to/work-in-teams.md)).
+
+* **Fix**: A session a leader starts with `team_spawn` no longer stops at Claude Code's "Is this a project you trust?": in a worktree it asks for the repository itself, which an agent that never worked there had not trusted. The relay marks the repository as trusted when it creates the worktree ([Work in teams](how-to/work-in-teams.md)).
+
+* **Fix**: phei's team tools found no team for a session: `team_spawn` said "only the leader of a standing team can start sessions", `team_message` "not in your team", though phei listed the session in the team. Claude Code runs hooks and `headersHelper` through `sh -c`, and the image's `sh` (dash) stays their parent, so `phei hook` and `phei mcp-headers` each named a different, short-lived `sh` instead of the Claude process. Both now start with `exec`; `make up` and the agents' bootstrap update existing MCP entries ([Troubleshoot](how-to/troubleshoot.md)).
+
+* **Fix**: A leader's `team_spawn` is allowed in the agents' managed settings. Auto mode's classifier blocked it as a "destructive" action; the team's spawn rule (ask you first, and the limit) is the check ([Work in teams](how-to/work-in-teams.md)).
+
 * **New**: Per team, two switches on its board: **pstack** starts each of the team's sessions in `/pstack:poteto-mode`, **Goal** as a `/goal` that keeps it working until the task's `Done when:` line (or a default check) is met, at most 60 turns. They apply to New session with the team, Start session and a leader's `team_spawn`; the agents are told to end tasks they hand on with a `Done when:` line ([Work in teams](how-to/work-in-teams.md)).
 
 * **New**: The agents get the Go and TypeScript language servers (`gopls-lsp`, `typescript-lsp` from Anthropic's plugin directory, with `gopls` and `typescript-language-server` in the image), Anthropic's `frontend-design`, and `skill-creator`, `mcp-builder` and `claude-api` as `anthropic-skills`, each repository pinned by commit like pstack. `STACK_PLUGINS` lists all five by default ([Share skills](how-to/share-skills.md)).

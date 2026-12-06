@@ -508,7 +508,7 @@ class LocalAgentComposeTests(unittest.TestCase):
         for name in ('playwright', 'chrome-devtools'):
             cfg = servers[name]['config']
             self.assertEqual(cfg['url'], f'http://session-broker:8790/browser/{name}/mcp')
-            self.assertEqual(cfg['headersHelper'], 'phei mcp-headers')  # names the Claude process
+            self.assertEqual(cfg['headersHelper'], 'exec phei mcp-headers')  # names the Claude process
             self.assertEqual(cfg['headers']['Authorization'], 'Bearer ${MCP_GATEWAY_KEY}')
 
     def test_setup_and_up_prepare_the_agents(self):
@@ -1135,7 +1135,10 @@ class DevToolingTests(unittest.TestCase):
         settings = json.loads((ROOT / 'agents/managed-settings.json').read_text())
         allow = settings['permissions']['allow']
         self.assertEqual(allow, ['mcp__marathon__report_turn', 'mcp__marathon__list_library_artifacts',
-                                 'mcp__marathon__read_library_artifact', 'Read(~/chat-uploads/**)', 'Bash(docker:*)'])
+                                 'mcp__marathon__read_library_artifact', 'Read(~/chat-uploads/**)', 'Bash(docker:*)',
+                                 # A leader's team_spawn: phei asks the human first (spawn mode
+                                 # ask) and limits the places, so auto mode's classifier need not.
+                                 'mcp__phei__team_spawn'])
         # docker compose asks in Claude first (ask outranks allow), so the
         # user sees the whole command; the wrapper's compose check stays.
         self.assertEqual(settings['permissions']['ask'], ['Bash(docker compose:*)'])
@@ -1144,12 +1147,12 @@ class DevToolingTests(unittest.TestCase):
         # (or spells a docker subcommand oddly) ask; the other entries stay.
         self.assertEqual(settings['hooks']['PreToolUse'], [
             {'matcher': 'AskUserQuestion', 'hooks': [{'type': 'command', 'command': 'stack-inbox-hook', 'timeout': 3600}]},
-            {'matcher': '*', 'hooks': [{'type': 'command', 'command': 'phei hook', 'timeout': 10}]},
+            {'matcher': '*', 'hooks': [{'type': 'command', 'command': 'exec phei hook', 'timeout': 10}]},
             {'matcher': 'Bash', 'hooks': [{'type': 'command', 'command': 'stack-docker-ask-hook', 'timeout': 10}]}])
         self.assertEqual(settings['hooks']['PermissionRequest'],
                          [{'matcher': '*', 'hooks': [
                              {'type': 'command', 'command': 'stack-inbox-hook', 'timeout': 3600},
-                             {'type': 'command', 'command': 'phei hook --wait 55m', 'timeout': 3600}]}])
+                             {'type': 'command', 'command': 'exec phei hook --wait 55m', 'timeout': 3600}]}])
         self.assertEqual(list(settings['hooks']),
                          ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PermissionRequest',
                           'PostToolUse', 'Stop', 'StopFailure', 'PreCompact', 'SessionEnd'])
@@ -2562,17 +2565,55 @@ class PheiAgentTests(unittest.TestCase):
     def test_bootstrap_registers_phei_not_stack(self):
         mcps = self.bootstrap()
         self.assertNotIn('stack', mcps)
-        self.assertEqual(mcps['phei'], {'type': 'http', 'url': 'http://phei:7777/mcp', 'headersHelper': 'phei mcp-headers', 'headers': {
+        self.assertEqual(mcps['phei'], {'type': 'http', 'url': 'http://phei:7777/mcp', 'headersHelper': 'exec phei mcp-headers', 'headers': {
             'Authorization': 'Bearer ${PHEI_TOKEN}', 'X-Phei-Agent': '${PHEI_AGENT}'}})
 
     def test_bootstrap_adds_the_headers_helper_to_the_earlier_phei_entry(self):
         earlier = {'type': 'http', 'url': 'http://phei:7777/mcp', 'headers': {
             'Authorization': 'Bearer ${PHEI_TOKEN}', 'X-Phei-Agent': '${PHEI_AGENT}'}}
-        self.assertEqual(self.bootstrap({'mcpServers': {'phei': earlier}})['phei']['headersHelper'], 'phei mcp-headers')
+        self.assertEqual(self.bootstrap({'mcpServers': {'phei': earlier}})['phei']['headersHelper'], 'exec phei mcp-headers')
+
+    def test_bootstrap_puts_exec_before_an_earlier_helper(self):
+        # Without exec, sh -c stays the helper's parent and phei links the MCP
+        # connection to that sh, not to the Claude process its hooks name.
+        earlier = {'type': 'http', 'url': 'http://phei:7777/mcp', 'headersHelper': 'phei mcp-headers', 'headers': {
+            'Authorization': 'Bearer other'}}
+        browser = {'type': 'http', 'url': 'http://example.org/mcp', 'headersHelper': 'phei mcp-headers'}
+        mcps = self.bootstrap({'mcpServers': {'phei': earlier, 'mine': browser}})
+        self.assertEqual(mcps['phei']['headersHelper'], 'exec phei mcp-headers')
+        self.assertEqual(mcps['phei']['headers'], {'Authorization': 'Bearer other'})  # the user's change stays
+        self.assertEqual(mcps['mine']['headersHelper'], 'exec phei mcp-headers')
+
+    def test_phei_commands_replace_their_shell(self):
+        # Claude Code runs hooks and headersHelper through sh -c (dash), which
+        # stays the parent: only exec makes phei see the Claude process.
+        hooks = json.loads((ROOT / 'agents/managed-settings.json').read_text())['hooks']
+        cmds = [h['command'] for entries in hooks.values() for e in entries for h in e['hooks'] if 'phei' in h['command']]
+        self.assertTrue(cmds)
+        self.assertTrue(all(c.startswith('exec phei ') for c in cmds), cmds)
+        for name in ('config/mcp-servers.default.json', 'agents/bootstrap.mjs', 'scripts/agents-config.py'):
+            text = (ROOT / name).read_text()
+            # Only the migrations still compare with the old value.
+            self.assertNotRegex(text, r"""headersHelper['"]?: *['"]phei mcp-headers""", name)
+
+    def test_agents_config_puts_exec_before_phei_mcp_headers(self):
+        spec = importlib.util.spec_from_file_location('agents_config', ROOT / 'scripts/agents-config.py')
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / 'config').mkdir()
+            path = Path(tmp) / 'config/mcp-servers.json'
+            path.write_text(json.dumps({'servers': [
+                {'name': 'phei', 'config': {'type': 'http', 'headersHelper': 'phei mcp-headers'}},
+                {'name': 'x', 'config': {'type': 'http', 'headersHelper': 'my-helper'}}]}))
+            self.assertEqual(mod.exec_header_helpers(Path(tmp)), ['phei'])
+            servers = json.loads(path.read_text())['servers']
+            self.assertEqual([s['config']['headersHelper'] for s in servers], ['exec phei mcp-headers', 'my-helper'])
+            self.assertEqual(mod.exec_header_helpers(Path(tmp)), [])
 
     def test_stack_mcp_list_links_phei_mcp_to_the_hook_session(self):
         servers = {s['name']: s for s in json.loads((ROOT / 'config/mcp-servers.default.json').read_text())['servers']}
-        self.assertEqual(servers['phei']['config']['headersHelper'], 'phei mcp-headers')
+        self.assertEqual(servers['phei']['config']['headersHelper'], 'exec phei mcp-headers')
 
     def test_bootstrap_shared_local_agent_skips_onboarding_with_the_stack_list(self):
         import shutil
@@ -2621,7 +2662,7 @@ class PheiAgentTests(unittest.TestCase):
 
     def test_permission_prompts_and_questions_go_to_phei_and_the_inbox(self):
         hooks = self.hooks()
-        self.assertEqual(self.commands(hooks['PermissionRequest']), ['stack-inbox-hook', 'phei hook --wait 55m'])
+        self.assertEqual(self.commands(hooks['PermissionRequest']), ['stack-inbox-hook', 'exec phei hook --wait 55m'])
         for h in hooks['PermissionRequest'][0]['hooks']:
             self.assertEqual(h['timeout'], 3600)
         # The inbox waits on AskUserQuestion before the terminal shows it; phei
@@ -2629,16 +2670,16 @@ class PheiAgentTests(unittest.TestCase):
         ask = [e for e in hooks['PreToolUse'] if e['matcher'] == 'AskUserQuestion']
         self.assertEqual(self.commands(ask), ['stack-inbox-hook'])
         self.assertEqual(ask[0]['hooks'][0]['timeout'], 3600)
-        self.assertEqual(self.commands([e for e in hooks['PreToolUse'] if e['matcher'] == '*']), ['phei hook'])
+        self.assertEqual(self.commands([e for e in hooks['PreToolUse'] if e['matcher'] == '*']), ['exec phei hook'])
         for event in ('SessionStart', 'StopFailure', 'PreCompact'):
-            self.assertEqual(self.commands(hooks[event]), ['phei hook'], event)
+            self.assertEqual(self.commands(hooks[event]), ['exec phei hook'], event)
 
     def test_broker_hooks_activity_finished_turns_and_the_relay(self):
         hooks = self.hooks()
         for event in ('PostToolUse', 'Stop', 'UserPromptSubmit', 'SessionEnd'):
             cmds = self.commands(hooks[event])
             self.assertIn('stack-inbox-hook', cmds, event)
-            self.assertTrue(any(c.startswith('phei hook') for c in cmds), event)
+            self.assertTrue(any(c.startswith('exec phei hook') for c in cmds), event)
 
     def test_inbox_hook_steps_aside_only_for_a_real_phei_with_a_token(self):
         spec = importlib.util.spec_from_file_location('inbox_hook', ROOT / 'agents/inbox-hook.py')
@@ -2743,6 +2784,11 @@ class RelayTeamTests(unittest.TestCase):
         prompts = tempfile.TemporaryDirectory()
         self.addCleanup(prompts.cleanup)
         mod.PROMPT_DIR = prompts.name
+        # Spawns trust their repository in Claude's config: never the real one.
+        home = tempfile.TemporaryDirectory()
+        self.addCleanup(home.cleanup)
+        mod.CLAUDE_JSON = os.path.join(home.name, '.claude.json')
+        Path(mod.CLAUDE_JSON).write_text('{"projects": {}}')
         return mod, calls
 
     def test_the_window_reads_and_removes_the_prompt_file(self):
@@ -2874,6 +2920,60 @@ class RelaySpawnTests(unittest.TestCase):
         self.assertIn('PHEI_TEAM=' + self.TEAM, start)
         self.assertIn('PHEI_TASK=' + self.TASK, start)
         self.assertEqual(start[start.index('-c') + 1], path)
+        # The worktree's session would ask whether to trust the repository first.
+        projects = json.loads(Path(mod.CLAUDE_JSON).read_text())['projects']
+        self.assertEqual(projects, {os.path.normpath(str(root)): {'hasTrustDialogAccepted': True}})
+
+    def test_running_pane_finds_a_session_by_registry_or_resume_argument(self):
+        mod, _ = self.relay()
+        sid, other = '637f94c8-22c1-4c47-9528-76f9e472a49a', '8975b42c-28d4-4745-ab68-db360019d983'
+        with tempfile.TemporaryDirectory() as tmp:
+            proc, claude_dir = Path(tmp) / 'proc', Path(tmp) / 'claude'
+            (claude_dir / 'sessions').mkdir(parents=True)
+            mod.CLAUDE_DIR = str(claude_dir)
+            # pid 100: claude --resume sid under pane shell 10; pid 200: a fresh claude
+            # the registry knows as other, under pane shell 20.
+            for pid, argv in ((100, ['claude', '--resume', sid]), (200, ['claude'])):
+                (proc / str(pid)).mkdir(parents=True)
+                (proc / str(pid) / 'cmdline').write_bytes(b'\0'.join(a.encode() for a in argv) + b'\0')
+            (claude_dir / 'sessions' / '200.json').write_text(json.dumps({'pid': 200, 'sessionId': other}))
+            parents = {100: 10, 200: 20}
+            mod.proc_info = lambda pid: (parents.get(pid, 1), '0')
+
+            class Panes:
+                returncode, stderr = 0, ''
+                stdout = '10 %4 code:4\n20 %2 code:2\n'
+            mod.tmux = lambda *a, **k: Panes()
+            self.assertEqual(mod.running_pane(sid, proc=str(proc)), '%4')
+            self.assertEqual(mod.running_pane(other, proc=str(proc)), '%2')
+            self.assertEqual(mod.running_pane('00000000-0000-0000-0000-000000000000', proc=str(proc)), '')
+
+    def test_resuming_a_running_session_types_into_its_pane(self):
+        mod, calls = self.relay()
+        sid = '637f94c8-22c1-4c47-9528-76f9e472a49a'
+        mod.transcript_path = lambda s: '/x/' + s + '.jsonl'
+        mod.running_pane = lambda s: '%4' if s == sid else ''
+        typed = []
+        mod.inject = lambda pane, text, proc='': typed.append((pane, text))
+        self.assertEqual(mod.start_session('', 'retry', sid), ('%4', None))
+        self.assertEqual(typed, [('%4', 'retry')])
+        self.assertEqual(mod.start_session('', '', sid), ('%4', None))
+        self.assertEqual(len(typed), 1)  # no text: nothing typed
+        self.assertEqual([c for c in calls if c[0] in ('new-window', 'new-session')], [])  # no second process
+
+    def test_trusting_a_repository_keeps_the_rest_of_the_config(self):
+        mod, _ = self.relay()
+        Path(mod.CLAUDE_JSON).write_text(json.dumps({'mcpServers': {'x': {}}, 'projects': {
+            '/src/shop': {'allowedTools': ['Bash'], 'hasTrustDialogAccepted': False}}}))
+        self.assertTrue(mod.trust_repository('/src/shop'))
+        data = json.loads(Path(mod.CLAUDE_JSON).read_text())
+        self.assertEqual(data['mcpServers'], {'x': {}})
+        self.assertEqual(data['projects']['/src/shop'], {'allowedTools': ['Bash'], 'hasTrustDialogAccepted': True})
+        self.assertEqual(os.stat(mod.CLAUDE_JSON).st_mode & 0o777, 0o600)
+        before = os.stat(mod.CLAUDE_JSON).st_mtime_ns
+        self.assertTrue(mod.trust_repository('/src/shop'))  # already trusted: not written again
+        self.assertEqual(os.stat(mod.CLAUDE_JSON).st_mtime_ns, before)
+        self.assertFalse(mod.trust_repository('/src/shop', path=os.path.join(os.path.dirname(mod.CLAUDE_JSON), 'missing.json')))
 
     def test_a_task_that_is_no_id_is_refused(self):
         mod, calls = self.relay()
@@ -3277,3 +3377,82 @@ class OldPythonSyntaxTests(unittest.TestCase):
         for script in sorted((ROOT / 'scripts').glob('*.py')):
             with self.subTest(script=script.name):
                 self.assertEqual(reused_fstring_quotes(script.read_text()), [])
+
+
+class AgentRestartTests(unittest.TestCase):
+    """make up restarts the agents once no team session is in a turn, then
+    resumes the sessions the restart stopped."""
+
+    def mod(self):
+        spec = importlib.util.spec_from_file_location('agent_restart', ROOT / 'scripts/agent-restart.py')
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod
+
+    def test_up_builds_waits_saves_restarts_resumes(self):
+        up = (ROOT / 'scripts/up.sh').read_text()
+        steps = ['docker compose build', 'agent-restart.py wait', 'agent-restart.py save', 'docker compose up -d --remove-orphans',
+                 'agent-restart.py resume']
+        at = [up.index(x) for x in steps]
+        self.assertEqual(at, sorted(at), steps)
+        self.assertNotIn('up -d --build', up)
+
+    def test_only_working_team_sessions_hold_the_restart(self):
+        mod = self.mod()
+        teams = [{'team': {'members': [{'sessionId': 'cc-aaaa1111'}, {'sessionId': 'cc-bbbb2222'}, {'sessionId': 'cc-cccc3333'}]}},
+                 {'team': {'members': None}}]
+        activity = {'agents': [{'agent': 'claude-2', 'sessions': [
+            {'sessionId': 'aaaa1111', 'status': 'busy', 'title': 'Lead'},
+            {'sessionId': 'bbbb2222', 'status': 'idle', 'shells': 2},
+            {'sessionId': 'cccc3333', 'status': 'idle', 'shells': 0},
+            {'sessionId': 'dddd4444', 'status': 'busy'},  # not in a team
+        ]}]}
+        self.assertEqual(mod.working(activity, mod.team_sessions(teams)), [
+            'claude-2 aaaa1111 (Lead): in a turn', 'claude-2 bbbb2222 (untitled): 2 background shell(s)'])
+        self.assertEqual(mod.working(activity, set()), [])
+
+    def test_no_broker_means_nothing_to_wait_for(self):
+        mod = self.mod()
+        broker = mod.Broker({'BROKER_TOKEN': 'x', 'BROKER_BIND': '127.0.0.1', 'BROKER_PORT': '1'})  # nothing answers
+        self.assertEqual(mod.wait(broker, 1), 0)
+        self.assertEqual(mod.wait(None, 0), 0)  # UP_WAIT=0 does not ask
+
+    def test_resume_waits_for_fresh_reports_and_resumes_only_the_saved(self):
+        mod = self.mod()
+        old, new = '2026-12-06T20:00:00.123456789Z', '2026-12-06T22:00:00Z'
+        since = mod.reported_at({'updated': '2026-12-06T21:00:00Z'})
+        a, b, c = 'aaaa', 'bbbb', 'cccc'
+        answers = [
+            # The relay's last report from before the restart: still "running".
+            {'agents': [{'agent': 'claude-1', 'updated': old, 'sessions': [{'sessionId': a}, {'sessionId': b}], 'restarted': []}]},
+            # After it: a and b stopped, c too (stopped by an earlier restart, not saved).
+            {'agents': [{'agent': 'claude-1', 'updated': new, 'sessions': [],
+                         'restarted': [{'sessionId': a}, {'sessionId': b}, {'sessionId': c}]}]},
+        ]
+        posts = []
+
+        class Fake:
+            def call(self, path, body=None):
+                if body is not None:
+                    posts.append((path, body))
+                    return {'ok': True}
+                return answers.pop(0) if len(answers) > 1 else answers[0]
+        with tempfile.TemporaryDirectory() as tmp:
+            saved = Path(tmp) / 's.json'
+            saved.write_text(json.dumps([['claude-1', a], ['claude-1', b]]))
+            self.assertEqual(mod.resume(Fake(), saved, budget=5, poll=0, since=since), 0)
+        self.assertEqual(posts, [('/api/restarted/resume', {'agent': 'claude-1', 'session': a}),
+                                 ('/api/restarted/resume', {'agent': 'claude-1', 'session': b})])
+
+    def test_resume_reports_what_it_could_not_resume(self):
+        mod = self.mod()
+
+        class Never:
+            def call(self, path, body=None):
+                return {'agents': [{'agent': 'claude-1', 'updated': '2030-01-01T00:00:00Z', 'sessions': [], 'restarted': []}]}
+        with tempfile.TemporaryDirectory() as tmp:
+            saved = Path(tmp) / 's.json'
+            saved.write_text(json.dumps([['claude-1', 'aaaa']]))
+            self.assertEqual(mod.resume(Never(), saved, budget=0.05, poll=0.01, since=0), 1)
+            saved.write_text('[]')
+            self.assertEqual(mod.resume(Never(), saved), 0)
