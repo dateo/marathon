@@ -7,7 +7,7 @@
       "config": {
         "type": "http",
         "url": "http://phei:7777/mcp",
-        "headersHelper": "phei mcp-headers",
+        "headersHelper": "exec phei mcp-headers",
         "headers": {
           "Authorization": "Bearer ${PHEI_TOKEN}",
           "X-Phei-Agent": "${PHEI_AGENT}"
@@ -70,7 +70,7 @@
         "headers": {
           "Authorization": "Bearer ${MCP_GATEWAY_KEY}"
         },
-        "headersHelper": "phei mcp-headers",
+        "headersHelper": "exec phei mcp-headers",
         "type": "http",
         "url": "http://session-broker:8790/browser/playwright/mcp"
       }
@@ -83,7 +83,7 @@
         "headers": {
           "Authorization": "Bearer ${MCP_GATEWAY_KEY}"
         },
-        "headersHelper": "phei mcp-headers",
+        "headersHelper": "exec phei mcp-headers",
         "type": "http",
         "url": "http://session-broker:8790/browser/chrome-devtools/mcp"
       }

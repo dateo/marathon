@@ -508,7 +508,7 @@ class LocalAgentComposeTests(unittest.TestCase):
         for name in ('playwright', 'chrome-devtools'):
             cfg = servers[name]['config']
             self.assertEqual(cfg['url'], f'http://session-broker:8790/browser/{name}/mcp')
-            self.assertEqual(cfg['headersHelper'], 'phei mcp-headers')  # names the Claude process
+            self.assertEqual(cfg['headersHelper'], 'exec phei mcp-headers')  # names the Claude process
             self.assertEqual(cfg['headers']['Authorization'], 'Bearer ${MCP_GATEWAY_KEY}')
 
     def test_setup_and_up_prepare_the_agents(self):
@@ -1147,12 +1147,12 @@ class DevToolingTests(unittest.TestCase):
         # (or spells a docker subcommand oddly) ask; the other entries stay.
         self.assertEqual(settings['hooks']['PreToolUse'], [
             {'matcher': 'AskUserQuestion', 'hooks': [{'type': 'command', 'command': 'stack-inbox-hook', 'timeout': 3600}]},
-            {'matcher': '*', 'hooks': [{'type': 'command', 'command': 'phei hook', 'timeout': 10}]},
+            {'matcher': '*', 'hooks': [{'type': 'command', 'command': 'exec phei hook', 'timeout': 10}]},
             {'matcher': 'Bash', 'hooks': [{'type': 'command', 'command': 'stack-docker-ask-hook', 'timeout': 10}]}])
         self.assertEqual(settings['hooks']['PermissionRequest'],
                          [{'matcher': '*', 'hooks': [
                              {'type': 'command', 'command': 'stack-inbox-hook', 'timeout': 3600},
-                             {'type': 'command', 'command': 'phei hook --wait 55m', 'timeout': 3600}]}])
+                             {'type': 'command', 'command': 'exec phei hook --wait 55m', 'timeout': 3600}]}])
         self.assertEqual(list(settings['hooks']),
                          ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PermissionRequest',
                           'PostToolUse', 'Stop', 'StopFailure', 'PreCompact', 'SessionEnd'])
@@ -2565,17 +2565,55 @@ class PheiAgentTests(unittest.TestCase):
     def test_bootstrap_registers_phei_not_stack(self):
         mcps = self.bootstrap()
         self.assertNotIn('stack', mcps)
-        self.assertEqual(mcps['phei'], {'type': 'http', 'url': 'http://phei:7777/mcp', 'headersHelper': 'phei mcp-headers', 'headers': {
+        self.assertEqual(mcps['phei'], {'type': 'http', 'url': 'http://phei:7777/mcp', 'headersHelper': 'exec phei mcp-headers', 'headers': {
             'Authorization': 'Bearer ${PHEI_TOKEN}', 'X-Phei-Agent': '${PHEI_AGENT}'}})
 
     def test_bootstrap_adds_the_headers_helper_to_the_earlier_phei_entry(self):
         earlier = {'type': 'http', 'url': 'http://phei:7777/mcp', 'headers': {
             'Authorization': 'Bearer ${PHEI_TOKEN}', 'X-Phei-Agent': '${PHEI_AGENT}'}}
-        self.assertEqual(self.bootstrap({'mcpServers': {'phei': earlier}})['phei']['headersHelper'], 'phei mcp-headers')
+        self.assertEqual(self.bootstrap({'mcpServers': {'phei': earlier}})['phei']['headersHelper'], 'exec phei mcp-headers')
+
+    def test_bootstrap_puts_exec_before_an_earlier_helper(self):
+        # Without exec, sh -c stays the helper's parent and phei links the MCP
+        # connection to that sh, not to the Claude process its hooks name.
+        earlier = {'type': 'http', 'url': 'http://phei:7777/mcp', 'headersHelper': 'phei mcp-headers', 'headers': {
+            'Authorization': 'Bearer other'}}
+        browser = {'type': 'http', 'url': 'http://example.org/mcp', 'headersHelper': 'phei mcp-headers'}
+        mcps = self.bootstrap({'mcpServers': {'phei': earlier, 'mine': browser}})
+        self.assertEqual(mcps['phei']['headersHelper'], 'exec phei mcp-headers')
+        self.assertEqual(mcps['phei']['headers'], {'Authorization': 'Bearer other'})  # the user's change stays
+        self.assertEqual(mcps['mine']['headersHelper'], 'exec phei mcp-headers')
+
+    def test_phei_commands_replace_their_shell(self):
+        # Claude Code runs hooks and headersHelper through sh -c (dash), which
+        # stays the parent: only exec makes phei see the Claude process.
+        hooks = json.loads((ROOT / 'agents/managed-settings.json').read_text())['hooks']
+        cmds = [h['command'] for entries in hooks.values() for e in entries for h in e['hooks'] if 'phei' in h['command']]
+        self.assertTrue(cmds)
+        self.assertTrue(all(c.startswith('exec phei ') for c in cmds), cmds)
+        for name in ('config/mcp-servers.default.json', 'agents/bootstrap.mjs', 'scripts/agents-config.py'):
+            text = (ROOT / name).read_text()
+            # Only the migrations still compare with the old value.
+            self.assertNotRegex(text, r"""headersHelper['"]?: *['"]phei mcp-headers""", name)
+
+    def test_agents_config_puts_exec_before_phei_mcp_headers(self):
+        spec = importlib.util.spec_from_file_location('agents_config', ROOT / 'scripts/agents-config.py')
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / 'config').mkdir()
+            path = Path(tmp) / 'config/mcp-servers.json'
+            path.write_text(json.dumps({'servers': [
+                {'name': 'phei', 'config': {'type': 'http', 'headersHelper': 'phei mcp-headers'}},
+                {'name': 'x', 'config': {'type': 'http', 'headersHelper': 'my-helper'}}]}))
+            self.assertEqual(mod.exec_header_helpers(Path(tmp)), ['phei'])
+            servers = json.loads(path.read_text())['servers']
+            self.assertEqual([s['config']['headersHelper'] for s in servers], ['exec phei mcp-headers', 'my-helper'])
+            self.assertEqual(mod.exec_header_helpers(Path(tmp)), [])
 
     def test_stack_mcp_list_links_phei_mcp_to_the_hook_session(self):
         servers = {s['name']: s for s in json.loads((ROOT / 'config/mcp-servers.default.json').read_text())['servers']}
-        self.assertEqual(servers['phei']['config']['headersHelper'], 'phei mcp-headers')
+        self.assertEqual(servers['phei']['config']['headersHelper'], 'exec phei mcp-headers')
 
     def test_bootstrap_shared_local_agent_skips_onboarding_with_the_stack_list(self):
         import shutil
@@ -2624,7 +2662,7 @@ class PheiAgentTests(unittest.TestCase):
 
     def test_permission_prompts_and_questions_go_to_phei_and_the_inbox(self):
         hooks = self.hooks()
-        self.assertEqual(self.commands(hooks['PermissionRequest']), ['stack-inbox-hook', 'phei hook --wait 55m'])
+        self.assertEqual(self.commands(hooks['PermissionRequest']), ['stack-inbox-hook', 'exec phei hook --wait 55m'])
         for h in hooks['PermissionRequest'][0]['hooks']:
             self.assertEqual(h['timeout'], 3600)
         # The inbox waits on AskUserQuestion before the terminal shows it; phei
@@ -2632,16 +2670,16 @@ class PheiAgentTests(unittest.TestCase):
         ask = [e for e in hooks['PreToolUse'] if e['matcher'] == 'AskUserQuestion']
         self.assertEqual(self.commands(ask), ['stack-inbox-hook'])
         self.assertEqual(ask[0]['hooks'][0]['timeout'], 3600)
-        self.assertEqual(self.commands([e for e in hooks['PreToolUse'] if e['matcher'] == '*']), ['phei hook'])
+        self.assertEqual(self.commands([e for e in hooks['PreToolUse'] if e['matcher'] == '*']), ['exec phei hook'])
         for event in ('SessionStart', 'StopFailure', 'PreCompact'):
-            self.assertEqual(self.commands(hooks[event]), ['phei hook'], event)
+            self.assertEqual(self.commands(hooks[event]), ['exec phei hook'], event)
 
     def test_broker_hooks_activity_finished_turns_and_the_relay(self):
         hooks = self.hooks()
         for event in ('PostToolUse', 'Stop', 'UserPromptSubmit', 'SessionEnd'):
             cmds = self.commands(hooks[event])
             self.assertIn('stack-inbox-hook', cmds, event)
-            self.assertTrue(any(c.startswith('phei hook') for c in cmds), event)
+            self.assertTrue(any(c.startswith('exec phei hook') for c in cmds), event)
 
     def test_inbox_hook_steps_aside_only_for_a_real_phei_with_a_token(self):
         spec = importlib.util.spec_from_file_location('inbox_hook', ROOT / 'agents/inbox-hook.py')

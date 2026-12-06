@@ -460,7 +460,7 @@ def move_browser_mcps(root):
         headers = cfg.get('headers') or {}
         if set(headers) - {'Authorization'} or headers.get('Authorization', 'Bearer ${MCP_GATEWAY_KEY}') != 'Bearer ${MCP_GATEWAY_KEY}':
             continue
-        s['config'] = {'headers': {'Authorization': 'Bearer ${MCP_GATEWAY_KEY}'}, 'headersHelper': 'phei mcp-headers',
+        s['config'] = {'headers': {'Authorization': 'Bearer ${MCP_GATEWAY_KEY}'}, 'headersHelper': 'exec phei mcp-headers',
                        'type': 'http', 'url': old_new[1]}
         moved.append(s['name'])
     if moved:
@@ -468,6 +468,29 @@ def move_browser_mcps(root):
         tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False) + '\n')
         tmp.replace(path)
     return moved
+
+
+def exec_header_helpers(root):
+    """Put exec before phei mcp-headers in config/mcp-servers.json: Claude Code
+    runs the helper through sh -c, and without exec it names that sh instead of
+    the Claude process, so phei's team tools never find the session's team.
+    Returns the names changed."""
+    path = root / 'config' / 'mcp-servers.json'
+    try:
+        data = json.loads(path.read_text())
+    except (OSError, ValueError):
+        return []
+    changed = []
+    for s in data.get('servers') or []:
+        cfg = s.get('config') or {}
+        if cfg.get('headersHelper') == 'phei mcp-headers':
+            cfg['headersHelper'] = 'exec phei mcp-headers'
+            changed.append(s.get('name'))
+    if changed:
+        tmp = path.with_suffix('.json.tmp')
+        tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False) + '\n')
+        tmp.replace(path)
+    return changed
 
 
 def main(env_path):
@@ -553,6 +576,9 @@ def main(env_path):
     moved = move_browser_mcps(root)
     if moved:
         print('Moved ' + ', '.join(moved) + ' in config/mcp-servers.json to the broker (live view in the web UI)')
+    fixed = exec_header_helpers(root)
+    if fixed:
+        print('Put exec before phei mcp-headers for ' + ', '.join(fixed) + ' in config/mcp-servers.json')
 
     stale = override_problems(root, agents, local)
     if stale:

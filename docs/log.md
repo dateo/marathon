@@ -2,6 +2,8 @@
 
 ## 2026-12-06
 
+* **Fix**: phei's team tools found no team for a session: `team_spawn` said "only the leader of a standing team can start sessions", `team_message` "not in your team", though phei listed the session in the team. Claude Code runs hooks and `headersHelper` through `sh -c`, and the image's `sh` (dash) stays their parent, so `phei hook` and `phei mcp-headers` each named a different, short-lived `sh` instead of the Claude process. Both now start with `exec`; `make up` and the agents' bootstrap update existing MCP entries ([Troubleshoot](how-to/troubleshoot.md)).
+
 * **Fix**: A leader's `team_spawn` is allowed in the agents' managed settings. Auto mode's classifier blocked it as a "destructive" action; the team's spawn rule (ask you first, and the limit) is the check ([Work in teams](how-to/work-in-teams.md)).
 
 * **New**: Per team, two switches on its board: **pstack** starts each of the team's sessions in `/pstack:poteto-mode`, **Goal** as a `/goal` that keeps it working until the task's `Done when:` line (or a default check) is met, at most 60 turns. They apply to New session with the team, Start session and a leader's `team_spawn`; the agents are told to end tasks they hand on with a `Done when:` line ([Work in teams](how-to/work-in-teams.md)).

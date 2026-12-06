@@ -5,7 +5,7 @@ description: "See every MCP server of the stack with its status in each agent, a
 tags: [howto, mcp, stackctl, web-ui, agents]
 aliases: [mcp server, mcp list, mcp status, plugins]
 status: stable
-generated: {by: claude-code/opus-5-5, at: "2026-12-06T20:00:00Z"}
+generated: {by: claude-code/opus-5-5, at: "2026-12-06T21:00:00Z"}
 sources:
   - {id: mcp-default, resource: ../../config/mcp-servers.default.json, title: "The list marathon ships with, browsers through the broker"}
   - {id: relay, resource: ../../agents/inbox-relay.py, title: "How the relay applies the list and reports the status"}
@@ -154,7 +154,8 @@ was loaded (for example in the web UI), the save is refused and the tab reloads.
 The entries `playwright` and `chrome-devtools` point at the broker
 (`http://session-broker:8790/browser/<name>/mcp`), not at the browser containers. The broker
 passes every request on unchanged and notes which Claude process (`X-Phei-Proc`, set by
-`headersHelper: "phei mcp-headers"`) uses which browser session. That is how the web UI can
+`headersHelper: "exec phei mcp-headers"`) uses which browser session. The `exec` matters: Claude
+Code runs the helper through `sh -c`, and without it the helper names that `sh`. That is how the web UI can
 show a session's browser live: it asks the broker for a screenshot on that session's own
 browser, and the answer goes only to the web UI.[^live]
 
