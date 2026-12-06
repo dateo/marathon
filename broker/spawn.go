@@ -73,7 +73,7 @@ func (b *Broker) handleSpawn(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusConflict, msg)
 		return
 	}
-	d := &Delivery{Kind: "start", Agent: in.Agent, Team: in.Team, Task: in.Task, Text: strings.TrimSpace(in.Prompt),
+	d := &Delivery{Kind: "start", Agent: in.Agent, Team: in.Team, Task: in.Task, Text: flowPrompt(b.flows.get(in.Team), in.Prompt, true),
 		Worktree: &Worktree{Root: in.Root, Branch: spawnBranch(teams[i].Name, in.Task)}}
 	if res, ok := b.relayCall(w, r, d, 40*time.Second); ok {
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "agent": in.Agent, "pane": res.Pane})

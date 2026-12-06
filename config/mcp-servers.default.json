@@ -113,6 +113,15 @@
         "command": "chrome-devtools-mcp",
         "type": "stdio"
       }
+    },
+    {
+      "name": "context7",
+      "description": "Context7: current docs and code examples of libraries (React, Vite, Go modules, ...), from mcp.context7.com",
+      "enabled": true,
+      "config": {
+        "type": "http",
+        "url": "https://mcp.context7.com/mcp"
+      }
     }
   ]
 }

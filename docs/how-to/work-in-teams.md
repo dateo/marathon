@@ -5,7 +5,7 @@ description: "Let several agents work together through phei: the Teams page with
 tags: [howto, teams, phei, spawn, worktree, web-ui]
 aliases: [team, team leader, spawn, team_spawn, standing team, conversation, team_message]
 status: stable
-generated: {by: claude-code/opus-5-5, at: "2026-12-04T08:00:00Z"}
+generated: {by: claude-code/opus-5-5, at: "2026-12-06T20:30:00Z"}
 sources:
   - {id: teams-page, resource: ../../broker/webui/src/pages/Teams.jsx, title: "The Teams page, its reload intervals and the team form"}
   - {id: teamboard, resource: ../../broker/webui/src/components/teamboard.jsx, title: "A team's board: the session tree, who talks to whom and the conversation"}
@@ -22,6 +22,7 @@ sources:
   - {id: managed-claude, resource: ../../agents/managed-CLAUDE.md, title: "What the agents are told about teams"}
   - {id: phei-config, resource: ../../scripts/phei-config.py, title: "The phei tokens in .env"}
   - {id: compose, resource: ../../compose.yaml, title: "phei's and the agents' settings for teams"}
+  - {id: teamflow, resource: ../../broker/teamflow.go, title: "pstack and Goal per team: the first prompt of the team's sessions"}
 ---
 
 # How do agents work in teams?
@@ -98,6 +99,30 @@ phei does not answer.[^new-session]
 
 Like any new session, it opens in the agent's tmux once it runs, and shows on the team's card
 within a few seconds.
+
+# How do a team's sessions work with pstack and a goal?
+
+Two switches under a standing team's agents set how its sessions start, for every session started
+for the team: New session with the team, **Start session**, and a leader's `team_spawn`. They are
+kept by the broker, not by phei, and apply to sessions started after the change.[^teamflow]
+
+| Switch | The session's first prompt |
+|---|---|
+| **pstack** | `/pstack:poteto-mode <task>`: reproduce, find the root cause, make the smallest fix, check it on the real thing ([Share skills](share-skills.md)) |
+| **Goal** | `/goal Task: <task> Done when <condition>; or stop after 60 turns.`: after every turn a check tests the condition, and the session keeps working until it is met |
+| both | the goal, which first loads `pstack:poteto-mode` |
+
+The condition is the task's last line that starts with `Done when:`, such as
+`Done when: go test ./... passes and the fix is committed on the branch`. Without one it is a
+default: the task is done and checked on the real thing (its tests, the running app or the
+command it is about), and a session a leader started has reported it with `team_task`. The agents
+are told to end every task they hand on with such a line.[^managed-claude]
+
+- A prompt that starts with `/` (a command you typed) is left as it is.
+- `/goal`'s condition can hold 4000 characters: a longer task starts without a goal (with pstack
+  if that is on).
+- A goal ends when the check finds it met or impossible, after 60 turns, or with `/goal clear` in
+  the session. Each check costs a few tokens on the small model.
 
 # How do I add a running session to a team, or take it out?
 
@@ -193,4 +218,5 @@ broker.
 [^relay]: `agents/inbox-relay.py`: `start_session`, `make_worktree`, `drop_worktree`, `STACK_REPO_ROOTS`, `GIT_SAFE` and the 20-second `git worktree add`.
 [^managed-claude]: `agents/managed-CLAUDE.md`: what the agents are told about teams, and that `team_spawn` does not work for local-model agents.
 [^phei-config]: `scripts/phei-config.py`: `PHEI_TOKEN_<n>`, `PHEI_TOKEN_LOCAL_<n>`, `PHEI_BROKER_TOKEN` and `PHEI_SPAWN_TOKEN`.
+[^teamflow]: `broker/teamflow.go`: the switches per team (`team-flows.json` in the broker's state folder) and the first prompt they make.
 [^compose]: `compose.yaml`: phei's and the broker's `PHEI_SPAWN_TOKEN`, the broker's `PHEI_TOKEN` and the agents' `STACK_REPO_ROOTS`.

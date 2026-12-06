@@ -107,6 +107,20 @@ other than 0); root, a user name, and `exec -u` with another user are refused th
 so is `docker cp` into it: you have the repositories mounted, so copy there directly.
 Ryuk is off for testcontainers, so clean up with `docker container prune`.
 
+## Team tasks: done conditions and pstack
+
+The user can set a team so that each of its sessions starts in pstack's
+`/pstack:poteto-mode`, and as a `/goal`: a check after every turn keeps the session
+working until its condition is met. The condition is the task's last line
+`Done when: …`; without one, a default (checked on the real thing, and reported).
+
+- End every task you hand on (`team_spawn`, `team_task`) with one line
+  `Done when: <a check anyone can run>`, such as a test that passes, a command's output,
+  or a commit on a branch. "It works" is not a check.
+- As a leader, plan with `/pstack:architect` and split the work with `team_spawn` across
+  the team's agents, not with `/pstack:swarm` subagents in your own session. Before you
+  merge a result, try to break it with `/pstack:interrogate`.
+
 ## Local-model agents (`claude-local-N`)
 
 Agents named `claude-local-1`, `claude-local-2`, … run Claude Code on the user's own

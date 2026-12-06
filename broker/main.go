@@ -100,6 +100,7 @@ func main() {
 	}
 	b.push = newPusher(apnsConfigFromEnv(), stateDir)
 	b.looks = newAgentLooks(stateDir)
+	b.flows = newTeamFlows(stateDir)
 	b.arts = newArtifactStore(stateDir)
 	b.browsers = newBrowserLive()
 	b.store.onAdd = b.push.itemAdded
@@ -157,6 +158,7 @@ type Broker struct {
 	llm      *llmGateway     // the local agents' model gateway (llm.go); nil: off
 	turns    turnReports     // report_turn of each session's current turn (turnreport.go)
 	looks    *agentLooks     // the agents' names and icons in the web UI (agentlook.go)
+	flows    *teamFlows      // how each team's sessions work: pstack, goal (teamflow.go)
 	browsers *browserLive    // the agents' browser MCP sessions, for the live view (live.go)
 	arts     *artifactStore  // the agents' claude.ai artifacts, copied locally (artifacts.go)
 
@@ -574,6 +576,8 @@ func (b *Broker) uiMux() http.Handler {
 	mux.HandleFunc("GET /api/new-session", b.authUI(b.handleNewSessionSurface))
 	mux.HandleFunc("GET /api/activity", b.authUI(b.handleActivity))
 	mux.HandleFunc("PUT /api/agents/look", b.adminUI(b.handleAgentLook))
+	mux.HandleFunc("GET /api/teamflows", b.authUI(b.handleTeamFlows))
+	mux.HandleFunc("PUT /api/teamflows/{team}", b.authUI(b.handleTeamFlows))
 	mux.HandleFunc("GET /api/live/browser", b.authUI(b.handleLiveBrowser))
 	mux.HandleFunc("GET /api/live/vm/{what}", b.authUI(b.handleLiveVM))
 	mux.HandleFunc("GET /api/live/docker/{what}", b.authUI(b.handleLiveDocker))
@@ -1174,6 +1178,9 @@ func (b *Broker) handleStartSession(w http.ResponseWriter, r *http.Request, name
 	}
 	d := &Delivery{ID: newID(), Kind: "start", Agent: agent, Cwd: strings.TrimSpace(cwd), Session: resume, Team: team,
 		Text: strings.TrimSpace(prompt), Options: opts, result: make(chan DeliveryResult, 1)}
+	if team != "" && resume == "" {
+		d.Text = flowPrompt(b.flows.get(team), d.Text, false)
+	}
 	b.store.Enqueue(d)
 	log.Printf("%s: new session requested", agent)
 	select {

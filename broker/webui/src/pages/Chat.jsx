@@ -202,6 +202,24 @@ function Marker({ text }) {
   );
 }
 
+// ASK_GRACE: a request that shows up this soon after the conversation opened
+// (its list loads apart from the transcript) still gets scrolled to.
+const ASK_GRACE = 5000;
+
+// scrollPlan picks where the conversation scrolls on a change: "ask" (a waiting
+// request not scrolled to yet, when opening, just after, or while at the end),
+// "anchor" (your last message, when opening), "end" (following new text), or null.
+export function scrollPlan({ opening, ask, askSeen, atEnd, fresh }) {
+  if (ask && ask !== askSeen && (opening || fresh || atEnd)) return "ask";
+  if (opening) return "anchor";
+  return atEnd ? "end" : null;
+}
+
+// scrollToTop puts node's top gap pixels below the top of the scrolling el.
+function scrollToTop(el, node, gap) {
+  el.scrollTop = Math.max(0, node.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop - gap);
+}
+
 // A request of this session that waits for you, answered right here.
 function Waiting({ item }) {
   const [busy, setBusy] = useState(null);
@@ -209,7 +227,7 @@ function Waiting({ item }) {
   return (
     <Surface key={item.id} id={item.id} messages={item.a2ui}>
       {({ body, buttons }) => (
-        <section className="flex flex-col gap-3 rounded-lg border border-warning bg-surface p-4 shadow-sm" aria-label="Waits for you">
+        <section className="flex flex-col gap-3 rounded-lg border border-warning bg-surface p-4 shadow-sm" aria-label="Waits for you" data-waiting={item.id}>
           <div className="flex items-center gap-2"><KindBadge kind={item.kind} background={item.background} open={item.openItems?.length} /><span className="text-caption text-muted">waits for you</span></div>
           {body}
           <div className="flex flex-wrap gap-2">
@@ -386,21 +404,32 @@ export function ChatPage({ agent, session, from, activity, inbox, onSignedOut })
   useEffect(() => { if (pending.length < sent.length) setSent(pending); }, [pending, sent.length]);
   const now = useTick(pending.length || busy ? 5000 : 60000);
 
-  // Scroll: open at the last question; follow new text only while at the end.
+  // Scroll: open at a request that waits for you (its border at the top), else
+  // at your last message; follow new text only while at the end.
   const scroller = useRef(null);
   const [atEnd, setAtEnd] = useState(true);
-  const opened = useRef(false);
-  useEffect(() => { opened.current = false; }, [agent, session]);
+  const opened = useRef(0); // when the conversation was first shown (ms), 0 before
+  const askSeen = useRef(null); // the waiting request scrolled to last
+  useEffect(() => { opened.current = 0; askSeen.current = null; }, [agent, session]);
   useLayoutEffect(() => {
     const el = scroller.current; if (!el || !loaded) return;
-    if (!opened.current && entries.length) {
-      opened.current = true;
+    const ask = el.querySelector("[data-waiting]");
+    const plan = scrollPlan({
+      opening: !opened.current && entries.length > 0, ask: ask?.dataset.waiting || null,
+      askSeen: askSeen.current, atEnd, fresh: Date.now() - opened.current < ASK_GRACE,
+    });
+    if (plan === "ask") {
+      opened.current ||= Date.now();
+      askSeen.current = ask.dataset.waiting;
+      scrollToTop(el, ask, 8);
+    } else if (plan === "anchor") {
+      opened.current = Date.now();
       const anchors = el.querySelectorAll("[data-anchor]");
       const last = anchors[anchors.length - 1];
-      el.scrollTop = last ? Math.max(0, last.offsetTop - el.offsetTop - 48) : el.scrollHeight;
-      return;
+      if (last) scrollToTop(el, last, 48); else el.scrollTop = el.scrollHeight;
+    } else if (plan === "end") {
+      el.scrollTop = el.scrollHeight;
     }
-    if (atEnd) el.scrollTop = el.scrollHeight;
   }, [entries, waiting.length, pending.length, loaded, atEnd]);
   const onScroll = () => { const el = scroller.current; setAtEnd(el.scrollHeight - el.scrollTop - el.clientHeight < 40); };
 

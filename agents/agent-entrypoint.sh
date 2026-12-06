@@ -45,6 +45,38 @@ if [[ -e "$HOME/.claude/.docker-browser-plugin-installed" ]]; then
   fi
 fi
 
+# Plugins from the image's local marketplaces under /opt/claude-plugins
+# (agents/Dockerfile), for those STACK_PLUGINS names. A local marketplace loads
+# in place, so a new image's plugin applies at the next session start; the
+# marker (the marketplace's commit) only saves the install on every start.
+# Dropped from STACK_PLUGINS, a plugin is uninstalled.
+plugin_log=/tmp/stack-plugin-install.log
+for dir in /opt/claude-plugins/*/; do
+  dir=${dir%/}
+  [[ -f "$dir/.claude-plugin/marketplace.json" ]] || continue
+  market=$(basename "$dir")
+  ref=$(cat "$dir/.stack-ref" 2>/dev/null || true)
+  added=
+  for plugin in $(python3 -I -c 'import json, sys; [print(p["name"]) for p in json.load(open(sys.argv[1]))["plugins"]]' "$dir/.claude-plugin/marketplace.json"); do
+    mark="$HOME/.claude/.stack-plugin-$plugin"
+    if [[ " ${STACK_PLUGINS:-} " == *" $plugin "* ]]; then
+      [[ -n "$ref" && "$(cat "$mark" 2>/dev/null)" == "$ref" ]] && continue
+      if { [[ -n "$added" ]] || timeout -k 10 75 claude plugin marketplace add "$dir"; } </dev/null >>"$plugin_log" 2>&1 \
+        && timeout -k 10 75 claude plugin install "$plugin@$market" </dev/null >>"$plugin_log" 2>&1; then
+        added=1
+        printf '%s\n' "$ref" > "$mark"
+        echo "[bootstrap] Installed the $plugin plugin."
+      else
+        echo "[bootstrap] Could not install the $plugin plugin (see $plugin_log)." >&2
+      fi
+    elif [[ -e "$mark" ]]; then
+      timeout -k 10 75 claude plugin uninstall "$plugin@$market" </dev/null >>"$plugin_log" 2>&1 || true
+      rm -f "$mark"
+      echo "[bootstrap] Removed the $plugin plugin (not in STACK_PLUGINS)."
+    fi
+  done
+done
+
 # User-scope MCPs work regardless of the current repo. Adds a browser fallback
 # if the local plugin has not installed yet, preserving Claude's other settings.
 node /opt/claude-stack/bootstrap.mjs

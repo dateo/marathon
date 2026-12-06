@@ -5,7 +5,7 @@ description: "See every MCP server of the stack with its status in each agent, a
 tags: [howto, mcp, stackctl, web-ui, agents]
 aliases: [mcp server, mcp list, mcp status, plugins]
 status: stable
-generated: {by: claude-code/opus-5-5, at: "2026-12-04T11:50:00Z"}
+generated: {by: claude-code/opus-5-5, at: "2026-12-06T20:00:00Z"}
 sources:
   - {id: mcp-default, resource: ../../config/mcp-servers.default.json, title: "The list marathon ships with, browsers through the broker"}
   - {id: relay, resource: ../../agents/inbox-relay.py, title: "How the relay applies the list and reports the status"}
@@ -41,7 +41,10 @@ the inbox, and in every agent with the gateway key (not a fenced-in local agent)
 
 In `config/mcp-servers.json` in the project folder, your install's own list (ignored by Git).[^mcpconfig]
 Until you first change it, the agents use `config/mcp-servers.default.json`, the list marathon
-ships with; the first save from the MCP page or stackctl writes your own file.[^mcp-default] Each entry is a name, an optional description, an `enabled` flag and
+ships with; the first save from the MCP page or stackctl writes your own file.[^mcp-default] The
+shipped list includes Context7 (`https://mcp.context7.com/mcp`), current docs and examples of
+libraries such as React, Vite and Go modules; it reaches the internet. A list of your own from
+before 2026-12-06 lacks it: add it on the MCP page. Each entry is a name, an optional description, an `enabled` flag and
 the server's Claude Code configuration:
 
 ```json
