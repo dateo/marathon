@@ -55,7 +55,11 @@ check_phei_src
 # phei's config: a token per agent, so it changes with the number of agents.
 phei_out="$(python3 scripts/phei-config.py)"
 [[ -n "$phei_out" ]] && printf '%s\n' "$phei_out"
-docker compose up -d --build --remove-orphans
+# Build first while everything runs, then restart once no team session is in
+# a turn: a restart cuts a turn off (scripts/wait-idle.py, UP_WAIT).
+docker compose build
+python3 scripts/wait-idle.py
+docker compose up -d --remove-orphans
 # phei reads its config at start; a running phei must see new agents' tokens.
 if [[ "$phei_out" == *Wrote* ]]; then
   docker compose restart phei

@@ -2,6 +2,8 @@
 
 ## 2026-12-06
 
+* **New**: `make up` builds first and then waits until no team session is in a turn or has background shells left, at most `UP_WAIT` minutes (default 30; `0` restarts at once), before it recreates the agents. A restart no longer cuts a team's work off in the middle ([Manage agents](how-to/manage-agents-and-accounts.md)).
+
 * **Fix**: A message to a session that is already running (for example one just resumed after a restart that has not reported itself yet) is typed into its pane; before, the broker started the session a second time, and both processes wrote the same conversation. The default goal of a spawned session also counts a `team_message` to the leader when the leader closed the task first, so the session no longer loops on a report it cannot write ([Work in teams](how-to/work-in-teams.md)).
 
 * **Fix**: A session a leader starts with `team_spawn` no longer stops at Claude Code's "Is this a project you trust?": in a worktree it asks for the repository itself, which an agent that never worked there had not trusted. The relay marks the repository as trusted when it creates the worktree ([Work in teams](how-to/work-in-teams.md)).

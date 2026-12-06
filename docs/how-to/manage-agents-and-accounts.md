@@ -5,7 +5,7 @@ description: "Add and remove agents (any number, in stackctl or the web UI), giv
 tags: [howto, agents, accounts, login, tmux, github]
 aliases: [anzahl agents, login, account label, gh]
 status: stable
-generated: {by: claude-code/opus-5-5, at: "2026-12-04T08:00:00Z"}
+generated: {by: claude-code/opus-5-5, at: "2026-12-06T22:10:00Z"}
 sources:
   - {id: compose, resource: ../../compose.yaml, title: "The agent templates, their volumes and the shared repositories"}
   - {id: agents-config, resource: ../../scripts/agents-config.py, title: "AGENT_COUNT, LOCAL_AGENT_COUNT, agent-mounts.yaml and compose.agents.yaml"}
@@ -21,6 +21,7 @@ sources:
   - {id: agentlook, resource: ../../broker/agentlook.go, title: "Agent names and icons in agent-looks.json"}
   - {id: relay, resource: ../../agents/inbox-relay.py, title: "The worktree and branch of a spawned session"}
   - {id: env-example, resource: ../../.env.example, title: "The settings and their defaults"}
+  - {id: wait-idle, resource: ../../scripts/wait-idle.py, title: "Waits for the team sessions before make up restarts the agents"}
   - {id: simple-icons, resource: "https://simpleicons.org", title: "The source of the bundled logos"}
 ---
 
@@ -74,6 +75,23 @@ entries, as under a service's `volumes:`. `scripts/agents-config.py` copies them
 Then `make up`. Do not list agents by name in `compose.override.yaml`: an agent named there that
 does not run (above `AGENT_COUNT`) makes every `docker compose` fail. The override is still the
 place for the other services, such as the broker's push key.
+
+# Does `make up` interrupt the agents' work?
+
+Recreating an agent stops its Claude sessions; the stack offers to resume them, but a turn that was
+running is cut off, and its background shells end. So `make up` first builds the images while
+everything runs, and then waits until no team session is in a turn or has background shells left
+before it recreates the containers. It names the sessions it waits for.[^wait-idle]
+
+| `UP_WAIT` (shell or `.env`) | Effect |
+|---|---|
+| unset | waits up to 30 minutes, then stops and leaves the agents running |
+| a number | waits up to that many minutes |
+| `0` | restarts at once: `UP_WAIT=0 make up` |
+
+Only sessions in a team count: phei's team members, as the Teams page shows them. Sessions outside
+a team are restarted as before, so finish or pause their turns first. On the first start there is
+no broker yet, and nothing to wait for.
 
 # How do I log an agent in?
 
@@ -164,3 +182,4 @@ A `gh auth login` is stored in the agent's home volume, like its Claude login.
 [^relay]: `agents/inbox-relay.py`: a spawned session's worktree `<root>.worktrees/<task>` on `spawn/<team>/<task>`.
 [^env-example]: `.env.example`: `AGENT_COUNT=2`, `LOCAL_AGENT_COUNT=1`, `AGENT_DISPLAY_MODE=email`.
 [^simple-icons]: `https://simpleicons.org`: the logos bundled in the web UI, CC0-1.0.
+[^wait-idle]: `scripts/wait-idle.py`: the team sessions in a turn or with background shells, asked from the broker, and `UP_WAIT`.

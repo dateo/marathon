@@ -3377,3 +3377,47 @@ class OldPythonSyntaxTests(unittest.TestCase):
         for script in sorted((ROOT / 'scripts').glob('*.py')):
             with self.subTest(script=script.name):
                 self.assertEqual(reused_fstring_quotes(script.read_text()), [])
+
+
+class WaitIdleTests(unittest.TestCase):
+    """make up restarts the agents only once no team session is in a turn."""
+
+    def mod(self):
+        spec = importlib.util.spec_from_file_location('wait_idle', ROOT / 'scripts/wait-idle.py')
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod
+
+    def test_up_builds_then_waits_then_restarts(self):
+        up = (ROOT / 'scripts/up.sh').read_text()
+        self.assertLess(up.index('docker compose build'), up.index('python3 scripts/wait-idle.py'))
+        self.assertLess(up.index('python3 scripts/wait-idle.py'), up.index('docker compose up -d --remove-orphans'))
+        self.assertNotIn('up -d --build', up)
+
+    def test_only_working_team_sessions_hold_the_restart(self):
+        mod = self.mod()
+        teams = [{'team': {'members': [{'sessionId': 'cc-aaaa1111'}, {'sessionId': 'cc-bbbb2222'}, {'sessionId': 'cc-cccc3333'}]}},
+                 {'team': {'members': None}}]
+        activity = {'agents': [{'agent': 'claude-2', 'sessions': [
+            {'sessionId': 'aaaa1111', 'status': 'busy', 'title': 'Lead'},
+            {'sessionId': 'bbbb2222', 'status': 'idle', 'shells': 2},
+            {'sessionId': 'cccc3333', 'status': 'idle', 'shells': 0},
+            {'sessionId': 'dddd4444', 'status': 'busy'},  # not in a team
+        ]}]}
+        self.assertEqual(mod.working(activity, mod.team_sessions(teams)), [
+            'claude-2 aaaa1111 (Lead): in a turn', 'claude-2 bbbb2222 (untitled): 2 background shell(s)'])
+        self.assertEqual(mod.working(activity, set()), [])
+
+    def test_no_broker_or_no_wait_restarts_at_once(self):
+        mod = self.mod()
+        with tempfile.TemporaryDirectory() as tmp:
+            cwd = os.getcwd()
+            os.chdir(tmp)
+            try:
+                Path('.env').write_text('BROKER_TOKEN=x\nBROKER_BIND=127.0.0.1\nBROKER_PORT=1\n')
+                self.assertEqual(mod.main(), 0)  # nothing answers on port 1
+                with unittest.mock.patch.dict(os.environ, {'UP_WAIT': '0'}):
+                    mod.get = lambda *a: self.fail('UP_WAIT=0 must not ask the broker')
+                    self.assertEqual(mod.main(), 0)
+            finally:
+                os.chdir(cwd)
