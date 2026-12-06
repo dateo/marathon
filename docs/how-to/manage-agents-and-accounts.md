@@ -21,7 +21,7 @@ sources:
   - {id: agentlook, resource: ../../broker/agentlook.go, title: "Agent names and icons in agent-looks.json"}
   - {id: relay, resource: ../../agents/inbox-relay.py, title: "The worktree and branch of a spawned session"}
   - {id: env-example, resource: ../../.env.example, title: "The settings and their defaults"}
-  - {id: wait-idle, resource: ../../scripts/wait-idle.py, title: "Waits for the team sessions before make up restarts the agents"}
+  - {id: agent-restart, resource: ../../scripts/agent-restart.py, title: "Waits for the team sessions, then resumes the sessions after make up"}
   - {id: simple-icons, resource: "https://simpleicons.org", title: "The source of the bundled logos"}
 ---
 
@@ -78,20 +78,25 @@ place for the other services, such as the broker's push key.
 
 # Does `make up` interrupt the agents' work?
 
-Recreating an agent stops its Claude sessions; the stack offers to resume them, but a turn that was
-running is cut off, and its background shells end. So `make up` first builds the images while
-everything runs, and then waits until no team session is in a turn or has background shells left
-before it recreates the containers. It names the sessions it waits for.[^wait-idle]
+Recreating an agent stops its Claude sessions: a turn that was running is cut off, and its
+background shells end. So `make up`:
 
-| `UP_WAIT` (shell or `.env`) | Effect |
-|---|---|
-| unset | waits up to 30 minutes, then stops and leaves the agents running |
-| a number | waits up to that many minutes |
-| `0` | restarts at once: `UP_WAIT=0 make up` |
+1. builds the images first, while everything runs;
+2. waits until no team session is in a turn or has background shells left, and names the sessions
+   it waits for;
+3. notes which sessions run, recreates the containers, and resumes those of them the restart
+   stopped, as **Resume** in the web UI does, once each agent's relay reports them.[^agent-restart]
 
-Only sessions in a team count: phei's team members, as the Teams page shows them. Sessions outside
-a team are restarted as before, so finish or pause their turns first. On the first start there is
-no broker yet, and nothing to wait for.
+| Setting (shell or `.env`) | Default | Effect |
+|---|---|---|
+| `UP_WAIT` | `30` | minutes to wait at most; after that `make up` stops and the agents keep running. `0` restarts at once: `UP_WAIT=0 make up` |
+| `UP_RESUME` | `1` | `0` leaves the stopped sessions to **Resume** in the web UI |
+
+Only sessions in a team hold the restart: phei's team members, as the Teams page shows them.
+Sessions outside a team are restarted and resumed too, but nobody waits for their turn, so finish
+or pause it first. A resumed session continues its conversation and its `/goal`, not the turn the
+restart cut off. A session the resume could not reach within three minutes is listed at the end;
+resume it from the web UI. On the first start there is no broker yet, and nothing to wait for.
 
 # How do I log an agent in?
 
@@ -182,4 +187,4 @@ A `gh auth login` is stored in the agent's home volume, like its Claude login.
 [^relay]: `agents/inbox-relay.py`: a spawned session's worktree `<root>.worktrees/<task>` on `spawn/<team>/<task>`.
 [^env-example]: `.env.example`: `AGENT_COUNT=2`, `LOCAL_AGENT_COUNT=1`, `AGENT_DISPLAY_MODE=email`.
 [^simple-icons]: `https://simpleicons.org`: the logos bundled in the web UI, CC0-1.0.
-[^wait-idle]: `scripts/wait-idle.py`: the team sessions in a turn or with background shells, asked from the broker, and `UP_WAIT`.
+[^agent-restart]: `scripts/agent-restart.py`: the team sessions in a turn or with background shells, the sessions to resume and `POST /api/restarted/resume`, `UP_WAIT` and `UP_RESUME`.

@@ -3379,19 +3379,22 @@ class OldPythonSyntaxTests(unittest.TestCase):
                 self.assertEqual(reused_fstring_quotes(script.read_text()), [])
 
 
-class WaitIdleTests(unittest.TestCase):
-    """make up restarts the agents only once no team session is in a turn."""
+class AgentRestartTests(unittest.TestCase):
+    """make up restarts the agents once no team session is in a turn, then
+    resumes the sessions the restart stopped."""
 
     def mod(self):
-        spec = importlib.util.spec_from_file_location('wait_idle', ROOT / 'scripts/wait-idle.py')
+        spec = importlib.util.spec_from_file_location('agent_restart', ROOT / 'scripts/agent-restart.py')
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
         return mod
 
-    def test_up_builds_then_waits_then_restarts(self):
+    def test_up_builds_waits_saves_restarts_resumes(self):
         up = (ROOT / 'scripts/up.sh').read_text()
-        self.assertLess(up.index('docker compose build'), up.index('python3 scripts/wait-idle.py'))
-        self.assertLess(up.index('python3 scripts/wait-idle.py'), up.index('docker compose up -d --remove-orphans'))
+        steps = ['docker compose build', 'agent-restart.py wait', 'agent-restart.py save', 'docker compose up -d --remove-orphans',
+                 'agent-restart.py resume']
+        at = [up.index(x) for x in steps]
+        self.assertEqual(at, sorted(at), steps)
         self.assertNotIn('up -d --build', up)
 
     def test_only_working_team_sessions_hold_the_restart(self):
@@ -3408,16 +3411,48 @@ class WaitIdleTests(unittest.TestCase):
             'claude-2 aaaa1111 (Lead): in a turn', 'claude-2 bbbb2222 (untitled): 2 background shell(s)'])
         self.assertEqual(mod.working(activity, set()), [])
 
-    def test_no_broker_or_no_wait_restarts_at_once(self):
+    def test_no_broker_means_nothing_to_wait_for(self):
         mod = self.mod()
+        broker = mod.Broker({'BROKER_TOKEN': 'x', 'BROKER_BIND': '127.0.0.1', 'BROKER_PORT': '1'})  # nothing answers
+        self.assertEqual(mod.wait(broker, 1), 0)
+        self.assertEqual(mod.wait(None, 0), 0)  # UP_WAIT=0 does not ask
+
+    def test_resume_waits_for_fresh_reports_and_resumes_only_the_saved(self):
+        mod = self.mod()
+        old, new = '2026-12-06T20:00:00.123456789Z', '2026-12-06T22:00:00Z'
+        since = mod.reported_at({'updated': '2026-12-06T21:00:00Z'})
+        a, b, c = 'aaaa', 'bbbb', 'cccc'
+        answers = [
+            # The relay's last report from before the restart: still "running".
+            {'agents': [{'agent': 'claude-1', 'updated': old, 'sessions': [{'sessionId': a}, {'sessionId': b}], 'restarted': []}]},
+            # After it: a and b stopped, c too (stopped by an earlier restart, not saved).
+            {'agents': [{'agent': 'claude-1', 'updated': new, 'sessions': [],
+                         'restarted': [{'sessionId': a}, {'sessionId': b}, {'sessionId': c}]}]},
+        ]
+        posts = []
+
+        class Fake:
+            def call(self, path, body=None):
+                if body is not None:
+                    posts.append((path, body))
+                    return {'ok': True}
+                return answers.pop(0) if len(answers) > 1 else answers[0]
         with tempfile.TemporaryDirectory() as tmp:
-            cwd = os.getcwd()
-            os.chdir(tmp)
-            try:
-                Path('.env').write_text('BROKER_TOKEN=x\nBROKER_BIND=127.0.0.1\nBROKER_PORT=1\n')
-                self.assertEqual(mod.main(), 0)  # nothing answers on port 1
-                with unittest.mock.patch.dict(os.environ, {'UP_WAIT': '0'}):
-                    mod.get = lambda *a: self.fail('UP_WAIT=0 must not ask the broker')
-                    self.assertEqual(mod.main(), 0)
-            finally:
-                os.chdir(cwd)
+            saved = Path(tmp) / 's.json'
+            saved.write_text(json.dumps([['claude-1', a], ['claude-1', b]]))
+            self.assertEqual(mod.resume(Fake(), saved, budget=5, poll=0, since=since), 0)
+        self.assertEqual(posts, [('/api/restarted/resume', {'agent': 'claude-1', 'session': a}),
+                                 ('/api/restarted/resume', {'agent': 'claude-1', 'session': b})])
+
+    def test_resume_reports_what_it_could_not_resume(self):
+        mod = self.mod()
+
+        class Never:
+            def call(self, path, body=None):
+                return {'agents': [{'agent': 'claude-1', 'updated': '2030-01-01T00:00:00Z', 'sessions': [], 'restarted': []}]}
+        with tempfile.TemporaryDirectory() as tmp:
+            saved = Path(tmp) / 's.json'
+            saved.write_text(json.dumps([['claude-1', 'aaaa']]))
+            self.assertEqual(mod.resume(Never(), saved, budget=0.05, poll=0.01, since=0), 1)
+            saved.write_text('[]')
+            self.assertEqual(mod.resume(Never(), saved), 0)

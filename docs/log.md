@@ -2,7 +2,7 @@
 
 ## 2026-12-06
 
-* **New**: `make up` builds first and then waits until no team session is in a turn or has background shells left, at most `UP_WAIT` minutes (default 30; `0` restarts at once), before it recreates the agents. A restart no longer cuts a team's work off in the middle ([Manage agents](how-to/manage-agents-and-accounts.md)).
+* **New**: `make up` builds first, waits until no team session is in a turn or has background shells left (at most `UP_WAIT` minutes, default 30; `0` restarts at once), recreates the agents, and then resumes the sessions the restart stopped (`UP_RESUME=0` leaves them to the web UI). A restart no longer cuts a team's work off in the middle, and nobody has to click Resume for every session ([Manage agents](how-to/manage-agents-and-accounts.md)).
 
 * **Fix**: A message to a session that is already running (for example one just resumed after a restart that has not reported itself yet) is typed into its pane; before, the broker started the session a second time, and both processes wrote the same conversation. The default goal of a spawned session also counts a `team_message` to the leader when the leader closed the task first, so the session no longer loops on a report it cannot write ([Work in teams](how-to/work-in-teams.md)).
 

@@ -55,12 +55,18 @@ check_phei_src
 # phei's config: a token per agent, so it changes with the number of agents.
 phei_out="$(python3 scripts/phei-config.py)"
 [[ -n "$phei_out" ]] && printf '%s\n' "$phei_out"
-# Build first while everything runs, then restart once no team session is in
-# a turn: a restart cuts a turn off (scripts/wait-idle.py, UP_WAIT).
+# Build first while everything runs, restart once no team session is in a
+# turn (a restart cuts a turn off), then resume the sessions it stopped
+# (scripts/agent-restart.py, UP_WAIT, UP_RESUME).
 docker compose build
-python3 scripts/wait-idle.py
+python3 scripts/agent-restart.py wait
+sessions="$(mktemp)"
+trap 'rm -f "$sessions"' EXIT
+python3 scripts/agent-restart.py save "$sessions"
 docker compose up -d --remove-orphans
 # phei reads its config at start; a running phei must see new agents' tokens.
 if [[ "$phei_out" == *Wrote* ]]; then
   docker compose restart phei
 fi
+# The sessions the restart stopped, once their relays report them.
+python3 scripts/agent-restart.py resume "$sessions" || true
