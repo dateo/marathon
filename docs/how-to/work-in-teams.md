@@ -116,7 +116,8 @@ kept by the broker, not by phei, and apply to sessions started after the change.
 The condition is the task's last line that starts with `Done when:`, such as
 `Done when: go test ./... passes and the fix is committed on the branch`. Without one it is a
 default: the task is done and checked on the real thing (its tests, the running app or the
-command it is about), and a session a leader started has reported it with `team_task`. The agents
+command it is about), and a session a leader started has given the leader its result: with
+`team_task`, or with `team_message` when the leader already closed the task. The agents
 are told to end every task they hand on with such a line.[^managed-claude]
 
 - A prompt that starts with `/` (a command you typed) is left as it is.

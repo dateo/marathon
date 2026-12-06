@@ -2,6 +2,8 @@
 
 ## 2026-12-06
 
+* **Fix**: A message to a session that is already running (for example one just resumed after a restart that has not reported itself yet) is typed into its pane; before, the broker started the session a second time, and both processes wrote the same conversation. The default goal of a spawned session also counts a `team_message` to the leader when the leader closed the task first, so the session no longer loops on a report it cannot write ([Work in teams](how-to/work-in-teams.md)).
+
 * **Fix**: A session a leader starts with `team_spawn` no longer stops at Claude Code's "Is this a project you trust?": in a worktree it asks for the repository itself, which an agent that never worked there had not trusted. The relay marks the repository as trusted when it creates the worktree ([Work in teams](how-to/work-in-teams.md)).
 
 * **Fix**: phei's team tools found no team for a session: `team_spawn` said "only the leader of a standing team can start sessions", `team_message` "not in your team", though phei listed the session in the team. Claude Code runs hooks and `headersHelper` through `sh -c`, and the image's `sh` (dash) stays their parent, so `phei hook` and `phei mcp-headers` each named a different, short-lived `sh` instead of the Claude process. Both now start with `exec`; `make up` and the agents' bootstrap update existing MCP entries ([Troubleshoot](how-to/troubleshoot.md)).

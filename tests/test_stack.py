@@ -2924,6 +2924,43 @@ class RelaySpawnTests(unittest.TestCase):
         projects = json.loads(Path(mod.CLAUDE_JSON).read_text())['projects']
         self.assertEqual(projects, {os.path.normpath(str(root)): {'hasTrustDialogAccepted': True}})
 
+    def test_running_pane_finds_a_session_by_registry_or_resume_argument(self):
+        mod, _ = self.relay()
+        sid, other = '637f94c8-22c1-4c47-9528-76f9e472a49a', '8975b42c-28d4-4745-ab68-db360019d983'
+        with tempfile.TemporaryDirectory() as tmp:
+            proc, claude_dir = Path(tmp) / 'proc', Path(tmp) / 'claude'
+            (claude_dir / 'sessions').mkdir(parents=True)
+            mod.CLAUDE_DIR = str(claude_dir)
+            # pid 100: claude --resume sid under pane shell 10; pid 200: a fresh claude
+            # the registry knows as other, under pane shell 20.
+            for pid, argv in ((100, ['claude', '--resume', sid]), (200, ['claude'])):
+                (proc / str(pid)).mkdir(parents=True)
+                (proc / str(pid) / 'cmdline').write_bytes(b'\0'.join(a.encode() for a in argv) + b'\0')
+            (claude_dir / 'sessions' / '200.json').write_text(json.dumps({'pid': 200, 'sessionId': other}))
+            parents = {100: 10, 200: 20}
+            mod.proc_info = lambda pid: (parents.get(pid, 1), '0')
+
+            class Panes:
+                returncode, stderr = 0, ''
+                stdout = '10 %4 code:4\n20 %2 code:2\n'
+            mod.tmux = lambda *a, **k: Panes()
+            self.assertEqual(mod.running_pane(sid, proc=str(proc)), '%4')
+            self.assertEqual(mod.running_pane(other, proc=str(proc)), '%2')
+            self.assertEqual(mod.running_pane('00000000-0000-0000-0000-000000000000', proc=str(proc)), '')
+
+    def test_resuming_a_running_session_types_into_its_pane(self):
+        mod, calls = self.relay()
+        sid = '637f94c8-22c1-4c47-9528-76f9e472a49a'
+        mod.transcript_path = lambda s: '/x/' + s + '.jsonl'
+        mod.running_pane = lambda s: '%4' if s == sid else ''
+        typed = []
+        mod.inject = lambda pane, text, proc='': typed.append((pane, text))
+        self.assertEqual(mod.start_session('', 'retry', sid), ('%4', None))
+        self.assertEqual(typed, [('%4', 'retry')])
+        self.assertEqual(mod.start_session('', '', sid), ('%4', None))
+        self.assertEqual(len(typed), 1)  # no text: nothing typed
+        self.assertEqual([c for c in calls if c[0] in ('new-window', 'new-session')], [])  # no second process
+
     def test_trusting_a_repository_keeps_the_rest_of_the_config(self):
         mod, _ = self.relay()
         Path(mod.CLAUDE_JSON).write_text(json.dumps({'mcpServers': {'x': {}}, 'projects': {

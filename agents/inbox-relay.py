@@ -464,6 +464,42 @@ def spawn_cleanup_later(entries):
 PROMPT_DIR = "/tmp"
 
 
+def running_pane(sid, proc="/proc"):
+    """The tmux pane of a Claude process that runs session sid already, or ""."""
+    registry = {}
+    for f in glob.glob(os.path.join(CLAUDE_DIR, "sessions", "*.json")):
+        try:
+            with open(f) as fh:
+                d = json.load(fh)
+            registry[int(d["pid"])] = d.get("sessionId")
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+    r = tmux("list-panes", "-a", "-F", "#{pane_pid} #{pane_id} #{session_name}:#{window_index}")
+    panes = parse_panes(r.stdout) if r.returncode == 0 else {}
+    for d in os.listdir(proc) if os.path.isdir(proc) else []:
+        if not d.isdigit():
+            continue
+        pid = int(d)
+        try:
+            with open(os.path.join(proc, d, "cmdline"), "rb") as f:
+                argv = [a.decode(errors="replace") for a in f.read().split(b"\0") if a]
+        except OSError:
+            continue
+        if not interactive_claude(argv) or (registry.get(pid) != sid and sid not in argv):
+            continue
+        p = pid
+        for _ in range(32):
+            if p in panes:
+                return panes[p][0]
+            try:
+                p, _ = proc_info(p)
+            except (OSError, ValueError, IndexError):
+                break
+            if p <= 1:
+                break
+    return ""
+
+
 def start_session(cwd, prompt, resume="", team="", task="", worktree=None, options=None):
     """New Claude session in a new window of the "code" tmux session; returns (pane, error).
     With resume (a session ID) it continues that conversation, in its own folder. A
@@ -478,6 +514,12 @@ def start_session(cwd, prompt, resume="", team="", task="", worktree=None, optio
         path = transcript_path(resume)
         if not path:
             return None, "this agent has no session %s" % resume
+        # Already running (a resume after a restart that has not reported yet, or a
+        # second click): a second process would write the same transcript. The
+        # text goes to the running one instead.
+        pane = running_pane(resume)
+        if pane:
+            return pane, inject(pane, prompt) if prompt else None
         cwd = cwd or transcript_cwd(path)
     if team and not TEAM_ID.match(team):
         return None, "invalid team id"
