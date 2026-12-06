@@ -2784,6 +2784,11 @@ class RelayTeamTests(unittest.TestCase):
         prompts = tempfile.TemporaryDirectory()
         self.addCleanup(prompts.cleanup)
         mod.PROMPT_DIR = prompts.name
+        # Spawns trust their repository in Claude's config: never the real one.
+        home = tempfile.TemporaryDirectory()
+        self.addCleanup(home.cleanup)
+        mod.CLAUDE_JSON = os.path.join(home.name, '.claude.json')
+        Path(mod.CLAUDE_JSON).write_text('{"projects": {}}')
         return mod, calls
 
     def test_the_window_reads_and_removes_the_prompt_file(self):
@@ -2915,6 +2920,23 @@ class RelaySpawnTests(unittest.TestCase):
         self.assertIn('PHEI_TEAM=' + self.TEAM, start)
         self.assertIn('PHEI_TASK=' + self.TASK, start)
         self.assertEqual(start[start.index('-c') + 1], path)
+        # The worktree's session would ask whether to trust the repository first.
+        projects = json.loads(Path(mod.CLAUDE_JSON).read_text())['projects']
+        self.assertEqual(projects, {os.path.normpath(str(root)): {'hasTrustDialogAccepted': True}})
+
+    def test_trusting_a_repository_keeps_the_rest_of_the_config(self):
+        mod, _ = self.relay()
+        Path(mod.CLAUDE_JSON).write_text(json.dumps({'mcpServers': {'x': {}}, 'projects': {
+            '/src/shop': {'allowedTools': ['Bash'], 'hasTrustDialogAccepted': False}}}))
+        self.assertTrue(mod.trust_repository('/src/shop'))
+        data = json.loads(Path(mod.CLAUDE_JSON).read_text())
+        self.assertEqual(data['mcpServers'], {'x': {}})
+        self.assertEqual(data['projects']['/src/shop'], {'allowedTools': ['Bash'], 'hasTrustDialogAccepted': True})
+        self.assertEqual(os.stat(mod.CLAUDE_JSON).st_mode & 0o777, 0o600)
+        before = os.stat(mod.CLAUDE_JSON).st_mtime_ns
+        self.assertTrue(mod.trust_repository('/src/shop'))  # already trusted: not written again
+        self.assertEqual(os.stat(mod.CLAUDE_JSON).st_mtime_ns, before)
+        self.assertFalse(mod.trust_repository('/src/shop', path=os.path.join(os.path.dirname(mod.CLAUDE_JSON), 'missing.json')))
 
     def test_a_task_that_is_no_id_is_refused(self):
         mod, calls = self.relay()

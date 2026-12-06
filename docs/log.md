@@ -2,6 +2,8 @@
 
 ## 2026-12-06
 
+* **Fix**: A session a leader starts with `team_spawn` no longer stops at Claude Code's "Is this a project you trust?": in a worktree it asks for the repository itself, which an agent that never worked there had not trusted. The relay marks the repository as trusted when it creates the worktree ([Work in teams](how-to/work-in-teams.md)).
+
 * **Fix**: phei's team tools found no team for a session: `team_spawn` said "only the leader of a standing team can start sessions", `team_message` "not in your team", though phei listed the session in the team. Claude Code runs hooks and `headersHelper` through `sh -c`, and the image's `sh` (dash) stays their parent, so `phei hook` and `phei mcp-headers` each named a different, short-lived `sh` instead of the Claude process. Both now start with `exec`; `make up` and the agents' bootstrap update existing MCP entries ([Troubleshoot](how-to/troubleshoot.md)).
 
 * **Fix**: A leader's `team_spawn` is allowed in the agents' managed settings. Auto mode's classifier blocked it as a "destructive" action; the team's spawn rule (ask you first, and the limit) is the check ([Work in teams](how-to/work-in-teams.md)).

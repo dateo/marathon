@@ -5,7 +5,7 @@ description: "Let several agents work together through phei: the Teams page with
 tags: [howto, teams, phei, spawn, worktree, web-ui]
 aliases: [team, team leader, spawn, team_spawn, standing team, conversation, team_message]
 status: stable
-generated: {by: claude-code/opus-5-5, at: "2026-12-06T20:30:00Z"}
+generated: {by: claude-code/opus-5-5, at: "2026-12-06T21:10:00Z"}
 sources:
   - {id: teams-page, resource: ../../broker/webui/src/pages/Teams.jsx, title: "The Teams page, its reload intervals and the team form"}
   - {id: teamboard, resource: ../../broker/webui/src/components/teamboard.jsx, title: "A team's board: the session tree, who talks to whom and the conversation"}
@@ -157,6 +157,10 @@ sequenceDiagram
 
 - **Where it works:** in a new git worktree next to the repository, `<repo>.worktrees/<task>`,
   on the new branch `spawn/<team>/<task>`. The team's name is made safe for a branch name first.[^spawn]
+- **Trust:** Claude Code asks whether to trust a repository before it works in a worktree of it, and a
+  trusted parent folder does not count. The relay marks the repository as trusted in the agent's
+  `~/.claude.json` first, as answering "Yes" would, so the spawned session starts at once. The team's
+  spawn rule is the check: phei asks you first unless the team starts sessions without asking.[^relay]
 - **Which repositories:** only top folders of git repositories below the shared repositories
   (`REPOS_TARGET`, passed to the agents as `STACK_REPO_ROOTS`). Anything else is refused.
 - **Safety:** the relay runs git with the repository's hooks and fsmonitor switched off, so no
