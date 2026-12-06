@@ -2,6 +2,8 @@
 
 ## 2026-12-06
 
+* **Fix**: A leader's `team_spawn` is allowed in the agents' managed settings. Auto mode's classifier blocked it as a "destructive" action; the team's spawn rule (ask you first, and the limit) is the check ([Work in teams](how-to/work-in-teams.md)).
+
 * **New**: Per team, two switches on its board: **pstack** starts each of the team's sessions in `/pstack:poteto-mode`, **Goal** as a `/goal` that keeps it working until the task's `Done when:` line (or a default check) is met, at most 60 turns. They apply to New session with the team, Start session and a leader's `team_spawn`; the agents are told to end tasks they hand on with a `Done when:` line ([Work in teams](how-to/work-in-teams.md)).
 
 * **New**: The agents get the Go and TypeScript language servers (`gopls-lsp`, `typescript-lsp` from Anthropic's plugin directory, with `gopls` and `typescript-language-server` in the image), Anthropic's `frontend-design`, and `skill-creator`, `mcp-builder` and `claude-api` as `anthropic-skills`, each repository pinned by commit like pstack. `STACK_PLUGINS` lists all five by default ([Share skills](how-to/share-skills.md)).

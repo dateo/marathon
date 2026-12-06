@@ -19,6 +19,7 @@ sources:
   - {id: new-session, resource: ../../broker/a2ui.go, title: "The Team choice of the New session form"}
   - {id: broker-main, resource: ../../broker/main.go, title: "The New session handler and the relay-too-old answers"}
   - {id: relay, resource: ../../agents/inbox-relay.py, title: "Starting a spawned session in its worktree and cleaning it up"}
+  - {id: managed-settings, resource: ../../agents/managed-settings.json, title: "team_spawn allowed without auto mode's check"}
   - {id: managed-claude, resource: ../../agents/managed-CLAUDE.md, title: "What the agents are told about teams"}
   - {id: phei-config, resource: ../../scripts/phei-config.py, title: "The phei tokens in .env"}
   - {id: compose, resource: ../../compose.yaml, title: "phei's and the agents' settings for teams"}
@@ -134,7 +135,9 @@ team…** choice with the standing teams of its agent.[^switcher] In phei a sess
 # How does a leader start sessions on other agents?
 
 The leader calls phei's `team_spawn` tool. phei applies the team's rule (ask you first, or not,
-and the limit) and then asks the broker to start the session:
+and the limit) and then asks the broker to start the session. The agents' managed settings allow
+`team_spawn` without Claude Code's own check, so auto mode's classifier does not block it: the
+team's rule is the check.[^managed-settings]
 
 ```mermaid
 sequenceDiagram
@@ -216,6 +219,7 @@ broker.
 [^new-session]: `broker/a2ui.go`: the Team choice of the New session form, shown only when there are teams.
 [^broker-main]: `broker/main.go`: the New session handler and "cannot start team sessions yet".
 [^relay]: `agents/inbox-relay.py`: `start_session`, `make_worktree`, `drop_worktree`, `STACK_REPO_ROOTS`, `GIT_SAFE` and the 20-second `git worktree add`.
+[^managed-settings]: `agents/managed-settings.json`: `mcp__phei__team_spawn` in the allow list.
 [^managed-claude]: `agents/managed-CLAUDE.md`: what the agents are told about teams, and that `team_spawn` does not work for local-model agents.
 [^phei-config]: `scripts/phei-config.py`: `PHEI_TOKEN_<n>`, `PHEI_TOKEN_LOCAL_<n>`, `PHEI_BROKER_TOKEN` and `PHEI_SPAWN_TOKEN`.
 [^teamflow]: `broker/teamflow.go`: the switches per team (`team-flows.json` in the broker's state folder) and the first prompt they make.
