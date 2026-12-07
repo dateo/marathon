@@ -5,7 +5,7 @@ description: "Let the agents build, install, launch and read the logs of xtool (
 tags: [howto, ios, iphone, xtool, xtools-mcp, mcp]
 aliases: [iPhone, iOS device, xtool, xtools-mcp, IOS_DEVICE, usbmuxd, build on the phone]
 status: draft
-generated: {by: claude-code/opus-5-5, at: "2026-12-07T12:00:00Z"}
+generated: {by: claude-code/opus-5-5, at: "2026-12-07T14:00:00Z"}
 sources:
   - {id: compose-ios, resource: ../../compose.ios.yaml, title: "The xtools-mcp service, its mounts and its token"}
   - {id: dockerfile, resource: ../../xtools-mcp/Dockerfile, title: "The pinned xtools-mcp image"}
@@ -67,26 +67,36 @@ without either.
 
 ## Sign in and install the SDK once
 
-xtool needs the iOS SDK (from Xcode) and an Apple sign-in to sign apps. Both are kept in the
-`xtools-data` volume, so you do this once. Run it on the host, in the stack's folder:
+xtool needs an Apple sign-in to sign apps and the iOS SDK (from Xcode) to build them. Both are
+kept in the `xtools-data` volume, so you do this once. Run the commands on the host, in the
+stack's folder. The container sees only the shared repositories and the folders of
+`agent-mounts.yaml`, at their paths in the agents, so a file you name must be in one of them or
+mounted for the one command.
 
-```sh
-docker compose run --rm -it --entrypoint xtool xtools-mcp setup
-```
+1. **Sign in** with an App Store Connect API key with the **App Manager** role. Mount the folder
+   with the key read-only, and give xtool the path inside the container:
 
-`setup` asks for `Xcode.xip`: download it from
-[developer.apple.com/download](https://developer.apple.com/download/all/) (the version xtool
-expects) and copy it into a shared repository first, so the container can read it. For the
-sign-in, prefer an App Store Connect API key with the **App Manager** role (`xtool auth login --mode
-key`). A password sign-in (`--mode password`) asks for your two-factor code.
+   ```sh
+   docker compose run --rm -it -v ~/keys:/keys:ro --entrypoint xtool xtools-mcp auth login --mode key
+   # Key path: /keys/AuthKey_<Key ID>.p8
+   docker compose run --rm --entrypoint xtool xtools-mcp auth status   # Logged in.
+   ```
 
-Check it:
+   A password sign-in (`--mode password`) asks for your two-factor code instead.
 
-```sh
-docker compose run --rm --entrypoint xtool xtools-mcp auth status
-```
+2. **Install the SDK.** Download the Xcode `.xip` from
+   [developer.apple.com/download](https://developer.apple.com/download/all/) (xtool 1.24 works
+   with Xcode 27.1 and 27.2), move it into a mounted folder, and install it:
 
-Then ask an agent, for example "run testudo-ios on my iPhone". It calls `status`, then `run`. The
+   ```sh
+   docker compose run --rm -it --entrypoint xtool xtools-mcp sdk install /home/<you>/src/repos/Xcode_27.2.xip
+   ```
+
+   The install unpacks all of Xcode and keeps a copy in the volume: leave several tens of GB
+   free on the disk. Afterwards the `.xip` can go.
+
+The agent's `status` tool then shows the SDK as installed, the sign-in as true and the phone.
+Ask an agent, for example "run testudo-ios on my iPhone". It calls `status`, then `run`. The
 first build of a project takes several minutes.
 
 ## Switch it off
@@ -101,7 +111,11 @@ volume; `docker volume rm` removes them.
   new session: running sessions keep the MCP list they started with.
 - **`status` shows no device.** Unlock the phone and trust this computer. Then run
   `idevice_id -l` on the host. If the host does not list the phone either, restart usbmuxd
-  (`sudo systemctl restart usbmuxd`) and plug it in again.
+  (`sudo systemctl restart usbmuxd`) and plug it in again. If the host lists it but `status`
+  does not, recreate the service, which holds usbmuxd's socket from its start:
+  `docker compose up -d --force-recreate xtools-mcp`.
+- **"Could not read file" or "No such file or directory" for a key or an `.xip`.** The path is
+  the host's, not the container's: see the mounts under "Sign in and install the SDK once".
 - **Builds fail with "permission denied" in `.build` or `xtool/`.** The service runs as
   `HOST_UID:HOST_GID`, the owner of the shared repositories. Check those values in `.env`.
 - **`launch` fails on a recent iOS.** xtool's launch does not mount the developer disk image.

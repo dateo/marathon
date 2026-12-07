@@ -2,6 +2,8 @@
 
 ## 2026-12-07
 
+* **Update**: xtools-mcp 0.1.2: the Apple sign-in and the SDK now stay in the volume for any uid (they were lost with the container: "Logged in.", then "Logged out"), and the image has `zip` and `unzip`, which xtool needs to package an app. The how-to gives the exact sign-in and SDK commands with their mounts, the disk space the SDK needs, and what to do when the phone is listed on the host but not by `status` ([Build iOS apps on an iPhone](how-to/build-ios-apps-on-an-iphone.md)).
+
 * **New**: `IOS_DEVICE=on` gives the agents the iPhone attached to this machine: the service xtools-mcp (compose.ios.yaml, the pinned image `ghcr.io/dateo/xtools-mcp`) builds, installs, launches and reads the logs of xtool (SwiftPM) iOS apps through the host's usbmuxd. `make up` switches the MCP entry **xtools** on (and off again with the switch); the projects go in `config/xtools-mcp.json` ([Build iOS apps on an iPhone](how-to/build-ios-apps-on-an-iphone.md)).
 
 ## 2026-12-06
