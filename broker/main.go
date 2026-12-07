@@ -166,6 +166,7 @@ type Broker struct {
 
 	ports      []portForward            // the agents' forwarded ports (ports.go); nil: off
 	portTarget func(portForward) string // test hook: where a forward goes; nil: the agent in Compose DNS
+	spare      spareSlots               // which agent port each spare host port serves (portlink.go)
 }
 
 func bearer(r *http.Request, token string) bool {
@@ -646,6 +647,7 @@ func (b *Broker) uiMux() http.Handler {
 	// No cookie, like /files/: the signed token is the credential (artifacts.go).
 	mux.HandleFunc("GET /artifact-view/{token}/{path...}", b.handleArtifactView)
 	mux.HandleFunc("GET /api/ports", b.authUI(b.handlePorts))
+	mux.HandleFunc("GET /port-link", b.authUI(b.handlePortLink))
 	mux.HandleFunc("POST /api/login", b.handleLogin)
 	mux.HandleFunc("GET /api/node", b.handleNode) // before sign-in: which stack this is
 	mux.HandleFunc("POST /api/logout", b.handleLogout)

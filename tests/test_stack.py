@@ -3474,6 +3474,19 @@ class AgentPortTests(unittest.TestCase):
         self.assertIn('AGENT_PORT_MAP: claude-1:3000=8800,claude-1:3001=8801,', text)
         self.assertIn('claude-local-1:3004=9304', text)
 
+    def test_compose_publishes_spare_slots(self):
+        spares = self.mod.spare_slots(2, 1, 5, 8800)
+        self.assertEqual(spares[:5], [('claude-1', h) for h in range(8805, 8810)])
+        self.assertIn(('claude-local-1', 9309), spares)
+        self.assertEqual(self.mod.spare_slots(2, 1, 10, 8800), [])
+        self.assertEqual(self.mod.spare_slots(2, 1, 0, 8800), [])
+        text = self.mod.compose_text(2, 1, '', ports=self.mod.port_map(2, 1, 5, 8800), spares=spares)
+        self.assertIn('claude-1:3004=8804,claude-2:3000=8810', text)
+        self.assertIn(',claude-1:*=8805,claude-1:*=8806,', text)
+        self.assertIn('"${BROKER_BIND:-127.0.0.1}:8809:8809"', text)
+        self.assertNotIn('8805', text.split('STACK_PORT_URLS')[1].split('\n')[0])
+        self.assertTrue(self.mod.port_problems(1, 0, 5, 8786, 8791), 'a spare slot on the broker port')
+
     def test_agent_env(self):
         ports = self.mod.port_map(2, 1, 5, 8800)
         text = self.compose(ports)

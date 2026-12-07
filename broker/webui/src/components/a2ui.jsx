@@ -42,7 +42,7 @@ export { Markdown };
 const Submit = createContext(null);
 
 // modelRef: gets the data model, for a form that keeps its input when it is replaced.
-export function Surface({ id, messages, children, onChange, modelRef }) {
+export function Surface({ id, messages, children, onChange, modelRef, agent }) {
   const create = (messages || []).map((m) => m.createSurface).find(Boolean);
   const model = useRef(null);
   const submit = useRef(null);
@@ -69,7 +69,7 @@ export function Surface({ id, messages, children, onChange, modelRef }) {
         if (kids.length && kids.every((k) => k?.component === "Button")) { foot.push(...kids); return null; }
         return <div key={cid} className="flex flex-wrap items-center gap-2">{(c.children || []).map(node)}</div>;
       }
-      case "Text": return <Markdown key={cid} text={c.text} caption={c.variant === "caption"} />;
+      case "Text": return <Markdown key={cid} text={c.text} caption={c.variant === "caption"} agent={agent} />;
       case "TextField": {
         const fid = `f-${id}-${cid}`;
         const path = isBound(c.value) ? pathOf(c.value) : null;

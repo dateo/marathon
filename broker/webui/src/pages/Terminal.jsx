@@ -13,7 +13,7 @@ import { SessionRail, Switcher } from "@/components/switcher";
 import { LivePane } from "@/components/livepane";
 import { PaneResizer } from "@/components/resize";
 import { api, SignedOut } from "@/lib/api";
-import { findPaths, rewriteAgentURL, viewerHref } from "@/lib/agentlinks";
+import { findPaths, portLinkHref, rewriteAgentURL, viewerHref } from "@/lib/agentlinks";
 import { flattenSessions, touchMru } from "@/lib/sessions";
 import { chatHash } from "@/lib/format";
 import { useTeams } from "@/lib/teams";
@@ -43,14 +43,15 @@ const LEGEND = [
 const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
 
 // openLink opens a link in a new tab. A URL to one of the agent's own ports goes
-// through the forwarded host port; a local URL on another port gives a notice
-// (onNotice) instead of a dead tab. ports: the agent's [{port, host}], or null.
+// through the forwarded host port; a local URL on another port opens through
+// the broker, which lends it a spare host port (portLinkHref). ports: the
+// agent's [{port, host}], or null.
 export function openLink(uri, agent, ports, onNotice) {
   if (!/^https?:\/\//i.test(uri)) return;
   // ports null: not loaded (yet). A local URL must not open a dead tab then.
   const r = rewriteAgentURL(uri, agent, ports || [{ port: -1, host: 0 }], location);
   if (!ports && r) { onNotice?.("Ports are not loaded yet; try the link again in a moment"); return; }
-  if (r?.notice) { onNotice?.(r.notice); return; }
+  if (r?.notice) { window.open(portLinkHref(uri, agent), "_blank", "noopener"); return; }
   window.open(r?.url || uri, "_blank", "noopener");
 }
 

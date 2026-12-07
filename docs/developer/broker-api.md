@@ -26,6 +26,7 @@ sources:
   - {id: files, resource: ../../broker/files.go, title: "The file viewer and its signed HTML grant"}
   - {id: artifacts, resource: ../../broker/artifacts.go, title: "The artifact library and its endpoints"}
   - {id: ports, resource: ../../broker/ports.go, title: "The agents' forwarded ports"}
+  - {id: portlink, resource: ../../broker/portlink.go, title: "The spare slots and /port-link"}
   - {id: push, resource: ../../broker/push.go, title: "Push notifications through APNs"}
   - {id: pushanswer, resource: ../../broker/pushanswer.go, title: "Quick answers in a push"}
   - {id: hostworker, resource: ../../tui/hostworker.go, title: "The host worker's report intervals"}
@@ -139,6 +140,7 @@ sign-in is never an admin's (`broker/admin.go`).[^admin]
 | `POST /api/artifacts/import` | `{agent}`: starts a session in the agent that lists its account's artifacts and reads each once, so they come into the library. 400 for a local-model agent, 409 when its relay does not announce `artifacts`; answers `{ok, agent, pane}`. |
 | `GET /artifact-view/{token}/{path...}` | Public; the signed token (one artifact, one hour) is the credential. A file of the copy with the file viewer's sandbox CSP, `frame-ancestors 'self'` and no cookie. |
 | `GET /api/ports` | The forwarded ports by agent: `{agents: {<agent>: [{port, host}]}}`; empty when `AGENT_PORTS=0`.[^ports] |
+| `GET /port-link?agent=&url=` | 302 from an agent's local URL to the host port that reaches it: its forwarded port, or a spare slot lent to that port; 400 for a URL not of the agent's machine, 409 without a spare slot.[^portlink] |
 | `POST /api/push/register`, `/unregister`, `GET /api/push/status`, `POST /api/push/test` | Push notifications for the iOS app, see below. |
 | `GET /` | The web UI's files. An unknown `/api/…` path answers 404 in JSON. |
 
@@ -267,6 +269,7 @@ Use a test broker and test tokens for experiments, see [Run a test broker](test-
 [^artifacts]: `broker/artifacts.go`: the library, its endpoints, the import session and the signed `/artifact-view/` link.
 [^files]: `broker/files.go`: `/api/file`, the signed `/files/…` grant, and `/host/file-next` and `/host/file`.
 [^ports]: `broker/ports.go`: the listener per forwarded port and `/api/ports`.
+[^portlink]: `broker/portlink.go`: the spare slots and `/port-link`.
 [^push]: `broker/push.go`: push devices, the payload and the APNs headers.
 [^pushanswer]: `broker/pushanswer.go`: the quick-answer categories and actions.
 [^hostworker]: `tui/hostworker.go`: the host worker reports containers every 20 s and sessions every 30 s.

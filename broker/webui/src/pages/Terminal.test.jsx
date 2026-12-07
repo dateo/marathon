@@ -62,7 +62,7 @@ describe("TerminalPage", () => {
     expect(typeof last().addons.find((a) => a.kind === "clipboard").provider.writeText).toBe("function");
   });
 
-  it("a link to a forwarded agent port opens on its host port; other local ports give a notice", async () => {
+  it("a link to a forwarded agent port opens on its host port; other local ports through the broker", async () => {
     const { api } = await import("@/lib/api");
     api.mockImplementation(async (path) => (path.startsWith("/api/ports") ? { agents: { "claude-1": [{ port: 3000, host: 8800 }, { port: 3004, host: 8804 }] } } : activity));
     const opened = vi.spyOn(window, "open").mockImplementation(() => null);
@@ -73,8 +73,7 @@ describe("TerminalPage", () => {
     links.open({}, "http://localhost:3000/x?y=1");
     expect(opened.mock.calls[0][0]).toBe(`${location.protocol}//${location.hostname}:8800/x?y=1`);
     act(() => links.open({}, "http://localhost:5173/"));
-    expect(opened).toHaveBeenCalledTimes(1);
-    expect((await screen.findByRole("status")).textContent).toMatch(/5173.*3000–3004/);
+    expect(opened.mock.calls[1][0]).toBe("/port-link?agent=claude-1&url=http%3A%2F%2Flocalhost%3A5173%2F");
     api.mockImplementation(async () => activity);
   });
 

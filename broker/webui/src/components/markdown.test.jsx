@@ -99,3 +99,14 @@ describe("blocks", () => {
     expect(c.querySelector("pre").textContent).toBe("make | tee");
   });
 });
+
+describe("links of an agent", () => {
+  it("open the agent's own machine through the broker, other links as written", () => {
+    const c = render(<Markdown agent="claude-1" text={"Running at http://localhost:8080 and [docs](https://example.org/d)."} />).container;
+    const [local, docs] = c.querySelectorAll("a");
+    expect(local.textContent).toBe("http://localhost:8080");
+    expect(local.getAttribute("href")).toBe("/port-link?agent=claude-1&url=http%3A%2F%2Flocalhost%3A8080");
+    expect(docs.getAttribute("href")).toBe("https://example.org/d");
+    expect(md("http://localhost:8080").querySelector("a").getAttribute("href")).toBe("http://localhost:8080");
+  });
+});

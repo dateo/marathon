@@ -22,6 +22,19 @@ export function rewriteAgentURL(uri, agent, ports, page) {
   return { notice: `Port ${port} is not forwarded; agent ports: ${lo === hi ? lo : `${lo}–${hi}`}` };
 }
 
+// portLinkHref is where a link in an agent's message goes: a URL of the agent's
+// own machine (localhost, 127.0.0.1, its own name) goes through the broker,
+// which sends the browser on to the host port that reaches it (a forwarded
+// port, or a spare one it lends). Other URLs stay as they are.
+export function portLinkHref(href, agent) {
+  if (!agent) return href;
+  let u;
+  try { u = new URL(href); } catch { return href; }
+  if (u.protocol !== "http:" && u.protocol !== "https:") return href;
+  if (!LOCAL.has(u.hostname) && !/^127\./.test(u.hostname) && u.hostname !== agent) return href;
+  return `/port-link?${new URLSearchParams({ agent, url: href })}`;
+}
+
 const TRAILING = ".,;:)]}'\"";
 const stripTrailing = (s) => { while (s.length > 1 && TRAILING.includes(s[s.length - 1])) s = s.slice(0, -1); return s; };
 
