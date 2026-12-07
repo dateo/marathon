@@ -6,7 +6,12 @@ loses that turn and its background shells, and the relays only report the
 stopped sessions (the web UI offers Resume). up.sh builds first, then:
 
     agent-restart.py wait          until no team session is in a turn or has
-                                   background shells (GET /api/activity,
+                                   a background shell younger than
+                                   UP_SHELL_AGE minutes (default 10; a poll
+                                   loop runs for hours, a build or test run
+                                   does not), and no spawn waits for your
+                                   approval (phei fails one that is open when
+                                   it restarts) (GET /api/activity,
                                    /api/phei/teams), at most UP_WAIT minutes
                                    (default 30; 0 does not wait). Fails after
                                    that, and the agents keep running.
@@ -14,8 +19,10 @@ stopped sessions (the web UI offers Resume). up.sh builds first, then:
     (docker compose up)
     agent-restart.py resume FILE   resumes those of them the restart stopped,
                                    once each relay reports it
-                                   (POST /api/restarted/resume); UP_RESUME=0
-                                   leaves them to the web UI's Resume.
+                                   (POST /api/restarted/resume), until the
+                                   relay reports it running (once more after
+                                   RETRY_AFTER seconds); UP_RESUME=0 leaves
+                                   them to the web UI's Resume.
 
 Without a broker that answers (the first start, or BROKER_TOKEN unset) there
 is nothing to wait for or resume.
@@ -32,6 +39,8 @@ from pathlib import Path
 
 POLL = 10
 RESUME_WAIT = 180  # seconds for the relays to report the stopped sessions
+RETRY_AFTER = 30  # seconds for a resumed session to show up as running
+TRIES = 2
 
 
 def env_values(path):
@@ -62,17 +71,32 @@ def team_sessions(teams):
     return ids
 
 
-def working(activity, members):
-    """The team sessions that work: in a turn, or with background shells."""
+def working(activity, members, now=None, grace=600):
+    """The team sessions that work: in a turn, or with a background shell
+    younger than grace seconds. The relay reports the youngest shell's start
+    (shellsSince); without it, a shell counts as young."""
+    now = time.time() if now is None else now
     out = []
     for agent in (activity or {}).get('agents') or []:
         for s in agent.get('sessions') or []:
             if s.get('sessionId') not in members:
                 continue
-            if s.get('status') == 'busy' or (s.get('shells') or 0) > 0:
+            young = (s.get('shells') or 0) > 0 and now - (s.get('shellsSince') or now) < grace
+            if s.get('status') == 'busy' or young:
                 what = 'in a turn' if s.get('status') == 'busy' else '%d background shell(s)' % s['shells']
                 out.append('%s %s (%s): %s' % (agent.get('agent'), s['sessionId'][:8], s.get('title') or 'untitled', what))
     return sorted(out)
+
+
+def approvals(teams):
+    """The teams' spawns that wait for the user's approval: phei restarts with
+    the agents and fails them ("ask again")."""
+    open_ = {}
+    for view in teams or []:
+        for t in view.get('tasks') or []:
+            if t.get('status') == 'approval':
+                open_[t.get('id')] = '%s: a spawn waits for your approval: %s' % (t.get('fromAgent') or '?', (t.get('title') or '')[:80])
+    return sorted(open_.values())
 
 
 def reported_at(agent):
@@ -117,13 +141,14 @@ class Broker:
             return json.load(r)
 
 
-def wait(broker, minutes):
+def wait(broker, minutes, shell_age=10):
     if minutes <= 0:
         return 0
     deadline, last = time.time() + minutes * 60, None
     while True:
         try:
-            busy = working(broker.call('/api/activity'), team_sessions(broker.call('/api/phei/teams')))
+            teams = broker.call('/api/phei/teams')
+            busy = working(broker.call('/api/activity'), team_sessions(teams), grace=shell_age * 60) + approvals(teams)
         except (urllib.error.URLError, OSError, ValueError):
             return 0  # no broker yet: nothing runs that a restart could cut off
         if not busy:
@@ -149,10 +174,12 @@ def save(broker, path):
     return 0
 
 
-def resume(broker, path, budget=RESUME_WAIT, poll=3, since=None):
+def resume(broker, path, budget=RESUME_WAIT, poll=3, since=None, retry=RETRY_AFTER):
     """Resumes the saved sessions as their relays report them stopped. A
     session that runs again already (a relay that resumed it, or a click in
-    the web UI) is left alone. Returns 0, or 1 when some could not be resumed."""
+    the web UI) is left alone. A session counts once its relay reports it
+    running: one still stopped retry seconds after its resume is resumed once
+    more. Returns 0, or 1 when some could not be resumed."""
     try:
         todo = {tuple(x) for x in json.loads(Path(path).read_text())}
     except (OSError, ValueError, TypeError):
@@ -160,30 +187,36 @@ def resume(broker, path, budget=RESUME_WAIT, poll=3, since=None):
     if not todo:
         return 0
     since = time.time() if since is None else since  # only reports from after the restart count
-    deadline, done, failed, posted = time.time() + budget, set(), [], 0
+    deadline, done, tries, failed = time.time() + budget, set(), {}, {}
     while todo - done and time.time() < deadline:
         try:
             act = broker.call('/api/activity')
         except (urllib.error.URLError, OSError, ValueError):
             time.sleep(poll)
             continue
-        live = set(running(act, since))
-        for key in sorted((todo - done) & (stopped(act, since) - live)):
+        done |= todo & set(running(act, since))
+        now = time.time()
+        for key in sorted((todo - done) & stopped(act, since)):
+            n, at = tries.get(key, (0, 0))
+            if n >= TRIES or (n and now - at < retry):
+                continue  # not reported running yet
             agent, sid = key
             try:
                 broker.call('/api/restarted/resume', {'agent': agent, 'session': sid})
-                posted += 1
+                failed.pop(key, None)
             except (urllib.error.URLError, OSError, ValueError) as e:
-                failed.append('%s %s: %s' % (agent, sid[:8], e))
-            done.add(key)
-        done |= todo & live  # running again by itself
+                failed[key] = str(e)
+            tries[key] = (n + 1, now)
         if todo - done:
             time.sleep(poll)
-    print('Sessions: %d resumed, %d running already, of %d.' % (posted, len(done) - posted - len(failed), len(todo)), flush=True)
+    resumed = len(done & set(tries))
+    again = sum(1 for k in done if tries.get(k, (0, 0))[0] > 1)
+    print('Sessions: %d resumed%s, %d running already, of %d.'
+          % (resumed, ' (%d at the second try)' % again if again else '', len(done) - resumed, len(todo)), flush=True)
     left = sorted(todo - done)
-    if left or failed:
-        print('Not resumed (use Resume in the web UI):\n  ' + '\n  '.join(failed + ['%s %s' % (a, s[:8]) for a, s in left]),
-              file=sys.stderr)
+    if left:
+        print('Not resumed (use Resume in the web UI):\n  ' + '\n  '.join(
+            '%s %s%s' % (a, s[:8], ': ' + failed[(a, s)] if (a, s) in failed else '') for a, s in left), file=sys.stderr)
         return 1
     return 0
 
@@ -197,7 +230,7 @@ def main(argv):
     if not broker.token:
         return 0
     if argv[1] == 'wait':
-        return wait(broker, float(setting(values, 'UP_WAIT', 30)))
+        return wait(broker, float(setting(values, 'UP_WAIT', 30)), float(setting(values, 'UP_SHELL_AGE', 10)))
     if argv[1] == 'save':
         return save(broker, argv[2])
     if setting(values, 'UP_RESUME', '1') == '0':

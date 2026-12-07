@@ -45,7 +45,7 @@ func (b *Broker) handleSpawn(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusUnauthorized, "bad token")
 		return
 	}
-	var in struct{ Agent, Team, Task, Prompt, Root string }
+	var in struct{ Agent, Team, Task, Prompt, Root, Title string }
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 256<<10)).Decode(&in); err != nil {
 		fail(w, http.StatusBadRequest, "send {agent, team, task, prompt, root}")
 		return
@@ -74,6 +74,7 @@ func (b *Broker) handleSpawn(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	d := &Delivery{Kind: "start", Agent: in.Agent, Team: in.Team, Task: in.Task, Text: flowPrompt(b.flows.get(in.Team), in.Prompt, true),
+		Title:    strings.TrimSpace(in.Title),
 		Worktree: &Worktree{Root: in.Root, Branch: spawnBranch(teams[i].Name, in.Task)}}
 	if res, ok := b.relayCall(w, r, d, 40*time.Second); ok {
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "agent": in.Agent, "pane": res.Pane})

@@ -3089,6 +3089,32 @@ class RelaySpawnTests(unittest.TestCase):
         projects = json.loads(Path(mod.CLAUDE_JSON).read_text())['projects']
         self.assertEqual(projects, {os.path.normpath(str(root)): {'hasTrustDialogAccepted': True}})
 
+    def test_a_spawned_session_is_named_after_its_task(self):
+        mod, _ = self.relay()
+        sid = '637f94c8-22c1-4c47-9528-76f9e472a49a'
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self.repo(tmp)
+            mod.REPO_ROOTS = [tmp]
+            mod.CLAUDE_DIR = str(Path(tmp) / 'claude')
+            pane, err = mod.start_session('', 'Fix it', '', self.TEAM, self.TASK,
+                                          {'root': str(root), 'branch': 'spawn/shop/' + self.TASK}, title='Flaky login test')
+            self.assertIsNone(err)
+            # Before Claude has written its transcript the name waits.
+            waiting = [{'sessionId': '', 'pane': pane, 'title': ''}]
+            mod.name_started(waiting)
+            self.assertEqual(waiting[0]['title'], '')
+            transcript = Path(mod.CLAUDE_DIR) / 'projects' / '-x' / (sid + '.jsonl')
+            transcript.parent.mkdir(parents=True)
+            transcript.write_text('{"type":"user"}\n')
+            started = [{'sessionId': sid, 'pane': pane, 'title': ''}]
+            mod.name_started(started)
+            self.assertEqual(started[0]['title'], 'Flaky login test')
+            last = json.loads(transcript.read_text().splitlines()[-1])
+            self.assertEqual(last, {'type': 'custom-title', 'customTitle': 'Flaky login test', 'sessionId': sid})
+            # Once: a later rename in the web UI is not undone.
+            mod.name_started(started)
+            self.assertEqual(len(transcript.read_text().splitlines()), 2)
+
     def test_running_pane_finds_a_session_by_registry_or_resume_argument(self):
         mod, _ = self.relay()
         sid, other = '637f94c8-22c1-4c47-9528-76f9e472a49a', '8975b42c-28d4-4745-ab68-db360019d983'
@@ -3576,6 +3602,27 @@ class AgentRestartTests(unittest.TestCase):
             'claude-2 aaaa1111 (Lead): in a turn', 'claude-2 bbbb2222 (untitled): 2 background shell(s)'])
         self.assertEqual(mod.working(activity, set()), [])
 
+    def test_long_running_background_shells_do_not_hold_the_restart(self):
+        mod = self.mod()
+        now = 1_000_000
+        members = {'aaaa1111', 'bbbb2222', 'cccc3333'}
+        activity = {'agents': [{'agent': 'claude-1', 'sessions': [
+            {'sessionId': 'aaaa1111', 'status': 'idle', 'shells': 1, 'shellsSince': now - 25 * 60},  # a poll loop
+            {'sessionId': 'bbbb2222', 'status': 'idle', 'shells': 2, 'shellsSince': now - 60},  # a fresh build
+            {'sessionId': 'cccc3333', 'status': 'idle', 'shells': 1},  # an older relay: age unknown
+        ]}]}
+        self.assertEqual(mod.working(activity, members, now=now, grace=10 * 60), [
+            'claude-1 bbbb2222 (untitled): 2 background shell(s)', 'claude-1 cccc3333 (untitled): 1 background shell(s)'])
+
+    def test_an_open_spawn_approval_holds_the_restart(self):
+        # phei fails an approval that is open when it restarts ("ask again").
+        mod = self.mod()
+        task = {'id': 'k_1', 'status': 'approval', 'fromAgent': 'claude-2', 'title': 'research-platform !89 page-pins'}
+        teams = [{'team': {'members': []}, 'tasks': [task, {'id': 'k_2', 'status': 'done', 'title': 'x'}]},
+                 {'team': {'members': []}, 'tasks': [task]}]  # one team, seen twice
+        self.assertEqual(mod.approvals(teams), ['claude-2: a spawn waits for your approval: research-platform !89 page-pins'])
+        self.assertEqual(mod.approvals([{'tasks': None}]), [])
+
     def test_no_broker_means_nothing_to_wait_for(self):
         mod = self.mod()
         broker = mod.Broker({'BROKER_TOKEN': 'x', 'BROKER_BIND': '127.0.0.1', 'BROKER_PORT': '1'})  # nothing answers
@@ -3601,13 +3648,40 @@ class AgentRestartTests(unittest.TestCase):
                 if body is not None:
                     posts.append((path, body))
                     return {'ok': True}
-                return answers.pop(0) if len(answers) > 1 else answers[0]
+                act = answers.pop(0) if len(answers) > 1 else json.loads(json.dumps(answers[0]))
+                if not answers[1:]:  # the relay reports what it started
+                    resumed = [x['session'] for _, x in posts]
+                    for ag in act['agents']:
+                        ag['sessions'] = [{'sessionId': s} for s in resumed]
+                        ag['restarted'] = [r for r in ag['restarted'] if r['sessionId'] not in resumed]
+                return act
         with tempfile.TemporaryDirectory() as tmp:
             saved = Path(tmp) / 's.json'
             saved.write_text(json.dumps([['claude-1', a], ['claude-1', b]]))
             self.assertEqual(mod.resume(Fake(), saved, budget=5, poll=0, since=since), 0)
         self.assertEqual(posts, [('/api/restarted/resume', {'agent': 'claude-1', 'session': a}),
                                  ('/api/restarted/resume', {'agent': 'claude-1', 'session': b})])
+
+    def test_resume_tries_again_when_a_resumed_session_does_not_come_up(self):
+        mod = self.mod()
+        posts = []
+
+        class Lossy:
+            # The relay starts the session, but it ends at once the first time
+            # (the first start after a container start was lost on 2026-12-07).
+            def call(self, path, body=None):
+                if body is not None:
+                    posts.append(body['session'])
+                    return {'ok': True}
+                up = len(posts) > 1
+                return {'agents': [{'agent': 'claude-1', 'updated': '2030-01-01T00:00:00Z',
+                                    'sessions': [{'sessionId': 'aaaa'}] if up else [],
+                                    'restarted': [] if up else [{'sessionId': 'aaaa'}]}]}
+        with tempfile.TemporaryDirectory() as tmp:
+            saved = Path(tmp) / 's.json'
+            saved.write_text(json.dumps([['claude-1', 'aaaa']]))
+            self.assertEqual(mod.resume(Lossy(), saved, budget=5, poll=0.01, since=0, retry=0.05), 0)
+        self.assertEqual(posts, ['aaaa', 'aaaa'])
 
     def test_resume_reports_what_it_could_not_resume(self):
         mod = self.mod()

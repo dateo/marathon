@@ -82,14 +82,20 @@ Recreating an agent stops its Claude sessions: a turn that was running is cut of
 background shells end. So `make up`:
 
 1. builds the images first, while everything runs;
-2. waits until no team session is in a turn or has background shells left, and names the sessions
-   it waits for;
+2. waits until no team session is in a turn or has a background shell that started less than
+   `UP_SHELL_AGE` minutes ago, and names the sessions it waits for. A build or a test run ends
+   soon; a loop that polls a merge request runs for hours and doesn't hold the restart. It also
+   waits while a spawn waits for your approval: phei restarts too and drops an open approval, so
+   approve or deny it first;
 3. notes which sessions run, recreates the containers, and resumes those of them the restart
-   stopped, as **Resume** in the web UI does, once each agent's relay reports them.[^agent-restart]
+   stopped, as **Resume** in the web UI does, once each agent's relay reports them. A session
+   counts as resumed once its relay reports it running; one that is still stopped after 30
+   seconds is resumed once more.[^agent-restart]
 
 | Setting (shell or `.env`) | Default | Effect |
 |---|---|---|
 | `UP_WAIT` | `30` | minutes to wait at most; after that `make up` stops and the agents keep running. `0` restarts at once: `UP_WAIT=0 make up` |
+| `UP_SHELL_AGE` | `10` | minutes a background shell holds the restart; an older one is cut off and the session resumed |
 | `UP_RESUME` | `1` | `0` leaves the stopped sessions to **Resume** in the web UI |
 
 Only sessions in a team hold the restart: phei's team members, as the Teams page shows them.
@@ -187,4 +193,4 @@ A `gh auth login` is stored in the agent's home volume, like its Claude login.
 [^relay]: `agents/inbox-relay.py`: a spawned session's worktree `<root>.worktrees/<task>` on `spawn/<team>/<task>`.
 [^env-example]: `.env.example`: `AGENT_COUNT=2`, `LOCAL_AGENT_COUNT=1`, `AGENT_DISPLAY_MODE=email`.
 [^simple-icons]: `https://simpleicons.org`: the logos bundled in the web UI, CC0-1.0.
-[^agent-restart]: `scripts/agent-restart.py`: the team sessions in a turn or with background shells, the sessions to resume and `POST /api/restarted/resume`, `UP_WAIT` and `UP_RESUME`.
+[^agent-restart]: `scripts/agent-restart.py`: the team sessions in a turn or with young background shells (the relay's `shellsSince`), open spawn approvals, the sessions to resume and `POST /api/restarted/resume`, `UP_WAIT`, `UP_SHELL_AGE` and `UP_RESUME`.

@@ -500,11 +500,12 @@ def running_pane(sid, proc="/proc"):
     return ""
 
 
-def start_session(cwd, prompt, resume="", team="", task="", worktree=None, options=None):
+def start_session(cwd, prompt, resume="", team="", task="", worktree=None, options=None, title=""):
     """New Claude session in a new window of the "code" tmux session; returns (pane, error).
     With resume (a session ID) it continues that conversation, in its own folder. A
     spawned session (task, for team) works in a new worktree ({root, branch}).
-    options: {model, permissionMode, effort, addDirs} for claude's command line."""
+    options: {model, permissionMode, effort, addDirs} for claude's command line.
+    title names the new session (name_started) once Claude has written its transcript."""
     flags, err = start_flags(options)
     if err:
         return None, err
@@ -567,7 +568,24 @@ def start_session(cwd, prompt, resume="", team="", task="", worktree=None, optio
             except OSError:
                 pass
         return None, r.stderr.strip() or "tmux could not start the window"
-    return r.stdout.strip(), None
+    pane = r.stdout.strip()
+    if title.strip() and not resume:
+        PENDING_TITLES[pane] = title
+    return pane, None
+
+
+# A spawned session's name, the leader's title for its task, by pane until
+# the session there has a transcript to hold it.
+PENDING_TITLES = {}
+
+
+def name_started(sessions):
+    """Names the reported sessions whose pane waits for a name (once)."""
+    for s in sessions:
+        title = PENDING_TITLES.get(s.get("pane"))
+        if title and s.get("sessionId") and rename_session(s["sessionId"], title) is None:
+            s["title"] = " ".join(title.split())[:200]
+            del PENDING_TITLES[s["pane"]]
 
 
 # ---- activity: what each running Claude session is doing ----------------------------------
@@ -843,7 +861,10 @@ def collect_activity():
     panes = parse_panes(r.stdout) if r.returncode == 0 else {}
     # Background Bash commands (run_in_background) are Claude's child shells started
     # from its shell snapshot; an idle session with some left continues on its own.
-    shells = {}
+    # shells_since: when the youngest started (make up waits for young ones only).
+    btime = next((int(l.split()[1]) for l in open("/proc/stat") if l.startswith("btime")), 0)
+    tick = os.sysconf("SC_CLK_TCK")
+    shells, shells_since = {}, {}
     for d in os.listdir("/proc"):
         if not d.isdigit():
             continue
@@ -851,12 +872,11 @@ def collect_activity():
             with open("/proc/%s/cmdline" % d, "rb") as f:
                 if b"/shell-snapshots/" not in f.read():
                     continue
-            ppid = proc_info(int(d))[0]
+            ppid, start = proc_info(int(d))
             shells[ppid] = shells.get(ppid, 0) + 1
+            shells_since[ppid] = max(shells_since.get(ppid, 0), btime + int(start) // tick)
         except (OSError, ValueError, IndexError):
             continue
-    btime = next((int(l.split()[1]) for l in open("/proc/stat") if l.startswith("btime")), 0)
-    tick = os.sysconf("SC_CLK_TCK")
     sessions = []
     for d in os.listdir("/proc"):
         if not d.isdigit():
@@ -908,6 +928,8 @@ def collect_activity():
             # Claude Code's "shell": background work it waits on that the
             # /proc scan may not see (a Monitor, a background agent).
             "new": not path, "shells": max(shells.get(pid, 0), 1 if reg.get("status") == "shell" else 0), "proc": "%d:%s" % (pid, start),
+            # Claude's "shell" status alone: since it set it.
+            "shellsSince": shells_since.get(pid) or (int(reg.get("updatedAt") or 0) // 1000 if reg.get("status") == "shell" else 0),
             "interrupted": (scan or {}).get("stopped") or [] if status != "busy" else [],
             # A session without a transcript may be waiting at a startup question.
             "dialog": pane_dialog(pane) if pane and not path else None,
@@ -920,6 +942,7 @@ def collect_activity():
         repos = None
     # features: deliveries beyond replies that this relay understands (an older
     # relay would take an unknown kind for a reply).
+    name_started(sessions)
     return {"agent": AGENT, "identity": identity(), "sessions": sessions, "restarted": restart_report(sessions),
             # The repositories only after a new scan (5 minutes) or once a minute: the broker keeps the last list.
             **({"repos": repos} if repos is not None else {}),
@@ -1887,7 +1910,7 @@ def main():
             pane, data = d.get("pane", ""), None
             if d.get("kind") == "start":
                 pane, err = start_session(d.get("cwd", ""), d.get("text", ""), d.get("session", ""), d.get("team", ""),
-                                          d.get("task", ""), d.get("worktree") or None, d.get("options"))
+                                          d.get("task", ""), d.get("worktree") or None, d.get("options"), d.get("title", ""))
             elif d.get("kind") == "dismiss_restarted":
                 with _restart["lock"]:
                     # Forget: the session will not be resumed, so a spawned one's worktree can go.

@@ -63,6 +63,8 @@ type SessionActivity struct {
 	Context int64  `json:"context"`
 	New     bool   `json:"new"`
 	Shells  int    `json:"shells"` // Bash commands running in the background
+	// When the youngest of them started (epoch seconds, 0 if unknown).
+	ShellsSince int64 `json:"shellsSince,omitempty"`
 	// Background commands stopped because the session's previous process ended,
 	// not yet taken up by Claude (interrupted.go).
 	Interrupted []StoppedTask `json:"interrupted,omitempty"`

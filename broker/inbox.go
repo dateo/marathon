@@ -120,6 +120,8 @@ type Delivery struct {
 	Team     string    `json:"team,omitempty"`
 	Task     string    `json:"task,omitempty"`
 	Worktree *Worktree `json:"worktree,omitempty"`
+	// start of a spawned session: its name, the task's title
+	Title string `json:"title,omitempty"`
 	// start: claude's command line options from New session
 	Options *StartOptions `json:"options,omitempty"`
 	// transcript: which session and from which byte on; start: the session to resume

@@ -8,6 +8,11 @@
 
 ## 2026-12-07
 
+* **Change**: A session a team leader spawns is named after its task (the title the leader gave `team_spawn`), as soon as Claude has started it; before, it had no title until Claude Code derived one. Needs a phei that sends the title.
+* **Change**: `make up` no longer waits for a background shell older than `UP_SHELL_AGE` minutes (default 10). A team lead's loop that polls merge requests held the restart for the full 30 minutes ([Manage agents](how-to/manage-agents-and-accounts.md)).
+* **Fix**: `make up` waits while a team's spawn waits for your approval, and names it. phei restarts with the agents and drops an open approval ("phei restarted while the approval was open; ask again"), so the leader had to ask again.
+* **Fix**: `make up` counts a session as resumed only once its agent reports it running, and resumes it once more when it is still stopped after 30 seconds. Before, a session that ended right after its resume was counted, and stayed stopped.
+
 * **Update**: xtools-mcp 0.2.0 adds optional device control (`device_control` in `config/xtools-mcp.json`). The agents can then see and use the phone's screen: `screenshot`, `tap`, `swipe`, `press_button`, `set_pasteboard` and `kill`. `launch` then also works on a recent iOS. Touch needs the developer disk image of the phone's iOS, taken from Xcode ([Build iOS apps on an iPhone](how-to/build-ios-apps-on-an-iphone.md)).
 
 * **Update**: xtools-mcp 0.1.2: the Apple sign-in and the SDK now stay in the volume for any uid (they were lost with the container: "Logged in.", then "Logged out"), and the image has `zip` and `unzip`, which xtool needs to package an app. The how-to gives the exact sign-in and SDK commands with their mounts, the disk space the SDK needs, and what to do when the phone is listed on the host but not by `status` ([Build iOS apps on an iPhone](how-to/build-ios-apps-on-an-iphone.md)).
