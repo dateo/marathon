@@ -11,6 +11,7 @@ import json
 import os
 import re
 import shlex
+import signal
 import socket
 import glob
 import subprocess
@@ -235,6 +236,50 @@ def interrupt(pane, proc):
         return err
     r = tmux("send-keys", "-t", pane, "Escape")
     return None if r.returncode == 0 else (r.stderr.strip() or "tmux send-keys failed")
+
+
+def process_gone(pid, start):
+    try:
+        return stat(pid)[1] != start
+    except (OSError, ValueError, IndexError):
+        return True
+
+
+def end_session(pane, proc):
+    """Ends an idle Claude session (the broker asks once its team task is
+    finished): its process exits and its tmux pane closes. The transcript stays,
+    so the session can be resumed."""
+    err = check_pane(pane, proc)
+    if err:
+        return err
+    pid, start = proc.split(":")
+    pid = int(pid)
+    for f in glob.glob(os.path.join(CLAUDE_DIR, "sessions", "*.json")):
+        try:
+            with open(f) as fh:
+                d = json.load(fh)
+        except (OSError, ValueError):
+            continue
+        if d.get("pid") == pid and d.get("status") == "busy":
+            return "the session is working on a turn"
+    try:
+        os.kill(pid, signal.SIGTERM)
+        for sig, seconds in ((None, 5), (signal.SIGKILL, 2)):
+            if sig:
+                os.kill(pid, sig)
+            deadline = time.monotonic() + seconds
+            while time.monotonic() < deadline and not process_gone(pid, start):
+                time.sleep(0.1)
+            if process_gone(pid, start):
+                break
+        else:
+            return "the session's Claude process (pid %d) did not exit" % pid
+    except ProcessLookupError:
+        pass
+    except PermissionError:
+        return "not allowed to end the session's Claude process (pid %d)" % pid
+    tmux("kill-pane", "-t", pane)  # it holds only the shell Claude fell back to
+    return None
 
 
 def inject(pane, text, proc=""):
@@ -920,6 +965,7 @@ def collect_activity():
         status, waiting_for = status_of(reg, scan, mtime)
         sessions.append({
             "sessionId": sid, "pid": pid, "pane": pane, "window": window, "cwd": cwd,
+            "task": process_var(pid, "PHEI_TASK", TASK_ID),
             "title": (scan or {}).get("title") or "", "prompt": (scan or {}).get("prompt") or "",
             "status": status, "waitingFor": waiting_for, "step": (scan or {}).get("step") or "",
             "since": int(mtime), "started": started,
@@ -946,7 +992,7 @@ def collect_activity():
     return {"agent": AGENT, "identity": identity(), "sessions": sessions, "restarted": restart_report(sessions),
             # The repositories only after a new scan (5 minutes) or once a minute: the broker keeps the last list.
             **({"repos": repos} if repos is not None else {}),
-            "features": ["interrupt", "mcp", "dialog", "team", "restarted", "spawn", "rename", "images", "start-options", "artifacts", "uploads"]}
+            "features": ["interrupt", "mcp", "dialog", "team", "restarted", "spawn", "rename", "images", "end", "start-options", "artifacts", "uploads"]}
 
 
 # ---- sessions stopped by a restart ---------------------------------------------------------
@@ -1928,6 +1974,8 @@ def main():
                 err = select_option(pane, d.get("proc", ""), d.get("text", ""))
             elif d.get("kind") == "interrupt":
                 err = interrupt(pane, d.get("proc", ""))
+            elif d.get("kind") == "end":
+                err = end_session(pane, d.get("proc", ""))
             elif d.get("kind") == "rename":
                 err = rename_session(d.get("session", ""), d.get("text", ""))
             elif d.get("kind") == "image":

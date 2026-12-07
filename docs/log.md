@@ -8,6 +8,7 @@
 
 ## 2026-12-07
 
+* **Change**: A session a team leader spawned ends by itself once its team task is done or failed and it has sat idle for 15 minutes; the transcript stays and it can be resumed. Before, finished workers stayed open until someone exited them, and `make up` resumed them all again. The relay announces the new `end` delivery and reports each session's task.
 * **Change**: A link to an agent's own machine in its chat messages, inbox items and requests ("http://localhost:8080") opens in the web UI on any port: forwarded ports as before, any other port through one of the agent's spare host ports, which the broker lends on the first click (`/port-link`). The web terminal does the same instead of the "not forwarded" notice. `AGENT_PORT_MAP` gains the spare slots (`claude-1:*=8805`), and `make up` publishes them.
 * **Change**: A session a team leader spawned no longer puts its finished turns and open points into your inbox: they go to the leader, who decides or asks you ([Work in teams](how-to/work-in-teams.md)). Its permission prompts still come to you.
 * **Fix**: `make up` reaches the running broker where Docker publishes it. With a changed `BROKER_BIND` it asked the new address, found no broker there, noted no sessions and resumed none; it also says so now when it cannot reach the broker.

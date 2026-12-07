@@ -13,6 +13,7 @@ import shlex
 from pathlib import Path
 import subprocess
 import tempfile
+import threading
 import time
 import unittest
 import unittest.mock
@@ -3436,6 +3437,41 @@ class RelayProcessTests(unittest.TestCase):
         self.assertTrue(r.under_claude_helper(601, info))
         self.assertFalse(r.under_claude_helper(132, info))
         self.assertFalse(r.under_claude_helper(700, info))
+
+    def test_end_session_ends_an_idle_session_and_closes_its_pane(self):
+        r = self.relay()
+        calls = []
+        r.check_pane = lambda pane, proc: None
+        r.tmux = lambda *args, **kw: calls.append(args) or subprocess.CompletedProcess(args, 0, '', '')
+        with tempfile.TemporaryDirectory() as tmp:
+            r.CLAUDE_DIR = tmp
+            os.makedirs(os.path.join(tmp, 'sessions'))
+            child = subprocess.Popen(['sleep', '60'])
+            reaper = threading.Thread(target=child.wait)  # a killed child must not stay a zombie
+            reaper.start()
+            proc = '%d:%s' % (child.pid, r.stat(child.pid)[1])
+            try:
+                # Busy: Claude Code's registry says it works on a turn; nothing happens.
+                with open(os.path.join(tmp, 'sessions', '1.json'), 'w') as f:
+                    json.dump({'pid': child.pid, 'status': 'busy'}, f)
+                self.assertIn('working on a turn', r.end_session('%9', proc))
+                self.assertIsNone(child.poll())
+                self.assertEqual(calls, [])
+                with open(os.path.join(tmp, 'sessions', '1.json'), 'w') as f:
+                    json.dump({'pid': child.pid, 'status': 'idle'}, f)
+                self.assertIsNone(r.end_session('%9', proc))
+                reaper.join(5)
+                self.assertIsNotNone(child.poll())
+                self.assertEqual(calls, [('kill-pane', '-t', '%9')])
+            finally:
+                if child.poll() is None:
+                    child.kill()
+                reaper.join(5)
+
+    def test_relay_announces_end_and_reports_the_task(self):
+        text = (ROOT / 'agents/inbox-relay.py').read_text()
+        self.assertTrue(re.search(r'"features": \[[^\]]*"end"', text), 'the relay does not announce "end"')
+        self.assertIn('"task": process_var(pid, "PHEI_TASK", TASK_ID)', text)
 
 
 class AgentPortTests(unittest.TestCase):

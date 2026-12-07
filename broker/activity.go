@@ -43,6 +43,7 @@ type SessionActivity struct {
 	Proc      string `json:"proc,omitempty"` // "pid:starttime": the relay pastes only into this process's pane
 	Window    string `json:"window"`
 	Cwd       string `json:"cwd"`
+	Task      string `json:"task,omitempty"` // the team task of a spawned session ($PHEI_TASK)
 	Title     string `json:"title"`
 	Prompt    string `json:"prompt"`
 	Status    string `json:"status"` // busy | idle | waiting (a question or dialog on its screen)

@@ -116,6 +116,7 @@ func main() {
 	go b.store.Janitor()
 	b.phei = newPheiSource(os.Getenv("PHEI_URL"), os.Getenv("PHEI_TOKEN"))
 	go b.runPhei()
+	go b.runSpawnEnder()
 	go b.dialogDefaults()
 	if b.ports, err = parsePortMap(os.Getenv("AGENT_PORT_MAP"), addrPort(cfg.UIAddr), addrPort(cfg.HookAddr)); err != nil {
 		log.Printf("AGENT_PORT_MAP: %v; no agent ports are forwarded", err)
@@ -167,6 +168,7 @@ type Broker struct {
 	ports      []portForward            // the agents' forwarded ports (ports.go); nil: off
 	portTarget func(portForward) string // test hook: where a forward goes; nil: the agent in Compose DNS
 	spare      spareSlots               // which agent port each spare host port serves (portlink.go)
+	spawnEnd   spawnEnder               // finished spawned sessions asked to end (spawnend.go)
 }
 
 func bearer(r *http.Request, token string) bool {
