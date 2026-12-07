@@ -8,6 +8,7 @@
 
 ## 2026-12-07
 
+* **Fix**: `make up` reaches the running broker where Docker publishes it. With a changed `BROKER_BIND` it asked the new address, found no broker there, noted no sessions and resumed none; it also says so now when it cannot reach the broker.
 * **Change**: A session a team leader spawns is named after its task (the title the leader gave `team_spawn`), as soon as Claude has started it; before, it had no title until Claude Code derived one. Needs a phei that sends the title.
 * **Change**: `make up` no longer waits for a background shell older than `UP_SHELL_AGE` minutes (default 10). A team lead's loop that polls merge requests held the restart for the full 30 minutes ([Manage agents](how-to/manage-agents-and-accounts.md)).
 * **Fix**: `make up` waits while a team's spawn waits for your approval, and names it. phei restarts with the agents and drops an open approval ("phei restarted while the approval was open; ask again"), so the leader had to ask again.

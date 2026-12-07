@@ -4,6 +4,8 @@ import ast
 import datetime
 import importlib.util
 import json
+from unittest import mock
+import io
 import os
 import re
 import sys
@@ -3622,6 +3624,28 @@ class AgentRestartTests(unittest.TestCase):
                  {'team': {'members': []}, 'tasks': [task]}]  # one team, seen twice
         self.assertEqual(mod.approvals(teams), ['claude-2: a spawn waits for your approval: research-platform !89 page-pins'])
         self.assertEqual(mod.approvals([{'tasks': None}]), [])
+
+    def test_the_running_broker_is_reached_where_it_is_published(self):
+        # make up reads .env before it recreates the broker: a new BROKER_BIND
+        # is not where the running broker listens (2026-12-07: 0.0.0.0 vs
+        # 192.0.2.4 saved no sessions, and none were resumed).
+        mod = self.mod()
+        values = {'BROKER_BIND': '0.0.0.0', 'BROKER_PORT': '8791'}
+        self.assertEqual(mod.broker_base(values, lambda: '192.0.2.4:8791\n'), 'http://192.0.2.4:8791')
+        self.assertEqual(mod.broker_base(values, lambda: '0.0.0.0:8791'), 'http://127.0.0.1:8791')
+        self.assertEqual(mod.broker_base(values, lambda: '[::]:8791'), 'http://127.0.0.1:8791')
+        self.assertEqual(mod.broker_base(values, lambda: ''), 'http://127.0.0.1:8791')  # not running: .env
+        self.assertEqual(mod.broker_base({'BROKER_BIND': '10.0.0.5'}, lambda: ''), 'http://10.0.0.5:8791')
+
+    def test_save_says_when_it_cannot_reach_the_broker(self):
+        mod = self.mod()
+
+        class Away:
+            def call(self, path, body=None):
+                raise OSError('connection refused')
+        with tempfile.TemporaryDirectory() as tmp, mock.patch('sys.stderr', new_callable=io.StringIO) as err:
+            self.assertEqual(mod.save(Away(), Path(tmp) / 's.json'), 0)
+            self.assertIn('not be resumed', err.getvalue())
 
     def test_no_broker_means_nothing_to_wait_for(self):
         mod = self.mod()

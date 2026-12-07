@@ -31,6 +31,7 @@ import datetime
 import json
 import os
 import re
+import subprocess
 import sys
 import time
 import urllib.error
@@ -126,10 +127,33 @@ def stopped(activity, since=0):
             for r in a.get('restarted') or [] if r.get('sessionId')}
 
 
+def published_port():
+    """Where Docker publishes the running broker's web port ("" if not running)."""
+    try:
+        return subprocess.run(['docker', 'compose', 'port', 'session-broker', '8791'],
+                              capture_output=True, text=True, timeout=20).stdout
+    except (OSError, subprocess.SubprocessError):
+        return ''
+
+
+def broker_base(values, port=published_port):
+    """The running broker's address: where Docker publishes it, since make up
+    reads .env before it recreates the broker and a changed BROKER_BIND is not
+    where the old one listens; .env's when it does not run. A wildcard bind is
+    reached on loopback."""
+    lines = (port() or '').split()
+    host, _, num = lines[-1].rpartition(':') if lines else ('', '', '')
+    if not host:
+        host, num = values.get('BROKER_BIND') or '127.0.0.1', values.get('BROKER_PORT') or '8791'
+    if host in ('0.0.0.0', '[::]', '::'):
+        host = '127.0.0.1'
+    return 'http://%s:%s' % (host, num)
+
+
 class Broker:
     def __init__(self, values):
         self.token = values.get('BROKER_TOKEN', '')
-        self.base = 'http://%s:%s' % (values.get('BROKER_BIND') or '127.0.0.1', values.get('BROKER_PORT') or '8790')
+        self.base = broker_base(values)
 
     def call(self, path, body=None):
         req = urllib.request.Request(self.base + path, headers={'Authorization': 'Bearer ' + self.token})
@@ -168,7 +192,9 @@ def wait(broker, minutes, shell_age=10):
 def save(broker, path):
     try:
         sessions = running(broker.call('/api/activity'))
-    except (urllib.error.URLError, OSError, ValueError):
+    except (urllib.error.URLError, OSError, ValueError) as e:
+        print('Could not reach the broker at %s (%s): the sessions the restart stops will not be resumed;'
+              ' use Resume in the web UI.' % (getattr(broker, 'base', '?'), e), file=sys.stderr)
         sessions = []
     Path(path).write_text(json.dumps(sessions))
     return 0
