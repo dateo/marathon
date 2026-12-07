@@ -140,6 +140,10 @@ and the limit) and then asks the broker to start the session. The agents' manage
 `team_spawn` without Claude Code's own check, so auto mode's classifier does not block it: the
 team's rule is the check.[^managed-settings]
 
+A spawned session answers to the leader, not to you. Its finished turns and its open points stay
+out of your inbox and off your phone; it sends what needs a decision to the leader, and the leader
+decides or asks you. Its permission prompts still come to you.
+
 ```mermaid
 sequenceDiagram
   participant L as Team leader

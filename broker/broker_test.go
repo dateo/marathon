@@ -474,6 +474,20 @@ func TestActivityOrdersByAge(t *testing.T) {
 	}
 }
 
+// A session a team leader spawned for a task answers to the leader: its
+// finished turns and open points stay out of the user's inbox.
+func TestStopOfASpawnedSessionStaysOutOfTheInbox(t *testing.T) {
+	h := newHarness(t)
+	spawned := map[string]string{"X-Agent": "claude-1", "X-Tmux-Pane": "%3", "X-Phei-Task": "k_0123456789abcdef"}
+	h.post(context.Background(), h.hook.URL, "/hook", "hook",
+		map[string]any{"hook_event_name": "Stop", "session_id": "s6", "last_assistant_message": "Done.\n\nStill open:\n- Merge now? [yes | no]"}, spawned)
+	h.post(context.Background(), h.hook.URL, "/hook", "hook",
+		map[string]any{"hook_event_name": "Stop", "session_id": "s7", "last_assistant_message": "Done."}, hdr)
+	if items := h.waitItems(t, 1); items[0].SessionID != "s7" {
+		t.Fatalf("items %+v", items)
+	}
+}
+
 // A turn that ends with background shells still running is not "done": the item
 // says so, and it goes away once the session uses a tool again.
 func TestStopWithBackgroundShells(t *testing.T) {

@@ -101,6 +101,9 @@ def main():
     }
     if event in ("Stop", "StopFailure"):
         headers["X-Background-Shells"] = str(background_shells(proc))
+    if os.environ.get("PHEI_TASK"):
+        # A session a team leader spawned answers to the leader, not the user.
+        headers["X-Phei-Task"] = os.environ["PHEI_TASK"]
     req = urllib.request.Request(url, data=data, method="POST", headers=headers)
     timeout = 3700 if event in BLOCKING else 5
     result = {}

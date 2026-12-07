@@ -3091,6 +3091,11 @@ class RelaySpawnTests(unittest.TestCase):
         projects = json.loads(Path(mod.CLAUDE_JSON).read_text())['projects']
         self.assertEqual(projects, {os.path.normpath(str(root)): {'hasTrustDialogAccepted': True}})
 
+    def test_the_hook_tells_the_broker_a_spawned_sessions_task(self):
+        hook = (ROOT / 'agents/inbox-hook.py').read_text()
+        self.assertIn('"X-Phei-Task"', hook)
+        self.assertIn('PHEI_TASK', hook)
+
     def test_a_spawned_session_is_named_after_its_task(self):
         mod, _ = self.relay()
         sid = '637f94c8-22c1-4c47-9528-76f9e472a49a'

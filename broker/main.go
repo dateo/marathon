@@ -347,7 +347,15 @@ func (b *Broker) handleHook(w http.ResponseWriter, r *http.Request) {
 		b.store.RemoveSession(base.SessionID, "idle")
 		b.store.SettleInterrupted(base.SessionID)
 		bg, _ := strconv.Atoi(r.Header.Get("X-Background-Shells"))
-		it := idleItem(base, str(p, "last_assistant_message"), bg, b.turns.take(base.SessionID))
+		rep := b.turns.take(base.SessionID)
+		if task := r.Header.Get("X-Phei-Task"); task != "" {
+			// Spawned by a team leader for a task: its turns and open points are
+			// the leader's business, not the user's inbox.
+			log.Printf("%s: turn of spawned session %s (task %s) ended; not in the inbox", agent, base.SessionID, task)
+			writeJSON(w, http.StatusOK, map[string]any{})
+			return
+		}
+		it := idleItem(base, str(p, "last_assistant_message"), bg, rep)
 		if ev == "StopFailure" {
 			it.Failure = stopFailure(str(p, "error"), str(p, "error_details"))
 			it.Summary = it.Failure

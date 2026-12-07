@@ -28,6 +28,13 @@ brackets, separated by |:
 
 Keep each point to one question; put context in your reply above the list.
 
+**A session a team leader started for a task** (your first message names the
+task, and `$PHEI_TASK` is set) answers to the leader, not to the user. Leave
+`report_turn`'s `open_points` empty and end without a `Still open:` list for the
+user: send what needs a decision to the leader with `team_message`, or ask with
+`ask_user`, which phei holds with the leader. The user's inbox does not show
+your turns. Permission prompts still go to the user.
+
 ## Formatting for the inbox and the phone
 
 The inbox and the phone show your reply as basic Markdown: paragraphs, bullet and
