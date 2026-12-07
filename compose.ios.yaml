@@ -1,0 +1,52 @@
+# The iPhone attached to this machine, as MCP tools (IOS_DEVICE=on in .env):
+# xtools-mcp builds, installs, launches and reads the logs of xtool (SwiftPM)
+# iOS apps there, through the host's usbmuxd socket. scripts/agents-config.py
+# adds this file to COMPOSE_FILE when the switch is on, gives the service the
+# folders of agent-mounts.yaml (in compose.agents.yaml) and switches the entry
+# xtools of the MCP list on. See docs/how-to/build-ios-apps-on-an-iphone.md.
+
+services:
+  xtools-mcp:
+    build:
+      context: .
+      dockerfile: xtools-mcp/Dockerfile
+    image: local/xtools-mcp:latest
+    restart: unless-stopped
+    init: true
+    # The owner of the shared repositories: builds write .build and xtool/ there.
+    user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
+    environment:
+      XTOOLS_MCP_TOKEN: ${MCP_GATEWAY_KEY:?Set MCP_GATEWAY_KEY}
+    volumes:
+      # The phone: the host's usbmuxd (apt install usbmuxd on the host).
+      - type: bind
+        source: /var/run/usbmuxd
+        target: /var/run/usbmuxd
+        bind:
+          create_host_path: false
+      # The repositories, at the same path as in the agents.
+      - type: bind
+        source: ${SHARED_REPOS_DIR:?Set SHARED_REPOS_DIR in .env to an absolute host path}
+        target: ${REPOS_TARGET:-/home/${USER_NAME:-developer}/src/repos}
+        bind:
+          create_host_path: false
+      # The projects it may build (copy config/xtools-mcp.example.json).
+      - type: bind
+        source: ./config/xtools-mcp.json
+        target: /etc/xtools-mcp/config.json
+        read_only: true
+        bind:
+          create_host_path: false
+      # xtool's Apple sign-in, the iOS SDK and the build logs.
+      - xtools-data:/data
+    networks: [mcp-net]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8766/healthz"]
+      interval: 30s
+      timeout: 5s
+      start_period: 10s
+
+volumes:
+  xtools-data:

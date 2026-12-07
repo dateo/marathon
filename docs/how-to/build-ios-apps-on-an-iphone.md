@@ -1,0 +1,121 @@
+---
+type: Howto
+title: "How does an agent build and run an iOS app on my iPhone?"
+description: "Let the agents build, install, launch and read the logs of xtool (SwiftPM) iOS apps on the iPhone attached to this machine through the xtools-mcp service: switching it on, the one-time sign-in and SDK, the projects file, and what to do when it does not work."
+tags: [howto, ios, iphone, xtool, xtools-mcp, mcp]
+aliases: [iPhone, iOS device, xtool, xtools-mcp, IOS_DEVICE, usbmuxd, build on the phone]
+status: draft
+generated: {by: claude-code/opus-5-5, at: "2026-12-07T12:00:00Z"}
+sources:
+  - {id: compose-ios, resource: ../../compose.ios.yaml, title: "The xtools-mcp service, its mounts and its token"}
+  - {id: dockerfile, resource: ../../xtools-mcp/Dockerfile, title: "The pinned xtools-mcp image"}
+  - {id: agents-config, resource: ../../scripts/agents-config.py, title: "The IOS_DEVICE switch, COMPOSE_FILE, the folders and the MCP entry"}
+  - {id: mcp-default, resource: ../../config/mcp-servers.default.json, title: "The xtools entry of the MCP list"}
+  - {id: example, resource: ../../config/xtools-mcp.example.json, title: "The projects file"}
+  - {id: env-example, resource: ../../.env.example, title: "The IOS_DEVICE switch and its default"}
+  - {id: upstream, resource: "https://github.com/dateo/xtools-mcp", title: "xtools-mcp: tools, configuration and troubleshooting"}
+---
+
+# How does an agent build and run an iOS app on my iPhone?
+
+Switch on `IOS_DEVICE`, plug the iPhone into this machine, and name the projects the agents may
+build. The agents then get the MCP server **xtools** with seven tools: `status`, `build`, `run`
+(build and install), `launch`, `logs`, `build_log` and `uninstall`.[^upstream] They build with
+[xtool](https://github.com/xtool-org/xtool), so this works for SwiftPM projects with an
+`xtool.yml`, not for Xcode projects (`.xcodeproj`).
+
+The service is `xtools-mcp` (compose.ios.yaml), on the stack's MCP network only, with the stack's
+`MCP_GATEWAY_KEY` as its token.[^compose-ios] The image is a release of xtools-mcp, pinned by
+digest.[^dockerfile] It reaches the phone through the host's usbmuxd
+socket; nothing about the phone is exposed outside the stack.
+
+## Switch it on
+
+1. On the host, install usbmuxd and plug the iPhone in. Unlock it and tap **Trust** when it asks.
+
+   ```sh
+   sudo apt install usbmuxd
+   ls -l /var/run/usbmuxd   # the socket must exist
+   ```
+
+2. Copy the projects file and name your projects. A path is the path **inside the agents**
+   (the shared repositories are under `/home/<USER_NAME>/src/repos` by default, or `REPOS_TARGET`;
+   folders of `agent-mounts.yaml` keep their targets).[^example]
+
+   ```sh
+   cp config/xtools-mcp.example.json config/xtools-mcp.json
+   ```
+
+   ```json
+   {
+     "projects": {
+       "testudo-ios": { "path": "/home/developer/src/repos/dateo/testudo-ios" }
+     }
+   }
+   ```
+
+   The agents can build only these projects. The file is yours (git ignores it).
+
+3. Set `IOS_DEVICE=on` in `.env` (or on the web UI's **Settings** page under **iPhone for
+   agents**) and run `make up`.[^env-example]
+
+`make up` then adds compose.ios.yaml to `COMPOSE_FILE`, gives xtools-mcp the folders of
+`agent-mounts.yaml`, and switches the **xtools** entry on in `config/mcp-servers.json`. If that file
+does not exist yet, it is written from the default list, where the entry is off.[^agents-config][^mcp-default] It warns when
+`config/xtools-mcp.json` or `/var/run/usbmuxd` is missing. Compose cannot start the service
+without either.
+
+## Sign in and install the SDK once
+
+xtool needs the iOS SDK (from Xcode) and an Apple sign-in to sign apps. Both are kept in the
+`xtools-data` volume, so you do this once. Run it on the host, in the stack's folder:
+
+```sh
+docker compose run --rm -it --entrypoint xtool xtools-mcp setup
+```
+
+`setup` asks for `Xcode.xip`: download it from
+[developer.apple.com/download](https://developer.apple.com/download/all/) (the version xtool
+expects) and copy it into a shared repository first, so the container can read it. For the
+sign-in, prefer an App Store Connect API key with the **App Manager** role (`xtool auth login --mode
+key`). A password sign-in (`--mode password`) asks for your two-factor code.
+
+Check it:
+
+```sh
+docker compose run --rm --entrypoint xtool xtools-mcp auth status
+```
+
+Then ask an agent, for example "run testudo-ios on my iPhone". It calls `status`, then `run`. The
+first build of a project takes several minutes.
+
+## Switch it off
+
+Set `IOS_DEVICE=off` and run `make up`. The service leaves `COMPOSE_FILE` and the **xtools** entry
+is switched off again, unless you changed it on the MCP page. The sign-in and the SDK stay in the
+volume; `docker volume rm` removes them.
+
+## When it does not work
+
+- **The agent has no xtools tools.** Check that the MCP page shows **xtools** as on, and start a
+  new session: running sessions keep the MCP list they started with.
+- **`status` shows no device.** Unlock the phone and trust this computer. Then run
+  `idevice_id -l` on the host. If the host does not list the phone either, restart usbmuxd
+  (`sudo systemctl restart usbmuxd`) and plug it in again.
+- **Builds fail with "permission denied" in `.build` or `xtool/`.** The service runs as
+  `HOST_UID:HOST_GID`, the owner of the shared repositories. Check those values in `.env`.
+- **`launch` fails on a recent iOS.** xtool's launch does not mount the developer disk image.
+  Open the app on the phone yourself. `run` has installed it.
+- **Signing fails.** Run `auth status` (see above). An API key needs the App Manager role, and
+  the bundle ID gets xtool's `XTL-<team>.` prefix.
+
+The service's log: `docker compose logs xtools-mcp`. The xtools-mcp project's troubleshooting
+page has more.[^upstream]
+
+[^compose-ios]: `compose.ios.yaml`: the service, the usbmuxd socket, the repositories, the projects file, the `xtools-data` volume and `XTOOLS_MCP_TOKEN` from `MCP_GATEWAY_KEY`.
+[^dockerfile]: `xtools-mcp/Dockerfile`: the released image, pinned by tag and digest.
+[^example]: `config/xtools-mcp.example.json`: the projects file.
+[^env-example]: `.env.example`: `IOS_DEVICE=off` by default.
+[^agents-config]: `scripts/agents-config.py`: `ios_text`, `switch_ios_mcp` and `ios_problems`.
+[^mcp-default]: `config/mcp-servers.default.json`: the entry `xtools`, off until the switch turns it on.
+[^upstream]: dateo/xtools-mcp on GitHub: its README, the tool reference and the troubleshooting page.

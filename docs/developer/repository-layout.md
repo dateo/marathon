@@ -4,7 +4,7 @@ title: "Repository layout"
 description: "What lives where in the repository: compose and scripts, the agent image, the session-broker and its web UI, stackctl, MCP bridges and tests."
 tags: [developer, layout, reference]
 status: stable
-generated: {by: claude-code/opus-5-5, at: "2026-12-04T11:50:00Z"}
+generated: {by: claude-code/opus-5-5, at: "2026-12-07T12:00:00Z"}
 ---
 
 # Repository layout
@@ -81,6 +81,7 @@ generated: {by: claude-code/opus-5-5, at: "2026-12-04T11:50:00Z"}
 ├── chrome-devtools/         image of the shared chrome-devtools-mcp service
 ├── megalinter/              MegaLinter image and its HTTP wrapper (server.py)
 ├── qemu-mcp/                QEMU VMs as MCP tools (Go), image of the qemu-mcp service
+├── xtools-mcp/              image of the xtools-mcp service (the pinned release, IOS_DEVICE=on)
 ├── certs/                   optional company CA certificates (ignored by Git)
 ├── skills/                  example shared skills (SHARED_SKILLS_DIR default)
 ├── tests/                   test_stack.py: compose and script checks;

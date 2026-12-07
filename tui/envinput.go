@@ -35,6 +35,7 @@ var envSwitches = map[string][2]string{
 	"DOCKER_FOR_AGENTS":  {"off", "on"},
 	"SPEECH_TO_TEXT":     {"off", "on"},
 	"SPEECH_TO_TEXT_APP": {"off", "on"},
+	"IOS_DEVICE":         {"off", "on"},
 	"BROKER_OIDC_ONLY":   {"false", "true"},
 }
 

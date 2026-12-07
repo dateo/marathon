@@ -20,6 +20,8 @@ export const ENV_GROUPS = [
     test: (k) => /^(HOST_|SHARED_REPOS_DIR|REPOS_TARGET|NODE_EXTRA_CA_CERTS|DOCKER_REGISTRY)/.test(k) },
   { id: "speech", title: "Speech to text", hint: "Dictation in the web UI (whisper on the stack) and in the iPhone app",
     test: (k) => /^(SPEECH_TO_TEXT|WHISPER_)/.test(k) },
+  { id: "ios", title: "iPhone for agents", hint: "Build and run xtool iOS apps on the iPhone attached to this machine",
+    test: (k) => k === "IOS_DEVICE" },
   { id: "docker", title: "Docker for agents", hint: "Containers the agents start, each one confirmed by you",
     test: (k) => /^(DOCKER_FOR_AGENTS|DOCKER_GATE_)/.test(k) },
   { id: "other", title: "Other", hint: "", test: () => true },

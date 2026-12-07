@@ -18,6 +18,7 @@ broker/stackbroker
 qemu-mcp/qemumcp
 # Per-install files
 config/mcp-servers.json
+config/xtools-mcp.json
 compose.override.yaml
 phei/channels.yaml
 phei/phei.env

@@ -1,5 +1,9 @@
 # Documentation update log
 
+## 2026-12-07
+
+* **New**: `IOS_DEVICE=on` gives the agents the iPhone attached to this machine: the service xtools-mcp (compose.ios.yaml, the pinned image `ghcr.io/dateo/xtools-mcp`) builds, installs, launches and reads the logs of xtool (SwiftPM) iOS apps through the host's usbmuxd. `make up` switches the MCP entry **xtools** on (and off again with the switch); the projects go in `config/xtools-mcp.json` ([Build iOS apps on an iPhone](how-to/build-ios-apps-on-an-iphone.md)).
+
 ## 2026-12-06
 
 * **New**: `make up` builds first, waits until no team session is in a turn or has background shells left (at most `UP_WAIT` minutes, default 30; `0` restarts at once), recreates the agents, and then resumes the sessions the restart stopped (`UP_RESUME=0` leaves them to the web UI). A restart no longer cuts a team's work off in the middle, and nobody has to click Resume for every session ([Manage agents](how-to/manage-agents-and-accounts.md)).
