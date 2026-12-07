@@ -1,7 +1,7 @@
 ---
 type: Howto
 title: "How does an agent build and run an iOS app on my iPhone?"
-description: "Let the agents build, install, launch and read the logs of xtool (SwiftPM) iOS apps on the iPhone attached to this machine through the xtools-mcp service: switching it on, the one-time sign-in and SDK, the projects file, and what to do when it does not work."
+description: "Let the agents build, install, launch and read the logs of xtool (SwiftPM) iOS apps on the iPhone attached to this machine through the xtools-mcp service, and optionally see and use its screen: switching it on, the one-time sign-in and SDK, the projects file, device control, and what to do when it does not work."
 tags: [howto, ios, iphone, xtool, xtools-mcp, mcp]
 aliases: [iPhone, iOS device, xtool, xtools-mcp, IOS_DEVICE, usbmuxd, build on the phone]
 status: draft
@@ -20,7 +20,8 @@ sources:
 
 Switch on `IOS_DEVICE`, plug the iPhone into this machine, and name the projects the agents may
 build. The agents then get the MCP server **xtools** with seven tools: `status`, `build`, `run`
-(build and install), `launch`, `logs`, `build_log` and `uninstall`.[^upstream] They build with
+(build and install), `launch`, `logs`, `build_log` and `uninstall`.[^upstream] With device
+control on, they can also see and use the screen (see "Let the agents see and use the screen"). They build with
 [xtool](https://github.com/xtool-org/xtool), so this works for SwiftPM projects with an
 `xtool.yml`, not for Xcode projects (`.xcodeproj`).
 
@@ -99,6 +100,44 @@ The agent's `status` tool then shows the SDK as installed, the sign-in as true a
 Ask an agent, for example "run testudo-ios on my iPhone". It calls `status`, then `run`. The
 first build of a project takes several minutes.
 
+## Let the agents see and use the screen
+
+Device control is off by default. Add `device_control` to `config/xtools-mcp.json` and recreate
+the service (`docker compose up -d --force-recreate xtools-mcp`):
+
+```json
+{
+  "device_control": {
+    "bundle_ids": ["com.apple.Preferences"],
+    "ddi_dir": "/home/developer/src/repos/ios-ddi"
+  },
+  "projects": { "testudo-ios": { "path": "/home/developer/src/repos/dateo/testudo-ios" } }
+}
+```
+
+The agents then also get:
+
+- `screenshot`;
+- `tap` and `swipe`, in pixels of the screenshot;
+- `press_button` (home, lock, volume);
+- `set_pasteboard`, which is how they type: paste into a field;
+- `kill`;
+- `launch` for the projects and for the apps in `bundle_ids`.
+
+`launch` no longer goes through xtool, so it works on a recent iOS.[^upstream]
+
+It needs iOS 17.4 or newer, with Developer Mode on. xtools-mcp opens the phone's developer tunnel
+itself, in user space, and mounts the developer disk image:
+
+- `screenshot`, `launch` and `kill` work with the image it downloads.
+- `tap`, `swipe` and `press_button` need the image of the phone's iOS (iOS 27 or newer). Take it
+  from the Xcode `.xip` you installed the SDK from: `iOS_DDI.dmg` in
+  `XcodeSystemResources.pkg`.
+- Put its `Restore` folder in `ddi_dir`. That folder must be in the shared repositories, so the
+  service sees it at the same path.
+
+`status` shows which image is mounted.
+
 ## Switch it off
 
 Set `IOS_DEVICE=off` and run `make up`. The service leaves `COMPOSE_FILE` and the **xtools** entry
@@ -118,8 +157,12 @@ volume; `docker volume rm` removes them.
   the host's, not the container's: see the mounts under "Sign in and install the SDK once".
 - **Builds fail with "permission denied" in `.build` or `xtool/`.** The service runs as
   `HOST_UID:HOST_GID`, the owner of the shared repositories. Check those values in `.env`.
-- **`launch` fails on a recent iOS.** xtool's launch does not mount the developer disk image.
-  Open the app on the phone yourself. `run` has installed it.
+- **`launch` fails on a recent iOS.** Without device control, `launch` goes through xtool, which
+  does not mount the developer disk image. Turn on device control, or open the app on the phone
+  yourself. `run` has installed it.
+- **`tap` fails: "'com.apple.coredevice.hid.indigo' is not available in RSD".** The mounted disk
+  image is older than the phone's iOS. Put the matching `Restore` folder in `ddi_dir` (see "Let
+  the agents see and use the screen") and recreate the service.
 - **Signing fails.** Run `auth status` (see above). An API key needs the App Manager role, and
   the bundle ID gets xtool's `XTL-<team>.` prefix.
 
