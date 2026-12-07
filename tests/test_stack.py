@@ -41,6 +41,11 @@ def generated_stack(env_text='USER_NAME=dev\n', mounts=None):
         base = {**base, 'services': {**base['services'], **docker['services']},
                 'networks': {**base['networks'], **docker['networks']},
                 'volumes': {**(base.get('volumes') or {}), **(docker.get('volumes') or {})}}
+    if files and 'compose.ios.yaml' in files[-1].split(':'):
+        # xtools-mcp is a new service too.
+        ios = yaml.safe_load((ROOT / 'compose.ios.yaml').read_text())
+        base = {**base, 'services': {**base['services'], **ios['services']},
+                'volumes': {**(base.get('volumes') or {}), **(ios.get('volumes') or {})}}
     services = dict(base['services'])
     for name, svc in (generated.get('services') or {}).items():
         if 'extends' in svc:
@@ -2286,6 +2291,104 @@ class SpeechSwitchTests(unittest.TestCase):
         self.assertIn('large-v3-turbo-q5_0', dict(models))
         self.assertIn('ARG WHISPER_MODEL=small', df)
         self.assertIn('USER 65532:65532', df)
+
+
+class IosDeviceTests(unittest.TestCase):
+    """IOS_DEVICE=on adds xtools-mcp (compose.ios.yaml) with the agents' folders
+    and switches the xtools entry of the MCP list on; off, both go again."""
+
+    def config_module(self):
+        spec = importlib.util.spec_from_file_location('agents_config', ROOT / 'scripts/agents-config.py')
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+
+    def configure(self, tmp, env_text):
+        env = Path(tmp) / '.env'
+        env.write_text(env_text + f'LOCAL_REPOS_DIR={tmp}/local\n')
+        out = subprocess.run(['python3', str(ROOT / 'scripts/agents-config.py'), str(env)], check=True, capture_output=True, text=True)
+        files = next(l.split('=', 1)[1] for l in env.read_text().splitlines() if l.startswith('COMPOSE_FILE='))
+        return files, out.stderr
+
+    def test_switch(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            files, err = self.configure(tmp, 'USER_NAME=dev\nIOS_DEVICE=on\n')
+            self.assertEqual(files, 'compose.yaml:compose.agents.yaml:compose.ios.yaml')
+            self.assertIn('config/xtools-mcp.json is missing', err)
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(self.configure(tmp, 'USER_NAME=dev\nIOS_DEVICE=on\nSPEECH_TO_TEXT=on\nDOCKER_FOR_AGENTS=on\n')[0],
+                             'compose.yaml:compose.agents.yaml:compose.docker.yaml:compose.speech.yaml:compose.ios.yaml')
+        with tempfile.TemporaryDirectory() as tmp:
+            self.configure(tmp, 'USER_NAME=dev\nIOS_DEVICE=on\n')
+            env = Path(tmp) / '.env'
+            env.write_text(env.read_text().replace('IOS_DEVICE=on', 'IOS_DEVICE=off'))
+            subprocess.run(['python3', str(ROOT / 'scripts/agents-config.py'), str(env)], check=True, capture_output=True)
+            self.assertNotIn('compose.ios.yaml', env.read_text())
+        with tempfile.TemporaryDirectory() as tmp:
+            files, err = self.configure(tmp, 'USER_NAME=dev\nIOS_DEVICE=yes\n')
+            self.assertNotIn('compose.ios.yaml', files)
+            self.assertIn('IOS_DEVICE=yes is neither on nor off', err)
+
+    def test_order_is_kept_with_an_override(self):
+        cfg = self.config_module()
+        self.assertEqual(cfg.compose_files('compose.yaml:compose.agents.yaml:compose.override.yaml', ROOT, speech=True, ios=True),
+                         'compose.yaml:compose.agents.yaml:compose.speech.yaml:compose.ios.yaml:compose.override.yaml')
+        self.assertEqual(cfg.compose_files('compose.yaml:compose.agents.yaml:compose.ios.yaml', ROOT, docker=True, ios=True),
+                         'compose.yaml:compose.agents.yaml:compose.docker.yaml:compose.ios.yaml')
+
+    def test_xtools_gets_the_agents_folders(self):
+        mounts = f'- type: bind\n  source: {ROOT}/docs\n  target: /home/dev/src/extra\n'
+        compose, _ = generated_stack('USER_NAME=dev\nIOS_DEVICE=on\n', mounts)
+        svc = compose['services']['xtools-mcp']
+        targets = [v['target'] if isinstance(v, dict) else v.split(':')[1] for v in svc['volumes']]
+        self.assertIn('/var/run/usbmuxd', targets)
+        self.assertIn('/etc/xtools-mcp/config.json', targets)
+        self.assertIn('/home/dev/src/extra', targets)
+        self.assertEqual(svc['networks'], ['mcp-net'])
+        self.assertNotIn('ports', svc)
+        self.assertEqual(svc['cap_drop'], ['ALL'])
+        self.assertEqual(svc['environment']['XTOOLS_MCP_TOKEN'], '${MCP_GATEWAY_KEY:?Set MCP_GATEWAY_KEY}')
+        compose, _ = generated_stack('USER_NAME=dev\n', mounts)
+        self.assertNotIn('xtools-mcp', compose['services'])
+
+    def test_mcp_entry_follows_the_switch(self):
+        cfg = self.config_module()
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / 'config').mkdir()
+            default = (ROOT / 'config/mcp-servers.default.json').read_text()
+            (root / 'config/mcp-servers.default.json').write_text(default)
+            mine = root / 'config/mcp-servers.json'
+            self.assertEqual(cfg.switch_ios_mcp(root, False), '')
+            self.assertFalse(mine.exists())
+            self.assertEqual(cfg.switch_ios_mcp(root, True), 'written')
+            servers = {s['name']: s for s in json.loads(mine.read_text())['servers']}
+            self.assertTrue(servers['xtools']['enabled'])
+            self.assertEqual(len(servers), len(json.loads(default)['servers']))
+            self.assertEqual(cfg.switch_ios_mcp(root, True), '')
+            self.assertEqual(cfg.switch_ios_mcp(root, False), 'off')
+            self.assertFalse({s['name']: s for s in json.loads(mine.read_text())['servers']}['xtools']['enabled'])
+            # The user's own changes stay: a changed entry is not switched off.
+            data = json.loads(mine.read_text())
+            entry = next(s for s in data['servers'] if s['name'] == 'xtools')
+            entry.update(enabled=True, config={**entry['config'], 'url': 'http://elsewhere:8766/mcp'})
+            mine.write_text(json.dumps(data))
+            self.assertEqual(cfg.switch_ios_mcp(root, False), '')
+            # An install whose list predates the entry gets it added.
+            data['servers'] = [s for s in data['servers'] if s['name'] != 'xtools']
+            mine.write_text(json.dumps(data))
+            self.assertEqual(cfg.switch_ios_mcp(root, True), 'on')
+            self.assertIn('xtools', {s['name'] for s in json.loads(mine.read_text())['servers']})
+
+    def test_shipped_files(self):
+        servers = {s['name']: s for s in json.loads((ROOT / 'config/mcp-servers.default.json').read_text())['servers']}
+        self.assertFalse(servers['xtools']['enabled'])
+        self.assertEqual(servers['xtools']['config']['url'], 'http://xtools-mcp:8766/mcp')
+        self.assertIn('IOS_DEVICE=off', (ROOT / '.env.example').read_text())
+        self.assertIn('config/xtools-mcp.json', (ROOT / '.gitignore').read_text().splitlines())
+        json.loads((ROOT / 'config/xtools-mcp.example.json').read_text())
+        df = (ROOT / 'xtools-mcp/Dockerfile').read_text()
+        self.assertRegex(df, r'FROM ghcr\.io/dateo/xtools-mcp:\d+\.\d+\.\d+@sha256:[0-9a-f]{64}')
 
 
 if __name__ == '__main__':

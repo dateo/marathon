@@ -101,6 +101,18 @@
       }
     },
     {
+      "name": "xtools",
+      "description": "The iPhone attached to this machine: build, install, launch and read the logs of xtool iOS apps (service xtools-mcp, IOS_DEVICE=on)",
+      "enabled": false,
+      "config": {
+        "type": "http",
+        "url": "http://xtools-mcp:8766/mcp",
+        "headers": {
+          "Authorization": "Bearer ${MCP_GATEWAY_KEY}"
+        }
+      }
+    },
+    {
       "name": "chrome-devtools-local",
       "description": "Chrome DevTools with the Chrome inside each agent",
       "enabled": true,

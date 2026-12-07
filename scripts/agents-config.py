@@ -40,6 +40,15 @@ compose.docker.yaml leaves COMPOSE_FILE and none of it is written.
 SPEECH_TO_TEXT=on adds compose.speech.yaml to COMPOSE_FILE: whisper.cpp for
 the web UI's microphone button, reachable by the broker only. Off, it leaves.
 
+IOS_DEVICE=on adds compose.ios.yaml to COMPOSE_FILE: xtools-mcp, which builds,
+installs, launches and reads the logs of xtool (SwiftPM) iOS apps on the
+iPhone attached to this machine, through the host's usbmuxd socket. It gets
+the folders of agent-mounts.yaml like qemu-mcp, and the entry xtools of the
+MCP list is switched on in config/mcp-servers.json (written from the default
+list if this install has none yet). Off, the file leaves and an xtools entry
+still as marathon ships it is switched off again. It warns when
+config/xtools-mcp.json (the projects) or /var/run/usbmuxd is missing.
+
 AGENT_PORTS (default 5, 0 is off) forwarded ports per agent, from AGENT_PORT_BASE
 (default 8800): every agent gets STACK_PORTS and STACK_PORT_URLS (the host of
 BROKER_PUBLIC_URL), and session-broker publishes the range on BROKER_BIND and gets
@@ -60,6 +69,9 @@ from urllib.parse import urlsplit
 AGENTS_FILE = 'compose.agents.yaml'
 DOCKER_FILE = 'compose.docker.yaml'
 SPEECH_FILE = 'compose.speech.yaml'
+IOS_FILE = 'compose.ios.yaml'
+IOS_CONFIG = Path('config') / 'xtools-mcp.json'
+USBMUXD_SOCKET = Path('/var/run/usbmuxd')
 MOUNTS_FILE = 'agent-mounts.yaml'
 OVERRIDE_FILE = 'compose.override.yaml'
 PROFILE = 'agents'
@@ -198,6 +210,15 @@ def qemu_text(mounts, values, kvm=None):
     return out
 
 
+def ios_text(mounts, values):
+    """xtools-mcp's additions (IOS_DEVICE=on): the agents' folder mounts, so a
+    project has the same path there as in the agent."""
+    folders = folder_mounts(mounts, values) if mounts else []
+    if not folders:
+        return []
+    return ['  xtools-mcp:', '    volumes:'] + [e.rstrip('\n') for e, _, _ in folders]
+
+
 def bind_roots(mounts, values):
     """DOCKER_BIND_ROOTS: the repos folder and the agents' folder mounts, the
     roots docker-gate lets containers bind-mount from and the agents' docker
@@ -333,7 +354,7 @@ def port_urls(ports, public_url):
     return {agent: ' '.join(urls) for agent, urls in out.items()}
 
 
-def compose_text(agents, local, mounts, qemu=(), docker=(), roots='', access='isolated', ports=(), public_url=''):
+def compose_text(agents, local, mounts, qemu=(), docker=(), roots='', access='isolated', ports=(), public_url='', ios=()):
     out = ['# Written by scripts/agents-config.py from AGENT_COUNT and LOCAL_AGENT_COUNT in .env.',
            '# Do not edit: change the numbers (stackctl, the web UI or .env) and run make up.',
            'services:']
@@ -398,7 +419,8 @@ def compose_text(agents, local, mounts, qemu=(), docker=(), roots='', access='is
             out += [f'      - "${{BROKER_BIND:-127.0.0.1}}:{h}:{h}"' for _, _, h in ports]
     out += list(qemu)
     out += list(docker)
-    if agents == 0 and local == 0 and not qemu and not docker:
+    out += list(ios)
+    if agents == 0 and local == 0 and not qemu and not docker and not ios:
         out[-1] = 'services: {}'
     names = [f'claude_{i}_{v}' for i in range(1, agents + 1) for v in ('home', 'state')]
     names += [f'claude_local_{i}_{v}' for i in range(1, local + 1) for v in ('home', 'state')]
@@ -407,20 +429,79 @@ def compose_text(agents, local, mounts, qemu=(), docker=(), roots='', access='is
     return '\n'.join(out) + '\n'
 
 
-def compose_files(current, root, docker=False, speech=False):
+def compose_files(current, root, docker=False, speech=False, ios=False):
     parts = [p for p in current.split(os.pathsep) if p] or ['compose.yaml']
     if AGENTS_FILE not in parts:
         parts.insert(1 if parts[0] == 'compose.yaml' else len(parts), AGENTS_FILE)
-    # The switched files come right after the agents (Docker first), before the override.
-    for name, on in ((DOCKER_FILE, docker), (SPEECH_FILE, speech)):
+    # The switched files come right after the agents, in this order, before the override.
+    order = (DOCKER_FILE, SPEECH_FILE, IOS_FILE)
+    for name, on in zip(order, (docker, speech, ios)):
         if on and name not in parts:
-            after = DOCKER_FILE if name == SPEECH_FILE and DOCKER_FILE in parts else AGENTS_FILE
+            before = [n for n in order[:order.index(name)] if n in parts]
+            after = before[-1] if before else AGENTS_FILE
             parts.insert(parts.index(after) + 1, name)
         elif not on:
             parts = [p for p in parts if p != name]
     if (root / OVERRIDE_FILE).exists() and OVERRIDE_FILE not in parts:
         parts.append(OVERRIDE_FILE)  # COMPOSE_FILE switches off its automatic merge
     return os.pathsep.join(parts)
+
+
+# The xtools entry of the MCP list as marathon ships it (config/mcp-servers.default.json).
+IOS_MCP = 'xtools'
+
+
+def switch_ios_mcp(root, on):
+    """IOS_DEVICE: switch the xtools entry of config/mcp-servers.json on (adding
+    it, and writing the file from the default list if there is none yet) or,
+    when off, switch an entry still as marathon ships it off again. Returns
+    what changed ('', 'on', 'off', 'written')."""
+    path = root / 'config' / 'mcp-servers.json'
+    default_path = root / 'config' / 'mcp-servers.default.json'
+    try:
+        shipped = json.loads(default_path.read_text())
+        entry = next(s for s in shipped['servers'] if s.get('name') == IOS_MCP)
+    except (OSError, ValueError, KeyError, StopIteration):
+        return ''
+    if not path.exists():
+        if not on:
+            return ''
+        data, written = shipped, True
+    else:
+        try:
+            data = json.loads(path.read_text())
+        except (OSError, ValueError):
+            return ''
+        written = False
+    servers = data.setdefault('servers', [])
+    mine = next((s for s in servers if isinstance(s, dict) and s.get('name') == IOS_MCP), None)
+    if on:
+        if mine is None:
+            mine = dict(entry)
+            servers.append(mine)
+        if mine.get('enabled', True) and not written:
+            return ''
+        mine['enabled'] = True
+    else:
+        if mine is None or not mine.get('enabled', True) or mine.get('config') != entry.get('config'):
+            return ''
+        mine['enabled'] = False
+    tmp = path.with_suffix('.json.tmp')
+    tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False) + '\n')
+    tmp.replace(path)
+    return 'written' if written else ('on' if on else 'off')
+
+
+def ios_problems(root):
+    """What IOS_DEVICE=on still needs on this machine."""
+    out = []
+    if not (root / IOS_CONFIG).exists():
+        out.append(f'{IOS_CONFIG} is missing: copy config/xtools-mcp.example.json and name your projects '
+                   '(docs/how-to/build-ios-apps-on-an-iphone.md); xtools-mcp does not start without it')
+    if not USBMUXD_SOCKET.exists():
+        out.append(f'{USBMUXD_SOCKET} is missing: install usbmuxd on this machine and plug the iPhone in; '
+                   'Compose cannot start xtools-mcp without the socket')
+    return out
 
 
 def override_problems(root, agents, local):
@@ -531,7 +612,12 @@ def main(env_path):
     if speech_switch not in ('', 'on', 'off'):
         print(f'warning: SPEECH_TO_TEXT={values["SPEECH_TO_TEXT"].strip()} is neither on nor off; '
               'speech to text stays off.', file=sys.stderr)
-    files = compose_files(values.get('COMPOSE_FILE', ''), root, docker, speech_switch == 'on')
+    ios_switch = values.get('IOS_DEVICE', '').strip().lower()
+    if ios_switch not in ('', 'on', 'off'):
+        print(f'warning: IOS_DEVICE={values["IOS_DEVICE"].strip()} is neither on nor off; '
+              'the iPhone tools stay off.', file=sys.stderr)
+    ios = ios_switch == 'on'
+    files = compose_files(values.get('COMPOSE_FILE', ''), root, docker, speech_switch == 'on', ios)
     if values.get('COMPOSE_FILE', '') != files:
         data = set_key(data, 'COMPOSE_FILE', files, ['Compose reads the generated agents too (scripts/agents-config.py).'])
 
@@ -565,8 +651,9 @@ def main(env_path):
     docker_lines = docker_text(mounts, env_values(data)) if docker else []
     roots = bind_roots(mounts, env_values(data)) if docker else ''
     ports = port_map(agents, local, port_count, port_base)
+    ios_lines = ios_text(mounts, env_values(data)) if ios else []
     text = compose_text(agents, local, mounts, qemu_text(mounts, env_values(data), kvm_group()), docker_lines, roots, access,
-                        ports, public_url)
+                        ports, public_url, ios_lines)
     out = root / AGENTS_FILE
     if not out.exists() or out.read_text() != text:
         out.write_text(text)
@@ -576,6 +663,14 @@ def main(env_path):
     moved = move_browser_mcps(root)
     if moved:
         print('Moved ' + ', '.join(moved) + ' in config/mcp-servers.json to the broker (live view in the web UI)')
+    switched = switch_ios_mcp(root, ios)
+    if switched == 'written':
+        print('Wrote config/mcp-servers.json from the default list, with xtools on (IOS_DEVICE=on)')
+    elif switched:
+        print(f'Switched xtools {switched} in config/mcp-servers.json (IOS_DEVICE)')
+    if ios:
+        for problem in ios_problems(root):
+            print(f'warning: IOS_DEVICE=on: {problem}', file=sys.stderr)
     fixed = exec_header_helpers(root)
     if fixed:
         print('Put exec before phei mcp-headers for ' + ', '.join(fixed) + ' in config/mcp-servers.json')
