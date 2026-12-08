@@ -1339,6 +1339,10 @@ def conversation(sid, cursor=0, limit=400):
 USAGE_DAYS = 35
 LIMITS_EVERY = 300
 _usage = {}      # transcript path -> {"off", "msgs": {key: row}}
+# Messages of transcripts that are gone (a deleted session, Claude Code's cleanup):
+# kept, so their tokens and costs stay in the report for the USAGE_DAYS window.
+USAGE_KEPT = os.path.join(os.path.expanduser("~"), ".claude", "stack-usage-kept.json")
+_kept = None     # {"msgs": {key: row}, "titles": {sid: title}, "cwds": {sid: cwd}}; loaded on first use
 _titles = {}     # session id -> title
 _cwds = {}       # session id -> working folder
 _title_parts = {}  # session id -> {custom, ai, first, setup, next} for session_title
@@ -1471,7 +1475,62 @@ def plan_limits():
     return out
 
 
+def _key_str(key):
+    return "\x1f".join(str(k) for k in key)
+
+
+def load_kept():
+    try:
+        with open(USAGE_KEPT) as fh:
+            d = json.load(fh)
+        kept = {"msgs": {k: tuple(v) for k, v in d.get("msgs", {}).items()},
+                "titles": dict(d.get("titles", {})), "cwds": dict(d.get("cwds", {}))}
+    except (OSError, ValueError, TypeError, AttributeError):
+        kept = {"msgs": {}, "titles": {}, "cwds": {}}
+    return kept
+
+
+def save_kept(kept):
+    try:
+        os.makedirs(os.path.dirname(USAGE_KEPT), exist_ok=True)
+        tmp = USAGE_KEPT + ".tmp"
+        with open(tmp, "w") as fh:
+            json.dump(kept, fh, separators=(",", ":"))
+        os.replace(tmp, USAGE_KEPT)
+    except OSError as e:
+        print("usage: cannot keep the usage of deleted sessions: %s" % e, file=sys.stderr, flush=True)
+
+
+def keep_gone(gone, cutoff):
+    """Moves the messages of transcripts that are gone into the kept usage, with their
+    sessions' titles and folders, and drops kept messages older than the window."""
+    global _kept
+    if _kept is None:
+        _kept = load_kept()
+    changed = False
+    for path in gone:
+        for key, row in _usage.pop(path)["msgs"].items():
+            if row[0] >= cutoff:
+                _kept["msgs"][_key_str(key)] = row
+                sid = row[2]
+                for src, dst in ((_titles, "titles"), (_cwds, "cwds")):
+                    if src.get(sid):
+                        _kept[dst][sid] = src[sid]
+                changed = True
+    old = [k for k, row in _kept["msgs"].items() if row[0] < cutoff]
+    for k in old:
+        del _kept["msgs"][k]
+    if old:
+        live = {row[2] for row in _kept["msgs"].values()}
+        for dst in ("titles", "cwds"):
+            _kept[dst] = {sid: v for sid, v in _kept[dst].items() if sid in live}
+        changed = True
+    if changed:
+        save_kept(_kept)
+
+
 def collect_usage():
+    global _kept
     now = time.time()
     cutoff = now - USAGE_DAYS * 86400
     paths = set()
@@ -1483,12 +1542,11 @@ def collect_usage():
             continue
         paths.add(path)
         scan_usage(path, cutoff)
-    for gone in set(_usage) - paths:
-        del _usage[gone]
+    keep_gone(set(_usage) - paths, cutoff)
     # A resumed or forked session copies earlier messages into its new file: count each once.
-    msgs = {}
+    msgs = dict(_kept["msgs"])
     for s in _usage.values():
-        msgs.update(s["msgs"])
+        msgs.update({_key_str(k): v for k, v in s["msgs"].items()})
     rows = {}
     for hour, model, sid, *n in msgs.values():
         if hour < cutoff:
@@ -1503,7 +1561,8 @@ def collect_usage():
     sids = {k[2] for k in rows}
     report = {"agent": AGENT, "identity": identity(), "generated": int(now),
               "rows": [[h, m, sid, *n] for (h, m, sid), n in sorted(rows.items())],
-              "sessions": {sid: {"title": _titles.get(sid, ""), "cwd": _cwds.get(sid, "")} for sid in sids}}
+              "sessions": {sid: {"title": _titles.get(sid) or _kept["titles"].get(sid, ""),
+                                 "cwd": _cwds.get(sid) or _kept["cwds"].get(sid, "")} for sid in sids}}
     report.update(plan_limits())
     return report
 
