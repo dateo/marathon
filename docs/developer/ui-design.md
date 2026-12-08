@@ -189,9 +189,9 @@ a sign-in link and a QR code). Source in `broker/webui/` (React, built by `make 
   the agent (by its given name with the id, "Shop builder (claude-2)"; without one in the link,
   the one with the most plan usage left before its reset, with a short note why), the Team (chips, when phei has standing teams for the agent), then Tabs
   **New session** (Folder: the agent's working folder, recent session folders, its repositories,
-  searchable when long; "Or another folder" typed wins) and **Continue earlier** (the agent's
+  searchable; a path typed in the search that is in no folder of the list is the folder) and **Continue earlier** (the agent's
   sessions that do not run, searchable, the newest chosen), "Also give access to" (checkboxes for
-  the suggested folders and a field for more, one per line), the first prompt, and chips for
+  the suggested folders; its search adds typed paths with Enter or Add), the first prompt, and chips for
   Model, Permission mode and Effort (Default first). Each tab has its own primary button (Start
   session, Continue session); only the shown tab's reaches the footer. Choosing another agent
   loads its form and carries over what was typed and chosen. After the start the page goes to the

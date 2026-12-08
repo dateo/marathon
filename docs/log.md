@@ -1,5 +1,9 @@
 # Documentation update log
 
+## 2026-12-08
+
+* **Update**: New session: the **Folder** search takes a path. One that is in no folder of the list becomes the folder, so **Or another folder** is gone. **Also give access to** adds paths typed in its search (Enter or **Add**), as many as needed, so **More folders to give access to** is gone. Typed folders show as options of their own and can be unticked. The iPhone app does the same from its next build ([Use the web UI from your phone](how-to/use-the-web-ui-from-your-phone.md#how-do-i-start-a-session), [broker API](developer/broker-api.md)).
+
 ## 2026-12-07
 
 * **Update**: xtools-mcp 0.2.0 adds optional device control (`device_control` in `config/xtools-mcp.json`). The agents can then see and use the phone's screen: `screenshot`, `tap`, `swipe`, `press_button`, `set_pasteboard` and `kill`. `launch` then also works on a recent iOS. Touch needs the developer disk image of the phone's iOS, taken from Xcode ([Build iOS apps on an iPhone](how-to/build-ios-apps-on-an-iphone.md)).

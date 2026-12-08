@@ -865,8 +865,10 @@ func TestNewSessionFormChoices(t *testing.T) {
 	if l := c["agent"]["options"].([]any)[0].(map[string]any)["label"]; l != "Shop builder (claude-2)" {
 		t.Fatalf("agent label %v", l)
 	}
-	if c["add_dirs"] == nil || c["add_dirs_text"] == nil || fmt.Sprint(values(c["add_dirs"])) != "[/w/live /w/shop /w/docs]" {
-		t.Fatalf("more folders: %v %v", c["add_dirs"], c["add_dirs_text"])
+	// One field for more folders: picked, or typed in its search.
+	if c["add_dirs"] == nil || c["add_dirs_text"] != nil || c["folder"] != nil || fmt.Sprint(values(c["add_dirs"])) != "[/w/live /w/shop /w/docs]" ||
+		fmt.Sprint(c["add_dirs"]["@metadata"]) != "map[extensions:map[marathon:map[allowCustom:true placeholder:Search, or type a path and press Enter]]]" {
+		t.Fatalf("more folders: %v %v %v", c["add_dirs"], c["add_dirs_text"], c["folder"])
 	}
 	if c["where"] == nil || c["model"] == nil || c["options_old"] != nil || c["buttons"] != nil {
 		t.Fatalf("tabs form: %v", c)
