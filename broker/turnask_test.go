@@ -156,3 +156,85 @@ func TestTurnAsksPhei(t *testing.T) {
 		t.Fatalf("after a refusal: %+v %v", it, asked(f4))
 	}
 }
+
+// nextDelivery is the relay's next delivery, or nil after a short wait.
+func nextDelivery(t *testing.T, h *harness) *Delivery {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, h.hook.URL+"/relay/next?agent=claude-1", nil)
+	req.Header.Set("Authorization", "Bearer hook")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil || resp.StatusCode != http.StatusOK {
+		return nil
+	}
+	defer resp.Body.Close()
+	var d Delivery
+	if json.NewDecoder(resp.Body).Decode(&d) != nil || d.ID == "" {
+		return nil
+	}
+	return &d
+}
+
+// TestTurnQuestionFollowsPhei: answered in phei, the answer is typed in and
+// the item goes, once; answered in the inbox, the phei question is withdrawn;
+// after a broker restart the item is linked to its question again; a turn
+// question never shows as a question of its own.
+func TestTurnQuestionFollowsPhei(t *testing.T) {
+	ctx := context.Background()
+	h, f := turnHarness(t)
+	stopWith(h, "Ready.\n\nStill open:\n- Turn on auto-merge for !1125? [yes | no]")
+	item := h.waitItems(t, 1)[0]
+	time.Sleep(200 * time.Millisecond)
+	if err := h.b.syncPhei(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if items := h.waitItems(t, 1); items[0].Kind != "idle" {
+		t.Fatalf("a turn question shows on its own: %+v", items)
+	}
+	f.settle("q_t1", true, "go")
+	_ = h.b.syncPhei(ctx)
+	d := nextDelivery(t, h)
+	if d == nil || d.Text != ComposeReply(item.OpenItems, []string{"Yes"}, "go") || d.Pane != "%3" {
+		t.Fatalf("delivery %+v", d)
+	}
+	h.post(ctx, h.hook.URL, "/relay/done", "hook", map[string]any{"id": d.ID, "ok": true}, nil)
+	h.waitItems(t, 0)
+	_ = h.b.syncPhei(ctx)
+	if d := nextDelivery(t, h); d != nil {
+		t.Fatalf("sent twice: %+v", d)
+	}
+
+	// Answered in the inbox: phei's question is withdrawn.
+	h2, f2 := turnHarness(t)
+	stopWith(h2, "Still open:\n- Deploy now? [yes | no]")
+	it := h2.waitItems(t, 1)[0]
+	time.Sleep(200 * time.Millisecond)
+	h2.post(ctx, h2.ui.URL, "/api/action", "ui", action(it.ID, "reply", map[string]any{"open": []any{"Yes"}, "choice": []any{[]any{}}, "prompt": ""}), nil)
+	_ = h2.b.syncPhei(ctx)
+	f2.mu.Lock()
+	cancelled := append([]string(nil), f2.cancelled...)
+	f2.mu.Unlock()
+	if len(cancelled) != 1 || cancelled[0] != "q_t1" {
+		t.Fatalf("withdrawn %v", cancelled)
+	}
+
+	// A broker restart: the restored item has no question id; the open turn
+	// question of its session is linked to it, not withdrawn, not shown.
+	h3, f3 := turnHarness(t)
+	h3.b.turnAfter = time.Hour // the new broker does not ask on its own here
+	f3.mu.Lock()
+	q := map[string]any{"id": "q_old", "sessionId": "cc-s9", "agent": "claude-1", "prompt": "finished", "kind": "confirm",
+		"source": "turn", "status": "pending", "created": time.Now().Add(-time.Hour), "expires": time.Now().Add(time.Hour)}
+	f3.questions, f3.byID = append(f3.questions, q), map[string]map[string]any{"q_old": q}
+	f3.mu.Unlock()
+	stopWith(h3, "Still open:\n- Deploy now? [yes | no]")
+	id := h3.waitItems(t, 1)[0].ID
+	_ = h3.b.syncPhei(ctx)
+	f3.mu.Lock()
+	cancelled = append([]string(nil), f3.cancelled...)
+	f3.mu.Unlock()
+	if it := h3.b.store.Get(id); it == nil || it.PheiQuestion != "q_old" || len(cancelled) != 0 || len(h3.waitItems(t, 1)) != 1 {
+		t.Fatalf("after a restart: %+v withdrawn %v", it, cancelled)
+	}
+}

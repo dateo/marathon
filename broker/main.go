@@ -895,9 +895,7 @@ func (b *Broker) handleAction(w http.ResponseWriter, r *http.Request) {
 			fail(w, http.StatusBadRequest, "nothing to send: answer an open point or write a prompt")
 			return
 		}
-		b.store.Dismiss(idleKey(e.SessionID, e.Message))
-		b.store.Update(e.ID, func(it *Item) { it.Status, it.Error = "sending", "" })
-		b.store.Enqueue(&Delivery{ID: newID(), Kind: "reply", ItemID: e.ID, Agent: e.Agent, Pane: e.Pane, Proc: e.Proc, Text: text})
+		b.sendIdleReply(e.Item, text)
 		writeJSON(w, http.StatusAccepted, map[string]any{"ok": true, "status": "sending"})
 		return
 	case "dialog/choose":
@@ -1033,6 +1031,15 @@ func (b *Broker) handleNewSessionSurface(w http.ResponseWriter, r *http.Request)
 		f.Past = f.Past[:10]
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"agents": f.Agents, "agent": f.Chosen, "a2ui": NewSessionSurface(f)})
+}
+
+// sendIdleReply types text into the pane of finished turn it, as its reply:
+// the item shows "sending" until the relay is done, and its turn is not
+// restored again (restore.go).
+func (b *Broker) sendIdleReply(it Item, text string) {
+	b.store.Dismiss(idleKey(it.SessionID, it.Message))
+	b.store.Update(it.ID, func(x *Item) { x.Status, x.Error = "sending", "" })
+	b.store.Enqueue(&Delivery{ID: newID(), Kind: "reply", ItemID: it.ID, Agent: it.Agent, Pane: it.Pane, Proc: it.Proc, Text: text})
 }
 
 // agentName is agent's given name (Agents page, or AGENT_N_LABEL), "" if none.

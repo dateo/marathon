@@ -17,6 +17,7 @@ sources:
   - {id: dialog, resource: ../../broker/dialog.go, title: "Startup questions and the 30-second trust default"}
   - {id: mcp, resource: ../../broker/mcp.go, title: "ask_user and its default timeout of 24 hours"}
   - {id: suggestion, resource: ../../broker/suggestion.go, title: "Claude Code's suggested next prompt on a finished turn"}
+  - {id: turnask, resource: ../../broker/turnask.go, title: "Open points of a finished turn as a phei question"}
 ---
 
 # How do I answer what the agents wait for?
@@ -62,6 +63,22 @@ When Claude Code suggests a next prompt after the turn (the dimmed text in its i
 item also has **Send: "…"**, which sends that suggestion as the next prompt, with any answers to
 open points. It disappears when you start typing in the terminal. Claude Code writes the
 suggestion nowhere else, so the agent reads it from the screen.[^suggestion]
+
+# Do open points reach my phone?
+
+Yes, through phei. A finished turn with open points that nobody answered within 15 seconds is
+also asked in phei, for the same session, so it reaches your phei channels (web push on the
+phone, among others):[^turnask]
+
+- One yes/no point gets **Yes** and **No**, one point with options a button per option.
+- Several points, or one that takes several options or words, become a form: the notification
+  opens phei's question page.
+
+An answer there is typed into the session as if you had answered in the inbox ("Answers to the
+open points: …", your comment first), and the item leaves the inbox. Answered in the inbox or
+the terminal instead, or once the session goes on, the question in phei is withdrawn. It stays
+open a day; then it expires, and the item stays in the inbox. The inbox shows the decision once,
+on the finished turn, not as a question of its own.
 
 # How do I get better buttons from Claude?
 
@@ -150,3 +167,4 @@ for agents whose relay supports it.
 [^dialog]: `broker/dialog.go`: startup questions, and `trustDefaultAfter` (30 seconds) for the trust question.
 [^mcp]: `broker/mcp.go`: `askDefaultTimeout`, 24 hours.
 [^suggestion]: `agents/inbox-relay.py` (`input_suggestion`) and `broker/suggestion.go`: the suggested next prompt, read from the input box and put on the item.
+[^turnask]: `broker/turnask.go`: `turnAskAfter` (15 seconds), the question for a finished turn, and its answer as the reply.

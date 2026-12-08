@@ -176,13 +176,18 @@ func (b *Broker) syncPhei(ctx context.Context) error {
 	if err := b.phei.do(ctx, http.MethodGet, "/api/inbox", nil, nil, &inbox); err != nil {
 		return err
 	}
-	open := map[string]pheiQuestion{}
+	open, turns := map[string]pheiQuestion{}, map[string]pheiQuestion{}
 	for _, q := range inbox.Questions {
-		if q.Status == "pending" {
+		switch {
+		case q.Status != "pending":
+		case q.Source == "turn":
+			turns[q.ID] = q // the broker's own, shown on the finished turn (turnask.go)
+		default:
 			open[pheiPrefix+q.ID] = q
 		}
 	}
 	items, _, _ := b.store.Snapshot()
+	b.followTurns(ctx, turns, items)
 	// phei's hooks put each permission prompt and AskUserQuestion to phei too
 	// (its default question mode, mirror), while the broker's own hooks already
 	// show them. A phei question of a session that has such an item of the
