@@ -84,15 +84,16 @@ func turnQuestion(it Item) (turnAsk, bool) {
 	return q, true
 }
 
-// turnReply is the reply for phei's answer to turnQuestion(it): the answers
-// to the open points as the inbox composes them, the comment as the prompt.
-func turnReply(it Item, value json.RawMessage, comment string) (string, error) {
-	q, ok := turnQuestion(it)
-	if !ok {
+// turnReply is the reply for phei's answer to turnQuestion(it), asked as
+// kind: the answers to the open points as the inbox composes them, the
+// comment as the prompt. The kind is phei's, not turnQuestion's today: a
+// restored turn may read differently (no report_turn options).
+func turnReply(it Item, kind string, value json.RawMessage, comment string) (string, error) {
+	if len(it.OpenItems) == 0 {
 		return "", fmt.Errorf("the turn has no open points")
 	}
 	answers := make([]string, len(it.OpenItems))
-	switch q.Kind {
+	switch kind {
 	case "confirm", "choice":
 		answers[0] = answerText(value)
 	default:
@@ -172,16 +173,51 @@ func (b *Broker) askTurn(ctx context.Context, id string) error {
 	if err := b.phei.do(ctx, http.MethodPost, "/api/sessions/"+url.PathEscape("cc-"+it.SessionID)+"/questions", q, nil, &out); err != nil {
 		return err
 	}
-	b.store.Update(id, func(x *Item) { x.PheiQuestion = out.ID })
+	b.linkTurn(id, out.ID)
 	return nil
+}
+
+// linkTurn records that finished turn item asks phei's question q.
+func (b *Broker) linkTurn(item, q string) {
+	b.store.Update(item, func(x *Item) { x.PheiQuestion = q })
+	b.turnMu.Lock()
+	if b.turnLinked == nil {
+		b.turnLinked = map[string]bool{}
+	}
+	b.turnLinked[q] = true
+	b.turnMu.Unlock()
+}
+
+// turnWarnOnce logs a failure about question q once.
+func (b *Broker) turnWarnOnce(q, format string, args ...any) {
+	b.turnMu.Lock()
+	defer b.turnMu.Unlock()
+	if b.turnWarned == nil {
+		b.turnWarned = map[string]bool{}
+	}
+	if !b.turnWarned[q] {
+		b.turnWarned[q] = true
+		log.Printf(format, args...)
+	}
+}
+
+// turnPointsOf is the numbered points of a turn question's prompt: what the
+// question asks, whatever the summary above it said.
+func turnPointsOf(prompt string) string {
+	if _, points, ok := strings.Cut(prompt, "\n\n"); ok {
+		return points
+	}
+	return prompt
 }
 
 // followTurns keeps the broker's turn questions (open: phei's open ones, by
 // id) in step with the finished turns they ask about: an answered one is
-// typed in as the turn's reply, a finished turn restored after a restart is
-// linked to its session's question again, and a question whose turn was
-// settled elsewhere (answered in the inbox, typed in the terminal, a new
-// turn) is withdrawn.
+// typed in as the turn's reply; a finished turn restored after a restart is
+// linked to the open question of its session that asks the same points; and
+// a question this broker linked whose turn was settled elsewhere (answered
+// in the inbox, typed in the terminal, a new turn) is withdrawn. Questions it
+// never linked (asked before a restart and not restored yet, or by another
+// broker) are left alone.
 func (b *Broker) followTurns(ctx context.Context, open map[string]pheiQuestion, items []Item) {
 	held := map[string]bool{}
 	var unlinked []Item
@@ -195,41 +231,73 @@ func (b *Broker) followTurns(ctx context.Context, open map[string]pheiQuestion, 
 		case ok:
 			held[it.PheiQuestion] = true
 		default:
+			held[it.PheiQuestion] = true
 			b.turnSettled(ctx, it)
 		}
 	}
 	for _, it := range unlinked {
+		want, ok := turnQuestion(it)
+		if !ok {
+			continue
+		}
 		for id, q := range open {
-			if !held[id] && strings.TrimPrefix(q.Session, "cc-") == it.SessionID {
+			if !held[id] && strings.TrimPrefix(q.Session, "cc-") == it.SessionID && turnPointsOf(q.Prompt) == turnPointsOf(want.Prompt) {
 				held[id] = true
-				b.store.Update(it.ID, func(x *Item) { x.PheiQuestion = id })
+				b.linkTurn(it.ID, id)
 				break
 			}
 		}
 	}
-	for id := range open {
-		if !held[id] {
-			if err := b.phei.do(ctx, http.MethodDelete, "/api/questions/"+url.PathEscape(id), nil, nil, nil); err != nil {
-				log.Printf("phei: turn question %s not withdrawn: %v", id, err)
-			}
+	b.turnMu.Lock()
+	var withdraw []string
+	for id := range b.turnLinked {
+		_, isOpen := open[id]
+		switch {
+		case !isOpen && !held[id]:
+			delete(b.turnLinked, id) // settled, and no turn waits on it
+		case isOpen && !held[id]:
+			withdraw = append(withdraw, id)
 		}
+	}
+	b.turnMu.Unlock()
+	for _, id := range withdraw {
+		err := b.phei.do(ctx, http.MethodDelete, "/api/questions/"+url.PathEscape(id), nil, nil, nil)
+		if code := pheiStatus(err); err == nil || code == http.StatusNotFound || code == http.StatusConflict {
+			b.turnMu.Lock()
+			delete(b.turnLinked, id)
+			b.turnMu.Unlock()
+			continue
+		}
+		b.turnWarnOnce(id, "phei: turn question %s not withdrawn: %v", id, err)
 	}
 }
 
 // turnSettled handles a finished turn whose phei question is no longer
-// open: answered, its answer goes in as the reply; expired or withdrawn,
-// the turn stays in the inbox without it.
+// open: answered, its answer goes in as the reply; expired, withdrawn or
+// gone, the turn stays in the inbox without it. When phei cannot be asked,
+// the link stays and the next sync looks again.
 func (b *Broker) turnSettled(ctx context.Context, it Item) {
 	var q pheiQuestion
 	err := b.phei.do(ctx, http.MethodGet, "/api/questions/"+url.PathEscape(it.PheiQuestion), nil, nil, &q)
+	if err != nil && pheiStatus(err) != http.StatusNotFound {
+		b.turnWarnOnce(it.PheiQuestion, "phei: turn question %s not looked up: %v", it.PheiQuestion, err)
+		return
+	}
+	if err == nil && q.Status == "pending" {
+		return // open again (a sync in between); the next sync sees it
+	}
 	if err == nil && q.Status == "answered" && q.Answer != nil {
-		text, err := turnReply(it, q.Answer.Value, q.Answer.Comment)
-		if err == nil && text != "" {
-			b.sendIdleReply(it, text)
-			log.Printf("%s: finished turn answered via phei", it.Agent)
+		switch text, err := turnReply(it, q.Kind, q.Answer.Value, q.Answer.Comment); {
+		case err != nil:
+			log.Printf("phei: turn answer for %s not used: %v", it.Agent, err)
+		case text == "":
+			log.Printf("phei: turn answer for %s was empty", it.Agent)
+		default:
+			if b.sendIdleReply(it, text) {
+				log.Printf("%s: finished turn answered via phei", it.Agent)
+			}
 			return
 		}
-		log.Printf("phei: turn answer for %s not used: %v", it.Agent, err)
 	}
 	b.store.Update(it.ID, func(x *Item) { x.PheiQuestion = "" })
 }

@@ -248,6 +248,21 @@ func (s *Store) Get(id string) *entry {
 	return s.items[id]
 }
 
+// claimReply marks item id as being answered ("sending") if it waits for an
+// answer (pending, or failed and tried again); false when an answer is on its
+// way already, so a turn answered twice gets one reply.
+func (s *Store) claimReply(id string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	e := s.items[id]
+	if e == nil || (e.Status != "pending" && e.Status != "failed") {
+		return false
+	}
+	e.Status, e.Error = "sending", ""
+	s.bump()
+	return true
+}
+
 func (s *Store) Update(id string, f func(*Item)) {
 	s.mu.Lock()
 	if e := s.items[id]; e != nil {

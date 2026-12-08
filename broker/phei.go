@@ -11,6 +11,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -45,6 +46,23 @@ func (p *pheiSource) String() string {
 	return "phei at " + p.url
 }
 
+// pheiError is phei's answer with an HTTP error status.
+type pheiError struct {
+	Code int
+	Msg  string
+}
+
+func (e *pheiError) Error() string { return "phei: " + e.Msg }
+
+// pheiStatus is the HTTP status of phei's error answer, 0 for other errors.
+func pheiStatus(err error) int {
+	var e *pheiError
+	if errors.As(err, &e) {
+		return e.Code
+	}
+	return 0
+}
+
 func (p *pheiSource) do(ctx context.Context, method, path string, body any, hdr map[string]string, out any) error {
 	var rd io.Reader
 	if body != nil {
@@ -74,7 +92,7 @@ func (p *pheiSource) do(ctx context.Context, method, path string, body any, hdr 
 		if e.Error == "" {
 			e.Error = strings.TrimSpace(string(raw))
 		}
-		return fmt.Errorf("phei: %s", e.Error)
+		return &pheiError{Code: resp.StatusCode, Msg: e.Error}
 	}
 	if out != nil {
 		return json.Unmarshal(raw, out)

@@ -142,31 +142,36 @@ func listen(addr string, h http.Handler) error {
 
 type Broker struct {
 	// turnAfter: the wait before asking phei about a finished turn
-	// (turnask.go); 0 is turnAskAfter.
-	turnAfter time.Duration
-	cfg       Config
-	store     *Store
-	activity  activityStore
-	events    eventHub // live updates for the web UI (events.go)
-	usage     usageStore
-	host      hostStore
-	asks      askStore
-	access    accessList
-	term      termStore
-	files     fileStore
-	restore   restoreState // finished turns put back after restarts (restore.go)
-	phei      *pheiSource  // phei's questions in the inbox (phei.go)
-	pheiMu    sync.Mutex
-	pheiSame  map[string]bool // phei questions that repeat a broker item (phei.go)
-	mcp       mcpStore        // MCP status reports of the agents (mcpadmin.go)
-	oidc      *oidcAuth       // OIDC sign-in for the web UI, nil when off (oidc.go)
-	push      *pusher         // APNs notifications for new items (push.go)
-	llm       *llmGateway     // the local agents' model gateway (llm.go); nil: off
-	turns     turnReports     // report_turn of each session's current turn (turnreport.go)
-	looks     *agentLooks     // the agents' names and icons in the web UI (agentlook.go)
-	flows     *teamFlows      // how each team's sessions work: pstack, goal (teamflow.go)
-	browsers  *browserLive    // the agents' browser MCP sessions, for the live view (live.go)
-	arts      *artifactStore  // the agents' claude.ai artifacts, copied locally (artifacts.go)
+	// (turnask.go); 0 is turnAskAfter. turnLinked: the turn questions this
+	// broker asked or linked, the only ones it withdraws; turnWarned: those
+	// whose failure was logged.
+	turnAfter  time.Duration
+	turnMu     sync.Mutex
+	turnLinked map[string]bool
+	turnWarned map[string]bool
+	cfg        Config
+	store      *Store
+	activity   activityStore
+	events     eventHub // live updates for the web UI (events.go)
+	usage      usageStore
+	host       hostStore
+	asks       askStore
+	access     accessList
+	term       termStore
+	files      fileStore
+	restore    restoreState // finished turns put back after restarts (restore.go)
+	phei       *pheiSource  // phei's questions in the inbox (phei.go)
+	pheiMu     sync.Mutex
+	pheiSame   map[string]bool // phei questions that repeat a broker item (phei.go)
+	mcp        mcpStore        // MCP status reports of the agents (mcpadmin.go)
+	oidc       *oidcAuth       // OIDC sign-in for the web UI, nil when off (oidc.go)
+	push       *pusher         // APNs notifications for new items (push.go)
+	llm        *llmGateway     // the local agents' model gateway (llm.go); nil: off
+	turns      turnReports     // report_turn of each session's current turn (turnreport.go)
+	looks      *agentLooks     // the agents' names and icons in the web UI (agentlook.go)
+	flows      *teamFlows      // how each team's sessions work: pstack, goal (teamflow.go)
+	browsers   *browserLive    // the agents' browser MCP sessions, for the live view (live.go)
+	arts       *artifactStore  // the agents' claude.ai artifacts, copied locally (artifacts.go)
 
 	ports      []portForward            // the agents' forwarded ports (ports.go); nil: off
 	portTarget func(portForward) string // test hook: where a forward goes; nil: the agent in Compose DNS
@@ -895,7 +900,10 @@ func (b *Broker) handleAction(w http.ResponseWriter, r *http.Request) {
 			fail(w, http.StatusBadRequest, "nothing to send: answer an open point or write a prompt")
 			return
 		}
-		b.sendIdleReply(e.Item, text)
+		if !b.sendIdleReply(e.Item, text) {
+			fail(w, http.StatusConflict, "this turn was answered already")
+			return
+		}
 		writeJSON(w, http.StatusAccepted, map[string]any{"ok": true, "status": "sending"})
 		return
 	case "dialog/choose":
@@ -1035,11 +1043,14 @@ func (b *Broker) handleNewSessionSurface(w http.ResponseWriter, r *http.Request)
 
 // sendIdleReply types text into the pane of finished turn it, as its reply:
 // the item shows "sending" until the relay is done, and its turn is not
-// restored again (restore.go).
-func (b *Broker) sendIdleReply(it Item, text string) {
+// restored again (restore.go). False when a reply is on its way already.
+func (b *Broker) sendIdleReply(it Item, text string) bool {
+	if !b.store.claimReply(it.ID) {
+		return false
+	}
 	b.store.Dismiss(idleKey(it.SessionID, it.Message))
-	b.store.Update(it.ID, func(x *Item) { x.Status, x.Error = "sending", "" })
 	b.store.Enqueue(&Delivery{ID: newID(), Kind: "reply", ItemID: it.ID, Agent: it.Agent, Pane: it.Pane, Proc: it.Proc, Text: text})
+	return true
 }
 
 // agentName is agent's given name (Agents page, or AGENT_N_LABEL), "" if none.

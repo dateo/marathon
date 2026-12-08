@@ -26,6 +26,7 @@ type fakePhei struct {
 	byID      map[string]map[string]any
 	askStatus int
 	cancelled []string
+	getFails  int // GET /api/questions/{id} answers 502 this many times first
 }
 
 // dropLocked takes a question out of phei's open list (it settled).
@@ -99,6 +100,11 @@ func newFakePhei(t *testing.T) *fakePhei {
 	mux.HandleFunc("GET /api/questions/{id}", auth(func(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
 		defer f.mu.Unlock()
+		if f.getFails > 0 {
+			f.getFails--
+			http.Error(w, `{"error":"restarting"}`, http.StatusBadGateway)
+			return
+		}
 		if q, ok := f.byID[r.PathValue("id")]; ok {
 			writeJSON(w, http.StatusOK, q)
 			return

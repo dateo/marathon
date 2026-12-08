@@ -48,7 +48,7 @@ func TestTurnQuestionKinds(t *testing.T) {
 // TestTurnReply: phei's answer becomes the reply the inbox would send.
 func TestTurnReply(t *testing.T) {
 	one := turnItem("Still open:\n- Turn on auto-merge for !1125? [yes | no]")
-	got, err := turnReply(one, json.RawMessage(`true`), "after lunch")
+	got, err := turnReply(one, "confirm", json.RawMessage(`true`), "after lunch")
 	if want := ComposeReply(one.OpenItems, []string{"Yes"}, "after lunch"); err != nil || got != want {
 		t.Fatalf("confirm: %q %v, want %q", got, err, want)
 	}
@@ -57,25 +57,30 @@ func TestTurnReply(t *testing.T) {
 		`{"p0":false,"p1":"v2"}`: {"No", "v2"},
 		`{"p1":"v2"}`:            {"", "v2"},
 	} {
-		got, err := turnReply(two, json.RawMessage(value), "")
+		got, err := turnReply(two, "form", json.RawMessage(value), "")
 		if want := ComposeReply(two.OpenItems, answers, ""); err != nil || got != want {
 			t.Fatalf("form %s: %q %v, want %q", value, got, err, want)
 		}
 	}
 	choice := turnItem("Still open:\n- Which database? [Postgres | SQLite]")
 	for _, value := range []string{`"SQLite"`, `["SQLite"]`} {
-		if got, _ := turnReply(choice, json.RawMessage(value), ""); got != ComposeReply(choice.OpenItems, []string{"SQLite"}, "") {
+		if got, _ := turnReply(choice, "choice", json.RawMessage(value), ""); got != ComposeReply(choice.OpenItems, []string{"SQLite"}, "") {
 			t.Fatalf("choice %s: %q", value, got)
 		}
 	}
 	multi := turnItem("Done.")
 	multi.OpenItems = []string{"Which checks?", "Anything else?"}
 	multi.OpenPoints = []OpenPoint{{Text: "Which checks?", Kind: "multi", Options: []string{"lint", "test"}}, {Text: "Anything else?", Kind: "text"}}
-	if got, _ := turnReply(multi, json.RawMessage(`{"p0":["lint","test"]}`), ""); got != ComposeReply(multi.OpenItems, []string{"lint, test", ""}, "") {
+	if got, _ := turnReply(multi, "form", json.RawMessage(`{"p0":["lint","test"]}`), ""); got != ComposeReply(multi.OpenItems, []string{"lint, test", ""}, "") {
 		t.Fatalf("multi: %q", got)
 	}
-	if _, err := turnReply(two, json.RawMessage(`"nonsense"`), ""); err == nil {
+	if _, err := turnReply(two, "form", json.RawMessage(`"nonsense"`), ""); err == nil {
 		t.Fatal("a form answer that is no object is an error")
+	}
+	// Decoded by the kind phei asked with, not by today's reading of the turn
+	// (a restored turn has no report_turn options).
+	if got, err := turnReply(two, "choice", json.RawMessage(`"Yes"`), ""); err != nil || got != ComposeReply(two.OpenItems, []string{"Yes", ""}, "") {
+		t.Fatalf("by the question's kind: %q %v", got, err)
 	}
 }
 
@@ -219,22 +224,118 @@ func TestTurnQuestionFollowsPhei(t *testing.T) {
 		t.Fatalf("withdrawn %v", cancelled)
 	}
 
-	// A broker restart: the restored item has no question id; the open turn
-	// question of its session is linked to it, not withdrawn, not shown.
-	h3, f3 := turnHarness(t)
-	h3.b.turnAfter = time.Hour // the new broker does not ask on its own here
-	f3.mu.Lock()
-	q := map[string]any{"id": "q_old", "sessionId": "cc-s9", "agent": "claude-1", "prompt": "finished", "kind": "confirm",
+	// Withdrawn once only, not on every sync.
+	_ = h2.b.syncPhei(ctx)
+	f2.mu.Lock()
+	if len(f2.cancelled) != 1 {
+		t.Fatalf("withdrawn again: %v", f2.cancelled)
+	}
+	f2.mu.Unlock()
+}
+
+// openTurnQuestion puts an open turn question for session cc-s9 into the
+// fake phei, as one asked before a broker restart (or by another broker).
+func openTurnQuestion(f *fakePhei, id, prompt string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	q := map[string]any{"id": id, "sessionId": "cc-s9", "agent": "claude-1", "prompt": prompt, "kind": "confirm",
 		"source": "turn", "status": "pending", "created": time.Now().Add(-time.Hour), "expires": time.Now().Add(time.Hour)}
-	f3.questions, f3.byID = append(f3.questions, q), map[string]map[string]any{"q_old": q}
-	f3.mu.Unlock()
-	stopWith(h3, "Still open:\n- Deploy now? [yes | no]")
-	id := h3.waitItems(t, 1)[0].ID
-	_ = h3.b.syncPhei(ctx)
-	f3.mu.Lock()
-	cancelled = append([]string(nil), f3.cancelled...)
-	f3.mu.Unlock()
-	if it := h3.b.store.Get(id); it == nil || it.PheiQuestion != "q_old" || len(cancelled) != 0 || len(h3.waitItems(t, 1)) != 1 {
-		t.Fatalf("after a restart: %+v withdrawn %v", it, cancelled)
+	if f.byID == nil {
+		f.byID = map[string]map[string]any{}
+	}
+	f.questions, f.byID[id] = append(f.questions, q), q
+}
+
+func withdrawn(f *fakePhei) []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string(nil), f.cancelled...)
+}
+
+// TestTurnQuestionsAfterARestart: a new broker leaves open turn questions it
+// did not link alone (its inbox fills only as the relays report), links the
+// one its restored turn was asked about, and withdraws only what it linked.
+func TestTurnQuestionsAfterARestart(t *testing.T) {
+	ctx := context.Background()
+	h, f := turnHarness(t)
+	h.b.turnAfter = time.Hour // the new broker does not ask on its own here
+	msg := "Still open:\n- Deploy now? [yes | no]"
+	prompt, _ := turnQuestion(turnItem(msg))
+	openTurnQuestion(f, "q_old", strings.Replace(prompt.Prompt, "claude-4", "claude-1", 1))
+	openTurnQuestion(f, "q_other", "**claude-1** finished: something else\n\n1. Other?")
+	_ = h.b.syncPhei(ctx) // before the finished turn is back
+	if got := withdrawn(f); len(got) != 0 {
+		t.Fatalf("withdrawn before the turn was restored: %v", got)
+	}
+	stopWith(h, msg)
+	id := h.waitItems(t, 1)[0].ID
+	_ = h.b.syncPhei(ctx)
+	if it := h.b.store.Get(id); it == nil || it.PheiQuestion != "q_old" || len(withdrawn(f)) != 0 || len(h.waitItems(t, 1)) != 1 {
+		t.Fatalf("after a restart: %+v withdrawn %v", it, withdrawn(f))
+	}
+	it := h.waitItems(t, 1)[0]
+	h.post(ctx, h.ui.URL, "/api/action", "ui", action(it.ID, "reply", map[string]any{"open": []any{"Yes"}, "choice": []any{[]any{}}, "prompt": ""}), nil)
+	_ = h.b.syncPhei(ctx)
+	if got := withdrawn(f); len(got) != 1 || got[0] != "q_old" {
+		t.Fatalf("withdrawn %v, want only the linked q_old", got)
+	}
+}
+
+// TestTurnAnswerOnce: answered on the phone, the reply is on its way; an
+// inbox answer to the same turn is refused, so Claude gets one reply.
+func TestTurnAnswerOnce(t *testing.T) {
+	ctx := context.Background()
+	h, f := turnHarness(t)
+	stopWith(h, "Still open:\n- Deploy now? [yes | no]")
+	it := h.waitItems(t, 1)[0]
+	time.Sleep(200 * time.Millisecond)
+	f.settle("q_t1", true, "")
+	_ = h.b.syncPhei(ctx)
+	if resp, _ := h.post(ctx, h.ui.URL, "/api/action", "ui",
+		action(it.ID, "reply", map[string]any{"open": []any{"No"}, "choice": []any{[]any{}}, "prompt": ""}), nil); resp.StatusCode != http.StatusConflict {
+		t.Fatalf("second answer: %d", resp.StatusCode)
+	}
+	if d := nextDelivery(t, h); d == nil || !strings.Contains(d.Text, "Yes") {
+		t.Fatalf("delivery %+v", d)
+	}
+	if d := nextDelivery(t, h); d != nil {
+		t.Fatalf("two replies: %+v", d)
+	}
+}
+
+// TestTurnAnswerSurvivesAFailedLook: phei does not answer when the broker
+// looks up an answered question; the next sync looks again and sends it.
+func TestTurnAnswerSurvivesAFailedLook(t *testing.T) {
+	ctx := context.Background()
+	h, f := turnHarness(t)
+	stopWith(h, "Still open:\n- Deploy now? [yes | no]")
+	id := h.waitItems(t, 1)[0].ID
+	time.Sleep(200 * time.Millisecond)
+	f.settle("q_t1", true, "")
+	f.mu.Lock()
+	f.getFails = 1
+	f.mu.Unlock()
+	_ = h.b.syncPhei(ctx)
+	if it := h.b.store.Get(id); it == nil || it.PheiQuestion != "q_t1" {
+		t.Fatalf("link dropped after a failed look: %+v", it)
+	}
+	_ = h.b.syncPhei(ctx)
+	if d := nextDelivery(t, h); d == nil || !strings.Contains(d.Text, "Yes") {
+		t.Fatalf("delivery %+v", d)
+	}
+}
+
+// TestTurnQuestionOfAnotherTurn: an open question about an earlier turn of
+// the session is not taken for a newer turn; the newer one is asked anew.
+func TestTurnQuestionOfAnotherTurn(t *testing.T) {
+	ctx := context.Background()
+	h, f := turnHarness(t)
+	openTurnQuestion(f, "q_turn1", "**claude-1** finished: Done.\n\n1. Merge it?")
+	stopWith(h, "Still open:\n- Deploy now? [yes | no]")
+	id := h.waitItems(t, 1)[0].ID
+	_ = h.b.syncPhei(ctx)
+	time.Sleep(200 * time.Millisecond)
+	if it := h.b.store.Get(id); it == nil || it.PheiQuestion == "q_turn1" || len(asked(f)) != 1 {
+		t.Fatalf("took the earlier turn's question: %+v asked %v", it, asked(f))
 	}
 }
