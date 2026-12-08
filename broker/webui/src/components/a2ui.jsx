@@ -106,6 +106,9 @@ export function Surface({ id, messages, children, onChange, modelRef }) {
         const path = isBound(c.value) ? pathOf(c.value) : null;
         const current = (path && get(model.current, path)) || [];
         const store = (v) => { if (path) { set(model.current, path, v); redraw(); onChange?.(path, v); } };
+        // Several chosen: in the order the options are listed, as the terminal sends them.
+        const toggle = (value, on) => store(on ? (c.options || []).map((o) => o.value).filter((v) => v === value || current.includes(v))
+          : current.filter((v) => v !== value));
         const label = c.label == null ? "" : String(resolve(c.label, model.current) ?? "");
         const name = label || c["@accessibility"]?.label || undefined;
         // filterable: a search field; the chosen options stay in the list.
@@ -130,7 +133,7 @@ export function Surface({ id, messages, children, onChange, modelRef }) {
                   const on = current.includes(o.value);
                   return (
                     <button key={o.value} type="button" role={multi ? "checkbox" : "radio"} aria-checked={on}
-                      onClick={() => store(multi ? (on ? current.filter((v) => v !== o.value) : [...current, o.value]) : (on ? offNone : [o.value]))}
+                      onClick={() => (multi ? toggle(o.value, !on) : store(on ? offNone : [o.value]))}
                       className={`min-h-9 rounded-md border px-3 py-1.5 text-left text-table transition-colors duration-150 pointer-coarse:min-h-11 ${on ? "border-brand bg-brand-soft font-medium text-brand" : "border-line-strong bg-surface text-fg hover:bg-hover"}`}>
                       {o.label}
                     </button>
@@ -149,7 +152,7 @@ export function Surface({ id, messages, children, onChange, modelRef }) {
               {c.variant === "multipleSelection"
                 ? options.map((o, n) => (
                   <CheckItem key={o.value} id={`${id}-${cid}-${n}`} label={o.label} checked={current.includes(o.value)}
-                    onCheckedChange={(on) => store(on ? [...current, o.value] : current.filter((v) => v !== o.value))} />))
+                    onCheckedChange={(on) => toggle(o.value, on)} />))
                 : <RadioGroup value={current[0] || ""} onValueChange={(v) => store([v])} aria-label={name}>
                     {options.map((o) => <RadioItem key={o.value} id={`${id}-${cid}-${o.value}`} value={o.value} label={o.label} />)}
                   </RadioGroup>}

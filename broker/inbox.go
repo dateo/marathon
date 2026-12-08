@@ -52,6 +52,9 @@ type Item struct {
 	// Background shells (run_in_background) still running when the turn ended:
 	// Claude continues by itself when they finish, so the session is not done.
 	Background int `json:"background,omitempty"`
+	// Failure: the turn ended with an API error (StopFailure), such as a
+	// connection lost mid-response; Claude waits for a prompt to try again.
+	Failure string `json:"failure,omitempty"`
 
 	// interrupted: background commands stopped when the previous process ended;
 	// Message holds the last assistant text.

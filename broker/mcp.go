@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -60,6 +61,11 @@ type AskField struct {
 	Enum     []string `json:"enum,omitempty"`
 	Required bool     `json:"required,omitempty"`
 	Long     bool     `json:"long,omitempty"`
+	// Group: boolean fields that are the options of one multiple-choice
+	// question (phei's form for a multiSelect AskUserQuestion, phei.go) share
+	// it and show as one picker; Choice is the option's label.
+	Group  string `json:"group,omitempty"`
+	Choice string `json:"choice,omitempty"`
 }
 
 type question struct {
@@ -590,6 +596,10 @@ func (q *question) coerce(v any) (json.RawMessage, error) {
 		in, _ := v.(map[string]any)
 		out := map[string]any{}
 		for _, f := range q.Fields {
+			if _, picked := in[f.Group]; f.Group != "" && picked { // one picker for the group: each option true or false
+				out[f.ID] = slices.Contains(strList(in[f.Group]), f.ID)
+				continue
+			}
 			x := one(in[f.ID])
 			s, isStr := x.(string)
 			if isStr {

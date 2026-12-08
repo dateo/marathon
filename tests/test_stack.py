@@ -2774,12 +2774,12 @@ class PheiAgentTests(unittest.TestCase):
         self.assertEqual(self.commands(ask), ['stack-inbox-hook'])
         self.assertEqual(ask[0]['hooks'][0]['timeout'], 3600)
         self.assertEqual(self.commands([e for e in hooks['PreToolUse'] if e['matcher'] == '*']), ['exec phei hook'])
-        for event in ('SessionStart', 'StopFailure', 'PreCompact'):
+        for event in ('SessionStart', 'PreCompact'):
             self.assertEqual(self.commands(hooks[event]), ['exec phei hook'], event)
 
     def test_broker_hooks_activity_finished_turns_and_the_relay(self):
         hooks = self.hooks()
-        for event in ('PostToolUse', 'Stop', 'UserPromptSubmit', 'SessionEnd'):
+        for event in ('PostToolUse', 'Stop', 'StopFailure', 'UserPromptSubmit', 'SessionEnd'):
             cmds = self.commands(hooks[event])
             self.assertIn('stack-inbox-hook', cmds, event)
             self.assertTrue(any(c.startswith('exec phei hook') for c in cmds), event)

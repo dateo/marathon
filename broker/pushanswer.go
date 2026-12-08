@@ -48,7 +48,7 @@ func planQuick(it Item) (quickPlan, bool) {
 			return quickPlan{}, false
 		}
 		p := it.OpenPoints[0]
-		if len(p.Options) < 2 || len(p.Options) > quickMaxPick-1 { // Reply takes the fourth button
+		if p.Kind == "multi" || len(p.Options) < 2 || len(p.Options) > quickMaxPick-1 { // Reply takes the fourth button
 			return quickPlan{}, false
 		}
 		acts := make([]quickAnswer, len(p.Options))

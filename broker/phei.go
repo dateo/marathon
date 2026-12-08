@@ -18,6 +18,7 @@ import (
 	"net/url"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -112,9 +113,36 @@ func (q pheiQuestion) item() Item {
 		var schema any
 		if json.Unmarshal(q.Schema, &schema) == nil {
 			it.Fields, _ = schemaFields(schema)
+			groupChecks(it.Fields, q.Prompt)
 		}
 	}
 	return it
+}
+
+// pheiCheckRe: phei's form for a multiSelect AskUserQuestion has one boolean
+// field per option, q<question>_<option>, titled "<question> <option>"; the
+// prompt holds the questions, one per line.
+var pheiCheckRe = regexp.MustCompile(`^q(\d+)_\d+$`)
+
+// groupChecks marks such fields as one group, so the inbox shows the question
+// once with its options to tick instead of a yes/no per option.
+func groupChecks(fields []AskField, prompt string) {
+	lines := strings.Split(prompt, "\n")
+	for i := range fields {
+		f := &fields[i]
+		m := pheiCheckRe.FindStringSubmatch(f.ID)
+		if m == nil || f.Type != "boolean" {
+			continue
+		}
+		n, _ := strconv.Atoi(m[1])
+		if n < 1 || n > len(lines) {
+			continue
+		}
+		question := strings.TrimSpace(lines[n-1])
+		if choice, ok := strings.CutPrefix(f.Label, question+" "); ok && question != "" && strings.TrimSpace(choice) != "" {
+			f.Group, f.Choice = "q"+m[1], strings.TrimSpace(choice)
+		}
+	}
 }
 
 // syncPhei makes the inbox's phei items match phei's open questions.

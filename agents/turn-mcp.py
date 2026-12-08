@@ -41,7 +41,8 @@ TOOL = {
         "summary: one line (up to 180 characters) saying what you did or found, readable as a push notification. "
         "open_points: what still needs a decision or input from the user, one short question each; "
         "options: the one-tap answers for a yes/no question ([\"yes\", \"no\"]) or a choice (2 to 6 short options); "
-        "leave options out for a free-text answer. An empty list means nothing is open. "
+        "leave options out for a free-text answer; multi_select: true when the user may pick several of the options. "
+        "An empty list means nothing is open. "
         "Keep the Still open list in your reply too: the terminal and the chat show the text."
     ),
     "inputSchema": {
@@ -58,6 +59,8 @@ TOOL = {
                         "options": {"type": "array", "items": {"type": "string"}, "minItems": 2,
                                     "maxItems": MAX_OPTIONS,
                                     "description": "One-tap answers, for example [\"yes\", \"no\"]."},
+                        "multi_select": {"type": "boolean",
+                                         "description": "The user may pick several of the options (needs options)."},
                     },
                     "required": ["question"],
                     "additionalProperties": False,
@@ -173,7 +176,12 @@ def check(args):
         if not isinstance(p, dict) or not isinstance(p.get("question"), str) or not p["question"].strip():
             return "open point %d needs a question" % i
         opts = p.get("options")
+        multi = p.get("multi_select", False)
+        if not isinstance(multi, bool):
+            return "open point %d: multi_select must be true or false" % i
         if opts is None:
+            if multi:
+                return "open point %d: multi_select needs options" % i
             continue
         if not isinstance(opts, list) or not 2 <= len(opts) <= MAX_OPTIONS or \
                 not all(isinstance(o, str) and o.strip() for o in opts):

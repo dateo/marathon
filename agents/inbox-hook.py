@@ -6,7 +6,7 @@ decision. Installed as /usr/local/bin/stack-inbox-hook and wired up in
 Blocking events (permission prompts, AskUserQuestion) wait for the decision.
 The terminal dialog stays usable meanwhile; Claude does not stop the hook when
 it is answered there, so the broker releases it on the session's next
-PostToolUse/Stop/UserPromptSubmit, and the hook also exits if Claude goes away.
+PostToolUse/Stop/StopFailure/UserPromptSubmit, and the hook also exits if Claude goes away.
 If the broker is unreachable the hook prints nothing, which means "no
 decision": Claude simply asks in the terminal as usual.
 """
@@ -99,7 +99,7 @@ def main():
         "X-Tmux-Pane": os.environ.get("TMUX_PANE", ""),
         "X-Claude-Proc": proc,
     }
-    if event == "Stop":
+    if event in ("Stop", "StopFailure"):
         headers["X-Background-Shells"] = str(background_shells(proc))
     req = urllib.request.Request(url, data=data, method="POST", headers=headers)
     timeout = 3700 if event in BLOCKING else 5

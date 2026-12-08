@@ -17,8 +17,8 @@ import (
 
 type OpenPoint struct {
 	Text    string   `json:"text"`              // the point as shown, without an option list
-	Kind    string   `json:"kind"`              // yesno | choice | text | note
-	Options []string `json:"options,omitempty"` // yesno and choice
+	Kind    string   `json:"kind"`              // yesno | choice | multi | text | note
+	Options []string `json:"options,omitempty"` // yesno, choice and multi (several may be picked)
 }
 
 var (
