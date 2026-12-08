@@ -3,11 +3,16 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "tokens": "node scripts/dateo-tokens.mjs",
+    "predev": "npm run tokens",
+    "prebuild": "npm run tokens",
+    "pretest": "npm run tokens",
     "dev": "vite",
     "build": "vite build",
     "test": "vitest run"
   },
   "dependencies": {
+    "@dateo/tokens": "0.1.1",
     "@xterm/addon-clipboard": "0.2.0",
     "@xterm/addon-fit": "0.11.0",
     "@xterm/addon-web-links": "0.12.0",

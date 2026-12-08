@@ -14,5 +14,6 @@ A2UI (https://github.com/google/A2UI)
 
 IBM Plex Sans and IBM Plex Mono
   Copyright 2019 IBM Corp. All rights reserved.
-  The fonts in broker/webui/public/vendor/dateo/fonts/ are licensed under the
-  SIL Open Font License, Version 1.1; see OFL-IBM-Plex.txt in that folder.
+  The fonts come from the @dateo/tokens package and are copied into
+  broker/webui/public/vendor/dateo/fonts/ at build time. They are licensed under
+  the SIL Open Font License, Version 1.1; see OFL-IBM-Plex.txt in that folder.

@@ -24,3 +24,5 @@ phei/channels.yaml
 phei/phei.env
 compose.agents.yaml
 agent-mounts.yaml
+# dateo tokens and fonts, copied from @dateo/tokens by broker/webui/scripts/dateo-tokens.mjs
+broker/webui/public/vendor/dateo/
