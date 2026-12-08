@@ -107,7 +107,8 @@ describe("Switcher", () => {
 const teamViews = [
   { team: { id: "t_0123456789abcdef", name: "shop", agents: ["claude-1"], members: [{ sessionId: "cc-a1", agent: "claude-1", role: "leader" }] } },
   { team: { id: "t_fedcba9876543210", name: "docs", agents: ["claude-1", "claude-3"], members: [] } },
-  { team: { id: "t_1111111111111111", name: "adhoc", members: [] } }, // formed by agents: never offered
+  { team: { id: "t_1111111111111111", name: "adhoc", members: [{ sessionId: "cc-x9", agent: "claude-4", role: "member" }] } }, // formed by agents, no leader: not offered
+  { team: { id: "t_2222222222222222", name: "research", members: [{ sessionId: "cc-l1", agent: "claude-4", role: "leader" }] } }, // a leader formed it: offered to every session
 ];
 
 describe("SessionRail teams", () => {
@@ -131,19 +132,26 @@ describe("SessionRail teams", () => {
     expect(row.textContent).toContain("spawned: Fix the tests");
   });
 
-  it("add to team lists only standing teams of the session's agent", () => {
+  it("add to team lists the standing teams of the session's agent and the teams a leader formed", () => {
     const onAddToTeam = vi.fn();
     render(<SessionRail sessions={sessions} current="" onPick={() => {}} onAgent={() => {}} teams={teamViews} onAddToTeam={onAddToTeam} onLeaveTeam={() => {}} />);
     expand();
     const pick = screen.getByRole("combobox", { name: "Add Fix the login to a team" });
     const values = [...pick.querySelectorAll("option")].map((o) => o.value).filter(Boolean);
-    expect(values).toEqual(["t_0123456789abcdef", "t_fedcba9876543210"]);
+    expect(values).toEqual(["t_0123456789abcdef", "t_fedcba9876543210", "t_2222222222222222"]);
     fireEvent.change(pick, { target: { value: "t_fedcba9876543210" } });
     expect(onAddToTeam).toHaveBeenCalledWith(sessions[1], "t_fedcba9876543210");
   });
 
-  it("no team actions for an agent in no team", () => {
+  it("an agent in no standing team is offered only the teams a leader formed", () => {
     render(<SessionRail sessions={sessions} current="" onPick={() => {}} onAgent={() => {}} teams={teamViews} onAddToTeam={() => {}} onLeaveTeam={() => {}} />);
+    expand();
+    const pick = screen.getByRole("combobox", { name: "Add Import gaps to a team" });
+    expect([...pick.querySelectorAll("option")].map((o) => o.value).filter(Boolean)).toEqual(["t_2222222222222222"]);
+  });
+
+  it("no team actions without a team to offer", () => {
+    render(<SessionRail sessions={sessions} current="" onPick={() => {}} onAgent={() => {}} teams={teamViews.slice(0, 3)} onAddToTeam={() => {}} onLeaveTeam={() => {}} />);
     expand();
     expect(screen.queryByRole("combobox", { name: "Add Import gaps to a team" })).toBeNull();
   });

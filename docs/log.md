@@ -1,5 +1,9 @@
 # Documentation update log
 
+## 2026-12-09
+
+* **Fix**: **Add to team…** in the session rail also offers a team a leader formed itself, such as one a lead session set up after its standing team was deleted; before, only standing teams that list the agent were offered, and such a team could get no members ([Work in teams](how-to/work-in-teams.md)).
+
 ## 2026-12-08
 
 * **New**: A finished turn in the inbox offers the next prompt Claude Code suggests (the dimmed text in its input box) as a button, **Send: "…"** ([Answer the inbox](how-to/answer-the-inbox.md)).
