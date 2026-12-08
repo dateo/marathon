@@ -90,6 +90,8 @@ func sampleItems() map[string]Item {
 			{ID: "channel", Label: "Channel", Type: "string", Enum: []string{"stable", "beta"}},
 			{ID: "notes/long", Label: "Notes", Type: "string", Long: true},
 		}},
+		"ask form with the agent's surface": {ID: "a5", Kind: "ask", AskKind: "form", Source: "phei", Agent: "claude-1", Message: "Which group?",
+			AgentSurface: json.RawMessage(groupSurface)},
 	}
 }
 

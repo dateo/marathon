@@ -91,6 +91,7 @@ type pheiQuestion struct {
 	Kind    string          `json:"kind"`
 	Options []AskOption     `json:"options"`
 	Schema  json.RawMessage `json:"schema"`
+	Surface json.RawMessage `json:"surface"`
 	Default json.RawMessage `json:"default"`
 	Urgency string          `json:"urgency"`
 	Created time.Time       `json:"created"`
@@ -111,6 +112,14 @@ func (q pheiQuestion) item() Item {
 	}
 	if !exp.IsZero() {
 		it.Deadline = &exp
+	}
+	if q.Kind == "form" && len(q.Surface) > 0 {
+		// Kept only if the inbox can draw it; otherwise the plain form shows.
+		if s, err := readAgentSurface(q.Surface); err == nil {
+			if _, _, _, err := s.draw(&comps{}); err == nil {
+				it.AgentSurface = q.Surface
+			}
+		}
 	}
 	if len(q.Schema) > 0 {
 		var schema any
@@ -248,10 +257,16 @@ func (b *Broker) runPhei() {
 // answerPhei sends an inbox answer to phei's question, typed as the
 // question's kind and fields want it.
 func (b *Broker) answerPhei(e *entry, value any, via string) error {
-	q := &question{Kind: e.AskKind, Options: e.Options, Fields: e.Fields}
-	raw, err := q.coerce(value)
-	if err == nil {
-		err = q.validate(raw)
+	var raw json.RawMessage
+	var err error
+	if len(e.AgentSurface) > 0 {
+		raw, err = agentAnswer(e.AgentSurface, value)
+	} else {
+		q := &question{Kind: e.AskKind, Options: e.Options, Fields: e.Fields}
+		raw, err = q.coerce(value)
+		if err == nil {
+			err = q.validate(raw)
+		}
 	}
 	if err != nil {
 		return err
