@@ -3701,6 +3701,38 @@ class AgentRestartTests(unittest.TestCase):
             self.assertEqual(mod.save(Away(), Path(tmp) / 's.json'), 0)
             self.assertIn('not be resumed', err.getvalue())
 
+    def test_save_leaves_out_spawns_whose_task_is_finished(self):
+        # 2026-12-08: a restart resumed 50 spawned sessions whose task was done.
+        mod = self.mod()
+        wt = '/src/research/research-operator.worktrees/'
+        activity = {'agents': [{'agent': 'claude-3', 'sessions': [
+            {'sessionId': 'lead', 'cwd': '/src'},
+            {'sessionId': 'done', 'task': 'k_aaaaaaaaaaaaaaaa', 'cwd': wt + 'k_aaaaaaaaaaaaaaaa'},
+            {'sessionId': 'failed', 'cwd': wt + 'k_bbbbbbbbbbbbbbbb/sub'},  # resumed by hand: no $PHEI_TASK
+            {'sessionId': 'working', 'task': 'k_cccccccccccccccc', 'cwd': wt + 'k_cccccccccccccccc'},
+            {'sessionId': 'gone', 'task': 'k_dddddddddddddddd', 'cwd': wt + 'k_dddddddddddddddd'},  # task unknown to phei
+        ]}]}
+        teams = [{'tasks': [{'id': 'k_aaaaaaaaaaaaaaaa', 'status': 'done'}, {'id': 'k_bbbbbbbbbbbbbbbb', 'status': 'failed'},
+                            {'id': 'k_cccccccccccccccc', 'status': 'assigned'}]}, {'tasks': None}]
+
+        class Fake:
+            def __init__(self, teams):
+                self.teams = teams
+
+            def call(self, path, body=None):
+                if path == '/api/phei/teams':
+                    if self.teams is None:
+                        raise OSError('phei is away')
+                    return self.teams
+                return activity
+        with tempfile.TemporaryDirectory() as tmp, mock.patch('sys.stdout', new_callable=io.StringIO) as out:
+            saved = Path(tmp) / 's.json'
+            self.assertEqual(mod.save(Fake(teams), saved), 0)
+            self.assertEqual(json.loads(saved.read_text()), [['claude-3', 'gone'], ['claude-3', 'lead'], ['claude-3', 'working']])
+            self.assertIn('2 sessions whose team task is finished', out.getvalue())
+            self.assertEqual(mod.save(Fake(None), saved), 0)  # without phei's tasks, all of them
+            self.assertEqual(len(json.loads(saved.read_text())), 5)
+
     def test_no_broker_means_nothing_to_wait_for(self):
         mod = self.mod()
         broker = mod.Broker({'BROKER_TOKEN': 'x', 'BROKER_BIND': '127.0.0.1', 'BROKER_PORT': '1'})  # nothing answers

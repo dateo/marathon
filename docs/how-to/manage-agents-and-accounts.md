@@ -90,7 +90,9 @@ background shells end. So `make up`:
 3. notes which sessions run, recreates the containers, and resumes those of them the restart
    stopped, as **Resume** in the web UI does, once each agent's relay reports them. A session
    counts as resumed once its relay reports it running; one that is still stopped after 30
-   seconds is resumed once more.[^agent-restart]
+   seconds is resumed once more. A session a team leader spawned stays stopped when its task is
+   done or failed, as it would end within 15 minutes anyway; **Resume** in the web UI brings it
+   back.[^agent-restart]
 
 | Setting (shell or `.env`) | Default | Effect |
 |---|---|---|
@@ -193,4 +195,4 @@ A `gh auth login` is stored in the agent's home volume, like its Claude login.
 [^relay]: `agents/inbox-relay.py`: a spawned session's worktree `<root>.worktrees/<task>` on `spawn/<team>/<task>`.
 [^env-example]: `.env.example`: `AGENT_COUNT=2`, `LOCAL_AGENT_COUNT=1`, `AGENT_DISPLAY_MODE=email`.
 [^simple-icons]: `https://simpleicons.org`: the logos bundled in the web UI, CC0-1.0.
-[^agent-restart]: `scripts/agent-restart.py`: the team sessions in a turn or with young background shells (the relay's `shellsSince`), open spawn approvals, the sessions to resume and `POST /api/restarted/resume`, `UP_WAIT`, `UP_SHELL_AGE` and `UP_RESUME`.
+[^agent-restart]: `scripts/agent-restart.py`: the team sessions in a turn or with young background shells (the relay's `shellsSince`), open spawn approvals, the sessions to resume (without the spawns of finished tasks) and `POST /api/restarted/resume`, `UP_WAIT`, `UP_SHELL_AGE` and `UP_RESUME`.

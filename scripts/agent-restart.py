@@ -15,7 +15,9 @@ stopped sessions (the web UI offers Resume). up.sh builds first, then:
                                    /api/phei/teams), at most UP_WAIT minutes
                                    (default 30; 0 does not wait). Fails after
                                    that, and the agents keep running.
-    agent-restart.py save FILE     the sessions running now, into FILE
+    agent-restart.py save FILE     the sessions running now, into FILE, but
+                                   not the spawned ones whose team task is
+                                   done or failed
     (docker compose up)
     agent-restart.py resume FILE   resumes those of them the restart stopped,
                                    once each relay reports it
@@ -121,6 +123,24 @@ def running(activity, since=0):
                   for s in a.get('sessions') or [] if s.get('sessionId'))
 
 
+SPAWN_WORKTREE = re.compile(r'\.worktrees/(k_[0-9a-f]{16})(?:/|$)')
+
+
+def finished_spawns(activity, teams):
+    """{(agent, session id)} of the spawned sessions whose team task is done or
+    failed: the broker would end them anyway (broker/spawnend.go). A session's
+    task is its relay's $PHEI_TASK, else the k_ id of its worktree."""
+    finished = {t.get('id') for view in teams or [] for t in view.get('tasks') or []
+                if t.get('status') in ('done', 'failed')}
+    out = set()
+    for a in (activity or {}).get('agents') or []:
+        for s in a.get('sessions') or []:
+            m = SPAWN_WORKTREE.search(s.get('cwd') or '')
+            if (s.get('task') or (m.group(1) if m else '')) in finished:
+                out.add((a.get('agent'), s.get('sessionId')))
+    return out
+
+
 def stopped(activity, since=0):
     """{(agent, session id)} the relays report as stopped by a restart."""
     return {(a.get('agent'), r.get('sessionId')) for a in fresh(activity, since)
@@ -191,11 +211,20 @@ def wait(broker, minutes, shell_age=10):
 
 def save(broker, path):
     try:
-        sessions = running(broker.call('/api/activity'))
+        act = broker.call('/api/activity')
+        sessions = running(act)
     except (urllib.error.URLError, OSError, ValueError) as e:
         print('Could not reach the broker at %s (%s): the sessions the restart stops will not be resumed;'
               ' use Resume in the web UI.' % (getattr(broker, 'base', '?'), e), file=sys.stderr)
-        sessions = []
+        act, sessions = None, []
+    try:
+        done = finished_spawns(act, broker.call('/api/phei/teams')) if sessions else set()
+    except (urllib.error.URLError, OSError, ValueError):
+        done = set()  # without phei's tasks, resume them all
+    if done & set(sessions):
+        print('Not resuming %d sessions whose team task is finished (Resume in the web UI).'
+              % len(done & set(sessions)), flush=True)
+    sessions = [s for s in sessions if s not in done]
     Path(path).write_text(json.dumps(sessions))
     return 0
 
