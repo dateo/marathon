@@ -142,6 +142,9 @@ export function TeamFlow({ team, onSignedOut }) {
 export function TeamBoard({ view, activity, conversation, onReload, onEdit, onDelete, onSignedOut }) {
   const t = view.team;
   const standing = (t.agents || []).length > 0;
+  // A team its agents formed has no agents to start sessions on; once a
+  // leader formed it, the human can give it agents (phei makes it standing).
+  const led = !standing && (t.members || []).some((m) => m.role === "leader");
   const [filter, setFilter] = useState(null); // {session} or {pair}
   const [to, setTo] = useState("");
   const [text, setText] = useState("");
@@ -194,6 +197,7 @@ export function TeamBoard({ view, activity, conversation, onReload, onEdit, onDe
           <Button size="sm" onClick={onEdit}><Pencil />Edit</Button>
           <Button size="sm" variant="ghost" onClick={onDelete}><Trash2 />Delete</Button>
         </>}
+        {led && <Button size="sm" onClick={onEdit}><Pencil />Add agents</Button>}
       </CardHeader>
       <div className="grid gap-4 p-4 lg:grid-cols-[minmax(280px,380px)_minmax(0,1fr)]">
         <section aria-label="Sessions" className="flex min-w-0 flex-col gap-3">

@@ -47,7 +47,7 @@ is a board, reloaded every 10 seconds (the conversation every 5):[^teams-page]
 
 | Part | What it says |
 |---|---|
-| Head | The team's name, **Standing** (a team you made from agents: **Start session**, **Edit**, **Delete**) or **formed by its agents** (read-only), its leader ("(acting: claude-2)" when another member leads right now) and how the leader may start sessions. |
+| Head | The team's name, **Standing** (a team you made from agents: **Start session**, **Edit**, **Delete**) or **formed by its agents** (read-only, except **Add agents** once a leader formed it: the team gets agents to start sessions on and becomes a standing team, its leader and members stay), its leader ("(acting: claude-2)" when another member leads right now) and how the leader may start sessions. |
 | **Sessions** | The team's sessions as a tree: the leader first, the sessions it started (**spawned**) indented under it with the task they were started for, then the other members. Each shows its agent in its colour, a dot for its state (green: working, amber: waits for you, grey: idle, hollow: not running), its title, **Now:** with its current step, how many messages it sent and received, and a button to open its chat. |
 | **Open tasks** | The team's open and assigned tasks, with the agent working on each.[^teamboard] |
 | **Who talks to whom** | Every pair that wrote to each other (you included), newest first, with how many of which kind and when last. |
