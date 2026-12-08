@@ -39,6 +39,14 @@ func button(c *comps, id, label, event string, primary bool, ctx map[string]any)
 	return c.add(m)
 }
 
+// typedValues is the vendor extension (A2UI's @metadata.extensions) that lets a
+// filterable ChoicePicker take what is typed in its search as a value:
+// allowCustom, and the search's placeholder. Renderers without it show a plain
+// search.
+func typedValues(placeholder string) map[string]any {
+	return map[string]any{"extensions": map[string]any{"marathon": map[string]any{"allowCustom": true, "placeholder": placeholder}}}
+}
+
 // pickVariant is the ChoicePicker variant: several options or one.
 func pickVariant(multi bool) string {
 	if multi {
@@ -456,7 +464,7 @@ func NewSessionSurface(f newSessionForm) []map[string]any {
 	children := []string{
 		c.add(text("about", "Starts Claude in a new window of the agent's tmux, with the agent's account. Answer it here like any other session.", true)),
 	}
-	data := map[string]any{"folder": "", "prompt": ""}
+	data := map[string]any{"prompt": ""}
 	if len(f.Agents) == 0 {
 		children = append(children, c.add(text("none",
 			"No agent can start sessions from here yet: their inbox relay is not running. Rebuild the agent image once (stackctl, Containers, u).", false)))
@@ -519,12 +527,13 @@ func NewSessionSurface(f newSessionForm) []map[string]any {
 		}
 		folderOpts = append(folderOpts, map[string]any{"label": label, "value": fc.Path})
 	}
+	// The search takes a path too: one that is not in the list becomes the
+	// folder (typedValues).
 	folderPick := c.add(map[string]any{"id": "folder_pick", "component": "ChoicePicker", "label": "Folder",
-		"variant": "mutuallyExclusive", "options": folderOpts, "value": path("/folderPick"), "filterable": len(folderOpts) > 6})
-	folder := c.add(map[string]any{"id": "folder", "component": "TextField", "label": "Or another folder",
-		"placeholder": "/home/…/src/…", "value": path("/folder")})
+		"variant": "mutuallyExclusive", "options": folderOpts, "value": path("/folderPick"), "filterable": true,
+		"@metadata": typedValues("Search, or type a path: /home/…/src/…")})
 	ctx := func(mode string) map[string]any {
-		m := map[string]any{"agent": path("/agent"), "folder": path("/folder"), "folderPick": path("/folderPick"), "prompt": path("/prompt")}
+		m := map[string]any{"agent": path("/agent"), "folderPick": path("/folderPick"), "prompt": path("/prompt")}
 		for _, k := range []string{"resume", "team"} { // only the fields the form has
 			if _, ok := data[k]; ok {
 				m[k] = path("/" + k)
@@ -534,7 +543,7 @@ func NewSessionSurface(f newSessionForm) []map[string]any {
 			m["model"], m["permissionMode"], m["effort"] = path("/model"), path("/permissionMode"), path("/effort")
 		}
 		if f.AddDirs {
-			m["addDirs"], m["addDirsText"] = path("/addDirs"), path("/addDirsText")
+			m["addDirs"] = path("/addDirs")
 		}
 		if mode != "" {
 			m["mode"] = mode
@@ -557,12 +566,12 @@ func NewSessionSurface(f newSessionForm) []map[string]any {
 			"variant": "mutuallyExclusive", "options": sessionOpts, "value": path("/resume"), "filterable": len(sessionOpts) > 5})
 		cont := c.add(map[string]any{"id": "continue_row", "component": "Row",
 			"children": []string{button(&c, "continue", "Continue session", "start", true, ctx("resume"))}})
-		newTab := c.add(map[string]any{"id": "new_tab", "component": "Column", "children": []string{folderPick, folder, start}})
+		newTab := c.add(map[string]any{"id": "new_tab", "component": "Column", "children": []string{folderPick, start}})
 		oldTab := c.add(map[string]any{"id": "continue_tab", "component": "Column", "children": []string{resume, cont}})
 		children = append(children, c.add(map[string]any{"id": "where", "component": "Tabs",
 			"tabs": []map[string]any{{"title": "New session", "child": newTab}, {"title": "Continue earlier", "child": oldTab}}}))
 	default:
-		children = append(children, folderPick, folder)
+		children = append(children, folderPick)
 		if len(f.Past) > 0 {
 			data["resume"] = []any{""}
 			opts := append([]map[string]any{{"label": "No, a new session", "value": ""}}, sessionOpts...)
@@ -578,14 +587,12 @@ func NewSessionSurface(f newSessionForm) []map[string]any {
 		for _, fc := range f.Folders {
 			opts = append(opts, map[string]any{"label": fc.Path, "value": fc.Path})
 		}
-		data["addDirs"], data["addDirsText"] = []any{}, ""
-		if len(opts) > 0 {
-			children = append(children, c.add(map[string]any{"id": "add_dirs", "component": "ChoicePicker",
-				"label": "Also give access to (claude --add-dir)", "variant": "multipleSelection",
-				"options": opts, "value": path("/addDirs"), "filterable": len(opts) > 6}))
-		}
-		children = append(children, c.add(map[string]any{"id": "add_dirs_text", "component": "TextField",
-			"label": "More folders to give access to (one per line)", "variant": "longText", "value": path("/addDirsText")}))
+		// Several: picked from the list, or typed in the search (each path a value).
+		data["addDirs"] = []any{}
+		children = append(children, c.add(map[string]any{"id": "add_dirs", "component": "ChoicePicker",
+			"label": "Also give access to (claude --add-dir)", "variant": "multipleSelection",
+			"options": opts, "value": path("/addDirs"), "filterable": true,
+			"@metadata": typedValues("Search, or type a path and press Enter")}))
 	}
 	// 4. What: the first prompt, and claude's options.
 	children = append(children, c.add(map[string]any{"id": "prompt", "component": "TextField", "label": "First prompt (optional)",

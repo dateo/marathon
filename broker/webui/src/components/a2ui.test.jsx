@@ -154,3 +154,47 @@ describe("multiple selection", () => {
     });
   }
 });
+
+describe("allowCustom", () => {
+  const form = surface([
+    { id: "folder_pick", component: "ChoicePicker", label: "Folder", variant: "mutuallyExclusive", filterable: true,
+      "@metadata": { extensions: { marathon: { allowCustom: true, placeholder: "Search, or type a path" } } }, value: { "@path": "/folderPick" },
+      options: [{ label: "The agent's working folder", value: "" }, { label: "/w/shop", value: "/w/shop" }, { label: "/w/docs", value: "/w/docs" }] },
+    { id: "add_dirs", component: "ChoicePicker", label: "Also give access to", variant: "multipleSelection", filterable: true,
+      "@metadata": { extensions: { marathon: { allowCustom: true, placeholder: "Search, or type a path and press Enter" } } }, value: { "@path": "/addDirs" },
+      options: [{ label: "/w/shop", value: "/w/shop" }] },
+    ...btn("start", "Start session", "start", { folderPick: { "@path": "/folderPick" }, addDirs: { "@path": "/addDirs" } }, "primary"),
+    { id: "buttons", component: "Row", children: ["start"] },
+    { id: "content", component: "Column", children: ["folder_pick", "add_dirs", "buttons"] },
+    { id: "root", component: "Card", child: "content" },
+  ], { folderPick: [""], addDirs: [] });
+
+  it("takes a folder that is not in the list from the search", () => {
+    const out = renderSurface(form);
+    const search = screen.getByPlaceholderText("Search, or type a path");
+    fireEvent.change(search, { target: { value: "/w/sh" } }); // still matches /w/shop: nothing typed is taken
+    expect(out().buttons[0].context().folderPick).toEqual([""]);
+    fireEvent.change(search, { target: { value: "/w/new" } });
+    expect(out().buttons[0].context().folderPick).toEqual(["/w/new"]);
+    expect(screen.getByText(/is used/).textContent).toContain("/w/new");
+    fireEvent.change(search, { target: { value: "/w/d" } }); // matches again: the typed path goes
+    expect(out().buttons[0].context().folderPick).toEqual([""]);
+    fireEvent.change(search, { target: { value: "/w/docs" } }); // a listed path picks it
+    expect(out().buttons[0].context().folderPick).toEqual(["/w/docs"]);
+  });
+
+  it("adds typed folders to a multiple choice with Enter or the button", () => {
+    const out = renderSurface(form);
+    const search = screen.getByPlaceholderText("Search, or type a path and press Enter");
+    fireEvent.change(search, { target: { value: "/w/extra" } });
+    fireEvent.keyDown(search, { key: "Enter" });
+    expect(search.value).toBe("");
+    fireEvent.click(screen.getByRole("checkbox", { name: "/w/shop" }));
+    fireEvent.change(search, { target: { value: "/srv/data" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add “/srv/data”" }));
+    expect(out().buttons[0].context().addDirs).toEqual(["/w/extra", "/w/shop", "/srv/data"]);
+    // A typed folder shows as an option of its own and can be unticked.
+    fireEvent.click(screen.getByRole("checkbox", { name: "/w/extra" }));
+    expect(out().buttons[0].context().addDirs).not.toContain("/w/extra");
+  });
+});

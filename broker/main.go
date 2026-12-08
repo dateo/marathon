@@ -1128,7 +1128,9 @@ func (b *Broker) handleStartSession(w http.ResponseWriter, r *http.Request, name
 			", so no session can be started from here. Rebuild the agent image (stackctl, Containers, u)")
 		return
 	}
-	// The folder typed wins over the one picked; neither: the agent's working folder.
+	// The folder picked or typed in the search; "folder" is the separate field of
+	// earlier forms (the app before allowCustom), which wins. Neither: the agent's
+	// working folder.
 	cwd, _ := ctx["folder"].(string)
 	if strings.TrimSpace(cwd) == "" {
 		if list := strList(ctx["folderPick"]); len(list) > 0 {
@@ -1245,7 +1247,8 @@ func startOptions(ctx map[string]any) (*StartOptions, error) {
 	if o.Effort, err = pick("effort", startEfforts); err != nil {
 		return nil, err
 	}
-	// More folders: the ones picked and the ones typed, one per line, each once.
+	// More folders: the ones picked or typed; addDirsText (one per line) is the
+	// separate field of earlier forms. Each once.
 	text, _ := ctx["addDirsText"].(string)
 	for _, d := range append(strList(ctx["addDirs"]), strings.Split(text, "\n")...) {
 		d = strings.TrimSpace(d)

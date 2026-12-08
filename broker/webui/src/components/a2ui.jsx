@@ -106,22 +106,46 @@ export function Surface({ id, messages, children, onChange, modelRef }) {
         const path = isBound(c.value) ? pathOf(c.value) : null;
         const current = (path && get(model.current, path)) || [];
         const store = (v) => { if (path) { set(model.current, path, v); redraw(); onChange?.(path, v); } };
+        const multi = c.variant === "multipleSelection";
+        const ext = c["@metadata"]?.extensions?.marathon || {}; // the broker's typedValues
+        // allowCustom (our extension): what is typed in the search is a value too.
+        // A value chosen that way shows as an option of its own, so it can be unticked.
+        const listed = new Set((c.options || []).map((o) => o.value));
+        const typed = ext.allowCustom ? current.filter((v) => v && !listed.has(v)).map((v) => ({ label: v, value: v })) : [];
+        const all = [...typed, ...(c.options || [])];
         // Several chosen: in the order the options are listed, as the terminal sends them.
-        const toggle = (value, on) => store(on ? (c.options || []).map((o) => o.value).filter((v) => v === value || current.includes(v))
+        const toggle = (value, on) => store(on ? [...new Set([...all.map((o) => o.value), value])].filter((v) => v === value || current.includes(v))
           : current.filter((v) => v !== value));
         const label = c.label == null ? "" : String(resolve(c.label, model.current) ?? "");
         const name = label || c["@accessibility"]?.label || undefined;
         // filterable: a search field; the chosen options stay in the list.
-        const q = (filter[cid] || "").trim().toLowerCase();
-        const options = (c.options || []).filter((o) => !q || current.includes(o.value) || String(o.label).toLowerCase().includes(q));
+        const raw = filter[cid] || "";
+        const q = raw.trim().toLowerCase();
+        const matches = (t) => (c.options || []).filter((o) => String(o.label).toLowerCase().includes(t));
+        const options = all.filter((o) => !q || current.includes(o.value) || String(o.label).toLowerCase().includes(q));
+        const add = () => { const v = raw.trim(); if (v) { if (!current.includes(v)) toggle(v, true); setFilter((f) => ({ ...f, [cid]: "" })); } };
         const search = c.filterable && (
-          <Input type="search" aria-label={`Search: ${name || "options"}`} placeholder="Search…" value={filter[cid] || ""}
-            onChange={(e) => setFilter((f) => ({ ...f, [cid]: e.target.value }))} />
+          <Input type="search" aria-label={`Search: ${name || "options"}`} placeholder={ext.placeholder || "Search…"} value={raw}
+            onChange={(e) => {
+              const t = e.target.value;
+              setFilter((f) => ({ ...f, [cid]: t }));
+              // One choice: a path that is in no option is the value itself; one that
+              // is an option picks it; while it still matches some, a typed value goes.
+              const v = t.trim();
+              if (!ext.allowCustom || multi || !v) return;
+              if (listed.has(v)) store([v]);
+              else if (matches(v.toLowerCase()).length === 0) store([v]);
+              else if (typed.length) store(listed.has("") ? [""] : []);
+            }}
+            onKeyDown={(e) => { if (ext.allowCustom && multi && e.key === "Enter" && !e.nativeEvent.isComposing) { e.preventDefault(); add(); } }} />
         );
+        const fresh = ext.allowCustom && raw.trim() && !listed.has(raw.trim()) && matches(q).length === 0;
         const none = q && options.length === 0 && <p className="m-0 text-caption text-muted">Nothing matches.</p>;
+        const custom = fresh && (multi
+          ? <div className="flex items-center gap-2"><Button type="button" onClick={add}>Add “{raw.trim()}”</Button><span className="text-caption text-muted">or press Enter</span></div>
+          : <p className="m-0 text-caption text-muted">Not in the list: “{raw.trim()}” is used.</p>);
         if (c.displayStyle === "chips") {
           // Options as chips (Basic Catalog displayStyle "chips"): one tap answers.
-          const multi = c.variant === "multipleSelection";
           // Tapping the chosen chip again: back to the "" option (Default) if there is one.
           const offNone = (c.options || []).some((o) => o.value === "") ? [""] : [];
           return (
@@ -140,7 +164,7 @@ export function Surface({ id, messages, children, onChange, modelRef }) {
                   );
                 })}
               </div>
-              {none}
+              {custom || none}
             </div>
           );
         }
@@ -157,7 +181,7 @@ export function Surface({ id, messages, children, onChange, modelRef }) {
                     {options.map((o) => <RadioItem key={o.value} id={`${id}-${cid}-${o.value}`} value={o.value} label={o.label} />)}
                   </RadioGroup>}
             </div>
-            {none}
+            {custom || none}
           </fieldset>
         );
       }

@@ -196,13 +196,13 @@ browser.
    dropped, and the form says so.
 3. **New session** or **Continue earlier** (tabs; the second only when the agent has earlier
    sessions). A new session runs in a **Folder**: the agent's working folder, a folder recent
-   sessions worked in (marked *recent*), one of its repositories, or **Or another folder**
-   typed in, which wins. **Continue earlier** lists the agent's sessions that do not run, newest
+   sessions worked in (marked *recent*) or one of its repositories. Its search takes a path
+   too: one that is in no folder of the list becomes the folder. **Continue earlier** lists the agent's sessions that do not run, newest
    first and chosen, with a search field when there are more than five; it continues the chosen one in its own folder
    (`claude --resume`).
 4. **Also give access to**: more folders the session may work in, new or continued
-   (`claude --add-dir`): tick suggested ones, or type absolute paths, one per line, in **More
-   folders to give access to**. Each must exist in the agent; at most 20.[^start-options]
+   (`claude --add-dir`): tick suggested ones, or type an absolute path in its search and press
+   Enter (or **Add**), as many as you need. Each must exist in the agent; at most 20.[^start-options]
 5. **First prompt** (optional; Ctrl+Enter starts).
 6. **Model**, **Permission mode** (Ask, Accept edits, Auto, Plan) and **Effort**: **Default**
    keeps the agent's own settings. Not for a local-model agent; an agent whose relay is older
