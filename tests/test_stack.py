@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Smoke tests requiring only Python, bash and optionally PyYAML."""
 import ast
+import datetime
 import importlib.util
 import json
 import os
@@ -10,6 +11,7 @@ import shlex
 from pathlib import Path
 import subprocess
 import tempfile
+import time
 import unittest
 import unittest.mock
 
@@ -2864,6 +2866,64 @@ class RelayTitleTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path, _ = self.transcript(tmp, ['become team leader', 'check the MRs'], custom='My leader')
             self.assertEqual(mod.scan_transcript(str(path))['title'], 'My leader')
+
+
+class RelayUsageTests(unittest.TestCase):
+    """Deleting a session (its transcript) keeps its tokens and costs in the
+    usage report, also after the relay restarts."""
+
+    def relay(self, home):
+        spec = importlib.util.spec_from_file_location('inbox_relay', ROOT / 'agents/inbox-relay.py')
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        mod.CLAUDE_DIR = str(Path(home) / '.claude')
+        mod.USAGE_KEPT = str(Path(home) / '.claude' / 'stack-usage-kept.json')
+        mod.plan_limits = lambda: {}
+        mod.identity = lambda: {}
+        return mod
+
+    def write(self, home, sid, msg_id, out, ts):
+        proj = Path(home) / '.claude' / 'projects' / '-w'
+        proj.mkdir(parents=True, exist_ok=True)
+        lines = [
+            {'type': 'user', 'sessionId': sid, 'cwd': '/w', 'message': {'role': 'user', 'content': 'fix the login'}},
+            {'type': 'ai-title', 'aiTitle': 'Fixing the login', 'sessionId': sid},
+            {'type': 'assistant', 'sessionId': sid, 'cwd': '/w', 'timestamp': ts, 'requestId': 'r-' + msg_id,
+             'message': {'id': msg_id, 'model': 'claude-opus-5-5', 'usage': {'input_tokens': 10, 'output_tokens': out}}},
+        ]
+        path = proj / f'{sid}.jsonl'
+        path.write_text(''.join(json.dumps(l, separators=(',', ':')) + '\n' for l in lines))
+        return path
+
+    def outputs(self, report):
+        return {(r[2], r[4]) for r in report['rows']}
+
+    def test_deleted_session_keeps_its_usage(self):
+        now = datetime.datetime.now(datetime.timezone.utc).isoformat()
+        with tempfile.TemporaryDirectory() as home:
+            mod = self.relay(home)
+            a = self.write(home, 'a-1', 'm1', 100, now)
+            self.write(home, 'b-2', 'm2', 200, now)
+            first = mod.collect_usage()
+            self.assertEqual(self.outputs(first), {('a-1', 100), ('b-2', 200)})
+            a.unlink()  # the session is deleted
+            after = mod.collect_usage()
+            self.assertEqual(self.outputs(after), {('a-1', 100), ('b-2', 200)})
+            self.assertEqual(after['sessions']['a-1'], {'title': 'Fixing the login', 'cwd': '/w'})
+            # The relay restarts: the kept usage comes from its file.
+            again = self.relay(home).collect_usage()
+            self.assertEqual(self.outputs(again), {('a-1', 100), ('b-2', 200)})
+            self.assertEqual(again['sessions']['a-1']['title'], 'Fixing the login')
+
+    def test_kept_usage_leaves_with_the_window(self):
+        with tempfile.TemporaryDirectory() as home:
+            mod = self.relay(home)
+            mod.keep_gone(set(), 0)
+            mod._kept['msgs']['old'] = (int(time.time()) - 40 * 86400, 'claude-opus-5-5', 'z-9', 1, 1, 0, 0, 0)
+            mod._kept['titles']['z-9'] = 'old one'
+            report = mod.collect_usage()
+            self.assertEqual(report['rows'], [])
+            self.assertNotIn('z-9', mod._kept['titles'])
 
 
 class RelayTeamTests(unittest.TestCase):
