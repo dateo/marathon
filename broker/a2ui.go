@@ -196,6 +196,11 @@ func Surface(it *Item) []map[string]any {
 		if it.Pane != "" {
 			btns = append(btns, button(&c, "reply", "Send to Claude", "reply", true,
 				map[string]any{"open": path("/open"), "choice": path("/choice"), "prompt": path("/prompt")}))
+			if it.Suggestion != "" {
+				// Claude Code's suggested next prompt, sent as it is.
+				btns = append(btns, button(&c, "suggested", fmt.Sprintf("Send: %q", truncate(it.Suggestion, 60)), "reply", false,
+					map[string]any{"open": path("/open"), "choice": path("/choice"), "prompt": it.Suggestion}))
+			}
 		} else {
 			children = append(children, c.add(text("no_tmux", noTmux(it, "replies cannot be sent remotely"), true)))
 		}

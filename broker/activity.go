@@ -71,6 +71,8 @@ type SessionActivity struct {
 	Interrupted []StoppedTask `json:"interrupted,omitempty"`
 	// A selection list on the screen of a session without a transcript (dialog.go).
 	Dialog *StartDialog `json:"dialog,omitempty"`
+	// The next prompt Claude Code suggests after a turn (suggestion.go).
+	Suggestion string `json:"suggestion,omitempty"`
 	// Filled by the broker from the inbox:
 	Waiting     string `json:"waiting,omitempty"` // kind of the open request (permission, question, idle)
 	WaitingItem string `json:"waitingItem,omitempty"`
@@ -113,6 +115,7 @@ func (b *Broker) handleRelayActivity(w http.ResponseWriter, r *http.Request) {
 	b.store.SyncInterrupted(act.Agent, act.Sessions)
 	b.store.SyncDialogs(act.Agent, act.Sessions)
 	b.restoreIdle(&act)
+	b.store.SyncSuggestions(act.Agent, act.Sessions)
 	w.WriteHeader(http.StatusNoContent)
 }
 

@@ -16,6 +16,7 @@ sources:
   - {id: question-wait, resource: ../../broker/main.go, title: "BROKER_QUESTION_WAIT, default 300 seconds"}
   - {id: dialog, resource: ../../broker/dialog.go, title: "Startup questions and the 30-second trust default"}
   - {id: mcp, resource: ../../broker/mcp.go, title: "ask_user and its default timeout of 24 hours"}
+  - {id: suggestion, resource: ../../broker/suggestion.go, title: "Claude Code's suggested next prompt on a finished turn"}
 ---
 
 # How do I answer what the agents wait for?
@@ -56,6 +57,11 @@ then "Answers to the open points:" with each answered point and your answer belo
 option and a comment are joined, for example `web only — keep the API draft`).
 Points you left empty are skipped. The reply is typed into the session's tmux pane. In stackctl, options show as
 `[1 Yes / 2 No]` and typing the number picks the option.
+
+When Claude Code suggests a next prompt after the turn (the dimmed text in its input box), the
+item also has **Send: "…"**, which sends that suggestion as the next prompt, with any answers to
+open points. It disappears when you start typing in the terminal. Claude Code writes the
+suggestion nowhere else, so the agent reads it from the screen.[^suggestion]
 
 # How do I get better buttons from Claude?
 
@@ -143,3 +149,4 @@ for agents whose relay supports it.
 [^question-wait]: `broker/main.go`: `BROKER_QUESTION_WAIT`, default 300 seconds.
 [^dialog]: `broker/dialog.go`: startup questions, and `trustDefaultAfter` (30 seconds) for the trust question.
 [^mcp]: `broker/mcp.go`: `askDefaultTimeout`, 24 hours.
+[^suggestion]: `agents/inbox-relay.py` (`input_suggestion`) and `broker/suggestion.go`: the suggested next prompt, read from the input box and put on the item.

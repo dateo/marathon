@@ -55,6 +55,9 @@ type Item struct {
 	// Failure: the turn ended with an API error (StopFailure), such as a
 	// connection lost mid-response; Claude waits for a prompt to try again.
 	Failure string `json:"failure,omitempty"`
+	// Suggestion: the next prompt Claude Code suggests in its input box, as the
+	// relay last saw it (suggestion.go).
+	Suggestion string `json:"suggestion,omitempty"`
 
 	// interrupted: background commands stopped when the previous process ended;
 	// Message holds the last assistant text.
