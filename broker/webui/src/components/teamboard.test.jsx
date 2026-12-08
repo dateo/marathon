@@ -102,3 +102,14 @@ describe("TeamBoard of a team its agents formed", () => {
     expect(screen.queryByRole("button", { name: "Add agents" })).toBeNull();
   });
 });
+
+describe("TeamBoard leader", () => {
+  it("makes a member the leader; not the leader itself, nor a spawned session", () => {
+    const onLead = vi.fn();
+    render(<TeamBoard view={view} activity={activity} conversation={conversation} onLead={onLead} onSignedOut={() => {}} />);
+    const buttons = screen.getAllByRole("button", { name: /^Make .* the leader$/ });
+    expect(buttons.map((b) => b.getAttribute("aria-label"))).toEqual(["Make claude-3 Docs the leader"]);
+    fireEvent.click(buttons[0]);
+    expect(onLead).toHaveBeenCalledWith(C);
+  });
+});

@@ -2,6 +2,7 @@
 
 ## 2026-12-09
 
+* **New**: The Teams page has **Make leader** on a member session: that session becomes the team's leader and stays it (pinned), whatever the leader agent says; before, only a leader agent could be chosen ([Work in teams](how-to/work-in-teams.md)).
 * **New**: The Teams page offers **Add agents** for a team a leader formed itself; with agents it becomes a standing team (needs phei with that change), so its leader can start sessions on them ([Work in teams](how-to/work-in-teams.md)).
 * **Fix**: **Add to team…** in the session rail also offers a team a leader formed itself, such as one a lead session set up after its standing team was deleted; before, only standing teams that list the agent were offered, and such a team could get no members ([Work in teams](how-to/work-in-teams.md)).
 
