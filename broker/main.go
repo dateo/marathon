@@ -1044,7 +1044,8 @@ func (b *Broker) agentName(agent string) string {
 }
 
 // folderChoices are the folders New session suggests for agent, at most n: the
-// folders of its recent sessions (newest first), then its repositories.
+// folders of its recent sessions (newest first), then its repositories. A
+// spawned session's task worktree is no folder to start in and is left out.
 func (b *Broker) folderChoices(agent string, n int) []folderChoice {
 	var out []folderChoice
 	seen := map[string]bool{}
@@ -1057,6 +1058,9 @@ func (b *Broker) folderChoices(agent string, n int) []folderChoice {
 	for _, s := range b.agentSessions(agent) {
 		if len(out) >= 8 {
 			break
+		}
+		if spawnWorktreeRe.MatchString(s.Cwd) {
+			continue
 		}
 		addFolder(s.Cwd, true)
 	}

@@ -818,6 +818,8 @@ func TestNewSessionFormChoices(t *testing.T) {
 	report, _ := json.Marshal(map[string]any{"sessions": []map[string]any{
 		{"agent": "claude-2", "id": old, "title": "Old work", "cwd": "/w/shop", "lastActivity": now - 600},
 		{"agent": "claude-2", "id": "55555555-cc31-43cc-969b-72055bac7d71", "cwd": "/w/live", "lastActivity": now - 60, "live": map[string]any{"status": "busy"}},
+		// a spawned session in its task's worktree: no folder to start in
+		{"agent": "claude-2", "id": "66666666-cc31-43cc-969b-72055bac7d71", "cwd": "/w/shop.worktrees/k_0123456789abcdef", "lastActivity": now - 30, "live": map[string]any{"status": "busy"}},
 	}})
 	h.b.host.mu.Lock()
 	h.b.host.sessions = report
@@ -860,7 +862,7 @@ func TestNewSessionFormChoices(t *testing.T) {
 	if _, ok := c["model"]; ok || c["options_old"] == nil || c["where"] != nil {
 		t.Fatalf("old relay form: model %v, note %v, tabs %v", c["model"], c["options_old"], c["where"])
 	}
-	// Folders: the recent ones (running session included), then the repositories, each once.
+	// Folders: the recent ones (running session included, spawn worktrees left out), then the repositories, each once.
 	if got := strings.Join(values(c["folder_pick"]), ","); got != ",/w/live,/w/shop,/w/docs" {
 		t.Fatalf("folders %s", got)
 	}
