@@ -22,10 +22,16 @@ function byAgent(sessions) {
   return [...groups];
 }
 
+// A session of agent can be added to a standing team that lists the agent,
+// or to a team a leader formed (phei takes any agent into a team without an
+// agent list). One formed by agents without a leader is left out.
+const offered = (team, agent) =>
+  team.agents?.length ? team.agents.includes(agent) : (team.members || []).some((m) => m.role === "leader");
+
 // termHref(session) -> "" or a link to the session in the terminal (shown expanded).
 // teams (phei's team views), onAddToTeam(session, id), onLeaveTeam(session, id):
 // a team session shows its team and can leave it; another session can be
-// added to a standing team that lists its agent.
+// added to a team offered() for its agent.
 export function SessionRail({ sessions, current, onPick, onAgent, termHref, teams = [], onAddToTeam, onLeaveTeam, teamError = "" }) {
   const [pinned, setPinned] = useState(readPinned);
   const [open, setOpen] = useState(pinned);
@@ -101,7 +107,7 @@ export function SessionList({ sessions, current, expanded, onPick, onAgent, term
             const inView = teams.find((v) => (v.team.members || []).some((m) => m.sessionId === `cc-${s.sessionId}`));
             const inTeam = inView?.team;
             const spawned = spawnedTask(inView, `cc-${s.sessionId}`);
-            const offer = inTeam ? [] : teams.filter((v) => (v.team.agents || []).includes(s.agent)).map((v) => v.team);
+            const offer = inTeam ? [] : teams.filter((v) => offered(v.team, s.agent)).map((v) => v.team);
             return (
               <div key={s.key} data-row className="flex flex-col gap-0.5">
                 <div className="flex items-center gap-1">

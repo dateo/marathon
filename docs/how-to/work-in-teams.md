@@ -131,7 +131,8 @@ are told to end every task they hand on with such a line.[^managed-claude]
 
 Open the session rail beside a conversation or terminal and expand it (**»**, or hover). A
 session in a team shows "team shop" and a **leave** link. Any other session has an **Add to
-team…** choice with the standing teams of its agent.[^switcher] In phei a session is named
+team…** choice with the standing teams of its agent and the teams a leader formed itself (a lead
+session that set up its own team); a team agents formed without a leader is not offered.[^switcher] In phei a session is named
 `cc-<Claude's session id>`.[^teams-lib]
 
 # How does a leader start sessions on other agents?
