@@ -207,8 +207,14 @@ func (s *apnsServer) requests() []apnsReq {
 	return append([]apnsReq{}, s.reqs...)
 }
 
-// pushHarness is a broker with APNs on, pointed at a fake APNs.
+// pushHarness is a broker with APNs on, pointed at a fake APNs; pushes go out
+// at once.
 func pushHarness(t *testing.T) (*harness, *apnsServer, *ecdsa.PrivateKey, string) {
+	return pushHarnessSettle(t, 0)
+}
+
+// pushHarnessSettle: pushes wait settle, as pushSettle in the stack.
+func pushHarnessSettle(t *testing.T, settle time.Duration) (*harness, *apnsServer, *ecdsa.PrivateKey, string) {
 	h := newHarness(t)
 	srv := newAPNsServer(t)
 	key, path := writeTestKey(t, elliptic.P256())
@@ -222,6 +228,8 @@ func pushHarness(t *testing.T) (*harness, *apnsServer, *ecdsa.PrivateKey, string
 	p.started = time.Now().Add(-time.Hour) // past the startup grace
 	h.b.push = p
 	h.b.store.onAdd = p.itemAdded
+	p.settle = settle
+	p.open = func(id string) bool { return h.b.store.Get(id) != nil }
 	go p.run()
 	return h, srv, key, dir
 }

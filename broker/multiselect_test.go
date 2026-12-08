@@ -68,7 +68,7 @@ func TestOpenPointMultiSelect(t *testing.T) {
 		t.Fatalf("report: %v %+v", ok, rep)
 	}
 	for _, bad := range []map[string]any{
-		{"question": "Q?", "multi_select": true},                                 // no options to pick from
+		{"question": "Q?", "multi_select": true},                              // no options to pick from
 		{"question": "Q?", "options": []any{"a", "b"}, "multi_select": "yes"}, // not a boolean
 	} {
 		if _, ok := parseTurnReport(map[string]any{"summary": "s", "open_points": []any{bad}}); ok {

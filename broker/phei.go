@@ -96,13 +96,16 @@ type pheiQuestion struct {
 	Created time.Time       `json:"created"`
 	Expires time.Time       `json:"expires"`
 	Status  string          `json:"status"`
+	// HeldBy: the team leader phei shows the question to first; it is the
+	// person's only once phei hands it on (then heldBy is empty).
+	HeldBy string `json:"heldBy"`
 }
 
 func (q pheiQuestion) item() Item {
 	exp := q.Expires
 	it := Item{ID: pheiPrefix + q.ID, Kind: "ask", Source: "phei", Agent: q.Agent, Created: q.Created,
 		Summary: firstLine(q.Prompt), Message: q.Prompt, AskKind: q.Kind, Options: q.Options,
-		Urgency: q.Urgency, Default: q.Default, Status: "pending"}
+		Urgency: q.Urgency, Default: q.Default, Status: "pending", HeldBy: q.HeldBy}
 	if sid, ok := strings.CutPrefix(q.Session, "cc-"); ok {
 		it.SessionID = sid // links the question to its conversation
 	}
@@ -194,9 +197,11 @@ func (b *Broker) syncPhei(ctx context.Context) error {
 		if it.Source != "phei" {
 			continue
 		}
-		if _, ok := open[it.ID]; ok && !b.pheiSame[it.ID] {
+		if q, ok := open[it.ID]; ok && !b.pheiSame[it.ID] && !(it.HeldBy != "" && q.HeldBy == "") {
 			delete(open, it.ID) // already shown
 		} else {
+			// Settled, the same as a broker item, or handed on by the team
+			// leader to the person: then it comes back below, with a push.
 			b.store.Remove(it.ID)
 		}
 	}
@@ -210,7 +215,8 @@ func (b *Broker) syncPhei(ctx context.Context) error {
 		if it := q.item(); it.SessionID != "" && now.Sub(q.Created) < pheiSettle {
 			continue
 		}
-		b.store.Add(&entry{Item: q.item()})
+		// One held by a team leader is the leader's to answer first: shown, no push.
+		b.store.Add(&entry{Item: q.item(), quiet: q.HeldBy != ""})
 	}
 	return nil
 }

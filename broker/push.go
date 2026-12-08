@@ -50,6 +50,15 @@ const (
 	// restart (interrupted sessions, startup questions, phei's open questions)
 	// are not new to the person, so they send no push in this window.
 	pushStartupGrace = 90 * time.Second
+	// pushSettle: how long a new item waits before its push. Many are settled
+	// within seconds without the person: answered in the terminal, by another
+	// agent or by phei, or a finished turn that a goal continues at once. Only
+	// what is still open then is news.
+	pushSettle = 5 * time.Second
+	// pushWithdrawEvery: how often pushed items are checked; one that left the
+	// inbox gets a silent push, so the app removes its notification.
+	pushWithdrawEvery = 5 * time.Second
+	pushTrackMax      = 500 // pushed items remembered for withdrawal
 )
 
 // pushKindLabels name an item kind in the alert title.
@@ -93,7 +102,10 @@ type pusher struct {
 	client  *http.Client
 	path    string // devices file; "" keeps them in memory only
 	started time.Time
-	queue   chan Item
+	queue   chan queuedPush
+	settle  time.Duration        // pushSettle; tests shorten it
+	open    func(id string) bool // whether the item is still in the inbox; nil: always
+	pushed  map[string]time.Time // items with a notification out, for withdrawal (mu)
 
 	mu      sync.Mutex
 	devices map[string]*pushDevice
@@ -111,7 +123,7 @@ func newPusher(cfg apnsConfig, stateDir string) *pusher {
 		cfg.ProductionURL = apnsProductionURL
 	}
 	p := &pusher{cfg: cfg, devices: map[string]*pushDevice{}, started: time.Now(),
-		queue:  make(chan Item, pushQueueSize),
+		queue: make(chan queuedPush, pushQueueSize), settle: pushSettle,
 		client: &http.Client{Timeout: apnsSendTimeout, Transport: &http.Transport{ForceAttemptHTTP2: true}}}
 	if stateDir != "" {
 		p.path = filepath.Join(stateDir, pushDevicesFile)
@@ -288,6 +300,12 @@ func tokenSuffix(t string) string {
 // token APNs no longer accepts removes the device, other errors are kept as
 // its lastError.
 func (p *pusher) send(ctx context.Context, d pushDevice, payload map[string]any, collapse string) pushResult {
+	return p.post(ctx, d, payload, collapse, false)
+}
+
+// post sends an alert, or with background a silent push (content-available)
+// that only wakes the app.
+func (p *pusher) post(ctx context.Context, d pushDevice, payload map[string]any, collapse string, background bool) pushResult {
 	res := pushResult{TokenSuffix: tokenSuffix(d.Token)}
 	topic := firstNonEmptyStr(d.Topic, p.cfg.Topic)
 	if topic == "" {
@@ -315,8 +333,13 @@ func (p *pusher) send(ctx context.Context, d pushDevice, payload map[string]any,
 		return res
 	}
 	req.Header.Set("authorization", "bearer "+jwt)
-	req.Header.Set("apns-push-type", "alert")
-	req.Header.Set("apns-priority", "10")
+	if background {
+		req.Header.Set("apns-push-type", "background")
+		req.Header.Set("apns-priority", "5") // Apple requires 5 for background pushes
+	} else {
+		req.Header.Set("apns-push-type", "alert")
+		req.Header.Set("apns-priority", "10")
+	}
 	req.Header.Set("apns-topic", topic)
 	req.Header.Set("apns-expiration", strconv.FormatInt(time.Now().Add(apnsExpiration).Unix(), 10))
 	if collapse != "" {
@@ -386,7 +409,7 @@ func (p *pusher) itemAdded(it Item) {
 		return
 	}
 	select {
-	case p.queue <- it:
+	case p.queue <- queuedPush{it, time.Now()}:
 	default:
 		log.Printf("push: queue full, no push for %s item %s", it.Kind, it.ID)
 	}
@@ -403,15 +426,88 @@ func (p *pusher) wants(it Item) bool {
 	return true
 }
 
-// run sends queued items to every device, one item at a time.
+type queuedPush struct {
+	it Item
+	at time.Time
+}
+
+// run sends queued items to every device, one item at a time, each once it
+// has waited p.settle and only if it is still open then.
 func (p *pusher) run() {
-	for it := range p.queue {
+	for q := range p.queue {
+		it := q.it
+		time.Sleep(time.Until(q.at.Add(p.settle)))
+		if p.open != nil && !p.open(it.ID) {
+			log.Printf("push: %s item %s settled within %s, no push", it.Kind, it.ID, p.settle)
+			continue
+		}
 		payload := pushPayload(it)
 		for _, d := range p.snapshot("") {
 			if res := p.send(context.Background(), d, payload, it.ID); !res.OK {
 				log.Printf("push: %s item to %q (…%s) failed: %d %s", it.Kind, d.Device, res.TokenSuffix, res.Status, res.Reason)
 			}
 		}
+		p.track(it.ID)
+	}
+}
+
+// track remembers a pushed item until it leaves the inbox; the oldest goes
+// when more than pushTrackMax are out.
+func (p *pusher) track(id string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.pushed == nil {
+		p.pushed = map[string]time.Time{}
+	}
+	p.pushed[id] = time.Now()
+	for len(p.pushed) > pushTrackMax {
+		oldest, at := "", time.Time{}
+		for k, t := range p.pushed {
+			if oldest == "" || t.Before(at) {
+				oldest, at = k, t
+			}
+		}
+		delete(p.pushed, oldest)
+	}
+}
+
+// withdrawPayload is the silent push for items whose notification is out of
+// date: the app removes the notifications of these items.
+func withdrawPayload(ids []string) map[string]any {
+	return map[string]any{"aps": map[string]any{"content-available": 1}, "withdraw": ids}
+}
+
+// withdrawSettled sends one silent push for the pushed items that left the
+// inbox since the last check (answered here, elsewhere or by nobody).
+func (p *pusher) withdrawSettled() {
+	if p.open == nil {
+		return
+	}
+	p.mu.Lock()
+	var gone []string
+	for id := range p.pushed {
+		if !p.open(id) {
+			gone = append(gone, id)
+			delete(p.pushed, id)
+		}
+	}
+	p.mu.Unlock()
+	if len(gone) == 0 {
+		return
+	}
+	sort.Strings(gone)
+	payload := withdrawPayload(gone)
+	for _, d := range p.snapshot("") {
+		if res := p.post(context.Background(), d, payload, "", true); !res.OK {
+			log.Printf("push: withdrawal to %q (…%s) failed: %d %s", d.Device, res.TokenSuffix, res.Status, res.Reason)
+		}
+	}
+}
+
+// runWithdraw checks the pushed items every interval.
+func (p *pusher) runWithdraw(interval time.Duration) {
+	for range time.Tick(interval) {
+		p.withdrawSettled()
 	}
 }
 
