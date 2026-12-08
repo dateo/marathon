@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowRight, Check, CornerDownRight, LoaderCircle, MessagesSquare, Pencil, Plus, Send, Trash2, X } from "lucide-react";
+import { ArrowRight, Check, CornerDownRight, Crown, LoaderCircle, MessagesSquare, Pencil, Plus, Send, Trash2, X } from "lucide-react";
 import { Card, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -37,8 +37,11 @@ function Party({ sid, agent, names }) {
   );
 }
 
-function SessionRow({ r, selected, onSelect }) {
+// onLead(sid), when given, offers to make a running member that neither
+// leads nor was spawned for a task the team's leader.
+function SessionRow({ r, selected, onSelect, onLead }) {
   const st = STATE[r.state] || STATE.ended;
+  const canLead = onLead && r.role !== "leader" && !r.spawned && r.state !== "ended";
   return (
     <li className={r.depth ? "relative ml-5" : ""}>
       {r.depth > 0 && <CornerDownRight className="absolute -left-5 top-3 size-4 text-faint" aria-hidden />}
@@ -54,6 +57,8 @@ function SessionRow({ r, selected, onSelect }) {
             <span className="text-caption text-muted">{st.word}</span>
           </button>
           {r.live && <Button asChild size="icon" variant="ghost" className="size-7"><a href={chatHash(r.agent, r.uuid)} aria-label={`Open the chat of ${r.agent}`} title="Open the chat"><MessagesSquare /></a></Button>}
+          {canLead && <Button size="sm" variant="ghost" onClick={() => onLead(r.sid)}
+            aria-label={`Make ${r.agent} ${r.title || shortId(r.sid)} the leader`} title="Make this session the team's leader (it stays leader)"><Crown />Make leader</Button>}
         </div>
         <p className="m-0 truncate text-table font-medium text-fg" title={r.title}>{r.title || <span className="font-mono text-caption text-muted">{shortId(r.sid)}</span>}</p>
         {r.task && <p className="m-0 truncate text-caption text-muted" title={r.task}>Task: {r.task}</p>}
@@ -139,7 +144,7 @@ export function TeamFlow({ team, onSignedOut }) {
   );
 }
 
-export function TeamBoard({ view, activity, conversation, onReload, onEdit, onDelete, onSignedOut }) {
+export function TeamBoard({ view, activity, conversation, onReload, onEdit, onDelete, onLead, onSignedOut }) {
   const t = view.team;
   const standing = (t.agents || []).length > 0;
   // A team its agents formed has no agents to start sessions on; once a
@@ -207,7 +212,7 @@ export function TeamBoard({ view, activity, conversation, onReload, onEdit, onDe
           {roster.length === 0
             ? <p className="m-0 text-table text-muted">No session in the team. Start one with Start session.</p>
             : <ul className="m-0 flex list-none flex-col gap-2 p-0">
-              {roster.map((r) => <SessionRow key={r.sid} r={r} selected={filter?.session === r.sid}
+              {roster.map((r) => <SessionRow key={r.sid} r={r} selected={filter?.session === r.sid} onLead={onLead}
                 onSelect={() => setFilter(filter?.session === r.sid ? null : { session: r.sid })} />)}
             </ul>}
           {open.length > 0 && <>

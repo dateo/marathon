@@ -277,6 +277,7 @@ func TestPheiTeamsForwarded(t *testing.T) {
 		{http.MethodDelete, "/api/phei/teams/t_0123456789abcdef", "", 204, "/api/teams/t_0123456789abcdef"},
 		{http.MethodPost, "/api/phei/teams/t_0123456789abcdef/members", `{"session_id":"cc-x"}`, 200, "/api/teams/t_0123456789abcdef/members"},
 		{http.MethodDelete, "/api/phei/teams/t_0123456789abcdef/members/cc-x", "", 204, "/api/teams/t_0123456789abcdef/members/cc-x"},
+		{http.MethodPost, "/api/phei/teams/t_0123456789abcdef/leader", `{"session_id":"cc-x","pin":true}`, 200, "/api/teams/t_0123456789abcdef/leader"},
 	}
 	for i, c := range cases {
 		code, body := do(c.method, c.path, c.body)

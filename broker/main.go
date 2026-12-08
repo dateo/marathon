@@ -588,7 +588,7 @@ func (b *Broker) uiMux() http.Handler {
 	mux.HandleFunc("POST /api/restarted/resume", b.authUI(b.handleRestarted))
 	mux.HandleFunc("POST /api/restarted/dismiss", b.authUI(b.handleRestarted))
 	for _, route := range []string{"GET /api/phei/teams", "POST /api/phei/teams", "PATCH /api/phei/teams/{team}", "DELETE /api/phei/teams/{team}",
-		"POST /api/phei/teams/{team}/members", "DELETE /api/phei/teams/{team}/members/{session}"} {
+		"POST /api/phei/teams/{team}/members", "DELETE /api/phei/teams/{team}/members/{session}", "POST /api/phei/teams/{team}/leader"} {
 		mux.HandleFunc(route, b.authUI(b.handlePheiTeams))
 	}
 	mux.HandleFunc("GET /api/session", b.authUI(b.handleSession))
