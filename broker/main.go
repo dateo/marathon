@@ -856,9 +856,13 @@ func (b *Broker) handleAction(w http.ResponseWriter, r *http.Request) {
 		}
 		answer := b.answerQuestion
 		if e.Source == "phei" {
-			answer = func(_ string, value any, via string) error { return b.answerPhei(e, value, via) }
+			answer = func(_ string, value any, comment, via string) error { return b.answerPhei(e, value, comment, via) }
 		}
-		if err := answer(e.ID, a.Context["value"], via); err != nil {
+		comment, err := answerComment(a.Context["comment"])
+		if err == nil {
+			err = answer(e.ID, a.Context["value"], comment, via)
+		}
+		if err != nil {
 			fail(w, http.StatusBadRequest, capitalizeFirst(err.Error())+".")
 			return
 		}

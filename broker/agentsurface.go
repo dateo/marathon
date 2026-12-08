@@ -314,7 +314,7 @@ func (s *agentSurface) draw(c *comps) (children, btns []string, values map[strin
 	}
 	for _, b := range buttons {
 		btns = append(btns, button(c, b.id, b.label, "answer", b.primary,
-			map[string]any{"value": map[string]any{"action": b.action, "values": ctx}}))
+			map[string]any{"value": map[string]any{"action": b.action, "values": ctx}, "comment": path("/comment")}))
 	}
 	return children, btns, values, nil
 }

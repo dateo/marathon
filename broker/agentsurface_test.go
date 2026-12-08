@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"testing"
 )
@@ -60,6 +61,9 @@ func TestPheiAgentSurface(t *testing.T) {
 	if ev["name"] != "ask.answer" || ok["variant"] != "primary" || byID[ok["child"].(string)]["text"] != "Add build" {
 		t.Fatalf("ok button: %v", ok)
 	}
+	if c := ev["context"].(map[string]any)["comment"]; fmt.Sprint(c) != fmt.Sprint(path("/comment")) || byID["comment"] == nil {
+		t.Fatalf("the agent's buttons send the comment field: %v", ev)
+	}
 	if byID["agent_cancel"] == nil || byID["send"] != nil {
 		t.Fatalf("the agent's buttons, and no Send: %v", byID)
 	}
@@ -70,7 +74,7 @@ func TestPheiAgentSurface(t *testing.T) {
 
 	// The client resolves the button's context against the data model.
 	resp, out := h.post(ctx, h.ui.URL, "/api/action", "ui", action("phei-q_1", "answer", map[string]any{"value": map[string]any{
-		"action": "submit", "values": map[string]any{"group": []any{"__new__"}, "name": " Phones", "kind": []any{"external"}, "testers": []any{"bob@example.com"}}}}), nil)
+		"action": "submit", "values": map[string]any{"group": []any{"__new__"}, "name": " Phones", "kind": []any{"external"}, "testers": []any{"bob@example.com"}}}, "comment": "Phones for the field test"}), nil)
 	if resp == nil || resp.StatusCode != http.StatusOK {
 		t.Fatalf("answer: %v %v", resp, out)
 	}
@@ -80,6 +84,9 @@ func TestPheiAgentSurface(t *testing.T) {
 	raw, _ := json.Marshal(got[0]["value"])
 	if want := `{"action":"submit","values":{"group":"__new__","kind":"external","name":" Phones","testers":["bob@example.com"]}}`; string(raw) != want {
 		t.Fatalf("got %s\nwant %s", raw, want)
+	}
+	if got[0]["comment"] != "Phones for the field test" {
+		t.Fatalf("comment: %v", got[0])
 	}
 }
 

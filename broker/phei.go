@@ -255,8 +255,9 @@ func (b *Broker) runPhei() {
 }
 
 // answerPhei sends an inbox answer to phei's question, typed as the
-// question's kind and fields want it.
-func (b *Broker) answerPhei(e *entry, value any, via string) error {
+// question's kind and fields want it, with the comment if there is one (a
+// phei without comments ignores it).
+func (b *Broker) answerPhei(e *entry, value any, comment, via string) error {
 	var raw json.RawMessage
 	var err error
 	if len(e.AgentSurface) > 0 {
@@ -271,9 +272,13 @@ func (b *Broker) answerPhei(e *entry, value any, via string) error {
 	if err != nil {
 		return err
 	}
+	body := map[string]any{"value": raw}
+	if comment != "" {
+		body["comment"] = comment
+	}
 	id := url.PathEscape(strings.TrimPrefix(e.ID, pheiPrefix))
 	if err := b.phei.do(context.Background(), http.MethodPost, "/api/questions/"+id+"/answer",
-		map[string]json.RawMessage{"value": raw}, map[string]string{"X-Phei-Client": via}, nil); err != nil {
+		body, map[string]string{"X-Phei-Client": via}, nil); err != nil {
 		return err
 	}
 	b.store.Remove(e.ID)

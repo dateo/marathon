@@ -97,6 +97,20 @@ describe("Surface", () => {
     ]));
     expect(get().buttons.map((b) => [b.id, b.context()])).toEqual([["yes", { value: true }], ["no", { value: false }]]);
   });
+
+  it("sends the comment beside a literal answer, empty when none was typed", () => {
+    const get = renderSurface(surface([
+      { id: "comment", component: "TextField", label: "Comment (optional)", variant: "longText", value: { "@path": "/comment" } },
+      ...btn("yes", "Yes", "ask.answer", { value: true, comment: { "@path": "/comment" } }, "primary"),
+      ...btn("no", "No", "ask.answer", { value: false, comment: { "@path": "/comment" } }),
+      { id: "buttons", component: "Row", children: ["yes", "no"] },
+      { id: "col", component: "Column", children: ["comment", "buttons"] },
+      { id: "root", component: "Card", child: "col" },
+    ], { comment: "" }));
+    expect(get().buttons.find((b) => b.id === "yes").context()).toEqual({ value: true, comment: "" });
+    fireEvent.change(screen.getByLabelText("Comment (optional)"), { target: { value: "the firewall must change too" } });
+    expect(get().buttons.find((b) => b.id === "no").context()).toEqual({ value: false, comment: "the firewall must change too" });
+  });
 });
 
 describe("Ctrl+Enter in a long text field", () => {
