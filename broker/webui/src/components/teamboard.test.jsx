@@ -83,3 +83,22 @@ describe("TeamBoard", () => {
     await waitFor(() => expect(calls.at(-1)).toEqual({ path: "/api/phei/conversation", body: { session: B, text: "Also the wishlist" } }));
   });
 });
+
+describe("TeamBoard of a team its agents formed", () => {
+  const formed = (members) => ({ team: { id: "t_2", name: "research", members }, peers: [], tasks: [] });
+
+  it("offers to add agents when a leader formed it, which makes it a standing team", () => {
+    const onEdit = vi.fn();
+    render(<TeamBoard view={formed([{ sessionId: A, agent: "claude-1", role: "leader" }])} activity={activity} conversation={{ messages: [], sessions: [] }}
+      onEdit={onEdit} onDelete={() => {}} onSignedOut={() => {}} />);
+    fireEvent.click(screen.getByRole("button", { name: "Add agents" }));
+    expect(onEdit).toHaveBeenCalled();
+    expect(screen.queryByRole("button", { name: "Start session" })).toBeNull();
+  });
+
+  it("offers nothing to change without a leader", () => {
+    render(<TeamBoard view={formed([{ sessionId: B, agent: "claude-2", role: "member" }])} activity={activity} conversation={{ messages: [], sessions: [] }}
+      onEdit={() => {}} onDelete={() => {}} onSignedOut={() => {}} />);
+    expect(screen.queryByRole("button", { name: "Add agents" })).toBeNull();
+  });
+});

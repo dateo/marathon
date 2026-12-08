@@ -2,6 +2,7 @@
 
 ## 2026-12-09
 
+* **New**: The Teams page offers **Add agents** for a team a leader formed itself; with agents it becomes a standing team (needs phei with that change), so its leader can start sessions on them ([Work in teams](how-to/work-in-teams.md)).
 * **Fix**: **Add to team…** in the session rail also offers a team a leader formed itself, such as one a lead session set up after its standing team was deleted; before, only standing teams that list the agent were offered, and such a team could get no members ([Work in teams](how-to/work-in-teams.md)).
 
 ## 2026-12-08
