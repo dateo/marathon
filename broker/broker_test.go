@@ -949,3 +949,25 @@ func TestNewSessionFormChoices(t *testing.T) {
 		t.Fatalf("old relay with options: %d %v", code, out)
 	}
 }
+
+// An API error ends the turn with StopFailure instead of Stop: the session
+// waits for a prompt all the same, and the inbox says why it stopped.
+func TestStopFailureEndsTheTurn(t *testing.T) {
+	h := newHarness(t)
+	perm := map[string]any{"hook_event_name": "PermissionRequest", "session_id": "s1", "tool_name": "Bash",
+		"tool_input": map[string]any{"command": "touch x"}}
+	done := make(chan map[string]any, 1)
+	go func() { _, out := h.post(context.Background(), h.hook.URL, "/hook", "hook", perm, hdr); done <- out }()
+	h.waitItems(t, 1)
+	h.post(context.Background(), h.hook.URL, "/hook", "hook", map[string]any{"hook_event_name": "StopFailure", "session_id": "s1",
+		"error": "server_error", "error_details": "Connection lost mid-response", "last_assistant_message": "Half a reply"}, hdr)
+	<-done
+	items := h.waitItems(t, 1)
+	it := items[0]
+	if it.Kind != "idle" || it.Message != "Half a reply" || it.Summary != "Turn stopped, API server error: Connection lost mid-response" {
+		t.Fatalf("expected an idle item naming the error, got %+v", it)
+	}
+	if !strings.Contains(fmt.Sprint(Surface(&it)), "stopped: API server error: Connection lost mid-response") {
+		t.Fatalf("surface does not name the error: %v", Surface(&it))
+	}
+}

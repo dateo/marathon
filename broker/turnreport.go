@@ -82,13 +82,18 @@ func parseTurnReport(in map[string]any) (turnReport, bool) {
 			return turnReport{}, false
 		}
 		point := OpenPoint{Text: q, Kind: "text"}
+		if m, isBool := p["multi_select"].(bool); p["multi_select"] != nil && !isBool || m && p["options"] == nil {
+			return turnReport{}, false
+		}
 		if p["options"] != nil {
 			opts, ok := stringList(p["options"])
 			if !ok || len(opts) < 2 || len(opts) > maxReportOptions {
 				return turnReport{}, false
 			}
 			point.Kind, point.Options = "choice", capitalizeAll(opts)
-			if len(opts) == 2 && strings.EqualFold(opts[0], "yes") && strings.EqualFold(opts[1], "no") {
+			if multi, _ := p["multi_select"].(bool); multi {
+				point.Kind = "multi"
+			} else if len(opts) == 2 && strings.EqualFold(opts[0], "yes") && strings.EqualFold(opts[1], "no") {
 				point.Kind, point.Options = "yesno", []string{"Yes", "No"}
 			}
 		}

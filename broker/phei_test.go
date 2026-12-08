@@ -131,6 +131,9 @@ func TestPheiQuestionsInInbox(t *testing.T) {
 	if v, _ := got[1]["value"].(map[string]any); v["q1"] != "Oslo" || v["q2_1"] != true {
 		t.Fatalf("form value: %v", got[1])
 	}
+	if form.Fields[1].Group != "q2" || form.Fields[1].Choice != "Ann" {
+		t.Fatalf("Who comes? is a multiple choice: %+v", form.Fields[1])
+	}
 	h.waitItems(t, 0)
 
 	// phei settled a question elsewhere (its own channels, the terminal).

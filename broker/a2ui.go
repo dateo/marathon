@@ -39,6 +39,14 @@ func button(c *comps, id, label, event string, primary bool, ctx map[string]any)
 	return c.add(m)
 }
 
+// pickVariant is the ChoicePicker variant: several options or one.
+func pickVariant(multi bool) string {
+	if multi {
+		return "multipleSelection"
+	}
+	return "mutuallyExclusive"
+}
+
 func path(p string) map[string]any { return map[string]any{"@path": p} }
 
 // fence is s as a Markdown code block, its fence longer than any backtick run
@@ -95,10 +103,7 @@ func Surface(it *Item) []map[string]any {
 				}
 				opts = append(opts, map[string]any{"label": label, "value": o.Label})
 			}
-			variant := "mutuallyExclusive"
-			if q.MultiSelect {
-				variant = "multipleSelection"
-			}
+			variant := pickVariant(q.MultiSelect)
 			children = append(children,
 				c.add(map[string]any{"id": fmt.Sprintf("q%d", i), "component": "ChoicePicker", "label": q.Question,
 					"variant": variant, "options": opts, "value": path(fmt.Sprintf("/answers/%d", i))}))
@@ -126,6 +131,10 @@ func Surface(it *Item) []map[string]any {
 		if n := len(it.OpenItems); n > 0 {
 			title = fmt.Sprintf("**%s** finished; %s for you. Answer them below, add a next prompt if you like.", it.Agent,
 				map[bool]string{true: "1 open point", false: fmt.Sprintf("%d open points", n)}[n == 1])
+		}
+		if it.Failure != "" {
+			title = fmt.Sprintf("**%s** stopped: %s. Send a prompt (for example \"continue\") to try again.", it.Agent,
+				strings.TrimPrefix(it.Failure, "Turn stopped, "))
 		}
 		if it.Background > 0 {
 			title = fmt.Sprintf("**%s** is not done: %s still running in the background. "+
@@ -156,7 +165,7 @@ func Surface(it *Item) []map[string]any {
 					}
 					children = append(children, c.add(map[string]any{"id": fmt.Sprintf("choice%d", i), "component": "ChoicePicker",
 						// The point's text above names it; the label is for screen readers only.
-						"@accessibility": map[string]any{"label": fmt.Sprintf("Answer to point %d", i+1)}, "variant": "mutuallyExclusive", "displayStyle": "chips",
+						"@accessibility": map[string]any{"label": fmt.Sprintf("Answer to point %d", i+1)}, "variant": pickVariant(p.Kind == "multi"), "displayStyle": "chips",
 						"options": opts, "value": path(fmt.Sprintf("/choice/%d", i))}))
 				}
 				label, ph := "Your answer", "Leave empty to skip…"
@@ -269,7 +278,25 @@ func Surface(it *Item) []map[string]any {
 			btns = append(btns, button(&c, "send", "Send answer", "answer", true, map[string]any{"value": path("/choice")}))
 		case "form":
 			form := map[string]any{}
-			for _, f := range it.Fields {
+			for i, f := range it.Fields {
+				if f.Group != "" { // the options of one multiple-choice question: one picker
+					if _, done := form[f.Group]; done {
+						continue
+					}
+					var opts []map[string]any
+					question := ""
+					for _, g := range it.Fields[i:] {
+						if g.Group == f.Group {
+							opts = append(opts, map[string]any{"label": g.Choice, "value": g.ID})
+							question = strings.TrimSuffix(g.Label, " "+g.Choice)
+						}
+					}
+					children = append(children, c.add(map[string]any{"id": "g_" + f.Group, "component": "ChoicePicker",
+						"label": question + " (pick any)", "variant": pickVariant(true), "options": opts,
+						"value": path("/form/" + jsonPointerEscape(f.Group))}))
+					form[f.Group] = []any{}
+					continue
+				}
 				label := f.Label
 				if f.Required {
 					label += " (required)"

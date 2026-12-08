@@ -337,14 +337,20 @@ func (b *Broker) handleHook(w http.ResponseWriter, r *http.Request) {
 		}
 		writeJSON(w, http.StatusOK, map[string]any{})
 
-	case "Stop":
-		// The turn is over: nothing can still be waiting for a decision.
+	case "Stop", "StopFailure":
+		// The turn is over, also when an API error ended it (StopFailure):
+		// nothing can still be waiting for a decision.
 		b.store.Release(base.SessionID, nil)
 		// One idle item per session: the newest answer replaces the old one.
 		b.store.RemoveSession(base.SessionID, "idle")
 		b.store.SettleInterrupted(base.SessionID)
 		bg, _ := strconv.Atoi(r.Header.Get("X-Background-Shells"))
-		b.store.Add(&entry{Item: idleItem(base, str(p, "last_assistant_message"), bg, b.turns.take(base.SessionID))})
+		it := idleItem(base, str(p, "last_assistant_message"), bg, b.turns.take(base.SessionID))
+		if ev == "StopFailure" {
+			it.Failure = stopFailure(str(p, "error"), str(p, "error_details"))
+			it.Summary = it.Failure
+		}
+		b.store.Add(&entry{Item: it})
 		writeJSON(w, http.StatusOK, map[string]any{})
 
 	case "UserPromptSubmit":
@@ -915,6 +921,23 @@ func (b *Broker) handleAction(w http.ResponseWriter, r *http.Request) {
 // "Still open:" points in it, and background shells that still run. A
 // report_turn of the turn (rep, may be nil) gives the summary and the open
 // points with their options; the message is then not parsed.
+// stopFailure names the API error that ended a turn, in words for the inbox.
+func stopFailure(code, details string) string {
+	what := map[string]string{
+		"rate_limit": "rate limit reached", "overloaded": "the API is overloaded", "server_error": "API server error",
+		"authentication_failed": "authentication failed", "billing_error": "billing error",
+		"max_output_tokens": "the reply hit the output token limit", "invalid_request": "invalid request",
+		"model_not_found": "model not found",
+	}[code]
+	if what == "" {
+		what = "API error"
+	}
+	if d := strings.TrimSpace(details); d != "" {
+		what += ": " + firstLine(d)
+	}
+	return "Turn stopped, " + what
+}
+
 func idleItem(base Item, msg string, background int, rep *turnReport) Item {
 	it := base
 	it.Kind = "idle"
@@ -1259,8 +1282,14 @@ func mergeAnswers(n int, choice any, comments []string) []string {
 	for i := range out {
 		var parts []string
 		if i < len(picks) {
-			if sel := strList(picks[i]); len(sel) > 0 && strings.TrimSpace(sel[0]) != "" {
-				parts = append(parts, strings.TrimSpace(sel[0]))
+			var chosen []string // several when the point is multi_select
+			for _, s := range strList(picks[i]) {
+				if s = strings.TrimSpace(s); s != "" {
+					chosen = append(chosen, s)
+				}
+			}
+			if len(chosen) > 0 {
+				parts = append(parts, strings.Join(chosen, ", "))
 			}
 		}
 		if i < len(comments) && strings.TrimSpace(comments[i]) != "" {

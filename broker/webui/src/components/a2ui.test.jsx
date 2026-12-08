@@ -129,3 +129,28 @@ describe("Ctrl+Enter in a long text field", () => {
     expect(acted.map((a) => a[0])).toEqual(["send"]);
   });
 });
+
+describe("multiple selection", () => {
+  const multi = (displayStyle) => surface([
+    { id: "q0", component: "ChoicePicker", label: "Which targets?", variant: "multipleSelection", value: { "@path": "/answers/0" },
+      ...(displayStyle ? { displayStyle } : {}),
+      options: [{ label: "Web · the UI", value: "Web" }, { label: "API", value: "API" }, { label: "CLI", value: "CLI" }] },
+    ...btn("answer", "Send answer", "answer", { answers: { "@path": "/answers" } }, "primary"),
+    { id: "buttons", component: "Row", children: ["answer"] },
+    { id: "content", component: "Column", children: ["q0", "buttons"] },
+    { id: "root", component: "Card", child: "content" },
+  ], { answers: [[]] });
+
+  for (const style of [undefined, "chips"]) {
+    it(`sends every chosen option in list order (${style || "checkboxes"})`, () => {
+      const out = renderSurface(multi(style));
+      const box = (name) => screen.getByRole("checkbox", { name });
+      fireEvent.click(box("CLI"));
+      fireEvent.click(box("Web · the UI"));
+      fireEvent.click(box("API"));
+      fireEvent.click(box("API")); // unchecked again
+      expect(out().buttons[0].context()).toEqual({ answers: [["Web", "CLI"]] });
+      expect(screen.getAllByRole("checkbox").map((c) => c.getAttribute("aria-checked"))).toEqual(["true", "false", "true"]);
+    });
+  }
+});

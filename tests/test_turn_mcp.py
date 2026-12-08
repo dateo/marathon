@@ -111,6 +111,17 @@ class TurnMCPTest(unittest.TestCase):
         for mid in (2, 3, 4):
             self.assertTrue(res[mid]["result"]["isError"], res[mid])
 
+    def test_multi_select_needs_options(self):
+        res = session(
+            call(1, {"summary": "ok", "open_points": [
+                {"question": "Which targets?", "options": ["web", "api"], "multi_select": True}]}),
+            call(2, {"summary": "ok", "open_points": [{"question": "Which?", "multi_select": True}]}),
+            call(3, {"summary": "ok", "open_points": [
+                {"question": "Which?", "options": ["a", "b"], "multi_select": "yes"}]}))
+        self.assertNotIn("isError", res[1]["result"])
+        for mid in (2, 3):
+            self.assertTrue(res[mid]["result"]["isError"], res[mid])
+
     def test_every_agent_has_it_without_a_prompt(self):
         bootstrap = (ROOT / "agents/bootstrap.mjs").read_text()
         self.assertIn("mcps.marathon = { type: 'stdio', command: 'stack-turn-mcp' }", bootstrap)

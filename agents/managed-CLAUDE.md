@@ -12,7 +12,8 @@ Just before you end a turn, call `report_turn` (MCP server `marathon`) once:
 - `open_points`: what still needs a decision or input from the user, one short
   question each. Give `options` for a yes/no question (`["yes", "no"]`) or a
   choice (2 to 6 short options), so the user can answer with one tap; leave them
-  out for a free answer. Leave the list empty when nothing is open.
+  out for a free answer. Add `multi_select: true` when the user may pick several
+  of the options. Leave the list empty when nothing is open.
 
 Then write your reply as usual. Its first line is shown as the summary when
 `report_turn` is missing, so start with the outcome, not with a preamble. Keep the
