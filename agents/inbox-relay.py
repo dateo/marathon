@@ -209,6 +209,34 @@ def pane_dialog(pane):
     return parse_dialog(r.stdout) if r.returncode == 0 else None
 
 
+ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
+
+
+def input_suggestion(screen):
+    """Claude Code's suggested next prompt: the dimmed text (ESC[2m) in the input
+    box between two rules after a turn; "" for typed text, an empty box or any
+    other screen. Claude Code shows it only, so the screen is the one source."""
+    raw = screen.rstrip("\n").split("\n")
+    plain = [ANSI.sub("", l) for l in raw]
+    at = next((i for i in range(len(plain) - 1, 0, -1) if plain[i].startswith("❯")), None)
+    if at is None or not SEPARATOR.match(plain[at - 1]):
+        return ""
+    rest = raw[at].split("❯", 1)[1].lstrip("  ")
+    if not rest.startswith("\x1b[2m"):
+        return ""
+    parts = [plain[at][1:]]
+    for line in plain[at + 1:]:
+        if SEPARATOR.match(line):
+            return " ".join(" ".join(p.split()) for p in parts if p.strip())[:500]
+        parts.append(line)
+    return ""  # no rule below: not the input box
+
+
+def pane_suggestion(pane):
+    r = tmux("capture-pane", "-p", "-e", "-t", pane)
+    return input_suggestion(r.stdout) if r.returncode == 0 else ""
+
+
 def select_option(pane, proc, label):
     """Move the selection to the option labelled label and confirm it."""
     err = check_pane(pane, proc)
@@ -979,6 +1007,8 @@ def collect_activity():
             "interrupted": (scan or {}).get("stopped") or [] if status != "busy" else [],
             # A session without a transcript may be waiting at a startup question.
             "dialog": pane_dialog(pane) if pane and not path else None,
+            # Claude Code's suggested next prompt, once the turn has ended.
+            "suggestion": pane_suggestion(pane) if pane and path and status == "idle" else "",
         })
     at = _repos["at"]
     repos = repo_folders()
