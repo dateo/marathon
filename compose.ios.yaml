@@ -17,11 +17,17 @@ services:
     user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
     environment:
       XTOOLS_MCP_TOKEN: ${MCP_GATEWAY_KEY:?Set MCP_GATEWAY_KEY}
+      # go-ios and the libimobiledevice tools: usbmuxd's socket in its folder.
+      USBMUXD_SOCKET_ADDRESS: UNIX:///run/host-usbmuxd/usbmuxd
     volumes:
-      # The phone: the host's usbmuxd (apt install usbmuxd on the host).
+      # The phone: the host's usbmuxd (apt install usbmuxd on the host), its
+      # socket in a folder of its own (scripts/usbmuxd-folder.sh), so a replug
+      # that restarts usbmuxd does not lose the phone, and nothing else of the
+      # host's /var/run is in reach.
       - type: bind
-        source: /var/run/usbmuxd
-        target: /var/run/usbmuxd
+        source: /run/usbmuxd-socket
+        target: /run/host-usbmuxd
+        read_only: true
         bind:
           create_host_path: false
       # The repositories, at the same path as in the agents.

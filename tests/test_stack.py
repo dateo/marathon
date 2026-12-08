@@ -2343,7 +2343,9 @@ class IosDeviceTests(unittest.TestCase):
         compose, _ = generated_stack('USER_NAME=dev\nIOS_DEVICE=on\n', mounts)
         svc = compose['services']['xtools-mcp']
         targets = [v['target'] if isinstance(v, dict) else v.split(':')[1] for v in svc['volumes']]
-        self.assertIn('/var/run/usbmuxd', targets)
+        self.assertIn('/run/host-usbmuxd', targets)
+        self.assertNotIn('/var/run/usbmuxd', targets)
+        self.assertEqual(svc['environment']['USBMUXD_SOCKET_ADDRESS'], 'UNIX:///run/host-usbmuxd/usbmuxd')
         self.assertIn('/etc/xtools-mcp/config.json', targets)
         self.assertIn('/home/dev/src/extra', targets)
         self.assertEqual(svc['networks'], ['mcp-net'])
