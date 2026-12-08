@@ -13,6 +13,7 @@ sources:
   - {id: mcp-default, resource: ../../config/mcp-servers.default.json, title: "The xtools entry of the MCP list"}
   - {id: example, resource: ../../config/xtools-mcp.example.json, title: "The projects file"}
   - {id: env-example, resource: ../../.env.example, title: "The IOS_DEVICE switch and its default"}
+  - {id: usbmuxd-folder, resource: ../../scripts/usbmuxd-folder.sh, title: "usbmuxd's socket in a folder of its own, for xtools-mcp"}
   - {id: upstream, resource: "https://github.com/dateo/xtools-mcp", title: "xtools-mcp: tools, configuration and troubleshooting"}
 ---
 
@@ -28,7 +29,8 @@ control on, they can also see and use the screen (see "Let the agents see and us
 The service is `xtools-mcp` (compose.ios.yaml), on the stack's MCP network only, with the stack's
 `MCP_GATEWAY_KEY` as its token.[^compose-ios] The image is a release of xtools-mcp, pinned by
 digest.[^dockerfile] It reaches the phone through the host's usbmuxd
-socket; nothing about the phone is exposed outside the stack.
+socket, in a folder of its own that the service mounts read-only; nothing else of the host's
+`/var/run` is in its reach, and nothing about the phone is exposed outside the stack.
 
 ## Switch it on
 
@@ -36,8 +38,14 @@ socket; nothing about the phone is exposed outside the stack.
 
    ```sh
    sudo apt install usbmuxd
-   ls -l /var/run/usbmuxd   # the socket must exist
+   sudo scripts/usbmuxd-folder.sh
+   ls -l /run/usbmuxd-socket/   # usbmuxd: the socket, while a phone is plugged in
    ```
+
+   usbmuxd exits when the last phone is unplugged and makes a new socket when one is plugged
+   in. `usbmuxd-folder.sh` (once; running it again changes nothing) makes the folder
+   `/run/usbmuxd-socket` at boot and has `usbmuxd.service` link each new socket into it, so
+   xtools-mcp sees the phone again after a replug.[^usbmuxd-folder]
 
 2. Copy the projects file and name your projects. A path is the path **inside the agents**
    (the shared repositories are under `/home/<USER_NAME>/src/repos` by default, or `REPOS_TARGET`;
@@ -63,7 +71,7 @@ socket; nothing about the phone is exposed outside the stack.
 `make up` then adds compose.ios.yaml to `COMPOSE_FILE`, gives xtools-mcp the folders of
 `agent-mounts.yaml`, and switches the **xtools** entry on in `config/mcp-servers.json`. If that file
 does not exist yet, it is written from the default list, where the entry is off.[^agents-config][^mcp-default] It warns when
-`config/xtools-mcp.json` or `/var/run/usbmuxd` is missing. Compose cannot start the service
+`config/xtools-mcp.json` or `/run/usbmuxd-socket` is missing. Compose cannot start the service
 without either.
 
 ## Sign in and install the SDK once
@@ -151,8 +159,8 @@ volume; `docker volume rm` removes them.
 - **`status` shows no device.** Unlock the phone and trust this computer. Then run
   `idevice_id -l` on the host. If the host does not list the phone either, restart usbmuxd
   (`sudo systemctl restart usbmuxd`) and plug it in again. If the host lists it but `status`
-  does not, recreate the service, which holds usbmuxd's socket from its start:
-  `docker compose up -d --force-recreate xtools-mcp`.
+  does not, check that `/run/usbmuxd-socket/usbmuxd` is a socket (`ls -l`); if it is missing,
+  run `sudo scripts/usbmuxd-folder.sh` again.
 - **"Could not read file" or "No such file or directory" for a key or an `.xip`.** The path is
   the host's, not the container's: see the mounts under "Sign in and install the SDK once".
 - **Builds fail with "permission denied" in `.build` or `xtool/`.** The service runs as
@@ -169,7 +177,8 @@ volume; `docker volume rm` removes them.
 The service's log: `docker compose logs xtools-mcp`. The xtools-mcp project's troubleshooting
 page has more.[^upstream]
 
-[^compose-ios]: `compose.ios.yaml`: the service, the usbmuxd socket, the repositories, the projects file, the `xtools-data` volume and `XTOOLS_MCP_TOKEN` from `MCP_GATEWAY_KEY`.
+[^usbmuxd-folder]: `scripts/usbmuxd-folder.sh`: `/etc/tmpfiles.d/usbmuxd-socket.conf` (the folder) and `/etc/systemd/system/usbmuxd.service.d/socket-folder.conf` (the link after each start).
+[^compose-ios]: `compose.ios.yaml`: the service, usbmuxd's socket folder (read-only, `USBMUXD_SOCKET_ADDRESS`), the repositories, the projects file, the `xtools-data` volume and `XTOOLS_MCP_TOKEN` from `MCP_GATEWAY_KEY`.
 [^dockerfile]: `xtools-mcp/Dockerfile`: the released image, pinned by tag and digest.
 [^example]: `config/xtools-mcp.example.json`: the projects file.
 [^env-example]: `.env.example`: `IOS_DEVICE=off` by default.

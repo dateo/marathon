@@ -47,7 +47,8 @@ the folders of agent-mounts.yaml like qemu-mcp, and the entry xtools of the
 MCP list is switched on in config/mcp-servers.json (written from the default
 list if this install has none yet). Off, the file leaves and an xtools entry
 still as marathon ships it is switched off again. It warns when
-config/xtools-mcp.json (the projects) or /var/run/usbmuxd is missing.
+config/xtools-mcp.json (the projects) or /run/usbmuxd-socket (usbmuxd's
+socket folder, scripts/usbmuxd-folder.sh) is missing.
 
 AGENT_PORTS (default 5, 0 is off) forwarded ports per agent, from AGENT_PORT_BASE
 (default 8800): every agent gets STACK_PORTS and STACK_PORT_URLS (the host of
@@ -71,7 +72,7 @@ DOCKER_FILE = 'compose.docker.yaml'
 SPEECH_FILE = 'compose.speech.yaml'
 IOS_FILE = 'compose.ios.yaml'
 IOS_CONFIG = Path('config') / 'xtools-mcp.json'
-USBMUXD_SOCKET = Path('/var/run/usbmuxd')
+USBMUXD_FOLDER = Path('/run/usbmuxd-socket')  # scripts/usbmuxd-folder.sh
 MOUNTS_FILE = 'agent-mounts.yaml'
 OVERRIDE_FILE = 'compose.override.yaml'
 PROFILE = 'agents'
@@ -498,9 +499,9 @@ def ios_problems(root):
     if not (root / IOS_CONFIG).exists():
         out.append(f'{IOS_CONFIG} is missing: copy config/xtools-mcp.example.json and name your projects '
                    '(docs/how-to/build-ios-apps-on-an-iphone.md); xtools-mcp does not start without it')
-    if not USBMUXD_SOCKET.exists():
-        out.append(f'{USBMUXD_SOCKET} is missing: install usbmuxd on this machine and plug the iPhone in; '
-                   'Compose cannot start xtools-mcp without the socket')
+    if not USBMUXD_FOLDER.is_dir():
+        out.append(f'{USBMUXD_FOLDER} is missing: install usbmuxd on this machine and run '
+                   'sudo scripts/usbmuxd-folder.sh; Compose cannot start xtools-mcp without the folder')
     return out
 
 

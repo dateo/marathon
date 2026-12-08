@@ -2,6 +2,8 @@
 
 ## 2026-12-08
 
+* **Update**: xtools-mcp reaches usbmuxd's socket through a folder of its own, `/run/usbmuxd-socket`, mounted read-only: a replug that restarts usbmuxd no longer loses the phone (until now, recreating the service was the fix), and nothing else of the host's `/var/run` is in its reach. Run `sudo scripts/usbmuxd-folder.sh` once on the host ([Build iOS apps on an iPhone](how-to/build-ios-apps-on-an-iphone.md)).
+
 * **Update**: New session: the **Folder** search takes a path. One that is in no folder of the list becomes the folder, so **Or another folder** is gone. **Also give access to** adds paths typed in its search (Enter or **Add**), as many as needed, so **More folders to give access to** is gone. Typed folders show as options of their own and can be unticked. The iPhone app does the same from its next build ([Use the web UI from your phone](how-to/use-the-web-ui-from-your-phone.md#how-do-i-start-a-session), [broker API](developer/broker-api.md)).
 
 ## 2026-12-07
