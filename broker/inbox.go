@@ -69,11 +69,13 @@ type Item struct {
 	// ask (MCP ask_user): Message holds the prompt.
 	AskKind string `json:"askKind,omitempty"` // confirm | choice | text | form
 	// HeldBy (phei): the team leader who answers first; the person may anyway.
-	HeldBy  string          `json:"heldBy,omitempty"`
-	Options []AskOption     `json:"options,omitempty"`
-	Fields  []AskField      `json:"fields,omitempty"`
-	Urgency string          `json:"urgency,omitempty"`
-	Default json.RawMessage `json:"default,omitempty"` // the answer assumed on timeout
+	HeldBy  string      `json:"heldBy,omitempty"`
+	Options []AskOption `json:"options,omitempty"`
+	Fields  []AskField  `json:"fields,omitempty"`
+	// AgentSurface (phei): the agent's own A2UI v0.9 surface (agentsurface.go).
+	AgentSurface json.RawMessage `json:"agentSurface,omitempty"`
+	Urgency      string          `json:"urgency,omitempty"`
+	Default      json.RawMessage `json:"default,omitempty"` // the answer assumed on timeout
 
 	Status string `json:"status"` // pending | sending | failed
 	Error  string `json:"error,omitempty"`

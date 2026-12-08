@@ -288,6 +288,19 @@ func Surface(it *Item) []map[string]any {
 			data["choice"] = []any{}
 			btns = append(btns, button(&c, "send", "Send answer", "answer", true, map[string]any{"value": path("/choice")}))
 		case "form":
+			if len(it.AgentSurface) > 0 {
+				if s, err := readAgentSurface(it.AgentSurface); err == nil {
+					var mark = len(c)
+					kids, agentBtns, values, err := s.draw(&c)
+					if err == nil {
+						children = append(children, kids...)
+						data["agent"] = values
+						btns = append(btns, agentBtns...)
+						break
+					}
+					c = c[:mark] // fall back to the plain form
+				}
+			}
 			form := map[string]any{}
 			for i, f := range it.Fields {
 				if f.Group != "" { // the options of one multiple-choice question: one picker

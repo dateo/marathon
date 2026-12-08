@@ -90,6 +90,8 @@ func sampleItems() map[string]Item {
 			{ID: "channel", Label: "Channel", Type: "string", Enum: []string{"stable", "beta"}},
 			{ID: "notes/long", Label: "Notes", Type: "string", Long: true},
 		}},
+		"ask form with the agent's surface": {ID: "a5", Kind: "ask", AskKind: "form", Source: "phei", Agent: "claude-1", Message: "Which group?",
+			AgentSurface: json.RawMessage(groupSurface)},
 	}
 }
 
@@ -289,12 +291,36 @@ func TestSurfaceSchemaRejectsViolations(t *testing.T) {
 	}
 }
 
+// eventNames returns the name of every action event in a decoded surface. Data
+// bindings and an agent's own form fields may also have a "name" key.
+func eventNames(v any) []string {
+	var out []string
+	switch v := v.(type) {
+	case map[string]any:
+		if a, ok := v["action"].(map[string]any); ok {
+			if e, ok := a["event"].(map[string]any); ok {
+				name, _ := e["name"].(string)
+				out = append(out, name)
+			}
+		}
+		for _, c := range v {
+			out = append(out, eventNames(c)...)
+		}
+	case []any:
+		for _, c := range v {
+			out = append(out, eventNames(c)...)
+		}
+	}
+	return out
+}
+
 func TestQualifiedActionNames(t *testing.T) {
 	for name, it := range sampleItems() {
 		it := it
 		raw, _ := json.Marshal(Surface(&it))
-		for _, m := range strings.Split(string(raw), `"name":"`)[1:] {
-			ev := m[:strings.Index(m, `"`)]
+		var msgs any
+		_ = json.Unmarshal(raw, &msgs)
+		for _, ev := range eventNames(msgs) {
 			if !strings.HasPrefix(ev, it.Kind+".") {
 				t.Errorf("%s: event %q is not qualified with %s.", name, ev, it.Kind)
 			}
