@@ -486,6 +486,9 @@ func (s *Store) Janitor() {
 var openHeading = regexp.MustCompile(`(?i)^\s*(?:#+\s*)?[*_]*\s*(still open|open points|open questions|open items|noch offen|offene punkte|offene fragen|offen)\s*[*_]*\s*:?\s*[*_]*\s*:?\s*(.*)$`)
 var listItem = regexp.MustCompile(`^\s*(?:[-*•]|\d+[.)])\s+(.+)$`)
 
+// noneItem is a "Still open:" entry that says there is nothing ("- None.").
+var noneItem = regexp.MustCompile(`(?i)^[*_]*\s*(none|nothing|n/a|keine[rs]?|nichts)\s*[.!]?\s*[*_]*$`)
+
 // OpenItems extracts the list that follows a "Still open:" heading (the last
 // one, if Claude wrote several). An inline item on the heading line counts too.
 func OpenItems(msg string) []string {
@@ -497,7 +500,10 @@ func OpenItems(msg string) []string {
 			continue
 		}
 		var items []string
-		if rest := strings.TrimSpace(m[2]); rest != "" && !strings.EqualFold(rest, "none") {
+		none := false // the list says there is nothing open: an earlier list no longer counts
+		if rest := strings.TrimSpace(m[2]); noneItem.MatchString(rest) {
+			none = true
+		} else if rest != "" {
 			items = append(items, cleanItem(rest))
 		}
 		for j := i + 1; j < len(lines); j++ {
@@ -512,10 +518,16 @@ func OpenItems(msg string) []string {
 			if lm == nil {
 				break
 			}
+			if noneItem.MatchString(strings.TrimSpace(lm[1])) {
+				none = true
+				continue
+			}
 			items = append(items, cleanItem(lm[1]))
 		}
 		if len(items) > 0 {
 			found = items
+		} else if none {
+			found = nil
 		}
 	}
 	return found
