@@ -96,10 +96,13 @@ describe("TeamBoard of a team its agents formed", () => {
     expect(screen.queryByRole("button", { name: "Start session" })).toBeNull();
   });
 
-  it("offers nothing to change without a leader", () => {
-    render(<TeamBoard view={formed([{ sessionId: B, agent: "claude-2", role: "member" }])} activity={activity} conversation={{ messages: [], sessions: [] }}
-      onEdit={() => {}} onDelete={() => {}} onSignedOut={() => {}} />);
+  it("without a leader it offers only to delete it, as one left behind with gone sessions", () => {
+    const onDelete = vi.fn();
+    render(<TeamBoard view={formed([{ sessionId: "J4LHZJXKOYHAXYVKZCYZY2E5IN", agent: "claude-1", role: "member" }])} activity={activity}
+      conversation={{ messages: [], sessions: [] }} onEdit={() => {}} onDelete={onDelete} onSignedOut={() => {}} />);
     expect(screen.queryByRole("button", { name: "Add agents" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    expect(onDelete).toHaveBeenCalled();
   });
 });
 

@@ -200,9 +200,10 @@ export function TeamBoard({ view, activity, conversation, onReload, onEdit, onDe
             <a href={`#/teams/new?agent=${encodeURIComponent(t.leaderAgent || t.agents[0])}&team=${encodeURIComponent(t.id)}`}><Plus />Start session</a>
           </Button>
           <Button size="sm" onClick={onEdit}><Pencil />Edit</Button>
-          <Button size="sm" variant="ghost" onClick={onDelete}><Trash2 />Delete</Button>
         </>}
         {led && <Button size="sm" onClick={onEdit}><Pencil />Add agents</Button>}
+        {/* Any team can go, also one its agents formed and left behind. */}
+        <Button size="sm" variant="ghost" onClick={onDelete}><Trash2 />Delete</Button>
       </CardHeader>
       <div className="grid gap-4 p-4 lg:grid-cols-[minmax(280px,380px)_minmax(0,1fr)]">
         <section aria-label="Sessions" className="flex min-w-0 flex-col gap-3">
