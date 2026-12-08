@@ -13,6 +13,7 @@ sources:
   - {id: mcp-default, resource: ../../config/mcp-servers.default.json, title: "The xtools entry of the MCP list"}
   - {id: example, resource: ../../config/xtools-mcp.example.json, title: "The projects file"}
   - {id: env-example, resource: ../../.env.example, title: "The IOS_DEVICE switch and its default"}
+  - {id: usbmuxd-folder, resource: ../../scripts/usbmuxd-folder.sh, title: "usbmuxd's socket in a folder of its own, for xtools-mcp"}
   - {id: upstream, resource: "https://github.com/dateo/xtools-mcp", title: "xtools-mcp: tools, configuration and troubleshooting"}
 ---
 
