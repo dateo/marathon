@@ -166,7 +166,11 @@ The broker log has a `push:` line for every registration, removal and failed sen
 - Notifications carry the agent name and the item summary (a command description, a question,
   the first open point) through Apple's servers. Do not use it where that text must not leave
   your network.
-- Answered or removed items do not withdraw their notification yet.
+- A push waits 15 seconds and goes out only if the item is still open then: what is settled
+  meanwhile (answered in the terminal or by another agent, a turn a goal continues at once)
+  sends none. A phei question its team leader answers first shows in the inbox without a push,
+  and pushes when phei hands it on to you.
+- Items answered or removed after their push do not withdraw the notification yet.
 - Sends are queued (64 items) and run one after another with a 15-second timeout each; when
   Apple is unreachable for long, items beyond the queue send no push (the log says so).
 

@@ -50,6 +50,11 @@ const (
 	// restart (interrupted sessions, startup questions, phei's open questions)
 	// are not new to the person, so they send no push in this window.
 	pushStartupGrace = 90 * time.Second
+	// pushSettle: how long a new item waits before its push. Many are settled
+	// within seconds without the person: answered in the terminal, by another
+	// agent or by phei, or a finished turn that a goal continues at once. Only
+	// what is still open then is news.
+	pushSettle = 15 * time.Second
 )
 
 // pushKindLabels name an item kind in the alert title.
@@ -93,7 +98,9 @@ type pusher struct {
 	client  *http.Client
 	path    string // devices file; "" keeps them in memory only
 	started time.Time
-	queue   chan Item
+	queue   chan queuedPush
+	settle  time.Duration        // pushSettle; tests shorten it
+	open    func(id string) bool // whether the item is still in the inbox; nil: always
 
 	mu      sync.Mutex
 	devices map[string]*pushDevice
@@ -111,7 +118,7 @@ func newPusher(cfg apnsConfig, stateDir string) *pusher {
 		cfg.ProductionURL = apnsProductionURL
 	}
 	p := &pusher{cfg: cfg, devices: map[string]*pushDevice{}, started: time.Now(),
-		queue:  make(chan Item, pushQueueSize),
+		queue: make(chan queuedPush, pushQueueSize), settle: pushSettle,
 		client: &http.Client{Timeout: apnsSendTimeout, Transport: &http.Transport{ForceAttemptHTTP2: true}}}
 	if stateDir != "" {
 		p.path = filepath.Join(stateDir, pushDevicesFile)
@@ -386,7 +393,7 @@ func (p *pusher) itemAdded(it Item) {
 		return
 	}
 	select {
-	case p.queue <- it:
+	case p.queue <- queuedPush{it, time.Now()}:
 	default:
 		log.Printf("push: queue full, no push for %s item %s", it.Kind, it.ID)
 	}
@@ -403,9 +410,21 @@ func (p *pusher) wants(it Item) bool {
 	return true
 }
 
-// run sends queued items to every device, one item at a time.
+type queuedPush struct {
+	it Item
+	at time.Time
+}
+
+// run sends queued items to every device, one item at a time, each once it
+// has waited p.settle and only if it is still open then.
 func (p *pusher) run() {
-	for it := range p.queue {
+	for q := range p.queue {
+		it := q.it
+		time.Sleep(time.Until(q.at.Add(p.settle)))
+		if p.open != nil && !p.open(it.ID) {
+			log.Printf("push: %s item %s settled within %s, no push", it.Kind, it.ID, p.settle)
+			continue
+		}
 		payload := pushPayload(it)
 		for _, d := range p.snapshot("") {
 			if res := p.send(context.Background(), d, payload, it.ID); !res.OK {

@@ -261,6 +261,9 @@ func Surface(it *Item) []map[string]any {
 			title = fmt.Sprintf("**%s** asks, urgent", it.Agent)
 		}
 		children = append(children, c.add(text("title", title, false)), c.add(text("prompt", it.Message, false)))
+		if it.HeldBy != "" {
+			children = append(children, c.add(text("held", fmt.Sprintf("With its team leader **%s** first; you can answer it anyway.", it.HeldBy), true)))
+		}
 		var btns []string
 		switch it.AskKind {
 		case "confirm":

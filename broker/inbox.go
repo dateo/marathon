@@ -67,7 +67,9 @@ type Item struct {
 	DialogKind    string   `json:"dialogKind,omitempty"` // trust | other
 
 	// ask (MCP ask_user): Message holds the prompt.
-	AskKind string          `json:"askKind,omitempty"` // confirm | choice | text | form
+	AskKind string `json:"askKind,omitempty"` // confirm | choice | text | form
+	// HeldBy (phei): the team leader who answers first; the person may anyway.
+	HeldBy  string          `json:"heldBy,omitempty"`
 	Options []AskOption     `json:"options,omitempty"`
 	Fields  []AskField      `json:"fields,omitempty"`
 	Urgency string          `json:"urgency,omitempty"`
