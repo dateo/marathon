@@ -84,7 +84,15 @@ func (p *pheiSource) do(ctx context.Context, method, path string, body any, hdr 
 
 // pheiQuestion is the part of phei's question the inbox shows.
 type pheiQuestion struct {
-	ID      string          `json:"id"`
+	ID string `json:"id"`
+	// Source: "turn" for the broker's own question about a finished turn
+	// (turnask.go), "" for an agent's.
+	Source string `json:"source"`
+	// Answer of a settled question (GET /api/questions/{id}).
+	Answer *struct {
+		Value   json.RawMessage `json:"value"`
+		Comment string          `json:"comment"`
+	} `json:"answer"`
 	Session string          `json:"sessionId"` // cc-<Claude's session id> from phei's hooks
 	Agent   string          `json:"agent"`
 	Prompt  string          `json:"prompt"`

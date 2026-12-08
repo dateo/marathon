@@ -58,6 +58,9 @@ type Item struct {
 	// Suggestion: the next prompt Claude Code suggests in its input box, as the
 	// relay last saw it (suggestion.go).
 	Suggestion string `json:"suggestion,omitempty"`
+	// PheiQuestion: the phei question that asks about these open points on
+	// the person's phei channels (turnask.go).
+	PheiQuestion string `json:"pheiQuestion,omitempty"`
 
 	// interrupted: background commands stopped when the previous process ended;
 	// Message holds the last assistant text.
