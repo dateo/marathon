@@ -59,3 +59,48 @@ func TestPheiQuestionHeldByLeaderPushesWhenHandedOn(t *testing.T) {
 		t.Fatalf("handed-on question: %+v", it)
 	}
 }
+
+// A pushed item that leaves the inbox gets a silent push naming it, so the app
+// removes its notification; one still open does not, and none is sent twice.
+func TestPushWithdrawsSettledItems(t *testing.T) {
+	h, srv, _, _ := pushHarness(t)
+	register(t, h, map[string]any{"token": tokA, "environment": "production", "device": "iPhone"})
+	ctx := context.Background()
+	h.post(ctx, h.hook.URL, "/hook", "hook", map[string]any{"hook_event_name": "Stop", "session_id": "s1", "last_assistant_message": "Done."}, hdr)
+	h.post(ctx, h.hook.URL, "/hook", "hook", map[string]any{"hook_event_name": "Stop", "session_id": "s2", "last_assistant_message": "Done too."}, hdr)
+	waitReq(t, srv)
+	waitReq(t, srv)
+	items := h.inbox(t)
+	settled := ""
+	for _, it := range items {
+		if it.SessionID == "s1" {
+			settled = it.ID
+		}
+	}
+	// pushed items are tracked after their send returns
+	for deadline := time.Now().Add(2 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		h.b.push.mu.Lock()
+		n := len(h.b.push.pushed)
+		h.b.push.mu.Unlock()
+		if n == 2 || time.Now().After(deadline) {
+			break
+		}
+	}
+
+	h.post(ctx, h.hook.URL, "/hook", "hook", map[string]any{"hook_event_name": "UserPromptSubmit", "session_id": "s1"}, hdr)
+	h.waitItems(t, 1)
+	h.b.push.withdrawSettled()
+	waitReq(t, srv)
+	reqs := srv.requests()
+	w := reqs[len(reqs)-1]
+	if w.header.Get("apns-push-type") != "background" || w.header.Get("apns-priority") != "5" || w.header.Get("apns-collapse-id") != "" {
+		t.Fatalf("withdrawal headers: %v", w.header)
+	}
+	aps, _ := w.body["aps"].(map[string]any)
+	ids, _ := w.body["withdraw"].([]any)
+	if aps["content-available"] != float64(1) || aps["alert"] != nil || len(ids) != 1 || ids[0] != settled {
+		t.Fatalf("withdrawal body: %v (settled %s)", w.body, settled)
+	}
+	h.b.push.withdrawSettled()
+	noReq(t, srv, 200*time.Millisecond)
+}

@@ -107,6 +107,7 @@ func main() {
 	b.push.open = func(id string) bool { return b.store.Get(id) != nil }
 	b.store.isLocal = b.llm.IsLocal
 	go b.push.run()
+	go b.push.runWithdraw(pushWithdrawEvery)
 	llmState := "" // the local model choice; with no state dir it lasts until a restart
 	if stateDir != "" {
 		llmState = stateDir + "/llm.json"
