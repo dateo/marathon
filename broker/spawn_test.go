@@ -30,7 +30,7 @@ func TestHookSpawn(t *testing.T) {
 	h.b.store.relaySeen["claude-2"] = time.Now()
 	h.b.store.mu.Unlock()
 	body := func(over map[string]any) map[string]any {
-		b := map[string]any{"agent": "claude-2", "team": shop, "task": task, "prompt": "Fix the tests", "root": "/home/dev/src/shop"}
+		b := map[string]any{"agent": "claude-2", "team": shop, "task": task, "prompt": "Fix the tests", "root": "/home/dev/src/shop", "title": "Flaky login test"}
 		for k, v := range over {
 			b[k] = v
 		}
@@ -87,7 +87,7 @@ func TestHookSpawn(t *testing.T) {
 		done := make(chan result)
 		go func() { resp, out := spawn("spawn", body(nil)); done <- result{resp.StatusCode, out} }()
 		d := next()
-		if d.Kind != "start" || d.Team != shop || d.Task != task || d.Text != "Fix the tests" || d.Worktree == nil ||
+		if d.Kind != "start" || d.Team != shop || d.Task != task || d.Text != "Fix the tests" || d.Title != "Flaky login test" || d.Worktree == nil ||
 			d.Worktree.Root != "/home/dev/src/shop" || d.Worktree.Branch != "spawn/shop/"+task {
 			t.Fatalf("delivery %+v %+v", d, d.Worktree)
 		}

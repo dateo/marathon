@@ -14,7 +14,7 @@ sources:
   - {id: live, resource: ../../broker/live.go, title: "The browser MCP proxy and the live views"}
   - {id: web, resource: ../../broker/web.go, title: "Sign-in, the cookie and the browser checks"}
   - {id: admin, resource: ../../broker/admin.go, title: "Who is an admin"}
-  - {id: a2ui, resource: ../../broker/a2ui.go, title: "The New session form and its team choice"}
+  - {id: a2ui, resource: ../../broker/a2ui.go, title: "The New session form, its team choice and the ask surface"}
   - {id: activity, resource: ../../broker/activity.go, title: "The relays' activity reports"}
   - {id: phei, resource: ../../broker/phei.go, title: "The proxy to phei's API"}
   - {id: chat, resource: ../../broker/chat.go, title: "The conversation endpoints and renaming"}
@@ -26,6 +26,7 @@ sources:
   - {id: files, resource: ../../broker/files.go, title: "The file viewer and its signed HTML grant"}
   - {id: artifacts, resource: ../../broker/artifacts.go, title: "The artifact library and its endpoints"}
   - {id: ports, resource: ../../broker/ports.go, title: "The agents' forwarded ports"}
+  - {id: portlink, resource: ../../broker/portlink.go, title: "The spare slots and /port-link"}
   - {id: push, resource: ../../broker/push.go, title: "Push notifications through APNs"}
   - {id: pushanswer, resource: ../../broker/pushanswer.go, title: "Quick answers in a push"}
   - {id: hostworker, resource: ../../tui/hostworker.go, title: "The host worker's report intervals"}
@@ -88,7 +89,7 @@ sign-in is never an admin's (`broker/admin.go`).[^admin]
 | `GET /api/node` | Public: which stack this is (shown on the sign-in page): `node`, `address`, `client`, and the sign-in methods `sso`, `ssoApp` (the iOS app's SSO sign-in is available) and `tokenSignIn`. |
 | `GET /api/session` | 204 if signed in. |
 | `GET /api/inbox?since=&wait=` | Items and a version; with `since` equal to the current version, waits up to `wait` seconds (at most 60) for a change. Each item has `sessionTitle`: its session's title or first prompt (first line, at most 120 characters) from the relay while it runs, else from the host's session list; empty when neither knows the session. |
-| `POST /api/action` | An A2UI v1.0 action message `{version, action: {name, surfaceId, sourceComponentId, context}}`; `name` is qualified by the item kind, for example `idle.reply`. |
+| `POST /api/action` | An A2UI v1.0 action message `{version, action: {name, surfaceId, sourceComponentId, context}}`; `name` is qualified by the item kind, for example `idle.reply`. `ask.answer` (an `ask_user` question or one from phei) takes `context: {value, comment}`: `comment` is optional text, trimmed, at most 2,000 characters (400 above), and goes to the asking agent with the answer; for phei's questions it is sent to phei as `comment` beside `value` when not empty.[^a2ui][^phei] |
 | `GET /api/new-session?agent=[&team=][&teamFrom=][&layout=tabs]` | The A2UI surface for starting a session on `agent` (default: the agent with the most plan usage left before its reset, by its tightest limit window; agents without a usage report from the last 15 minutes come last, and with none the first agent): the agent's standing teams when phei has some (`team` chooses one of them, as the Teams page's **Start session** does; with `teamFrom`, the agent the form came from, a team this agent is not in is dropped with a note), a folder (`folderPick`: recent session folders, then the repositories the relay reports; or a path typed in its search, which `typedValues` marks: `@metadata.extensions.marathon` `{allowCustom, placeholder}`; `folder`, the typed field of earlier forms, still wins), an earlier session of that agent to continue (`claude --resume`), the first prompt, and, when the agent's relay has `start-options`, more folders (`addDirs`, picked or typed in its search; `addDirsText`, one per line, from earlier forms: absolute, without `..`, at most 20; `claude --add-dir`) and, for an agent that is no local-model agent, `model`, `permissionMode` and `effort` (`""` keeps the agent's setting). Agents show by their given name with the id. `layout=tabs` (the web UI) puts new and continue in `Tabs`, each with its own button whose context carries `mode` (`new` ignores `resume`, `resume` needs one, at most 30 sessions and 60 folders); without it the form is flat for renderers without Tabs (10 of each). Its action goes to `/api/action` with surface `new-session` and answers `{ok, agent, pane, team}`; a start with a team needs a relay with `team`, one with options a relay with `start-options` (409 otherwise), and values outside the form's choices are refused (400).[^a2ui] |
 | `GET /api/events` | Live updates as Server-Sent Events: `activity` (data: the agent whose sessions changed; only when its report differs), `host` (the host's report or an operation changed), `sessions` (a new session list from the host), `artifacts` (the artifact library changed). The web UI fetches on an event and still polls, more slowly, as a fallback. A `: ping` comment every 20 s. |
 | `GET /api/activity` | Every agent's sessions with the inbox state merged in (status, `waitingFor`, `step`), runs, identity, relay `features`, the sessions a restart stopped (`restarted`), `local` plus the local `model` for local-model agents, and `look` (`name`, `icon`, `from`: `set` on the Agents page, `env` from `AGENT_N_LABEL`, or empty). |
@@ -139,6 +140,7 @@ sign-in is never an admin's (`broker/admin.go`).[^admin]
 | `POST /api/artifacts/import` | `{agent}`: starts a session in the agent that lists its account's artifacts and reads each once, so they come into the library. 400 for a local-model agent, 409 when its relay does not announce `artifacts`; answers `{ok, agent, pane}`. |
 | `GET /artifact-view/{token}/{path...}` | Public; the signed token (one artifact, one hour) is the credential. A file of the copy with the file viewer's sandbox CSP, `frame-ancestors 'self'` and no cookie. |
 | `GET /api/ports` | The forwarded ports by agent: `{agents: {<agent>: [{port, host}]}}`; empty when `AGENT_PORTS=0`.[^ports] |
+| `GET /port-link?agent=&url=` | 302 from an agent's local URL to the host port that reaches it: its forwarded port, or a spare slot lent to that port; 400 for a URL not of the agent's machine, 409 without a spare slot.[^portlink] |
 | `POST /api/push/register`, `/unregister`, `GET /api/push/status`, `POST /api/push/test` | Push notifications for the iOS app, see below. |
 | `GET /` | The web UI's files. An unknown `/api/…` path answers 404 in JSON. |
 
@@ -255,9 +257,9 @@ Use a test broker and test tokens for experiments, see [Run a test broker](test-
 [^live]: `broker/live.go`: `/browser/{name}/mcp`, `/api/live/browser`, `/api/live/vm/…` and `/api/live/docker/…`.
 [^web]: `broker/web.go`: the access list, the cookie, Bearer sessions and the JSON and same-origin checks.
 [^admin]: `broker/admin.go`: who is an admin, and the session's admin mark.
-[^a2ui]: `broker/a2ui.go`: the New session form and its `team` choice.
+[^a2ui]: `broker/a2ui.go`: the New session form and its `team` choice, and the `ask` surface with its comment field.
 [^activity]: `broker/activity.go`: the relays' activity reports and `/api/activity`.
-[^phei]: `broker/phei.go`: the proxy to phei's teams, channels and conversation, and its errors.
+[^phei]: `broker/phei.go`: the proxy to phei's teams, channels and conversation, and its errors; `answerPhei` sends an answer and its comment to phei.
 [^chat]: `broker/chat.go`: the conversation endpoints and renaming.
 [^transcribe]: `broker/transcribe.go`: `/api/transcribe`.
 [^oidc]: `broker/oidc.go`: the OIDC sign-in flow and its settings.
@@ -267,6 +269,7 @@ Use a test broker and test tokens for experiments, see [Run a test broker](test-
 [^artifacts]: `broker/artifacts.go`: the library, its endpoints, the import session and the signed `/artifact-view/` link.
 [^files]: `broker/files.go`: `/api/file`, the signed `/files/…` grant, and `/host/file-next` and `/host/file`.
 [^ports]: `broker/ports.go`: the listener per forwarded port and `/api/ports`.
+[^portlink]: `broker/portlink.go`: the spare slots and `/port-link`.
 [^push]: `broker/push.go`: push devices, the payload and the APNs headers.
 [^pushanswer]: `broker/pushanswer.go`: the quick-answer categories and actions.
 [^hostworker]: `tui/hostworker.go`: the host worker reports containers every 20 s and sessions every 30 s.

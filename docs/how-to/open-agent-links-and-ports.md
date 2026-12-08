@@ -16,7 +16,8 @@ sources:
   - {id: hostfile, resource: ../../tui/hostfile.go, title: "The host worker reads a file on the host or in the container"}
   - {id: tui-links, resource: ../../tui/agentlinks.go, title: "stackctl's terminal links and BROKER_PUBLIC_URL"}
   - {id: term, resource: ../../tui/term.go, title: "stackctl's terminal draws the links row by row"}
-  - {id: web-links, resource: ../../broker/webui/src/lib/agentlinks.js, title: "The web terminal's URL rewrite and the not-forwarded notice"}
+  - {id: web-links, resource: ../../broker/webui/src/lib/agentlinks.js, title: "The web terminal's URL rewrite and the links in agents' messages"}
+  - {id: portlink, resource: ../../broker/portlink.go, title: "The spare slots and /port-link"}
   - {id: viewer, resource: ../../broker/webui/src/pages/Viewer.jsx, title: "The file viewer page"}
   - {id: managed-claude, resource: ../../agents/managed-CLAUDE.md, title: "What the agents are told about ports and paths"}
 ---
@@ -25,9 +26,11 @@ sources:
 
 An agent prints `http://localhost:3000/` for a dev server it started, or
 `/home/developer/src/repos/app/report.html:42` for a file it wrote. Both only make sense inside
-its container. In the web UI's terminal a click on either opens the right thing in a new tab:
+its container. In the web UI a click on either opens the right thing in a new tab. URLs work in
+the terminal and in an agent's chat messages, inbox items and requests; file paths in the terminal:
 
-- A **URL** on one of the agent's ports opens the app itself, served from the agent's container.
+- A **URL** of the agent's own machine opens the app itself, served from the agent's container,
+  on any port (see [Spare slots](#what-if-the-app-runs-on-another-port)).
 - An **absolute file path**, with `:line` or `:line:col` if given, opens the file viewer.[^viewer]
 
 Both sit behind the web UI's access check (`BROKER_ALLOW`, then the sign-in). This works for
@@ -67,7 +70,7 @@ The numbers do not change when you add or remove agents.[^agents-config] In `.en
 
 | Setting | Meaning |
 |---|---|
-| `AGENT_PORTS` | Ports per agent, default `5`, at most `10`. `0` switches the feature off |
+| `AGENT_PORTS` | Ports per agent, default `5`, at most `10`; the rest of the ten are spare slots. `0` switches the feature off |
 | `AGENT_PORT_BASE` | First host port, default `8800` |
 | `BROKER_PUBLIC_URL` | The address your browser uses for the web UI, e.g. `http://10.0.0.4:8791`. Empty is fine[^env-example] |
 
@@ -92,8 +95,22 @@ python3 -m http.server 3000 --bind 0.0.0.0
 
 `agents/managed-CLAUDE.md` tells the agents this.[^managed-claude] Then click the link in the terminal. A URL
 whose host is `localhost`, `127.0.0.1`, `0.0.0.0`, `[::1]` or the agent's own name, on one of the
-agent's ports, opens as `<scheme>://<web UI host>:<host port>/…`. A local URL on any other port
-opens a short notice ("Port 5173 is not forwarded; agent ports: 3000–3004") instead of a dead tab.[^web-links]
+agent's ports, opens as `<scheme>://<web UI host>:<host port>/…`.[^web-links]
+
+## What if the app runs on another port?
+
+Agents do not always follow the rule: "running at http://localhost:8080" in a chat message is
+common. Such a link still opens. The rest of the agent's block of ten host ports (with
+`AGENT_PORTS=5`: `claude-1` 8805 to 8809) are **spare slots**. A click goes to the broker
+(`/port-link`), which lends one of the agent's spare slots to port 8080 and sends the browser on
+to `<scheme>://<web UI host>:8805/`.[^portlink]
+
+- A port keeps its slot while the broker runs; the same link opens the same slot again.
+- When all of an agent's slots are lent, the slot whose link was opened longest ago goes to the
+  new port.
+- A broker restart forgets the loans: an old `:8805` address shows "This port is not connected
+  to an app" until you open the link from the message again.
+- With `AGENT_PORTS=10` an agent has no spare slots, and the link answers 409.
 
 If you are not signed in to the web UI on that machine, the port shows "Sign in to the web UI
 first" with a link to the web UI. Sign in, then reload. There is no redirect back.[^errors]
@@ -181,7 +198,8 @@ URLs stay as the agent printed them. File links keep working. See [Security mode
 | "Nothing answers on this port" (502) | Nothing runs on that port in the agent, or the app listens on `localhost` only | Start the app and bind `0.0.0.0` |
 | "Sign in to the web UI first" | No web UI session for this host | Sign in at the linked address, then reload |
 | Port connection refused | The host port is not open, or `AGENT_PORTS=0`, or a TLS proxy forwards only the web UI port | Open the range; check `.env`; forward the range |
-| "Port … is not forwarded" | The app runs on a port outside `$STACK_PORTS` | Move it to one of them |
+| "This port is not connected to an app" | A spare slot after a broker restart, or a typed address | Open the link from the agent's message again |
+| `… has no host port for its port …` (409) | `AGENT_PORTS` is `0` or `10`: no spare slots | Lower `AGENT_PORTS`, or move the app to one of `$STACK_PORTS` |
 | Viewer: no host worker answered | Neither stackctl nor `stackctl serve` runs | [Run the host worker](run-the-host-worker.md) |
 | Viewer: no such file | The path is not in that agent, or it is another agent's | Check the agent and the path |
 | Viewer: larger than 5 MB | The file is over the cap | Open a part of it in the terminal |
@@ -195,6 +213,7 @@ URLs stay as the agent printed them. File links keep working. See [Security mode
 [^hostfile]: `tui/hostfile.go`: a file under a bind mount is read on the host through an `os.Root`; any other file with `docker compose exec`.
 [^tui-links]: `tui/agentlinks.go`: stackctl's OSC 8 links, only with a printable ASCII `BROKER_PUBLIC_URL`.
 [^term]: `tui/term.go`: links are found per terminal row.
-[^web-links]: `broker/webui/src/lib/agentlinks.js`: local hosts, the rewrite to the page's scheme and host, and the not-forwarded notice.
+[^web-links]: `broker/webui/src/lib/agentlinks.js`: local hosts, the rewrite to the page's scheme and host, and `portLinkHref` for links in messages and unforwarded ports.
+[^portlink]: `broker/portlink.go`: `/port-link` redirects to a forwarded port or lends a spare slot, reusing the slot of the same port and else the free one or the one asked for longest ago.
 [^viewer]: `broker/webui/src/pages/Viewer.jsx`: the file viewer page.
 [^managed-claude]: `agents/managed-CLAUDE.md`: agents serve on `$STACK_PORTS` bound to `0.0.0.0` and print absolute paths.

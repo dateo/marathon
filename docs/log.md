@@ -3,10 +3,21 @@
 ## 2026-12-08
 
 * **Update**: xtools-mcp reaches usbmuxd's socket through a folder of its own, `/run/usbmuxd-socket`, mounted read-only: a replug that restarts usbmuxd no longer loses the phone (until now, recreating the service was the fix), and nothing else of the host's `/var/run` is in its reach. Run `sudo scripts/usbmuxd-folder.sh` once on the host ([Build iOS apps on an iPhone](how-to/build-ios-apps-on-an-iphone.md)).
-
+* **Fix**: New session no longer lists the worktrees of spawned sessions (`<repo>.worktrees/k_…`) among the recent folders; they are a task's checkout, not a folder to start in.
 * **Update**: New session: the **Folder** search takes a path. One that is in no folder of the list becomes the folder, so **Or another folder** is gone. **Also give access to** adds paths typed in its search (Enter or **Add**), as many as needed, so **More folders to give access to** is gone. Typed folders show as options of their own and can be unticked. The iPhone app does the same from its next build ([Use the web UI from your phone](how-to/use-the-web-ui-from-your-phone.md#how-do-i-start-a-session), [broker API](developer/broker-api.md)).
+* **Change**: Every `ask_user` question in the inbox (confirm, choice, text, form) has a **Comment (optional)** field above its buttons, and the comment goes to the agent with the answer, so a No can say why ([Answer the inbox](how-to/answer-the-inbox.md)). For questions from phei it needs a phei that takes the comment; an older phei ignores it and the agent gets the answer alone. stackctl and the phone's quick answers send none.
+* **Change**: `make up` no longer resumes a spawned session whose team task is done or failed. On 2026-12-08 it resumed 50 of them, which then sat idle until the broker ended them ([Manage agents](how-to/manage-agents-and-accounts.md)).
 
 ## 2026-12-07
+
+* **Change**: A session a team leader spawned ends by itself once its team task is done or failed and it has sat idle for 15 minutes; the transcript stays and it can be resumed. Before, finished workers stayed open until someone exited them, and `make up` resumed them all again. The relay announces the new `end` delivery and reports each session's task.
+* **Change**: A link to an agent's own machine in its chat messages, inbox items and requests ("http://localhost:8080") opens in the web UI on any port: forwarded ports as before, any other port through one of the agent's spare host ports, which the broker lends on the first click (`/port-link`). The web terminal does the same instead of the "not forwarded" notice. `AGENT_PORT_MAP` gains the spare slots (`claude-1:*=8805`), and `make up` publishes them.
+* **Change**: A session a team leader spawned no longer puts its finished turns and open points into your inbox: they go to the leader, who decides or asks you ([Work in teams](how-to/work-in-teams.md)). Its permission prompts still come to you.
+* **Fix**: `make up` reaches the running broker where Docker publishes it. With a changed `BROKER_BIND` it asked the new address, found no broker there, noted no sessions and resumed none; it also says so now when it cannot reach the broker.
+* **Change**: A session a team leader spawns is named after its task (the title the leader gave `team_spawn`), as soon as Claude has started it; before, it had no title until Claude Code derived one. Needs a phei that sends the title.
+* **Change**: `make up` no longer waits for a background shell older than `UP_SHELL_AGE` minutes (default 10). A team lead's loop that polls merge requests held the restart for the full 30 minutes ([Manage agents](how-to/manage-agents-and-accounts.md)).
+* **Fix**: `make up` waits while a team's spawn waits for your approval, and names it. phei restarts with the agents and drops an open approval ("phei restarted while the approval was open; ask again"), so the leader had to ask again.
+* **Fix**: `make up` counts a session as resumed only once its agent reports it running, and resumes it once more when it is still stopped after 30 seconds. Before, a session that ended right after its resume was counted, and stayed stopped.
 
 * **Update**: xtools-mcp 0.2.0 adds optional device control (`device_control` in `config/xtools-mcp.json`). The agents can then see and use the phone's screen: `screenshot`, `tap`, `swipe`, `press_button`, `set_pasteboard` and `kill`. `launch` then also works on a recent iOS. Touch needs the developer disk image of the phone's iOS, taken from Xcode ([Build iOS apps on an iPhone](how-to/build-ios-apps-on-an-iphone.md)).
 

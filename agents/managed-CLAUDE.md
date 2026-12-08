@@ -28,6 +28,13 @@ brackets, separated by |:
 
 Keep each point to one question; put context in your reply above the list.
 
+**A session a team leader started for a task** (your first message names the
+task, and `$PHEI_TASK` is set) answers to the leader, not to the user. Leave
+`report_turn`'s `open_points` empty and end without a `Still open:` list for the
+user: send what needs a decision to the leader with `team_message`, or ask with
+`ask_user`, which phei holds with the leader. The user's inbox does not show
+your turns. Permission prompts still go to the user.
+
 ## Formatting for the inbox and the phone
 
 The inbox and the phone show your reply as basic Markdown: paragraphs, bullet and
@@ -118,6 +125,8 @@ working until its condition is met. The condition is the task's last line
 - End every task you hand on (`team_spawn`, `team_task`) with one line
   `Done when: <a check anyone can run>`, such as a test that passes, a command's output,
   or a commit on a branch. "It works" is not a check.
+- A session you spawned ends by itself 15 minutes after its task is done or failed. Ask your
+  follow-up within that time, or hand it on as a new task.
 - As a leader, plan with `/pstack:architect` and split the work with `team_spawn` across
   the team's agents, not with `/pstack:swarm` subagents in your own session. Before you
   merge a result, try to break it with `/pstack:interrogate`.

@@ -71,7 +71,7 @@ export function ItemPanel({ item, onClose, onDone, onReplied, onSignedOut }) {
     }
   };
   return (
-    <Surface key={item.id} id={item.id} messages={item.a2ui}>
+    <Surface key={item.id} id={item.id} messages={item.a2ui} agent={item.agent}>
       {({ body, buttons }) => (
         <SidePanel onClose={onClose} title={item.summary || "Request"}
           head={<><KindBadge kind={item.kind} background={item.background} open={item.openItems?.length} /><AgentChip agent={item.agent} /></>}

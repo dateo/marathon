@@ -85,7 +85,8 @@ KVM_DEVICE = Path('/dev/kvm')
 # Forwarded ports: every agent has ports 3000 … 3000+AGENT_PORTS-1; the broker
 # proxies them on the host. A kind of agent gets 10 host ports per agent, the
 # local agents start PORT_LOCAL_OFFSET above the others, so a number never moves
-# when the agent count changes.
+# when the agent count changes. The rest of an agent's ten are spare slots: the
+# broker lends one to any other port a link in the web UI names (broker/portlink.go).
 DEFAULT_PORTS = 5
 DEFAULT_PORT_BASE = 8800
 MAX_PORTS = 10
@@ -287,6 +288,19 @@ def port_map(agents, local, count, base):
     return out
 
 
+def spare_slots(agents, local, count, base):
+    """(agent service, host port) for every spare slot: the host ports of an
+    agent's block that AGENT_PORTS leaves free. None with the ports off."""
+    if count == 0:
+        return []
+    out = []
+    for n in range(agents):
+        out += [(f'claude-{n + 1}', base + PORT_STRIDE * n + k) for k in range(count, MAX_PORTS)]
+    for n in range(local):
+        out += [(f'claude-local-{n + 1}', base + PORT_LOCAL_OFFSET + PORT_STRIDE * n + k) for k in range(count, MAX_PORTS)]
+    return out
+
+
 BROKER_INNER_PORTS = (8790, 8791)
 
 
@@ -304,7 +318,7 @@ def port_problems(agents, local, count, base, broker_port):
                             'set AGENT_PORTS=0 or lower the count')
     if problems:
         return problems
-    hosts = [h for _, _, h in port_map(agents, local, count, base)]
+    hosts = [h for _, _, h in port_map(agents, local, count, base)] + [h for _, h in spare_slots(agents, local, count, base)]
     if base < 1 or (hosts and max(hosts) > 65535):
         problems.append(f'AGENT_PORT_BASE={base} leaves the port range 1 to 65535; choose another AGENT_PORT_BASE')
     if broker_port in hosts:
@@ -355,7 +369,8 @@ def port_urls(ports, public_url):
     return {agent: ' '.join(urls) for agent, urls in out.items()}
 
 
-def compose_text(agents, local, mounts, qemu=(), docker=(), roots='', access='isolated', ports=(), public_url='', ios=()):
+def compose_text(agents, local, mounts, qemu=(), docker=(), roots='', access='isolated', ports=(), public_url='', ios=(),
+                 spares=()):
     out = ['# Written by scripts/agents-config.py from AGENT_COUNT and LOCAL_AGENT_COUNT in .env.',
            '# Do not edit: change the numbers (stackctl, the web UI or .env) and run make up.',
            'services:']
@@ -415,9 +430,11 @@ def compose_text(agents, local, mounts, qemu=(), docker=(), roots='', access='is
         out += [f'      LLM_TOKEN_LOCAL_{i}: ${{LLM_TOKEN_LOCAL_{i}:-}}' for i in range(1, local + 1)]
         if ports:
             # What the broker proxies, and the same range published on the web UI's interface.
-            out.append('      AGENT_PORT_MAP: ' + ','.join(f'{a}:{c}={h}' for a, c, h in ports))
+            out.append('      AGENT_PORT_MAP: ' + ','.join([f'{a}:{c}={h}' for a, c, h in ports]
+                                                         + [f'{a}:*={h}' for a, h in spares]))
             out.append('    ports:')
-            out += [f'      - "${{BROKER_BIND:-127.0.0.1}}:{h}:{h}"' for _, _, h in ports]
+            out += [f'      - "${{BROKER_BIND:-127.0.0.1}}:{h}:{h}"'
+                    for h in sorted([h for _, _, h in ports] + [h for _, h in spares])]
     out += list(qemu)
     out += list(docker)
     out += list(ios)
@@ -654,7 +671,7 @@ def main(env_path):
     ports = port_map(agents, local, port_count, port_base)
     ios_lines = ios_text(mounts, env_values(data)) if ios else []
     text = compose_text(agents, local, mounts, qemu_text(mounts, env_values(data), kvm_group()), docker_lines, roots, access,
-                        ports, public_url, ios_lines)
+                        ports, public_url, ios_lines, spare_slots(agents, local, port_count, port_base))
     out = root / AGENTS_FILE
     if not out.exists() or out.read_text() != text:
         out.write_text(text)

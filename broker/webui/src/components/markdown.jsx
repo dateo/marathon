@@ -1,9 +1,16 @@
+import { createContext, useContext } from "react";
 import { CodeBlock } from "@/components/code";
+import { portLinkHref } from "@/lib/agentlinks";
 
 // Markdown as Claude writes it, rendered as React elements (never as HTML):
 // paragraphs (single line breaks kept), headings, nested "-"/"1." lists,
 // GFM tables, block quotes, rules, ``` fences; inline `code`, **bold**,
-// *italic*, ~~strike~~, [links](https://…) and bare https URLs.
+// *italic*, ~~strike~~, [links](https://…) and bare https URLs. In an
+// agent's text, links to the agent's own machine open through the broker
+// (portLinkHref).
+
+// The agent whose text this is; "" for text of no agent.
+const LinkAgent = createContext("");
 
 const FENCE = /^(\s*)(`{3,}|~{3,})\s*([^`\s]*)/;
 const HR = /^\s{0,3}([-*_])(?:\s*\1){2,}\s*$/;
@@ -153,6 +160,7 @@ const INLINE = new RegExp([
 const LINK = "text-brand underline decoration-brand/40 underline-offset-2 hover:decoration-brand break-words";
 
 export function Inline({ text }) {
+  const agent = useContext(LinkAgent);
   const s = String(text ?? "");
   const parts = [];
   let last = 0, k = 0;
@@ -162,9 +170,9 @@ export function Inline({ text }) {
     if (m[2] !== undefined) parts.push(<code key={key} className="rounded-sm bg-sunken px-1 text-data break-words">{m[2].replace(/^ (.*) $/, "$1")}</code>);
     else if (m[3] !== undefined || m[4] !== undefined) parts.push(<strong key={key} className="font-semibold"><Inline text={m[3] ?? m[4]} /></strong>);
     else if (m[5] !== undefined) parts.push(<del key={key}><Inline text={m[5]} /></del>);
-    else if (m[6] !== undefined) parts.push(<a key={key} href={m[7]} target="_blank" rel="noopener noreferrer" className={LINK}><Inline text={m[6]} /></a>);
+    else if (m[6] !== undefined) parts.push(<a key={key} href={portLinkHref(m[7], agent)} target="_blank" rel="noopener noreferrer" className={LINK}><Inline text={m[6]} /></a>);
     else if (m[8] !== undefined || m[9] !== undefined) parts.push(<em key={key}><Inline text={m[8] ?? m[9]} /></em>);
-    else if (m[10] !== undefined) parts.push(<a key={key} href={m[10]} target="_blank" rel="noopener noreferrer" className={`${LINK} break-all`}>{m[10]}</a>);
+    else if (m[10] !== undefined) parts.push(<a key={key} href={portLinkHref(m[10], agent)} target="_blank" rel="noopener noreferrer" className={`${LINK} break-all`}>{m[10]}</a>);
     else parts.push(m[11]);
     last = m.index + m[0].length;
   }
@@ -236,11 +244,13 @@ function Lines({ lines }) {
   return lines.flatMap((l, n) => (n ? [<br key={`b${n}`} />, <Inline key={n} text={l} />] : [<Inline key={n} text={l} />]));
 }
 
-export function Markdown({ text, caption, doc = false }) {
+export function Markdown({ text, caption, doc = false, agent = "" }) {
   const blocks = parseBlocks(String(text ?? "").replace(/\r\n?/g, "\n").split("\n"));
   return (
-    <div className={caption ? "flex min-w-0 flex-col gap-2 text-caption text-faint" : `flex min-w-0 flex-col ${doc ? "gap-3" : "gap-2"}`}>
-      {blocks.map((b, n) => <Block key={n} b={b} doc={doc} />)}
-    </div>
+    <LinkAgent.Provider value={agent}>
+      <div className={caption ? "flex min-w-0 flex-col gap-2 text-caption text-faint" : `flex min-w-0 flex-col ${doc ? "gap-3" : "gap-2"}`}>
+        {blocks.map((b, n) => <Block key={n} b={b} doc={doc} />)}
+      </div>
+    </LinkAgent.Provider>
   );
 }

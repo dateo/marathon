@@ -262,8 +262,8 @@ func Surface(it *Item) []map[string]any {
 
 	case "ask":
 		// A question an agent asked through the MCP tool ask_user. Every answer is
-		// the event "answer" with the context {value}; the broker checks and
-		// converts it for the question's kind.
+		// the event "answer" with the context {value, comment}; the broker checks
+		// and converts the value for the question's kind.
 		title := fmt.Sprintf("**%s** asks", it.Agent)
 		if it.Urgency == "high" {
 			title = fmt.Sprintf("**%s** asks, urgent", it.Agent)
@@ -276,8 +276,8 @@ func Surface(it *Item) []map[string]any {
 		switch it.AskKind {
 		case "confirm":
 			btns = append(btns,
-				button(&c, "yes", "Yes", "answer", true, map[string]any{"value": true}),
-				button(&c, "no", "No", "answer", false, map[string]any{"value": false}))
+				button(&c, "yes", "Yes", "answer", true, map[string]any{"value": true, "comment": path("/comment")}),
+				button(&c, "no", "No", "answer", false, map[string]any{"value": false, "comment": path("/comment")}))
 		case "choice":
 			opts := make([]map[string]any, len(it.Options))
 			for i, o := range it.Options {
@@ -286,7 +286,7 @@ func Surface(it *Item) []map[string]any {
 			children = append(children, c.add(map[string]any{"id": "choice", "component": "ChoicePicker", "label": "Your answer",
 				"variant": "mutuallyExclusive", "options": opts, "value": path("/choice")}))
 			data["choice"] = []any{}
-			btns = append(btns, button(&c, "send", "Send answer", "answer", true, map[string]any{"value": path("/choice")}))
+			btns = append(btns, button(&c, "send", "Send answer", "answer", true, map[string]any{"value": path("/choice"), "comment": path("/comment")}))
 		case "form":
 			if len(it.AgentSurface) > 0 {
 				if s, err := readAgentSurface(it.AgentSurface); err == nil {
@@ -353,13 +353,17 @@ func Surface(it *Item) []map[string]any {
 				}
 			}
 			data["form"] = form
-			btns = append(btns, button(&c, "send", "Send answer", "answer", true, map[string]any{"value": path("/form")}))
+			btns = append(btns, button(&c, "send", "Send answer", "answer", true, map[string]any{"value": path("/form"), "comment": path("/comment")}))
 		default: // text
 			children = append(children, c.add(map[string]any{"id": "text", "component": "TextField", "label": "Your answer",
 				"variant": "longText", "value": path("/text"), "placeholder": "Your answer…"}))
 			data["text"] = ""
-			btns = append(btns, button(&c, "send", "Send answer", "answer", true, map[string]any{"value": path("/text")}))
+			btns = append(btns, button(&c, "send", "Send answer", "answer", true, map[string]any{"value": path("/text"), "comment": path("/comment")}))
 		}
+		// A comment goes with any answer: why no, or what else the agent must know.
+		children = append(children, c.add(map[string]any{"id": "comment", "component": "TextField", "label": "Comment (optional)",
+			"variant": "longText", "value": path("/comment")}))
+		data["comment"] = ""
 		note := "Claude keeps working meanwhile and picks the answer up when it is sent."
 		if len(it.Default) > 0 {
 			note += " If nobody answers in time, it takes the default: " + string(it.Default) + "."

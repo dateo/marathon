@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log"
@@ -24,11 +25,13 @@ var stackAgentRe = regexp.MustCompile(`^claude-(local-)?[0-9]+$`)
 
 type portForward struct {
 	Agent      string
-	Port, Host int // container port, host port
+	Port, Host int // container port (0: a spare slot, see spareSlots), host port
 }
 
 // parsePortMap reads "claude-1:3000=8800,claude-1:3001=8801": agent, container
-// port, host port. A host port in reserved (the broker's own) is refused.
+// port, host port. "claude-1:*=8805" is a spare slot: a host port the broker
+// lends to whatever agent port a link names (spareSlots). A host port in
+// reserved (the broker's own) is refused.
 func parsePortMap(s string, reserved ...int) ([]portForward, error) {
 	var out []portForward
 	seen := map[int]bool{}
@@ -42,8 +45,13 @@ func parsePortMap(s string, reserved ...int) ([]portForward, error) {
 			return nil, fmt.Errorf("%q: want <agent>:<port>=<host port>", item)
 		}
 		port, err1 := strconv.Atoi(portStr)
+		if portStr == "*" {
+			port, err1 = 0, nil
+		} else if port < 1 {
+			err1 = errors.New("port")
+		}
 		host, err2 := strconv.Atoi(hostStr)
-		if err1 != nil || err2 != nil || port < 1 || port > 65535 || host < 1 || host > 65535 {
+		if err1 != nil || err2 != nil || port > 65535 || host < 1 || host > 65535 {
 			return nil, fmt.Errorf("%q: ports must be 1 to 65535", item)
 		}
 		if slices.Contains(reserved, host) {
@@ -75,18 +83,10 @@ func (b *Broker) startPortProxies() {
 // unchanged (no UI security headers) except for a Set-Cookie that would
 // overwrite them.
 func (b *Broker) portProxy(f portForward) http.Handler {
-	target := "http://" + net.JoinHostPort(f.Agent, strconv.Itoa(f.Port))
-	if b.portTarget != nil {
-		target = b.portTarget(f)
-	}
-	u, err := url.Parse(target)
-	if err != nil {
-		log.Printf("agent port %d: bad target %q: %v", f.Host, target, err)
-		return http.NotFoundHandler()
-	}
+	type targetKey struct{}
 	rp := &httputil.ReverseProxy{
 		Rewrite: func(pr *httputil.ProxyRequest) {
-			pr.SetURL(u)
+			pr.SetURL(pr.In.Context().Value(targetKey{}).(*url.URL))
 			pr.Out.Host = pr.In.Host // the app sees the address the user typed
 			pr.SetXForwarded()
 			stripBrokerCookies(pr.Out.Header)
@@ -103,10 +103,14 @@ func (b *Broker) portProxy(f portForward) http.Handler {
 			return nil
 		},
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
-			log.Printf("agent port %d (%s:%d): %v", f.Host, f.Agent, f.Port, err)
+			to := f
+			if f.Port == 0 {
+				to.Port, _ = b.spare.target(f.Host)
+			}
+			log.Printf("agent port %d (%s:%d): %v", f.Host, to.Agent, to.Port, err)
 			var oe *net.OpError
 			if errors.As(err, &oe) && oe.Op == "dial" {
-				writeError(w, r, portDownPage(f))
+				writeError(w, r, portDownPage(to))
 				return
 			}
 			http.Error(w, "bad gateway", http.StatusBadGateway)
@@ -117,7 +121,26 @@ func (b *Broker) portProxy(f portForward) http.Handler {
 			writeError(w, r, portSignInPage(webUIURL(r)))
 			return
 		}
-		rp.ServeHTTP(w, r)
+		to := f
+		if f.Port == 0 {
+			port, ok := b.spare.target(f.Host)
+			if !ok {
+				writeError(w, r, spareFreePage(f))
+				return
+			}
+			to.Port = port
+		}
+		target := "http://" + net.JoinHostPort(to.Agent, strconv.Itoa(to.Port))
+		if b.portTarget != nil {
+			target = b.portTarget(to)
+		}
+		u, err := url.Parse(target)
+		if err != nil {
+			log.Printf("agent port %d: bad target %q: %v", f.Host, target, err)
+			http.NotFound(w, r)
+			return
+		}
+		rp.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), targetKey{}, u)))
 	})
 	return b.restrictAll(proxy)
 }
@@ -149,11 +172,20 @@ func webUIURL(r *http.Request) string {
 	if u := strings.TrimSpace(env("BROKER_PUBLIC_URL", "")); u != "" {
 		return u
 	}
-	host := r.Host
-	if h, _, err := net.SplitHostPort(host); err == nil {
+	return hostPortURL(r, env("BROKER_PORT", "8791")) + "/"
+}
+
+// hostPortURL is scheme://host:port for a port of this machine as the user
+// reaches it: the scheme and host of BROKER_PUBLIC_URL when set, else http and
+// the host the request came to.
+func hostPortURL(r *http.Request, port string) string {
+	scheme, host := "http", r.Host
+	if u, err := url.Parse(strings.TrimSpace(env("BROKER_PUBLIC_URL", ""))); err == nil && u.Scheme != "" && u.Hostname() != "" {
+		scheme, host = u.Scheme, u.Hostname()
+	} else if h, _, err := net.SplitHostPort(host); err == nil {
 		host = h
 	}
-	return "http://" + net.JoinHostPort(strings.Trim(host, "[]"), env("BROKER_PORT", "8791")) + "/"
+	return scheme + "://" + net.JoinHostPort(strings.Trim(host, "[]"), port)
 }
 
 // handlePorts lists the forwarded ports by agent, for the web UI.
@@ -164,6 +196,9 @@ func (b *Broker) handlePorts(w http.ResponseWriter, r *http.Request) {
 	}
 	agents := map[string][]entry{}
 	for _, f := range b.ports {
+		if f.Port == 0 {
+			continue // a spare slot; /port-link lends it
+		}
 		agents[f.Agent] = append(agents[f.Agent], entry{f.Port, f.Host})
 	}
 	for _, list := range agents {

@@ -115,6 +115,11 @@ Agents ask through the stack MCP server when the question should not stop them. 
 not into tmux. Unanswered questions expire after their timeout (default 24 hours), and the agent
 then gets its default answer if it gave one.[^mcp]
 
+To say more than the buttons can, write it in **Comment (optional)** above them before you
+answer, for example "No: DNS alone won't do, the firewall must change too". The comment goes to
+the agent with the answer, also for questions that come from phei; it can be up to 2000
+characters.[^a2ui] stackctl sends answers without a comment.
+
 # How do I stop a session that is working?
 
 **Stop** on the Agents page or in the conversation sends Esc to the session's pane, as in the

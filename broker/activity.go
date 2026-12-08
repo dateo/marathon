@@ -43,6 +43,7 @@ type SessionActivity struct {
 	Proc      string `json:"proc,omitempty"` // "pid:starttime": the relay pastes only into this process's pane
 	Window    string `json:"window"`
 	Cwd       string `json:"cwd"`
+	Task      string `json:"task,omitempty"` // the team task of a spawned session ($PHEI_TASK)
 	Title     string `json:"title"`
 	Prompt    string `json:"prompt"`
 	Status    string `json:"status"` // busy | idle | waiting (a question or dialog on its screen)
@@ -63,6 +64,8 @@ type SessionActivity struct {
 	Context int64  `json:"context"`
 	New     bool   `json:"new"`
 	Shells  int    `json:"shells"` // Bash commands running in the background
+	// When the youngest of them started (epoch seconds, 0 if unknown).
+	ShellsSince int64 `json:"shellsSince,omitempty"`
 	// Background commands stopped because the session's previous process ended,
 	// not yet taken up by Claude (interrupted.go).
 	Interrupted []StoppedTask `json:"interrupted,omitempty"`

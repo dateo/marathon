@@ -160,7 +160,7 @@ function AnswerTurn({ turn, live, ongoing, agent, session }) {
   const [details, setDetails] = useState(false);
   return (
     <div className="flex flex-col gap-3">
-      {turn.parts.map((p) => p.kind === "steps" ? <Steps key={p.id} steps={p.steps} live={live} agent={agent} session={session} /> : <div key={p.id} className="text-body"><Markdown text={p.text} /></div>)}
+      {turn.parts.map((p) => p.kind === "steps" ? <Steps key={p.id} steps={p.steps} live={live} agent={agent} session={session} /> : <div key={p.id} className="text-body"><Markdown text={p.text} agent={agent} /></div>)}
       {(turn.model || turn.tokens.out > 0) && (
         <div>
           <button type="button" aria-expanded={details} onClick={() => setDetails((d) => !d)}
@@ -225,7 +225,7 @@ function Waiting({ item }) {
   const [busy, setBusy] = useState(null);
   const [error, setError] = useState("");
   return (
-    <Surface key={item.id} id={item.id} messages={item.a2ui}>
+    <Surface key={item.id} id={item.id} messages={item.a2ui} agent={item.agent}>
       {({ body, buttons }) => (
         <section className="flex flex-col gap-3 rounded-lg border border-warning bg-surface p-4 shadow-sm" aria-label="Waits for you" data-waiting={item.id}>
           <div className="flex items-center gap-2"><KindBadge kind={item.kind} background={item.background} open={item.openItems?.length} /><span className="text-caption text-muted">waits for you</span></div>

@@ -24,6 +24,7 @@ sources:
   - {id: phei-config, resource: ../../scripts/phei-config.py, title: "The phei tokens in .env"}
   - {id: compose, resource: ../../compose.yaml, title: "phei's and the agents' settings for teams"}
   - {id: teamflow, resource: ../../broker/teamflow.go, title: "pstack and Goal per team: the first prompt of the team's sessions"}
+  - {id: spawnend, resource: ../../broker/spawnend.go, title: "Spawned sessions end 15 minutes after their task is finished"}
 ---
 
 # How do agents work in teams?
@@ -140,6 +141,10 @@ and the limit) and then asks the broker to start the session. The agents' manage
 `team_spawn` without Claude Code's own check, so auto mode's classifier does not block it: the
 team's rule is the check.[^managed-settings]
 
+A spawned session answers to the leader, not to you. Its finished turns and its open points stay
+out of your inbox and off your phone; it sends what needs a decision to the leader, and the leader
+decides or asks you. Its permission prompts still come to you.
+
 ```mermaid
 sequenceDiagram
   participant L as Team leader
@@ -169,6 +174,11 @@ sequenceDiagram
   sessions themselves: the broker accepts the start only with phei's own token.[^relay]
 - **When the start fails:** if git times out or tmux cannot open the window, the relay removes
   the new worktree and branch again.
+- **When the task is finished:** once its team task is done or failed and the session has sat
+  idle for 15 minutes, the broker asks the relay to end it. The 15 minutes leave the leader time
+  for a follow-up. Its Claude process exits and its window closes; the transcript stays, so you
+  can resume it from the web UI. A session that is working, runs a background command or whose
+  task is still open is left alone, and so is every session no leader spawned.[^spawnend]
 - **When the session is done:** the relay removes the worktree and the branch, but never work.
   It does so when the session ends, or when you **Forget** it under **Stopped by restart**; a
   session a restart stopped keeps its worktree for **Resume**.
@@ -229,3 +239,4 @@ broker.
 [^phei-config]: `scripts/phei-config.py`: `PHEI_TOKEN_<n>`, `PHEI_TOKEN_LOCAL_<n>`, `PHEI_BROKER_TOKEN` and `PHEI_SPAWN_TOKEN`.
 [^teamflow]: `broker/teamflow.go`: the switches per team (`team-flows.json` in the broker's state folder) and the first prompt they make.
 [^compose]: `compose.yaml`: phei's and the broker's `PHEI_SPAWN_TOKEN`, the broker's `PHEI_TOKEN` and the agents' `STACK_REPO_ROOTS`.
+[^spawnend]: `broker/spawnend.go`: every minute, a spawned session (its `$PHEI_TASK`, or the `k_…` worktree it works in) whose task phei reports done or failed, idle for 15 minutes without background commands, gets an `end` delivery; the relay (`end_session` in `agents/inbox-relay.py`) refuses a session that is working on a turn.

@@ -116,6 +116,7 @@ func main() {
 	go b.store.Janitor()
 	b.phei = newPheiSource(os.Getenv("PHEI_URL"), os.Getenv("PHEI_TOKEN"))
 	go b.runPhei()
+	go b.runSpawnEnder()
 	go b.dialogDefaults()
 	if b.ports, err = parsePortMap(os.Getenv("AGENT_PORT_MAP"), addrPort(cfg.UIAddr), addrPort(cfg.HookAddr)); err != nil {
 		log.Printf("AGENT_PORT_MAP: %v; no agent ports are forwarded", err)
@@ -166,6 +167,8 @@ type Broker struct {
 
 	ports      []portForward            // the agents' forwarded ports (ports.go); nil: off
 	portTarget func(portForward) string // test hook: where a forward goes; nil: the agent in Compose DNS
+	spare      spareSlots               // which agent port each spare host port serves (portlink.go)
+	spawnEnd   spawnEnder               // finished spawned sessions asked to end (spawnend.go)
 }
 
 func bearer(r *http.Request, token string) bool {
@@ -347,7 +350,15 @@ func (b *Broker) handleHook(w http.ResponseWriter, r *http.Request) {
 		b.store.RemoveSession(base.SessionID, "idle")
 		b.store.SettleInterrupted(base.SessionID)
 		bg, _ := strconv.Atoi(r.Header.Get("X-Background-Shells"))
-		it := idleItem(base, str(p, "last_assistant_message"), bg, b.turns.take(base.SessionID))
+		rep := b.turns.take(base.SessionID)
+		if task := r.Header.Get("X-Phei-Task"); task != "" {
+			// Spawned by a team leader for a task: its turns and open points are
+			// the leader's business, not the user's inbox.
+			log.Printf("%s: turn of spawned session %s (task %s) ended; not in the inbox", agent, base.SessionID, task)
+			writeJSON(w, http.StatusOK, map[string]any{})
+			return
+		}
+		it := idleItem(base, str(p, "last_assistant_message"), bg, rep)
 		if ev == "StopFailure" {
 			it.Failure = stopFailure(str(p, "error"), str(p, "error_details"))
 			it.Summary = it.Failure
@@ -638,6 +649,7 @@ func (b *Broker) uiMux() http.Handler {
 	// No cookie, like /files/: the signed token is the credential (artifacts.go).
 	mux.HandleFunc("GET /artifact-view/{token}/{path...}", b.handleArtifactView)
 	mux.HandleFunc("GET /api/ports", b.authUI(b.handlePorts))
+	mux.HandleFunc("GET /port-link", b.authUI(b.handlePortLink))
 	mux.HandleFunc("POST /api/login", b.handleLogin)
 	mux.HandleFunc("GET /api/node", b.handleNode) // before sign-in: which stack this is
 	mux.HandleFunc("POST /api/logout", b.handleLogout)
@@ -844,9 +856,13 @@ func (b *Broker) handleAction(w http.ResponseWriter, r *http.Request) {
 		}
 		answer := b.answerQuestion
 		if e.Source == "phei" {
-			answer = func(_ string, value any, via string) error { return b.answerPhei(e, value, via) }
+			answer = func(_ string, value any, comment, via string) error { return b.answerPhei(e, value, comment, via) }
 		}
-		if err := answer(e.ID, a.Context["value"], via); err != nil {
+		comment, err := answerComment(a.Context["comment"])
+		if err == nil {
+			err = answer(e.ID, a.Context["value"], comment, via)
+		}
+		if err != nil {
 			fail(w, http.StatusBadRequest, capitalizeFirst(err.Error())+".")
 			return
 		}
@@ -1028,7 +1044,8 @@ func (b *Broker) agentName(agent string) string {
 }
 
 // folderChoices are the folders New session suggests for agent, at most n: the
-// folders of its recent sessions (newest first), then its repositories.
+// folders of its recent sessions (newest first), then its repositories. A
+// spawned session's task worktree is no folder to start in and is left out.
 func (b *Broker) folderChoices(agent string, n int) []folderChoice {
 	var out []folderChoice
 	seen := map[string]bool{}
@@ -1041,6 +1058,9 @@ func (b *Broker) folderChoices(agent string, n int) []folderChoice {
 	for _, s := range b.agentSessions(agent) {
 		if len(out) >= 8 {
 			break
+		}
+		if spawnWorktreeRe.MatchString(s.Cwd) {
+			continue
 		}
 		addFolder(s.Cwd, true)
 	}

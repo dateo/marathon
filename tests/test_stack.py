@@ -4,6 +4,8 @@ import ast
 import datetime
 import importlib.util
 import json
+from unittest import mock
+import io
 import os
 import re
 import sys
@@ -11,6 +13,7 @@ import shlex
 from pathlib import Path
 import subprocess
 import tempfile
+import threading
 import time
 import unittest
 import unittest.mock
@@ -3089,6 +3092,37 @@ class RelaySpawnTests(unittest.TestCase):
         projects = json.loads(Path(mod.CLAUDE_JSON).read_text())['projects']
         self.assertEqual(projects, {os.path.normpath(str(root)): {'hasTrustDialogAccepted': True}})
 
+    def test_the_hook_tells_the_broker_a_spawned_sessions_task(self):
+        hook = (ROOT / 'agents/inbox-hook.py').read_text()
+        self.assertIn('"X-Phei-Task"', hook)
+        self.assertIn('PHEI_TASK', hook)
+
+    def test_a_spawned_session_is_named_after_its_task(self):
+        mod, _ = self.relay()
+        sid = '637f94c8-22c1-4c47-9528-76f9e472a49a'
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self.repo(tmp)
+            mod.REPO_ROOTS = [tmp]
+            mod.CLAUDE_DIR = str(Path(tmp) / 'claude')
+            pane, err = mod.start_session('', 'Fix it', '', self.TEAM, self.TASK,
+                                          {'root': str(root), 'branch': 'spawn/shop/' + self.TASK}, title='Flaky login test')
+            self.assertIsNone(err)
+            # Before Claude has written its transcript the name waits.
+            waiting = [{'sessionId': '', 'pane': pane, 'title': ''}]
+            mod.name_started(waiting)
+            self.assertEqual(waiting[0]['title'], '')
+            transcript = Path(mod.CLAUDE_DIR) / 'projects' / '-x' / (sid + '.jsonl')
+            transcript.parent.mkdir(parents=True)
+            transcript.write_text('{"type":"user"}\n')
+            started = [{'sessionId': sid, 'pane': pane, 'title': ''}]
+            mod.name_started(started)
+            self.assertEqual(started[0]['title'], 'Flaky login test')
+            last = json.loads(transcript.read_text().splitlines()[-1])
+            self.assertEqual(last, {'type': 'custom-title', 'customTitle': 'Flaky login test', 'sessionId': sid})
+            # Once: a later rename in the web UI is not undone.
+            mod.name_started(started)
+            self.assertEqual(len(transcript.read_text().splitlines()), 2)
+
     def test_running_pane_finds_a_session_by_registry_or_resume_argument(self):
         mod, _ = self.relay()
         sid, other = '637f94c8-22c1-4c47-9528-76f9e472a49a', '8975b42c-28d4-4745-ab68-db360019d983'
@@ -3404,6 +3438,41 @@ class RelayProcessTests(unittest.TestCase):
         self.assertFalse(r.under_claude_helper(132, info))
         self.assertFalse(r.under_claude_helper(700, info))
 
+    def test_end_session_ends_an_idle_session_and_closes_its_pane(self):
+        r = self.relay()
+        calls = []
+        r.check_pane = lambda pane, proc: None
+        r.tmux = lambda *args, **kw: calls.append(args) or subprocess.CompletedProcess(args, 0, '', '')
+        with tempfile.TemporaryDirectory() as tmp:
+            r.CLAUDE_DIR = tmp
+            os.makedirs(os.path.join(tmp, 'sessions'))
+            child = subprocess.Popen(['sleep', '60'])
+            reaper = threading.Thread(target=child.wait)  # a killed child must not stay a zombie
+            reaper.start()
+            proc = '%d:%s' % (child.pid, r.stat(child.pid)[1])
+            try:
+                # Busy: Claude Code's registry says it works on a turn; nothing happens.
+                with open(os.path.join(tmp, 'sessions', '1.json'), 'w') as f:
+                    json.dump({'pid': child.pid, 'status': 'busy'}, f)
+                self.assertIn('working on a turn', r.end_session('%9', proc))
+                self.assertIsNone(child.poll())
+                self.assertEqual(calls, [])
+                with open(os.path.join(tmp, 'sessions', '1.json'), 'w') as f:
+                    json.dump({'pid': child.pid, 'status': 'idle'}, f)
+                self.assertIsNone(r.end_session('%9', proc))
+                reaper.join(5)
+                self.assertIsNotNone(child.poll())
+                self.assertEqual(calls, [('kill-pane', '-t', '%9')])
+            finally:
+                if child.poll() is None:
+                    child.kill()
+                reaper.join(5)
+
+    def test_relay_announces_end_and_reports_the_task(self):
+        text = (ROOT / 'agents/inbox-relay.py').read_text()
+        self.assertTrue(re.search(r'"features": \[[^\]]*"end"', text), 'the relay does not announce "end"')
+        self.assertIn('"task": process_var(pid, "PHEI_TASK", TASK_ID)', text)
+
 
 class AgentPortTests(unittest.TestCase):
     """The forwarded ports scripts/agents-config.py computes and writes."""
@@ -3440,6 +3509,19 @@ class AgentPortTests(unittest.TestCase):
         self.assertIn('"${BROKER_BIND:-127.0.0.1}:8800:8800"', text)
         self.assertIn('AGENT_PORT_MAP: claude-1:3000=8800,claude-1:3001=8801,', text)
         self.assertIn('claude-local-1:3004=9304', text)
+
+    def test_compose_publishes_spare_slots(self):
+        spares = self.mod.spare_slots(2, 1, 5, 8800)
+        self.assertEqual(spares[:5], [('claude-1', h) for h in range(8805, 8810)])
+        self.assertIn(('claude-local-1', 9309), spares)
+        self.assertEqual(self.mod.spare_slots(2, 1, 10, 8800), [])
+        self.assertEqual(self.mod.spare_slots(2, 1, 0, 8800), [])
+        text = self.mod.compose_text(2, 1, '', ports=self.mod.port_map(2, 1, 5, 8800), spares=spares)
+        self.assertIn('claude-1:3004=8804,claude-2:3000=8810', text)
+        self.assertIn(',claude-1:*=8805,claude-1:*=8806,', text)
+        self.assertIn('"${BROKER_BIND:-127.0.0.1}:8809:8809"', text)
+        self.assertNotIn('8805', text.split('STACK_PORT_URLS')[1].split('\n')[0])
+        self.assertTrue(self.mod.port_problems(1, 0, 5, 8786, 8791), 'a spare slot on the broker port')
 
     def test_agent_env(self):
         ports = self.mod.port_map(2, 1, 5, 8800)
@@ -3576,6 +3658,81 @@ class AgentRestartTests(unittest.TestCase):
             'claude-2 aaaa1111 (Lead): in a turn', 'claude-2 bbbb2222 (untitled): 2 background shell(s)'])
         self.assertEqual(mod.working(activity, set()), [])
 
+    def test_long_running_background_shells_do_not_hold_the_restart(self):
+        mod = self.mod()
+        now = 1_000_000
+        members = {'aaaa1111', 'bbbb2222', 'cccc3333'}
+        activity = {'agents': [{'agent': 'claude-1', 'sessions': [
+            {'sessionId': 'aaaa1111', 'status': 'idle', 'shells': 1, 'shellsSince': now - 25 * 60},  # a poll loop
+            {'sessionId': 'bbbb2222', 'status': 'idle', 'shells': 2, 'shellsSince': now - 60},  # a fresh build
+            {'sessionId': 'cccc3333', 'status': 'idle', 'shells': 1},  # an older relay: age unknown
+        ]}]}
+        self.assertEqual(mod.working(activity, members, now=now, grace=10 * 60), [
+            'claude-1 bbbb2222 (untitled): 2 background shell(s)', 'claude-1 cccc3333 (untitled): 1 background shell(s)'])
+
+    def test_an_open_spawn_approval_holds_the_restart(self):
+        # phei fails an approval that is open when it restarts ("ask again").
+        mod = self.mod()
+        task = {'id': 'k_1', 'status': 'approval', 'fromAgent': 'claude-2', 'title': 'research-platform !89 page-pins'}
+        teams = [{'team': {'members': []}, 'tasks': [task, {'id': 'k_2', 'status': 'done', 'title': 'x'}]},
+                 {'team': {'members': []}, 'tasks': [task]}]  # one team, seen twice
+        self.assertEqual(mod.approvals(teams), ['claude-2: a spawn waits for your approval: research-platform !89 page-pins'])
+        self.assertEqual(mod.approvals([{'tasks': None}]), [])
+
+    def test_the_running_broker_is_reached_where_it_is_published(self):
+        # make up reads .env before it recreates the broker: a new BROKER_BIND
+        # is not where the running broker listens (2026-12-07: 0.0.0.0 vs
+        # 192.0.2.4 saved no sessions, and none were resumed).
+        mod = self.mod()
+        values = {'BROKER_BIND': '0.0.0.0', 'BROKER_PORT': '8791'}
+        self.assertEqual(mod.broker_base(values, lambda: '192.0.2.4:8791\n'), 'http://192.0.2.4:8791')
+        self.assertEqual(mod.broker_base(values, lambda: '0.0.0.0:8791'), 'http://127.0.0.1:8791')
+        self.assertEqual(mod.broker_base(values, lambda: '[::]:8791'), 'http://127.0.0.1:8791')
+        self.assertEqual(mod.broker_base(values, lambda: ''), 'http://127.0.0.1:8791')  # not running: .env
+        self.assertEqual(mod.broker_base({'BROKER_BIND': '10.0.0.5'}, lambda: ''), 'http://10.0.0.5:8791')
+
+    def test_save_says_when_it_cannot_reach_the_broker(self):
+        mod = self.mod()
+
+        class Away:
+            def call(self, path, body=None):
+                raise OSError('connection refused')
+        with tempfile.TemporaryDirectory() as tmp, mock.patch('sys.stderr', new_callable=io.StringIO) as err:
+            self.assertEqual(mod.save(Away(), Path(tmp) / 's.json'), 0)
+            self.assertIn('not be resumed', err.getvalue())
+
+    def test_save_leaves_out_spawns_whose_task_is_finished(self):
+        # 2026-12-08: a restart resumed 50 spawned sessions whose task was done.
+        mod = self.mod()
+        wt = '/src/research/research-operator.worktrees/'
+        activity = {'agents': [{'agent': 'claude-3', 'sessions': [
+            {'sessionId': 'lead', 'cwd': '/src'},
+            {'sessionId': 'done', 'task': 'k_aaaaaaaaaaaaaaaa', 'cwd': wt + 'k_aaaaaaaaaaaaaaaa'},
+            {'sessionId': 'failed', 'cwd': wt + 'k_bbbbbbbbbbbbbbbb/sub'},  # resumed by hand: no $PHEI_TASK
+            {'sessionId': 'working', 'task': 'k_cccccccccccccccc', 'cwd': wt + 'k_cccccccccccccccc'},
+            {'sessionId': 'gone', 'task': 'k_dddddddddddddddd', 'cwd': wt + 'k_dddddddddddddddd'},  # task unknown to phei
+        ]}]}
+        teams = [{'tasks': [{'id': 'k_aaaaaaaaaaaaaaaa', 'status': 'done'}, {'id': 'k_bbbbbbbbbbbbbbbb', 'status': 'failed'},
+                            {'id': 'k_cccccccccccccccc', 'status': 'assigned'}]}, {'tasks': None}]
+
+        class Fake:
+            def __init__(self, teams):
+                self.teams = teams
+
+            def call(self, path, body=None):
+                if path == '/api/phei/teams':
+                    if self.teams is None:
+                        raise OSError('phei is away')
+                    return self.teams
+                return activity
+        with tempfile.TemporaryDirectory() as tmp, mock.patch('sys.stdout', new_callable=io.StringIO) as out:
+            saved = Path(tmp) / 's.json'
+            self.assertEqual(mod.save(Fake(teams), saved), 0)
+            self.assertEqual(json.loads(saved.read_text()), [['claude-3', 'gone'], ['claude-3', 'lead'], ['claude-3', 'working']])
+            self.assertIn('2 sessions whose team task is finished', out.getvalue())
+            self.assertEqual(mod.save(Fake(None), saved), 0)  # without phei's tasks, all of them
+            self.assertEqual(len(json.loads(saved.read_text())), 5)
+
     def test_no_broker_means_nothing_to_wait_for(self):
         mod = self.mod()
         broker = mod.Broker({'BROKER_TOKEN': 'x', 'BROKER_BIND': '127.0.0.1', 'BROKER_PORT': '1'})  # nothing answers
@@ -3601,13 +3758,40 @@ class AgentRestartTests(unittest.TestCase):
                 if body is not None:
                     posts.append((path, body))
                     return {'ok': True}
-                return answers.pop(0) if len(answers) > 1 else answers[0]
+                act = answers.pop(0) if len(answers) > 1 else json.loads(json.dumps(answers[0]))
+                if not answers[1:]:  # the relay reports what it started
+                    resumed = [x['session'] for _, x in posts]
+                    for ag in act['agents']:
+                        ag['sessions'] = [{'sessionId': s} for s in resumed]
+                        ag['restarted'] = [r for r in ag['restarted'] if r['sessionId'] not in resumed]
+                return act
         with tempfile.TemporaryDirectory() as tmp:
             saved = Path(tmp) / 's.json'
             saved.write_text(json.dumps([['claude-1', a], ['claude-1', b]]))
             self.assertEqual(mod.resume(Fake(), saved, budget=5, poll=0, since=since), 0)
         self.assertEqual(posts, [('/api/restarted/resume', {'agent': 'claude-1', 'session': a}),
                                  ('/api/restarted/resume', {'agent': 'claude-1', 'session': b})])
+
+    def test_resume_tries_again_when_a_resumed_session_does_not_come_up(self):
+        mod = self.mod()
+        posts = []
+
+        class Lossy:
+            # The relay starts the session, but it ends at once the first time
+            # (the first start after a container start was lost on 2026-12-07).
+            def call(self, path, body=None):
+                if body is not None:
+                    posts.append(body['session'])
+                    return {'ok': True}
+                up = len(posts) > 1
+                return {'agents': [{'agent': 'claude-1', 'updated': '2030-01-01T00:00:00Z',
+                                    'sessions': [{'sessionId': 'aaaa'}] if up else [],
+                                    'restarted': [] if up else [{'sessionId': 'aaaa'}]}]}
+        with tempfile.TemporaryDirectory() as tmp:
+            saved = Path(tmp) / 's.json'
+            saved.write_text(json.dumps([['claude-1', 'aaaa']]))
+            self.assertEqual(mod.resume(Lossy(), saved, budget=5, poll=0.01, since=0, retry=0.05), 0)
+        self.assertEqual(posts, ['aaaa', 'aaaa'])
 
     def test_resume_reports_what_it_could_not_resume(self):
         mod = self.mod()

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { rewriteAgentURL, findPaths, viewerHref } from "./agentlinks";
+import { rewriteAgentURL, findPaths, portLinkHref, viewerHref } from "./agentlinks";
 
 const page = { protocol: "http:", hostname: "10.0.0.4" };
 const ports = [{ port: 3000, host: 8800 }, { port: 3001, host: 8801 }, { port: 3004, host: 8804 }];
@@ -76,5 +76,21 @@ describe("viewerHref", () => {
   it("builds the viewer link", () => {
     expect(viewerHref("claude-1", "/tmp/a b.txt")).toBe("/view.html?agent=claude-1&path=%2Ftmp%2Fa+b.txt");
     expect(viewerHref("claude-1", "/tmp/a.txt", 12)).toBe("/view.html?agent=claude-1&path=%2Ftmp%2Fa.txt#L12");
+  });
+});
+
+describe("portLinkHref", () => {
+  it("sends a URL of the agent's own machine through the broker", () => {
+    for (const h of ["localhost", "127.0.0.1", "127.0.1.1", "0.0.0.0", "[::1]", "claude-1"]) {
+      expect(portLinkHref(`http://${h}:8080/x?y=1`, "claude-1"))
+        .toBe(`/port-link?agent=claude-1&url=${encodeURIComponent(`http://${h}:8080/x?y=1`)}`);
+    }
+  });
+
+  it("leaves other URLs, and text of no agent, alone", () => {
+    expect(portLinkHref("https://example.org/", "claude-1")).toBe("https://example.org/");
+    expect(portLinkHref("http://claude-2:8080/", "claude-1")).toBe("http://claude-2:8080/");
+    expect(portLinkHref("mailto:a@example.org", "claude-1")).toBe("mailto:a@example.org");
+    expect(portLinkHref("http://localhost:8080/", "")).toBe("http://localhost:8080/");
   });
 });

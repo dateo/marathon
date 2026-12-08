@@ -474,6 +474,20 @@ func TestActivityOrdersByAge(t *testing.T) {
 	}
 }
 
+// A session a team leader spawned for a task answers to the leader: its
+// finished turns and open points stay out of the user's inbox.
+func TestStopOfASpawnedSessionStaysOutOfTheInbox(t *testing.T) {
+	h := newHarness(t)
+	spawned := map[string]string{"X-Agent": "claude-1", "X-Tmux-Pane": "%3", "X-Phei-Task": "k_0123456789abcdef"}
+	h.post(context.Background(), h.hook.URL, "/hook", "hook",
+		map[string]any{"hook_event_name": "Stop", "session_id": "s6", "last_assistant_message": "Done.\n\nStill open:\n- Merge now? [yes | no]"}, spawned)
+	h.post(context.Background(), h.hook.URL, "/hook", "hook",
+		map[string]any{"hook_event_name": "Stop", "session_id": "s7", "last_assistant_message": "Done."}, hdr)
+	if items := h.waitItems(t, 1); items[0].SessionID != "s7" {
+		t.Fatalf("items %+v", items)
+	}
+}
+
 // A turn that ends with background shells still running is not "done": the item
 // says so, and it goes away once the session uses a tool again.
 func TestStopWithBackgroundShells(t *testing.T) {
@@ -804,6 +818,8 @@ func TestNewSessionFormChoices(t *testing.T) {
 	report, _ := json.Marshal(map[string]any{"sessions": []map[string]any{
 		{"agent": "claude-2", "id": old, "title": "Old work", "cwd": "/w/shop", "lastActivity": now - 600},
 		{"agent": "claude-2", "id": "55555555-cc31-43cc-969b-72055bac7d71", "cwd": "/w/live", "lastActivity": now - 60, "live": map[string]any{"status": "busy"}},
+		// a spawned session in its task's worktree: no folder to start in
+		{"agent": "claude-2", "id": "66666666-cc31-43cc-969b-72055bac7d71", "cwd": "/w/shop.worktrees/k_0123456789abcdef", "lastActivity": now - 30, "live": map[string]any{"status": "busy"}},
 	}})
 	h.b.host.mu.Lock()
 	h.b.host.sessions = report
@@ -846,7 +862,7 @@ func TestNewSessionFormChoices(t *testing.T) {
 	if _, ok := c["model"]; ok || c["options_old"] == nil || c["where"] != nil {
 		t.Fatalf("old relay form: model %v, note %v, tabs %v", c["model"], c["options_old"], c["where"])
 	}
-	// Folders: the recent ones (running session included), then the repositories, each once.
+	// Folders: the recent ones (running session included, spawn worktrees left out), then the repositories, each once.
 	if got := strings.Join(values(c["folder_pick"]), ","); got != ",/w/live,/w/shop,/w/docs" {
 		t.Fatalf("folders %s", got)
 	}
