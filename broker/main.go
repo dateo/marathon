@@ -103,7 +103,7 @@ func main() {
 	b.flows = newTeamFlows(stateDir)
 	b.arts = newArtifactStore(stateDir)
 	b.browsers = newBrowserLive()
-	b.store.onAdd = b.push.itemAdded
+	b.store.onAdd = func(it Item) { b.push.itemAdded(it); b.turnAdded(it) }
 	b.push.open = func(id string) bool { return b.store.Get(id) != nil }
 	b.store.isLocal = b.llm.IsLocal
 	go b.push.run()
@@ -141,29 +141,32 @@ func listen(addr string, h http.Handler) error {
 }
 
 type Broker struct {
-	cfg      Config
-	store    *Store
-	activity activityStore
-	events   eventHub // live updates for the web UI (events.go)
-	usage    usageStore
-	host     hostStore
-	asks     askStore
-	access   accessList
-	term     termStore
-	files    fileStore
-	restore  restoreState // finished turns put back after restarts (restore.go)
-	phei     *pheiSource  // phei's questions in the inbox (phei.go)
-	pheiMu   sync.Mutex
-	pheiSame map[string]bool // phei questions that repeat a broker item (phei.go)
-	mcp      mcpStore        // MCP status reports of the agents (mcpadmin.go)
-	oidc     *oidcAuth       // OIDC sign-in for the web UI, nil when off (oidc.go)
-	push     *pusher         // APNs notifications for new items (push.go)
-	llm      *llmGateway     // the local agents' model gateway (llm.go); nil: off
-	turns    turnReports     // report_turn of each session's current turn (turnreport.go)
-	looks    *agentLooks     // the agents' names and icons in the web UI (agentlook.go)
-	flows    *teamFlows      // how each team's sessions work: pstack, goal (teamflow.go)
-	browsers *browserLive    // the agents' browser MCP sessions, for the live view (live.go)
-	arts     *artifactStore  // the agents' claude.ai artifacts, copied locally (artifacts.go)
+	// turnAfter: the wait before asking phei about a finished turn
+	// (turnask.go); 0 is turnAskAfter.
+	turnAfter time.Duration
+	cfg       Config
+	store     *Store
+	activity  activityStore
+	events    eventHub // live updates for the web UI (events.go)
+	usage     usageStore
+	host      hostStore
+	asks      askStore
+	access    accessList
+	term      termStore
+	files     fileStore
+	restore   restoreState // finished turns put back after restarts (restore.go)
+	phei      *pheiSource  // phei's questions in the inbox (phei.go)
+	pheiMu    sync.Mutex
+	pheiSame  map[string]bool // phei questions that repeat a broker item (phei.go)
+	mcp       mcpStore        // MCP status reports of the agents (mcpadmin.go)
+	oidc      *oidcAuth       // OIDC sign-in for the web UI, nil when off (oidc.go)
+	push      *pusher         // APNs notifications for new items (push.go)
+	llm       *llmGateway     // the local agents' model gateway (llm.go); nil: off
+	turns     turnReports     // report_turn of each session's current turn (turnreport.go)
+	looks     *agentLooks     // the agents' names and icons in the web UI (agentlook.go)
+	flows     *teamFlows      // how each team's sessions work: pstack, goal (teamflow.go)
+	browsers  *browserLive    // the agents' browser MCP sessions, for the live view (live.go)
+	arts      *artifactStore  // the agents' claude.ai artifacts, copied locally (artifacts.go)
 
 	ports      []portForward            // the agents' forwarded ports (ports.go); nil: off
 	portTarget func(portForward) string // test hook: where a forward goes; nil: the agent in Compose DNS

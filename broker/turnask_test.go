@@ -1,9 +1,12 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
+	"net/http"
 	"strings"
 	"testing"
+	"time"
 )
 
 func turnItem(msg string) Item {
@@ -73,5 +76,83 @@ func TestTurnReply(t *testing.T) {
 	}
 	if _, err := turnReply(two, json.RawMessage(`"nonsense"`), ""); err == nil {
 		t.Fatal("a form answer that is no object is an error")
+	}
+}
+
+// turnHarness: a broker with a fake phei that asks about finished turns
+// after a short wait.
+func turnHarness(t *testing.T) (*harness, *fakePhei) {
+	h := newHarness(t)
+	f := newFakePhei(t)
+	h.b.phei = newPheiSource(f.srv.URL, "phei-tok")
+	h.b.turnAfter = 50 * time.Millisecond
+	h.b.store.onAdd = h.b.turnAdded
+	h.b.store.mu.Lock()
+	h.b.store.relaySeen["claude-1"] = time.Now()
+	h.b.store.mu.Unlock()
+	return h, f
+}
+
+func stopWith(h *harness, msg string) {
+	h.post(context.Background(), h.hook.URL, "/hook", "hook", map[string]any{"hook_event_name": "Stop", "session_id": "s9", "cwd": "/w",
+		"last_assistant_message": msg}, hdr)
+}
+
+func asked(f *fakePhei) []map[string]any {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]map[string]any(nil), f.asked...)
+}
+
+// TestTurnAsksPhei: 15 s (here 50 ms) after a finished turn with open points
+// the broker asks phei for the session, unless the turn was answered by then,
+// has no open points, or phei refuses (then once only).
+func TestTurnAsksPhei(t *testing.T) {
+	h, f := turnHarness(t)
+	stopWith(h, "Ready.\n\nStill open:\n- Turn on auto-merge for !1125? [yes | no]")
+	id := h.waitItems(t, 1)[0].ID
+	time.Sleep(200 * time.Millisecond)
+	got := asked(f)
+	if len(got) != 1 || got[0]["kind"] != "confirm" || got[0]["source"] != "turn" || got[0]["session"] != "cc-s9" {
+		t.Fatalf("asked %v", got)
+	}
+	if it := h.b.store.Get(id); it == nil || it.PheiQuestion != "q_t1" {
+		t.Fatalf("item %+v", it)
+	}
+
+	// Answered in the inbox at once: phei is not asked.
+	h2, f2 := turnHarness(t)
+	stopWith(h2, "Still open:\n- Deploy now? [yes | no]")
+	it := h2.waitItems(t, 1)[0]
+	if resp, _ := h2.post(context.Background(), h2.ui.URL, "/api/action", "ui",
+		action(it.ID, "reply", map[string]any{"open": []any{"Yes"}, "choice": []any{[]any{}}, "prompt": ""}), nil); resp.StatusCode != 202 {
+		t.Fatalf("reply %d", resp.StatusCode)
+	}
+	time.Sleep(200 * time.Millisecond)
+	if got := asked(f2); len(got) != 0 {
+		t.Fatalf("asked after an inbox answer: %v", got)
+	}
+
+	// No open points: nothing to ask.
+	h3, f3 := turnHarness(t)
+	stopWith(h3, "All done.")
+	h3.waitItems(t, 1)
+	time.Sleep(200 * time.Millisecond)
+	if got := asked(f3); len(got) != 0 {
+		t.Fatalf("asked without open points: %v", got)
+	}
+
+	// phei refuses: the item stays as it is, and it is not asked again.
+	h4, f4 := turnHarness(t)
+	f4.askStatus = http.StatusNotFound
+	stopWith(h4, "Still open:\n- Deploy now? [yes | no]")
+	id = h4.waitItems(t, 1)[0].ID
+	time.Sleep(300 * time.Millisecond)
+	f4.mu.Lock()
+	f4.askStatus = 0
+	f4.mu.Unlock()
+	time.Sleep(200 * time.Millisecond)
+	if it := h4.b.store.Get(id); it == nil || it.PheiQuestion != "" || len(asked(f4)) != 0 {
+		t.Fatalf("after a refusal: %+v %v", it, asked(f4))
 	}
 }

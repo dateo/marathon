@@ -1,9 +1,14 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
+	"log"
+	"net/http"
+	"net/url"
 	"strings"
+	"time"
 )
 
 // A finished turn's open points as a phei question, so they reach the
@@ -123,4 +128,50 @@ func answerText(raw json.RawMessage) string {
 		return strings.Join(parts, ", ")
 	}
 	return ""
+}
+
+// turnAskAfter: how long a finished turn with open points waits before the
+// broker asks phei; one answered in the inbox or the terminal by then never
+// reaches the phone.
+const turnAskAfter = 15 * time.Second
+
+// turnAdded is the store's onAdd for finished turns: it only waits.
+func (b *Broker) turnAdded(it Item) {
+	if it.Kind != "idle" || len(it.OpenItems) == 0 || !b.phei.on() {
+		return
+	}
+	after := b.turnAfter
+	if after == 0 {
+		after = turnAskAfter
+	}
+	time.AfterFunc(after, func() {
+		if err := b.askTurn(context.Background(), it.ID); err != nil {
+			log.Printf("phei: turn question for %s not asked: %v", it.Agent, err)
+		}
+	})
+}
+
+// askTurn asks phei about the open points of finished turn id, if it is
+// still open, can take a reply (a pane), and was not asked about yet.
+func (b *Broker) askTurn(ctx context.Context, id string) error {
+	e := b.store.Get(id)
+	if e == nil {
+		return nil
+	}
+	b.store.mu.Lock()
+	it := e.Item
+	b.store.mu.Unlock()
+	if it.Kind != "idle" || it.Status != "pending" || it.Pane == "" || it.PheiQuestion != "" || it.SessionID == "" {
+		return nil
+	}
+	q, ok := turnQuestion(it)
+	if !ok {
+		return nil
+	}
+	var out pheiQuestion
+	if err := b.phei.do(ctx, http.MethodPost, "/api/sessions/"+url.PathEscape("cc-"+it.SessionID)+"/questions", q, nil, &out); err != nil {
+		return err
+	}
+	b.store.Update(id, func(x *Item) { x.PheiQuestion = out.ID })
+	return nil
 }
