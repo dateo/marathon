@@ -1,6 +1,6 @@
 /* Error pages of the web inbox (dateo): served as files because the CSP allows no
    inline styles, and readable even for a client the access list refuses. Every
-   value comes from the dateo tokens (../vendor/dateo/tokens.css). */
+   value comes from the dateo tokens (../vendor/dateo/tokens.css, from @dateo/tokens). */
 *, *::before, *::after { box-sizing: border-box; }
 html, body { margin: 0; min-height: 100%; }
 body { background: var(--bg-page); color: var(--fg); font-family: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;

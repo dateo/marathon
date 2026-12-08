@@ -1,6 +1,7 @@
 @import "tailwindcss";
 
-/* The dateo Design System's tokens (public/vendor/dateo/tokens.css) are the only source of
+/* The dateo Design System's tokens (@dateo/tokens, copied to public/vendor/dateo/ by
+   scripts/dateo-tokens.mjs before every build) are the only source of
    colour, radius, shadow and type: Tailwind's theme just points at them, the way molekai
    themes shadcn/ui. Dark mode follows data-theme, as tokens.css does. */
 @custom-variant dark (&:where([data-theme=dark], [data-theme=dark] *));

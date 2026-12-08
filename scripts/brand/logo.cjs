@@ -70,7 +70,7 @@ function textPath(font, text, x, y, size) {
 }
 
 // ---------------------------------------------------------------- colours
-// From broker/webui/public/vendor/dateo/tokens.css
+// From @dateo/tokens (tokens.css)
 const C = {
   brand: '#1f5fd1', fg: '#121823', fgMuted: '#465163',
   brandDark: '#5c95f2', fgDark: '#e8ecf2', fgMutedDark: '#b3bdcb',
