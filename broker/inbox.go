@@ -58,6 +58,9 @@ type Item struct {
 	// Suggestion: the next prompt Claude Code suggests in its input box, as the
 	// relay last saw it (suggestion.go).
 	Suggestion string `json:"suggestion,omitempty"`
+	// PheiQuestion: the phei question that asks about these open points on
+	// the person's phei channels (turnask.go).
+	PheiQuestion string `json:"pheiQuestion,omitempty"`
 
 	// interrupted: background commands stopped when the previous process ended;
 	// Message holds the last assistant text.
@@ -243,6 +246,21 @@ func (s *Store) Get(id string) *entry {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.items[id]
+}
+
+// claimReply marks item id as being answered ("sending") if it waits for an
+// answer (pending, or failed and tried again); false when an answer is on its
+// way already, so a turn answered twice gets one reply.
+func (s *Store) claimReply(id string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	e := s.items[id]
+	if e == nil || (e.Status != "pending" && e.Status != "failed") {
+		return false
+	}
+	e.Status, e.Error = "sending", ""
+	s.bump()
+	return true
 }
 
 func (s *Store) Update(id string, f func(*Item)) {
@@ -486,6 +504,9 @@ func (s *Store) Janitor() {
 var openHeading = regexp.MustCompile(`(?i)^\s*(?:#+\s*)?[*_]*\s*(still open|open points|open questions|open items|noch offen|offene punkte|offene fragen|offen)\s*[*_]*\s*:?\s*[*_]*\s*:?\s*(.*)$`)
 var listItem = regexp.MustCompile(`^\s*(?:[-*•]|\d+[.)])\s+(.+)$`)
 
+// noneItem is a "Still open:" entry that says there is nothing ("- None.").
+var noneItem = regexp.MustCompile(`(?i)^[*_]*\s*(none|nothing|n/a|keine[rs]?|nichts)\s*[.!]?\s*[*_]*$`)
+
 // OpenItems extracts the list that follows a "Still open:" heading (the last
 // one, if Claude wrote several). An inline item on the heading line counts too.
 func OpenItems(msg string) []string {
@@ -497,7 +518,10 @@ func OpenItems(msg string) []string {
 			continue
 		}
 		var items []string
-		if rest := strings.TrimSpace(m[2]); rest != "" && !strings.EqualFold(rest, "none") {
+		none := false // the list says there is nothing open: an earlier list no longer counts
+		if rest := strings.TrimSpace(m[2]); noneItem.MatchString(rest) {
+			none = true
+		} else if rest != "" {
 			items = append(items, cleanItem(rest))
 		}
 		for j := i + 1; j < len(lines); j++ {
@@ -512,10 +536,16 @@ func OpenItems(msg string) []string {
 			if lm == nil {
 				break
 			}
+			if noneItem.MatchString(strings.TrimSpace(lm[1])) {
+				none = true
+				continue
+			}
 			items = append(items, cleanItem(lm[1]))
 		}
 		if len(items) > 0 {
 			found = items
+		} else if none {
+			found = nil
 		}
 	}
 	return found

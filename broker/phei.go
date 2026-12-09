@@ -11,6 +11,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -45,6 +46,23 @@ func (p *pheiSource) String() string {
 	return "phei at " + p.url
 }
 
+// pheiError is phei's answer with an HTTP error status.
+type pheiError struct {
+	Code int
+	Msg  string
+}
+
+func (e *pheiError) Error() string { return "phei: " + e.Msg }
+
+// pheiStatus is the HTTP status of phei's error answer, 0 for other errors.
+func pheiStatus(err error) int {
+	var e *pheiError
+	if errors.As(err, &e) {
+		return e.Code
+	}
+	return 0
+}
+
 func (p *pheiSource) do(ctx context.Context, method, path string, body any, hdr map[string]string, out any) error {
 	var rd io.Reader
 	if body != nil {
@@ -74,7 +92,7 @@ func (p *pheiSource) do(ctx context.Context, method, path string, body any, hdr 
 		if e.Error == "" {
 			e.Error = strings.TrimSpace(string(raw))
 		}
-		return fmt.Errorf("phei: %s", e.Error)
+		return &pheiError{Code: resp.StatusCode, Msg: e.Error}
 	}
 	if out != nil {
 		return json.Unmarshal(raw, out)
@@ -84,7 +102,15 @@ func (p *pheiSource) do(ctx context.Context, method, path string, body any, hdr 
 
 // pheiQuestion is the part of phei's question the inbox shows.
 type pheiQuestion struct {
-	ID      string          `json:"id"`
+	ID string `json:"id"`
+	// Source: "turn" for the broker's own question about a finished turn
+	// (turnask.go), "" for an agent's.
+	Source string `json:"source"`
+	// Answer of a settled question (GET /api/questions/{id}).
+	Answer *struct {
+		Value   json.RawMessage `json:"value"`
+		Comment string          `json:"comment"`
+	} `json:"answer"`
 	Session string          `json:"sessionId"` // cc-<Claude's session id> from phei's hooks
 	Agent   string          `json:"agent"`
 	Prompt  string          `json:"prompt"`
@@ -168,13 +194,18 @@ func (b *Broker) syncPhei(ctx context.Context) error {
 	if err := b.phei.do(ctx, http.MethodGet, "/api/inbox", nil, nil, &inbox); err != nil {
 		return err
 	}
-	open := map[string]pheiQuestion{}
+	open, turns := map[string]pheiQuestion{}, map[string]pheiQuestion{}
 	for _, q := range inbox.Questions {
-		if q.Status == "pending" {
+		switch {
+		case q.Status != "pending":
+		case q.Source == "turn":
+			turns[q.ID] = q // the broker's own, shown on the finished turn (turnask.go)
+		default:
 			open[pheiPrefix+q.ID] = q
 		}
 	}
 	items, _, _ := b.store.Snapshot()
+	b.followTurns(ctx, turns, items)
 	// phei's hooks put each permission prompt and AskUserQuestion to phei too
 	// (its default question mode, mirror), while the broker's own hooks already
 	// show them. A phei question of a session that has such an item of the

@@ -1,8 +1,17 @@
 # Documentation update log
 
+## 2026-12-09
+
+* **Fix**: The Teams page offers **Delete** for a team its agents formed too, such as one left behind with only ended sessions; before, only standing teams could be deleted there ([Work in teams](how-to/work-in-teams.md)).
+* **New**: The Teams page has **Make leader** on a member session: that session becomes the team's leader and stays it (pinned), whatever the leader agent says; before, only a leader agent could be chosen ([Work in teams](how-to/work-in-teams.md)).
+* **New**: The Teams page offers **Add agents** for a team a leader formed itself; with agents it becomes a standing team (needs phei with that change), so its leader can start sessions on them ([Work in teams](how-to/work-in-teams.md)).
+* **Fix**: **Add to team…** in the session rail also offers a team a leader formed itself, such as one a lead session set up after its standing team was deleted; before, only standing teams that list the agent were offered, and such a team could get no members ([Work in teams](how-to/work-in-teams.md)).
+
 ## 2026-12-08
 
 * **New**: A finished turn in the inbox offers the next prompt Claude Code suggests (the dimmed text in its input box) as a button, **Send: "…"** ([Answer the inbox](how-to/answer-the-inbox.md)).
+* **New**: A finished turn with open points nobody answered within 15 seconds is also asked in phei, so it reaches the phone; an answer there goes to Claude, and an answer anywhere else withdraws it ([Answer the inbox](how-to/answer-the-inbox.md)). Needs phei with `POST /api/sessions/{session}/questions`.
+* **Fix**: A finished turn whose "Still open:" list says only "None" (or "Nothing", "keine", …) has no open points; before, "None." showed as one, with a comment field.
 * **Update**: xtools-mcp reaches usbmuxd's socket through a folder of its own, `/run/usbmuxd-socket`, mounted read-only: a replug that restarts usbmuxd no longer loses the phone (until now, recreating the service was the fix), and nothing else of the host's `/var/run` is in its reach. Run `sudo scripts/usbmuxd-folder.sh` once on the host ([Build iOS apps on an iPhone](how-to/build-ios-apps-on-an-iphone.md)).
 * **Fix**: New session no longer lists the worktrees of spawned sessions (`<repo>.worktrees/k_…`) among the recent folders; they are a task's checkout, not a folder to start in.
 * **Update**: New session: the **Folder** search takes a path. One that is in no folder of the list becomes the folder, so **Or another folder** is gone. **Also give access to** adds paths typed in its search (Enter or **Add**), as many as needed, so **More folders to give access to** is gone. Typed folders show as options of their own and can be unticked. The iPhone app does the same from its next build ([Use the web UI from your phone](how-to/use-the-web-ui-from-your-phone.md#how-do-i-start-a-session), [broker API](developer/broker-api.md)).

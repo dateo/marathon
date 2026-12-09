@@ -83,3 +83,36 @@ describe("TeamBoard", () => {
     await waitFor(() => expect(calls.at(-1)).toEqual({ path: "/api/phei/conversation", body: { session: B, text: "Also the wishlist" } }));
   });
 });
+
+describe("TeamBoard of a team its agents formed", () => {
+  const formed = (members) => ({ team: { id: "t_2", name: "research", members }, peers: [], tasks: [] });
+
+  it("offers to add agents when a leader formed it, which makes it a standing team", () => {
+    const onEdit = vi.fn();
+    render(<TeamBoard view={formed([{ sessionId: A, agent: "claude-1", role: "leader" }])} activity={activity} conversation={{ messages: [], sessions: [] }}
+      onEdit={onEdit} onDelete={() => {}} onSignedOut={() => {}} />);
+    fireEvent.click(screen.getByRole("button", { name: "Add agents" }));
+    expect(onEdit).toHaveBeenCalled();
+    expect(screen.queryByRole("button", { name: "Start session" })).toBeNull();
+  });
+
+  it("without a leader it offers only to delete it, as one left behind with gone sessions", () => {
+    const onDelete = vi.fn();
+    render(<TeamBoard view={formed([{ sessionId: "J4LHZJXKOYHAXYVKZCYZY2E5IN", agent: "claude-1", role: "member" }])} activity={activity}
+      conversation={{ messages: [], sessions: [] }} onEdit={() => {}} onDelete={onDelete} onSignedOut={() => {}} />);
+    expect(screen.queryByRole("button", { name: "Add agents" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    expect(onDelete).toHaveBeenCalled();
+  });
+});
+
+describe("TeamBoard leader", () => {
+  it("makes a member the leader; not the leader itself, nor a spawned session", () => {
+    const onLead = vi.fn();
+    render(<TeamBoard view={view} activity={activity} conversation={conversation} onLead={onLead} onSignedOut={() => {}} />);
+    const buttons = screen.getAllByRole("button", { name: /^Make .* the leader$/ });
+    expect(buttons.map((b) => b.getAttribute("aria-label"))).toEqual(["Make claude-3 Docs the leader"]);
+    fireEvent.click(buttons[0]);
+    expect(onLead).toHaveBeenCalledWith(C);
+  });
+});

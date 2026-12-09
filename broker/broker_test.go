@@ -21,6 +21,9 @@ func TestOpenItems(t *testing.T) {
 		"## Noch offen\n* Datenbank wählen\n":                                    {"Datenbank wählen"},
 		"Still open: decide on retries":                                          {"decide on retries"},
 		"Still open: none":                                                       nil,
+		"Still open:\n- None.":                                                   nil,
+		"Still open:\n- old point\n\nmore\n\nStill open:\n- Nothing":             nil,
+		"Noch offen:\n- keine":                                                   nil,
 		"Nothing is still open here.":                                            nil,
 		"Still open:\n- old\n\nlater text\n\nOpen questions:\n- newest wins":     {"newest wins"},
 	}

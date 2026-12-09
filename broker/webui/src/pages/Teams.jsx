@@ -139,6 +139,12 @@ export function TeamsPage({ activity, onSignedOut }) {
   const agents = (activity?.agents || []).map((a) => a.agent);
   const shownView = tab === ALL ? null : (views || []).find((v) => v.team.id === tab) || (views || [])[0];
   const [conversation, loadConversation] = useConversation(!!shownView, onSignedOut);
+  // Makes a member session the team's leader, pinned: it stays leader, whatever its agent.
+  const lead = async (sid) => {
+    const t = shownView.team;
+    try { await api(`/api/phei/teams/${encodeURIComponent(t.id)}/leader`, { session_id: sid, pin: true }); toast(`Made the leader of ${t.name}.`); load(); }
+    catch (e) { if (e instanceof SignedOut) onSignedOut(); else setError(e.message); }
+  };
   const remove = async () => {
     const t = doomed; setDoomed(null);
     try { await api(`/api/phei/teams/${encodeURIComponent(t.id)}`, undefined, "DELETE"); toast(`Deleted team ${t.name}.`); load(); }
@@ -163,7 +169,7 @@ export function TeamsPage({ activity, onSignedOut }) {
         </div>
       )}
       {shownView && <TeamBoard key={shownView.team.id} view={shownView} activity={activity} conversation={conversation}
-        onReload={loadConversation} onEdit={() => setForm({ team: shownView.team })} onDelete={() => setDoomed(shownView.team)} onSignedOut={onSignedOut} />}
+        onReload={loadConversation} onEdit={() => setForm({ team: shownView.team })} onDelete={() => setDoomed(shownView.team)} onLead={lead} onSignedOut={onSignedOut} />}
       {!error && views && tab === ALL && <ConversationCard views={views} onSignedOut={onSignedOut} />}
       {form && <TeamForm team={form.team} agents={agents} onClose={() => setForm(null)} onSaved={() => { setForm(null); load(); }} onSignedOut={onSignedOut} />}
       <ConfirmDialog open={!!doomed} title={`Delete team ${doomed?.name || ""}?`} action="Delete team" tone="danger" onConfirm={remove} onCancel={() => setDoomed(null)}>

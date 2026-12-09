@@ -19,6 +19,34 @@ type fakePhei struct {
 	questions []map[string]any
 	answers   []map[string]any // body plus "via" (X-Phei-Client) and "id"
 	srv       *httptest.Server
+	// Questions asked for a session (body plus "session"), by id; the
+	// status POST /api/sessions/{session}/questions answers with (0: 201);
+	// the ids withdrawn.
+	asked     []map[string]any
+	byID      map[string]map[string]any
+	askStatus int
+	cancelled []string
+	getFails  int // GET /api/questions/{id} answers 502 this many times first
+}
+
+// dropLocked takes a question out of phei's open list (it settled).
+func (f *fakePhei) dropLocked(id string) {
+	for i, q := range f.questions {
+		if q["id"] == id {
+			f.questions = append(f.questions[:i], f.questions[i+1:]...)
+			return
+		}
+	}
+}
+
+// settle answers a question as phei's channels would.
+func (f *fakePhei) settle(id string, value any, comment string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if q, ok := f.byID[id]; ok {
+		q["status"], q["answer"] = "answered", map[string]any{"value": value, "comment": comment}
+	}
+	f.dropLocked(id)
 }
 
 func newFakePhei(t *testing.T) *fakePhei {
@@ -47,6 +75,52 @@ func newFakePhei(t *testing.T) *fakePhei {
 		f.answers = append(f.answers, body)
 		f.mu.Unlock()
 		writeJSON(w, http.StatusOK, map[string]any{"id": r.PathValue("id"), "status": "answered"})
+	}))
+	mux.HandleFunc("POST /api/sessions/{session}/questions", auth(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		if f.askStatus != 0 {
+			http.Error(w, `{"error":"no"}`, f.askStatus)
+			return
+		}
+		body["session"] = r.PathValue("session")
+		f.asked = append(f.asked, body)
+		q := map[string]any{"id": fmt.Sprintf("q_t%d", len(f.asked)), "sessionId": r.PathValue("session"), "agent": "claude-4",
+			"prompt": body["prompt"], "kind": body["kind"], "source": body["source"], "status": "pending",
+			"created": time.Now().Add(-time.Minute), "expires": time.Now().Add(time.Hour)}
+		if f.byID == nil {
+			f.byID = map[string]map[string]any{}
+		}
+		f.byID[q["id"].(string)] = q
+		f.questions = append(f.questions, q)
+		writeJSON(w, http.StatusCreated, q)
+	}))
+	mux.HandleFunc("GET /api/questions/{id}", auth(func(w http.ResponseWriter, r *http.Request) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		if f.getFails > 0 {
+			f.getFails--
+			http.Error(w, `{"error":"restarting"}`, http.StatusBadGateway)
+			return
+		}
+		if q, ok := f.byID[r.PathValue("id")]; ok {
+			writeJSON(w, http.StatusOK, q)
+			return
+		}
+		http.Error(w, `{"error":"not found"}`, http.StatusNotFound)
+	}))
+	mux.HandleFunc("DELETE /api/questions/{id}", auth(func(w http.ResponseWriter, r *http.Request) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		id := r.PathValue("id")
+		f.cancelled = append(f.cancelled, id)
+		if q, ok := f.byID[id]; ok {
+			q["status"] = "cancelled"
+		}
+		f.dropLocked(id)
+		writeJSON(w, http.StatusOK, map[string]any{"id": id, "status": "cancelled"})
 	}))
 	mux.HandleFunc("GET /api/drivers", auth(func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, []map[string]any{
@@ -277,6 +351,7 @@ func TestPheiTeamsForwarded(t *testing.T) {
 		{http.MethodDelete, "/api/phei/teams/t_0123456789abcdef", "", 204, "/api/teams/t_0123456789abcdef"},
 		{http.MethodPost, "/api/phei/teams/t_0123456789abcdef/members", `{"session_id":"cc-x"}`, 200, "/api/teams/t_0123456789abcdef/members"},
 		{http.MethodDelete, "/api/phei/teams/t_0123456789abcdef/members/cc-x", "", 204, "/api/teams/t_0123456789abcdef/members/cc-x"},
+		{http.MethodPost, "/api/phei/teams/t_0123456789abcdef/leader", `{"session_id":"cc-x","pin":true}`, 200, "/api/teams/t_0123456789abcdef/leader"},
 	}
 	for i, c := range cases {
 		code, body := do(c.method, c.path, c.body)
