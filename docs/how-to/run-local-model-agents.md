@@ -33,7 +33,15 @@ the same page. It needs no Claude login. For more local agents, raise `LOCAL_AGE
 
 # What is a local-model agent for?
 
-For work on data that must not leave your infrastructure. `claude-local-1` runs the same agent
+For work on data that must not leave your infrastructure, and for running agents without a cloud
+account: a stack can run on local models only (`AGENT_COUNT=0`). It is also where work goes when
+a Claude account reaches its limit, instead of another account
+([Intended use](../intended-use.md)).
+
+The model server can also be a hosted provider with an OpenAI-compatible API, such as OpenAI
+(GPT and Codex models): add it on the **Containers** page as an OpenAI-compatible server with
+the provider's API key. The broker sends the requests, so the agent still has no route out, but
+the data then goes to that provider. `claude-local-1` runs the same agent
 image as `claude-1` … `claude-N`, but its model requests go to the broker's `/llm` gateway, which
 passes them to your vLLM server. It cannot reach Anthropic, the internet, the MCP services or the
 shared repositories; it reaches only the session-broker and phei.

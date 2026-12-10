@@ -119,6 +119,16 @@ The login is stored in that agent's volumes only: `claude_N_home` (the home dire
 `~/.claude.json`) and `claude_N_state` (`~/.claude`, with `.credentials.json`, transcripts and
 history). Do not put `ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN` into the shared `.env`.
 
+# Which account may an agent use?
+
+One the provider's terms let you use for it. Each agent's account stays under its provider's
+terms, and marathon does not change them. Do not add or rotate accounts to multiply a plan's
+limits, do not switch an agent to another account when the first one reaches its limit, and do
+not share one person's subscription. Holding several personal subscriptions and moving between
+them at each limit counts as circumventing limits too. For many agents, use seats of a team or
+enterprise plan, API billing through a Console login (`C` in stackctl), or local-model agents.
+See [Who is marathon for, and how may it be used?](../intended-use.md).
+
 # How do I see which account an agent uses?
 
 stackctl's **Accounts** tab and the web UI's Agents page show each agent's e-mail, organization,

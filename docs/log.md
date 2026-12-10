@@ -1,5 +1,9 @@
 # Documentation update log
 
+## 2026-12-10
+
+* **Creation**: [Who is marathon for, and how may it be used?](intended-use.md): personal, business and local use; the model providers (Claude accounts, hosted OpenAI-compatible APIs such as OpenAI with its Codex models, vLLM, Ollama, OpenAI-compatible servers); each account under its provider's terms, and no pooling of accounts, switching accounts at a limit or sharing one person's subscription. The README (tagline, intro, local-model agents, requirements, new section **Intended use**), the [index](index.md), [Set up the stack](how-to/get-started.md), [Manage agents](how-to/manage-agents-and-accounts.md#which-account-may-an-agent-use), [Run local-model agents](how-to/run-local-model-agents.md) and the [glossary](glossary.md) link to it.
+
 ## 2026-12-09
 
 * **Fix**: The Teams page offers **Delete** for a team its agents formed too, such as one left behind with only ended sessions; before, only standing teams could be deleted there ([Work in teams](how-to/work-in-teams.md)).

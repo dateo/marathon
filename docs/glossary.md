@@ -25,6 +25,7 @@ generated: {by: claude-code/opus-5-5, at: "2026-12-04T07:00:00Z"}
 | **Hook** | A Claude Code hook; `stack-inbox-hook` sends permission requests, questions, finished turns and session events to the broker. |
 | **Host worker** | stackctl on the host (`stackctl serve` or the open TUI) that runs Docker operations and terminals for the web UI. |
 | **Inbox** | The list of everything the sessions wait for, shared by stackctl and the web UI. |
+| **Intended use** | Personal, business and local use, with Claude accounts and your own model servers, each account under its provider's terms; not pooling accounts or getting around plan limits. See [Who is marathon for, and how may it be used?](intended-use.md). |
 | **Interrupted** | A resumed session whose background commands were stopped when its previous Claude process ended. After **Resume** from **Stopped by restart** the task continues by itself. |
 | **Leader** | The session that leads a team: it may hand on tasks and, if the team allows, start sessions on the team's agents. A standing team names the agent that leads. |
 | **`/llm` gateway** | The broker's endpoint (`/llm/v1/messages`) that passes a local agent's requests to vLLM with the vLLM key, which the agent never sees. |
