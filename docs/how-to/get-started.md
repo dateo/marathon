@@ -21,8 +21,9 @@ sources:
 # How do I set up the stack?
 
 Run `make tui` and follow the Setup tab, or run `./scripts/setup.sh`, edit `.env`, then
-`./scripts/up.sh`. Each agent then needs its own Claude login, except the local-model agent
-`claude-local-1`, which uses your own model server.
+`./scripts/up.sh`. Each Claude agent then needs its own login, to an account you may use for it
+([Intended use](../intended-use.md)); the local-model agents use your own model server and need
+no login. For a stack on local models only, set `AGENT_COUNT=0`.
 
 # Before you start
 

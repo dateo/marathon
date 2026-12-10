@@ -5,7 +5,7 @@
   </picture>
 </p>
 
-<p align="center"><strong>Let your Claude Code agents run, and answer them from your phone.</strong></p>
+<p align="center"><strong>Let your coding agents run, on Claude or on your own models, and answer them from your phone.</strong></p>
 
 <p align="center">
   <a href="https://github.com/dateo/marathon/actions/workflows/ci.yml"><img src="https://github.com/dateo/marathon/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
@@ -13,13 +13,19 @@
   <a href="docs/developer/openssf-baseline.md"><img src="https://img.shields.io/badge/OpenSSF%20Baseline-Level%201-1f5fd1" alt="OpenSSF Baseline: Level 1"></a>
 </p>
 
-marathon runs Claude Code agents in Docker, each with its own Claude login, tmux and
-history, all working on the same repositories. Shared MCP services (GitLab, GitHub, Sentry,
+marathon runs Claude Code agents in Docker, each with its own tmux and history, all working on
+the same repositories. An agent uses a Claude account, a hosted provider such as OpenAI (GPT and
+Codex models) through its API, or your own model server (vLLM, Ollama or any OpenAI-compatible
+server) with no cloud account at all. Shared MCP services (GitLab, GitHub, Sentry,
 SonarQube, Playwright, Chrome DevTools) and MegaLinter run in their own containers, so their tokens
 stay out of the agents. Everything the agents wait for lands in one inbox that you answer from a
 web UI built for the phone, or from stackctl in the terminal. It is self-hosted and open source
 (Apache-2.0): it runs on your own Linux machine, and the web UI, its fonts and scripts are served
 from there.
+
+marathon is for personal, business and fully local use. Every account you connect stays under
+its provider's terms: marathon is not a way to pool accounts or get around plan limits. See
+[Intended use](#intended-use).
 
 <table>
   <tr>
@@ -65,8 +71,12 @@ from there.
   one ([See the artifacts of the other accounts](docs/how-to/share-artifacts-between-accounts.md)).
 - **Channels.** The Channels page shows how phei reaches you, and how to add Matrix,
   Rocket.Chat, mail or a cloud channel ([Choose how phei reaches you](docs/how-to/set-up-phei-channels.md)).
-- **Local-model agents.** `claude-local-1` runs Claude Code on your own vLLM through the broker,
-  on a network with no way out, for data that must not leave your infrastructure
+- **Local-model agents.** `claude-local-1` … run Claude Code on your own model server (vLLM,
+  Ollama, LM Studio, llama.cpp, TGI, LiteLLM) through the broker, on a network with no way out,
+  for data that must not leave your infrastructure. The same gateway reaches hosted providers
+  with an OpenAI-compatible API, such as OpenAI with its Codex models, with an API key the
+  agents never see. They need no Claude login, and a stack
+  can run on local models only (`AGENT_COUNT=0`)
   ([Run an agent on our own model server](docs/how-to/run-local-model-agents.md)).
 - **Agent links and ports.** Every agent has ports 3000 to 3004 that the broker forwards behind
   the web UI's sign-in, and the web terminal opens a dev server's URL or an absolute file path
@@ -120,7 +130,8 @@ make agent-1        # attach to agent 1's tmux, then /login in Claude (or Log in
 make check          # status, MCP registrations, account labels, skills
 ```
 
-Every agent logs in by itself (the local-model agent needs no login); never put `ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN` into
+Every Claude agent logs in by itself to an account you may use for it (the local-model agents
+need no login); never put `ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN` into
 `.env`. To use the web UI from your phone, choose a VPN interface for the broker and allow your
 phone's address in stackctl (Setup, "Web inbox access"), then press `W` and scan the QR code. The
 full walkthrough is in [Set up the stack](docs/how-to/get-started.md) and
@@ -132,8 +143,8 @@ full walkthrough is in [Set up the stack](docs/how-to/get-started.md) and
 |---|---|
 | Linux with Docker Engine and Docker Compose v2 | the agents, the broker and the MCP services |
 | The Go SDK on the host (Go 1.26.2 or newer) | building stackctl; the agents mount it as `HOST_GOROOT` |
-| A Claude account per agent | each agent logs in with `/login` in its own container |
-| A vLLM server (optional) | the local-model agent `claude-local-1`, through the broker |
+| A Claude account per Claude agent (optional) | each agent logs in with `/login` in its own container, under that account's terms ([Intended use](docs/intended-use.md)) |
+| A model server or provider API key (optional) | the local-model agents: vLLM, Ollama, an OpenAI-compatible server, or a hosted provider such as OpenAI, through the broker |
 | Network access from Docker builds | Docker Hub (or `DOCKER_REGISTRY`), GitHub, npm, ghcr.io, mcr.microsoft.com, gcr.io |
 | Tokens for the MCP backends you use | GitLab, Sentry, SonarQube, GitHub (an empty token keeps a backend off) |
 | Node.js 22 (development only) | building and testing the web UI (`make web`, `make test`) |
@@ -216,6 +227,20 @@ running stack and how to try it against a [test broker](docs/developer/test-brok
 [scripts/demo/](scripts/demo/README.md) fills a test broker with demo data and retakes the
 screenshots above. The interface follows the dateo Design System, see
 [UI design](docs/developer/ui-design.md).
+
+## Intended use
+
+marathon is for personal use, for business use on a team's or company's own server, and for
+local use on your own model servers. It works with Claude accounts, with hosted providers such as
+OpenAI (Codex models) through their API, and with self-hosted models; a stack can mix them.
+
+Each account you connect is used under its provider's terms; marathon changes nothing about
+them. Do not use it to get around plan or usage limits: no rotating or adding accounts to
+multiply a limit, no switching an agent to another account when one runs out, and no sharing
+one person's subscription. Holding several personal subscriptions and moving between them at
+each limit is also circumventing limits. When many agents need Claude, use a plan or API
+billing meant for that, or run the work on your own models.
+[Who is marathon for, and how may it be used?](docs/intended-use.md) explains this.
 
 ## License
 
