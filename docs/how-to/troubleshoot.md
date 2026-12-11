@@ -46,13 +46,14 @@ account labels and skills.[^smoke] The tables below go from what you see to what
 | Connection refused or timeout | `BROKER_BIND` is loopback or another interface, or the broker was not restarted after a change | Set the interface in stackctl (Inbox, `b`, or Setup, "Web inbox access"); stackctl restarts the broker[^compose] |
 | "This device may not use the stack inbox" | The client's address is not in `BROKER_ALLOW` | Add the address or network[^access] |
 | Sign-in fails | Wrong token, or `BROKER_TOKEN` changed | Open the sign-in link or QR code from stackctl (`W`) again |
+| "The session broker does not answer" stays at the bottom right | The page's inbox requests have failed for more than 10 seconds: the broker is down or restarting, or the network to it is | Check `docker compose ps session-broker` and its log; the page retries every few seconds and the notice goes once it answers. A single dropped request (a phone waking up) no longer shows it |
 
 # Why was my reply not delivered?
 
 | What you see | Cause | Fix |
 |---|---|---|
-| "Not delivered: that Claude session is no longer running in pane %N" | The Claude process the request belongs to has ended or was restarted | Resume the session and answer again, or answer in the terminal[^relay] |
-| "Not delivered: pane %N no longer runs Claude (now: …)" | Another program runs in the pane | Answer in the terminal |
+| "Not delivered: that session is no longer running in pane %N" | The agent process (Claude Code) the request belongs to has ended or was restarted | Resume the session and answer again, or answer in the terminal[^relay] |
+| "Not delivered: pane %N no longer runs the agent (now: …)" | Another program runs in the pane | Answer in the terminal |
 | "no stack-inbox-relay is running in claude-N" | The relay is not running, or the agent image predates it | Check the relay log; rebuild the agent image[^broker-main] |
 | The terminal also showed the dialog and I answered there | Both work; the first answer wins | Nothing to do: the inbox item disappears |
 
@@ -60,18 +61,20 @@ account labels and skills.[^smoke] The tables below go from what you see to what
 
 | What you see | Cause | Fix |
 |---|---|---|
-| "Idle" although Claude said it waits for background shells | Background Bash commands still run | It shows as **Background**; Claude continues when they finish |
+| "Idle" although the agent said it waits for background shells | Background Bash commands still run | It shows as **Background**; the agent continues when they finish |
 | "Idle" although the last message has a `Still open:` list | The item was lost and not restored yet, or the list is not in the expected form | Wait one report (a few seconds) after a restart. The list needs a heading line such as `Still open:`, `Open points` or `Open questions` (also German: `Noch offen`, `Offene Punkte`), followed by `-`, `*` or `1.` items[^inbox] |
 | **Needs you**, or "Waits for you in the terminal" on the Agents page, with nothing in the inbox | A question, permission prompt or dialog is on the session's screen that the inbox does not carry (Claude Code reports the session as waiting, with the reason underneath) | Open the session's terminal and answer there. This wins over running background shells |
 | A session is listed under **Stopped by restart** | Its container was recreated or restarted while it ran | **Resume** starts it again in its folder, with its team and task; an interrupted task then continues by itself. The X forgets it |
 | **Interrupted** after an update | Background commands died with the old container | Sessions resumed from **Stopped by restart** continue by themselves. Otherwise **Continue the task**, or dismiss it |
 | Open points show a text field instead of buttons | The point names no alternatives | Ask the agent for bracketed options: `[yes \| no]`, `[a \| b \| c]` |
 
-# Why does the web terminal, rename or login not work?
+# Why does the web terminal, a diagram, rename or login not work?
 
 | What you see | Cause | Fix |
 |---|---|---|
+| "The diagram could not be drawn: …" under a `mermaid` code block | The diagram has a syntax error | The block's source and the reason are shown; ask the agent to fix the diagram |
 | Renaming says "The relay in claude-N cannot rename sessions yet" | The agent's relay predates renaming | Rebuild the agent image once (Containers, **Update**)[^chat] |
+| The terminal page shows the web UI's error page instead of tmux, or stays blank | The browser cached a broker from before the terminal was framed in the page (`frame-ancestors 'none'` on `/terminal.html`) | Reload the page once; update the broker if it is older than this change |
 | A copy in the web terminal does not reach the clipboard | Over plain HTTP the browser has no clipboard API; the page falls back to a copy that only works right after you clicked or typed | Copy again with a mouse drag or the keyboard in the terminal; on HTTPS or `localhost` the clipboard API is used[^clipboard] |
 | **Log in** on the Agents page opens nothing, or the terminal says no host worker is connected | The web login runs `claude auth login` through the host worker | [Run the host worker](run-the-host-worker.md), or log in from stackctl (Accounts, `l`) |
 
@@ -102,12 +105,12 @@ See [Run local-model agents](run-local-model-agents.md).
 
 | What you see | Cause | Fix |
 |---|---|---|
-| `stack` tools fail after a broker update | A client did not get its session revived (older broker) | Update the broker; in Claude, `/mcp` reconnects |
+| `stack` tools fail after a broker update | A client did not get its session revived (older broker) | Update the broker; in Claude Code, `/mcp` reconnects |
 | `ask_user` returns no question after a broker restart | Open questions are kept in memory only | Ask again |
 | A team leader's `team_spawn` says "only the leader of a standing team can start sessions", or `team_message` says "not in your team", though phei lists the session in the team | The MCP entry for phei (or the hooks) runs `phei mcp-headers` without `exec`: Claude Code starts it through `sh -c`, so it names that `sh` instead of the Claude process, and phei cannot link the connection to the session in the team | `make up`: it puts `exec` in front in `config/mcp-servers.json`, and the image's hooks and the bootstrap entries have it. Restart the session, or `/mcp reconnect phei` |
-| The live view says the browser is not live, though Claude uses Playwright | Your `config/mcp-servers.json` entry for `playwright` or `chrome-devtools` still points at the container (you changed it, so `make up` left it), or the agent runs an older image | Point the entry at `http://session-broker:8790/browser/<name>/mcp` with `headersHelper: "exec phei mcp-headers"` (as in `config/mcp-servers.default.json`) and rebuild the agents. The screenshots the session took still show |
+| The live view says the browser is not live, though the agent uses Playwright | Your `config/mcp-servers.json` entry for `playwright` or `chrome-devtools` still points at the container (you changed it, so `make up` left it), or the agent runs an older image | Point the entry at `http://session-broker:8790/browser/<name>/mcp` with `headersHelper: "exec phei mcp-headers"` (as in `config/mcp-servers.default.json`) and rebuild the agents. The screenshots the session took still show |
 | `stack` missing in `claude mcp list` | The bootstrap did not run or failed. Older agent images could hang forever in the plugin install before the bootstrap (the container log ends at "Registering shared-browser-tools Claude plugin...") | Rebuild the agent image; until then, end the hung `claude plugin marketplace add` process in the agent and the entrypoint continues. The bootstrap prints `[bootstrap] Registered the stack inbox, …` |
-| Playwright: "Browser is already in use for …/mcp-chrome-…, use --isolated" | All MCP sessions shared one browser profile, and another session (another agent, another Claude session, a reconnect) still held it | `compose.yaml` starts `playwright-mcp` with `--isolated`; recreate it with `docker compose up -d --no-deps playwright-mcp` |
+| Playwright: "Browser is already in use for …/mcp-chrome-…, use --isolated" | All MCP sessions shared one browser profile, and another session (another agent, another session, a reconnect) still held it | `compose.yaml` starts `playwright-mcp` with `--isolated`; recreate it with `docker compose up -d --no-deps playwright-mcp` |
 | Playwright or Chrome DevTools: `net::ERR_CONNECTION_REFUSED` at `http://localhost:…` | The browser runs in its own container (`playwright-mcp`, `chrome-devtools-mcp`), where `localhost` is that container, not the agent | Open the agent by name, e.g. `http://claude-2:3000`, and let the dev server listen on `0.0.0.0`, not `127.0.0.1` |
 | `playwright: … Needs authentication` | Playwright MCP answers 403 to any Host header but localhost (DNS rebinding protection) | `compose.yaml` passes `--allowed-hosts playwright-mcp:8931,…`; recreate the service with `docker compose up -d --no-deps playwright-mcp` |
 | The MCP page shows an agent as "does not see the stack list yet" | The agent was created before `config/` was mounted | Recreate the agent once (`make up`). Local-model agents get no stack MCP list and are never named here |
@@ -116,7 +119,7 @@ See [Run local-model agents](run-local-model-agents.md).
 | `github` shows Failed | `GITHUB_PERSONAL_ACCESS_TOKEN` is empty; the `github-mcp` container waits (its log says so) | Set the token in `.env`, then `docker compose up -d github-mcp` |
 | A new session sits at "Accessing workspace" or another question | A startup question on Claude Code's screen | Answer it in the inbox (Startup question); the trust question is answered Yes after 30 seconds. Older relays do not report it: rebuild the agent image |
 | Sign-in page: "The host worker … is older than the broker", or a job fails with `unknown operation "oidc_save"` | The running stackctl (TUI or `stackctl serve`) was built before the broker | `make tui-build`, then `systemctl --user restart stackctl-serve` or restart the TUI |
-| A fixed MCP server still fails in a running session | Sessions connect to their MCP servers when they start | `/mcp` in Claude reconnects; a newly registered server needs a new or resumed session |
+| A fixed MCP server still fails in a running session | Sessions connect to their MCP servers when they start | `/mcp` in Claude Code reconnects; a newly registered server needs a new or resumed session |
 
 # Why does an agent's link or file not open?
 

@@ -38,7 +38,7 @@ matters.
 | Stack MCP list | Host file `config/mcp-servers.json`; applied into each agent's `~/.claude.json` | yes, re-applied at relay start | not affected |
 | Repositories and their working trees | Host directory `SHARED_REPOS_DIR` (bind mount) | yes | not affected |
 | Worktrees of spawned team sessions | Next to their repository in `SHARED_REPOS_DIR` (`<repo>.worktrees/<task>`) | yes, until the session ends or is forgotten: then the relay removes them, unless they hold changes or unmerged commits | not affected |
-| tmux sessions and running Claude processes | Inside the agent container | **no** | not affected |
+| tmux sessions and running agent processes | Inside the agent container | **no** | not affected |
 | Background Bash commands of a session | Inside the agent container | **no**: reported as interrupted | not affected |
 | Inbox items (prompts, questions, finished turns) | Broker memory | see below | see below |
 | `ask_user` questions and runs | Broker memory | not affected | **no** |
@@ -61,7 +61,7 @@ agent's login and history.
 ```mermaid
 flowchart TD
   restart(["Broker restarts, inbox empty"]) --> blocking{"Hook waiting on a<br/>permission or question?"}
-  blocking -->|yes| terminal["The hook's request ends: no decision,<br/>Claude asks in the terminal"]
+  blocking -->|yes| terminal["The hook's request ends: no decision,<br/>Claude Code asks in the terminal"]
   restart --> reports["Relays report activity every 4 s"]
   reports --> idle{"Idle session<br/>without an item?"}
   idle -->|yes| fetch["Broker reads the end of its transcript<br/>through the relay"]
@@ -74,7 +74,7 @@ flowchart TD
 ```
 
 - **Permission prompts and questions** are bound to a waiting hook request. When the broker goes
-  away, the hook gets no decision and Claude asks in the terminal, so nothing hangs.
+  away, the hook gets no decision and Claude Code asks in the terminal, so nothing hangs.
 - **Finished turns** are restored: when an agent reports an idle session that has no inbox item,
   the broker fetches the end of its transcript through the relay. If the last turn ended with a
   `Still open:` list and nobody has answered it since, the item comes back. Messages that were
@@ -86,7 +86,7 @@ flowchart TD
 
 # What happens when an agent container is recreated?
 
-Recreating an agent (rebuild, update, `apply`) ends its tmux server and every Claude session in
+Recreating an agent (rebuild, update, `apply`) ends its tmux server and every session in
 it. Logins and transcripts stay in the volumes. The web UI and stackctl ask before an operation
 that ends sessions and say how many.
 

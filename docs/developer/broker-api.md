@@ -126,7 +126,7 @@ sign-in is never an admin's (`broker/admin.go`).[^admin]
 | `POST /api/mcp/check` | Asks every agent's relay (or `{agent}`) to check its MCP servers now. |
 | `POST /api/mcp/remove` | `{agent, name}`: removes a server the agent added itself. |
 | `GET /api/usage?tz=` | Token usage per day, hour, agent, model and session, plan limits and the API-price estimate.[^usage] |
-| `GET /api/sessions` | Every agent's sessions, as reported by the host worker. |
+| `GET /api/sessions` | Every agent's sessions, as reported by the host worker: per session its folder, branch, title, prompts, tokens (`usage`, `models`), context, `skills` (how often each skill was loaded) and `live` while it runs. |
 | `GET /api/containers` | Container status from the host worker. |
 | `POST /api/containers/action` | Queue an operation: `check`, `update`, `restart`, `logs`, `update_all`, `apply`, `session_resume`, `session_delete` (`session_resume` needs an ended session; `session_delete` takes an ended one or a running one that is not working on a turn, which the host worker ends first; 409 otherwise) (`mcp_save`, `oidc_save` and `env_save` go through `/api/mcp/save`, `/api/oidc/save` and `/api/env/save`). |
 | `GET /api/containers/job` | Output and result of the current or last operation.[^containers] |

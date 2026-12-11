@@ -5,6 +5,7 @@ import { FitAddon } from "@xterm/addon-fit";
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import { ClipboardAddon } from "@xterm/addon-clipboard";
 import { copyText } from "@/lib/clipboard";
+import { ClipSheet, readClipboard, screenText } from "@/components/termclip";
 import "@xterm/xterm/css/xterm.css";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -25,9 +26,9 @@ import { useTranscript } from "@/lib/transcript";
 // Page: /terminal.html#agent=<agent>&pane=%3&back=<page> (the pane of a session,
 // or without pane for the whole tmux; mode=login runs claude auth login instead).
 
-// What phone keyboards lack: Esc, Tab, Ctrl, arrows, the tmux prefix.
+// What phone keyboards lack: Esc, Tab, Ctrl, paste and copy, arrows, the tmux prefix.
 const KEYS = [
-  ["Esc", "\x1b"], ["Tab", "\t"], ["Ctrl", null], ["^C", "\x03"], ["^B", "\x02"],
+  ["Esc", "\x1b"], ["Tab", "\t"], ["Ctrl", null], ["^C", "\x03"], ["Paste", "paste"], ["Copy", "copy"], ["^B", "\x02"],
   ["←", "\x1b[D"], ["↑", "\x1b[A"], ["↓", "\x1b[B"], ["→", "\x1b[C"], ["PgUp", "\x1b[5~"], ["PgDn", "\x1b[6~"],
 ];
 
@@ -75,6 +76,7 @@ export function TerminalPage({ agent, pane, back, mode, standalone, embedded, ke
   const [reason, setReason] = useState("");
   const [ctrl, setCtrl] = useState(false);
   const [legend, setLegend] = useState(false);
+  const [clip, setClip] = useState(null); // null | { mode: "paste" } | { mode: "copy", text }
   const ctrlRef = useRef(false);
   const [copied, setCopied] = useState(false);
   const [notice, setNotice] = useState("");
@@ -165,8 +167,15 @@ export function TerminalPage({ agent, pane, back, mode, standalone, embedded, ke
     return () => { ro.disconnect(); paths.dispose(); onTitle.dispose(); onData.dispose(); onResize.dispose(); sock.onopen = sock.onmessage = sock.onclose = null; sock.close(1000, "detached"); t.dispose(); };
   }, [agent, pane, mode, connectKey]);
 
-  const key = (seq) => {
+  const closeClip = () => { setClip(null); term.current?.focus(); };
+  const key = async (seq) => {
     if (seq === null) { setCtrl((c) => !c); term.current?.focus(); return; }
+    if (seq === "copy") { if (term.current) setClip({ mode: "copy", text: screenText(term.current) }); return; }
+    if (seq === "paste") { // read the clipboard where the page may (https), else the paste box
+      const text = await readClipboard();
+      if (text) { term.current?.paste(text); term.current?.focus(); } else setClip({ mode: "paste" });
+      return;
+    }
     term.current?.sendKey?.(seq);
     term.current?.focus();
   };
@@ -224,6 +233,7 @@ export function TerminalPage({ agent, pane, back, mode, standalone, embedded, ke
           </aside>
         )}
         {details}
+        {clip && <ClipSheet mode={clip.mode} text={clip.text} onSend={(t) => term.current?.paste(t)} onClose={closeClip} />}
       </div>
 
       <nav aria-label="Keys" className="flex gap-1 overflow-x-auto border-t border-white/10 px-2 pt-1.5 pb-safe [scrollbar-width:none]">

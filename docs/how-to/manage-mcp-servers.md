@@ -89,7 +89,7 @@ applies the list with Claude Code's own `claude mcp` commands and remembers whic
 put there (`~/.claude/stack-mcp-applied.json`). It only changes or removes those; servers an
 agent added itself stay untouched. A switched-off or deleted server is removed from every agent.
 
-Running Claude sessions keep the servers they connected to when they started. A new or resumed
+Running sessions keep the servers they connected to when they started. A new or resumed
 session gets the current list; in a running session, `/mcp` reconnects.
 
 # How is the GitHub MCP server set up?

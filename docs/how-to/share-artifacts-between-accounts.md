@@ -31,7 +31,7 @@ agent.
 
 # How does an artifact get into the library?
 
-Each agent's relay reads the agent's Claude transcripts every 10 seconds and picks out the
+Each agent's relay reads the agent's Claude Code transcripts every 10 seconds and picks out the
 calls of the claude-artifacts tools with their answers: `publish_version`, `publish_files`,
 `edit_version`, `read_artifact`, `get_artifact` and `list_artifacts`. It reports them to the
 session-broker with the agent's account.[^relay] The broker builds the copy from them:[^store]

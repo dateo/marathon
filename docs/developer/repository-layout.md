@@ -69,11 +69,12 @@ generated: {by: claude-code/opus-5-5, at: "2026-12-07T12:00:00Z"}
 │   └── webui/               web UI source: React 19, Vite, Tailwind 4, xterm.js
 │       └── src/  pages/ (Agents, Sessions, Inbox, Chat, Terminal, Usage, Containers, MCP,
 │                         Teams, Artifacts, Channels, SignInSettings, Login)
-│                 components/ (a2ui, markdown, code, stop, charts, panel, ui/; switcher and
-│                         appswitcher: the session rail and Alt shortcuts; rename; agentface:
-│                         BoopFace; models: the local model card)
-│                 lib/ (api, format, sessions, switchkeys, teams, channels, clipboard, hostops,
-│                         artifacts, uploads, workitems)
+│                 components/ (a2ui, markdown, mermaid, code, stop, charts, panel, ui/;
+│                         sidenav: the navigation; terminalframe: the terminal in the page;
+│                         switcher and appswitcher: the session rail and Alt shortcuts; rename;
+│                         agentface: BoopFace; models: the local model card)
+│                 lib/ (api, format, sessions, sessionstate, switchkeys, teams, channels,
+│                         clipboard, hostops, artifacts, uploads, workitems)
 ├── tui/                     stackctl (Go): TUI tabs (MCP: mcptab.go, mcpconfig.go), host worker, embedded terminal,
 │                            sessions.py and usage.py (run inside agents)
 ├── mcp-bridge/              stdio-to-HTTP bridge image for gitlab-mcp and sentry-mcp

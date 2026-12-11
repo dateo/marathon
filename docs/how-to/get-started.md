@@ -92,7 +92,7 @@ flowchart LR
 3. **Build and start.** `make build` builds all images; `./scripts/up.sh` (or `make up`) starts
    exactly the selected number of agents and the shared services.[^up] In stackctl these are the
    Setup steps **Images** and **Containers**.
-4. **Log in every agent.** `make agent-1` attaches to agent 1's tmux and starts Claude;[^makefile] run
+4. **Log in every agent.** `make agent-1` attaches to agent 1's tmux and starts Claude Code;[^makefile] run
    `/login` there and open the URL in your browser. Repeat for each agent. In stackctl: the
    **Accounts** tab, `l` (or `C` for a Console login). In the web UI: **Log in** on the agent's
    card on the Agents page (needs the host worker). `claude-local-1` needs no login.

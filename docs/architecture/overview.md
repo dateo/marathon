@@ -15,6 +15,9 @@ sources:
   - {id: llm, resource: ../../broker/llm.go, title: "The /llm gateway between the local agent and vLLM"}
   - {id: live, resource: ../../broker/live.go, title: "The browsers through the broker and the live view"}
   - {id: stackctl, resource: ../../tui/main.go, title: "stackctl and its serve subcommand"}
+  - {id: app, resource: ../../broker/webui/src/App.jsx, title: "The web UI's routes and its channels to the broker"}
+  - {id: sessionstate, resource: ../../broker/webui/src/lib/sessionstate.js, title: "A session's state, the same on every page"}
+  - {id: markdown, resource: ../../broker/webui/src/components/markdown.jsx, title: "Markdown, Mermaid diagrams and code highlighting"}
 ---
 
 # Architecture overview
@@ -125,7 +128,7 @@ stack's own scripts:[^dockerfile]
 | `/usr/local/bin/stack-inbox-hook` | `agents/inbox-hook.py` | Claude Code hook: hands events to the broker. |
 | `/usr/local/bin/stack-turn-mcp` | `agents/turn-mcp.py` | The built-in `marathon` MCP server (stdio): `report_turn`, the structured end of a turn for the inbox, and, for agents with the gateway key, `list_library_artifacts` and `read_library_artifact` ([the artifact library](../how-to/share-artifacts-between-accounts.md)). |
 | `/usr/local/bin/stack-inbox-relay` | `agents/inbox-relay.py` | Long-running relay: types replies into tmux, reports activity, usage and MCP status, applies the stack MCP list. |
-| `/etc/claude-code/managed-settings.json` | `agents/managed-settings.json` | Wires the hook into every Claude session and allows `report_turn`, the artifact library tools and reading `~/chat-uploads` (files sent with chat messages) without a prompt. |
+| `/etc/claude-code/managed-settings.json` | `agents/managed-settings.json` | Wires the hook into every session and allows `report_turn`, the artifact library tools and reading `~/chat-uploads` (files sent with chat messages) without a prompt. |
 | `/etc/claude-code/CLAUDE.md` | `agents/managed-CLAUDE.md` | Stack-wide instructions: ending a turn with `report_turn` and the `Still open:` list, formatting for the inbox and the phone, asking through phei, keeping a to-do list for the current step, and how to work with local-model agents. |
 | `/usr/local/bin/stack-osc52` | `agents/osc52.sh` | tmux's copy command: sends copied text to the attached terminals as OSC 52, so it reaches the browser's clipboard. |
 | `/usr/local/bin/sync-claude-skills` | `agents/sync-skills.sh` | Links shared skills into the agent's own skills folder. |
@@ -149,6 +152,24 @@ operations that the web UI asks for, because the broker has no Docker access.[^s
 
 ![Agents page: every session as a face that works, waits or idles, with its current step](../images/agents.png)
 
+The web UI is one React page (`broker/webui/`, built into the broker as `broker/web/`) with its
+routes in the URL fragment (`#/agents`, `#/inbox/r/<id>`, `#/chat/<agent>/<session>`,
+`#/terminal/<agent>` …). From 640 pixels up a navigation on the left holds the pages, each
+agent's tmux under **Sessions**, and the running sessions; on a phone a tab bar does. It keeps
+three channels to the broker: a long poll on `/api/inbox`, the live updates on `/api/events`,
+and the activity report every few seconds. The page says the broker does not answer only after
+10 seconds of failed inbox requests, so a phone waking up or a broker restart shows nothing.[^app]
+
+A few parts are shared by every page:
+
+- **Session states**: one definition (`lib/sessionstate.js`) for the Sessions page, the
+  conversation, the Agents page's faces and the team board.[^sessionstate]
+- **Markdown**: the agents' text, the inbox panels and team messages render through one
+  Markdown component as React elements, never as HTML; `mermaid` code blocks become pictures of their
+  SVG and code is highlighted by class, so the strict content policy holds.[^markdown]
+- **Terminal**: `/terminal.html` is its own document because xterm.js needs inline styles; the
+  page `#/terminal/<agent>` frames it beside the navigation ([The host worker](host-worker.md#how-does-tmux-get-into-the-browser)).
+
 # Where to read next
 
 - [The session inbox](session-inbox.md): how a permission prompt or a finished turn reaches you.
@@ -167,3 +188,6 @@ operations that the web UI asks for, because the broker has no Docker access.[^s
 [^llm]: `broker/llm.go`: the `/llm` gateway between the local agent and vLLM.
 [^live]: `broker/live.go`: the browsers through the broker and the live view.
 [^stackctl]: `tui/main.go`: the `serve` subcommand of stackctl.
+[^app]: `broker/webui/src/App.jsx`: the routes, the inbox long poll with its 10-second grace, and the activity report.
+[^sessionstate]: `broker/webui/src/lib/sessionstate.js`: the session states and their order.
+[^markdown]: `broker/webui/src/components/markdown.jsx`, `components/mermaid.jsx` and `components/code.jsx`: Markdown, diagrams and code highlighting.

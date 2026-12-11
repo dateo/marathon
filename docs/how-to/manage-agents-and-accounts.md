@@ -78,7 +78,7 @@ place for the other services, such as the broker's push key.
 
 # Does `make up` interrupt the agents' work?
 
-Recreating an agent stops its Claude sessions: a turn that was running is cut off, and its
+Recreating an agent stops its sessions: a turn that was running is cut off, and its
 background shells end. So `make up`:
 
 1. builds the images first, while everything runs;
@@ -113,7 +113,7 @@ resume it from the web UI. On the first start there is no broker yet, and nothin
 - Web UI, **Agents** page: an agent without a login shows **Not logged in** and a **Log in**
   button.[^agents-page] It opens `claude auth login` in the browser terminal;[^term] copy the URL, sign in and paste
   the code back. This needs a host worker, see [Run the host worker](run-the-host-worker.md).[^hostterm]
-- Or attach with `make agent-N` and run `/login` in Claude.
+- Or attach with `make agent-N` and run `/login` in Claude Code.
 
 The login is stored in that agent's volumes only: `claude_N_home` (the home directory, with
 `~/.claude.json`) and `claude_N_state` (`~/.claude`, with `.credentials.json`, transcripts and
@@ -142,7 +142,7 @@ agent-1 | developer@example.org          0:bash*        2026-10-19 17:00
 `AGENT_DISPLAY_MODE` in `.env` chooses the label: `email` (default), `localpart` (without the
 domain), `organization`, or `manual` (always `AGENT_N_LABEL`). `AGENT_N_LABEL` is also the
 fallback before the first login. The label comes from the agent's own `~/.claude.json`; it is
-display metadata, not proof of billing. `claude auth status` or `/status` in Claude is the
+display metadata, not proof of billing. `claude auth status` or `/status` in Claude Code is the
 authoritative check.[^identity] For screen sharing, prefer `localpart` or `manual`.
 
 `./scripts/agents.sh` (`make agents`) lists the active agents with their labels.
@@ -168,8 +168,8 @@ what an agent runs on. OpenAI is not in Simple Icons, so it gets the generic ico
 | stackctl | Accounts, `a` (embedded; `F12` returns) |
 | Web UI | Agents page, **tmux**, or **Terminal** in a conversation; the session rail beside the terminal switches between sessions, see [Use the web UI from your phone](use-the-web-ui-from-your-phone.md#how-do-i-switch-between-sessions) |
 
-A new tmux session `code` starts Claude in its first window; when Claude exits, the window drops
-to a shell. `Ctrl-b C` opens another Claude window, `Ctrl-b c` a shell window. The tmux server
+A new tmux session `code` starts Claude Code in its first window; when it exits, the window drops
+to a shell. `Ctrl-b C` opens another Claude Code window, `Ctrl-b c` a shell window. The tmux server
 lives in the container: recreating the agent ends it.
 
 # Can several agents work in the same repository?

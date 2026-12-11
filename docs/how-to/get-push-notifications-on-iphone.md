@@ -131,7 +131,7 @@ curl -s -X POST -H "Authorization: Bearer $BROKER_TOKEN" http://127.0.0.1:8791/a
 | Event | Push? |
 |---|---|
 | A new permission prompt, question, `ask_user` question or finished turn | yes[^inbox] |
-| A finished turn while background commands still run (shown as **Background**) | no: Claude goes on by itself |
+| A finished turn while background commands still run (shown as **Background**) | no: the agent goes on by itself |
 | A finished turn restored from the transcript after a broker restart | no: it was pushed when the turn ended[^restore] |
 | Interrupted sessions, startup questions and phei's questions in the first 90 seconds after the broker starts | no: the relays and phei report them again after every restart |
 | An item changes (sending, failed) or is answered, dismissed or removed | no |

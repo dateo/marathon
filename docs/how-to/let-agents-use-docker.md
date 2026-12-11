@@ -63,9 +63,9 @@ writes `DOCKER_GATE_TOKEN` into `.env`, gives every `claude-N` the network `dock
 agents (`claude-local-N`) get no Docker.[^agents-config]
 
 The agents' Bash tool may then wait up to 15 minutes, since an approval can take up to
-`DOCKER_GATE_WAIT` seconds (default 600).[^gate-main] Their instructions tell Claude to give Docker commands
+`DOCKER_GATE_WAIT` seconds (default 600).[^gate-main] Their instructions tell the agent to give Docker commands
 a long timeout or run them in the background.[^managed-claude] Keep `DOCKER_GATE_WAIT` at about 880 or below:
-Claude's Bash tool stops a command after 900 seconds, so a longer wait only lets a foreground
+Claude Code's Bash tool stops a command after 900 seconds, so a longer wait only lets a foreground
 command die before your answer counts (a command in the background is not cut off).
 
 # How do I watch the containers?
@@ -306,7 +306,7 @@ After a change to `agent-mounts.yaml`, run `make up`.
     so is `-f -` (stdin). `docker compose watch` and `up --watch` are refused: watch syncs local
     folders into containers.[^compose-check]
 
-  Calling `/usr/bin/docker` directly is not covered by the rule, so Claude asks you first, as
+  Calling `/usr/bin/docker` directly is not covered by the rule, so Claude Code asks you first, as
   for any other command.
 - **No host networking in builds.** `dind` switches BuildKit's `network-host` entitlement off,
   so `RUN --network=host` fails.

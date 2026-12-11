@@ -68,7 +68,7 @@ bash -n agents/*.sh scripts/*.sh           # shell syntax
 
 # How does a change reach the running stack?
 
-| You changed | Do | Ends Claude sessions? |
+| You changed | Do | Ends sessions? |
 |---|---|---|
 | `broker/*.go` | `docker compose build session-broker && docker compose up -d --no-deps session-broker` | No |
 | `broker/webui/src` | `make web`, then rebuild and restart the broker as above | No |

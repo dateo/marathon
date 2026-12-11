@@ -84,6 +84,9 @@ design system's `tokens.css`. When the design system changes a value, change bot
 - Errors and empty states say what happened, what it means and what to do. Never "failed" or
   "Error: …": "The session broker at http://127.0.0.1:8791 does not answer (…). Requests still
   appear in the terminals. Press b to publish it or r to retry."
+- Name the session's agent "the agent", never "Claude": agents may run on other providers
+  ("Send to the agent", "Message to the agent"). Claude accounts, Claude Code and the Claude API
+  keep their names.
 - Empty states have a plural title and one sentence: "No waiting requests", "No sessions".
 - Numbers: thousands separators (8,412), compact counts with a non-breaking space (611 k, 2.8 M),
   durations with units (45 s, 3 min, 2 h 5 min, 4 days); relative times end in "ago".
@@ -133,8 +136,10 @@ a sign-in link and a QR code). Source in `broker/webui/` (React, built by `make 
   the IBM Plex fonts in `webui/public/vendor/dateo/`), the way molekai themes shadcn/ui.
 - **Navigation**: from 640 px a side navigation on the left (`src/components/sidenav.jsx`, `nav-bg`)
   instead of a top bar. Expanded (240 px): the wordmark, the pages with a lucide icon and their
-  name (the current one `nav-hover` with a 2 px `brand` edge, Inbox with its count in `warning`),
-  then **Running sessions**, then the connection state and Sign out. Collapsed (56 px): icons
+  name (the current one `nav-hover` with a 2 px `brand` edge, Inbox with its count in `warning`;
+  under **Sessions** one indented subitem per agent with a tmux, SquareTerminal icon and "tmux",
+  the open one `nav-hover`; Sessions counts as current on a conversation and a terminal too),
+  then **Running sessions** (on a terminal, the session tmux shows is the current row), then the connection state and Sign out. Collapsed (56 px): icons
   with tooltips, the count as a dot badge, one dot per session as in the session rail. The
   collapse button sits at the top; the choice is kept per browser, and screens below 1100 px start
   collapsed. **Running sessions** is the session rail's list (agents by chart colour, titles,
@@ -142,7 +147,7 @@ a sign-in link and a QR code). Source in `broker/webui/` (React, built by `make 
   session's tmux window, the agent's name its whole tmux session, from every page. Below 640 px
   the top bar (symbol and Sign out on the conversation) and the bottom tab bar stay; the tab
   bar's **More** sheet lists the running sessions too.
-- **Agents** (the start page): every agent as a card in its chart colour, every running Claude
+- **Agents** (the start page): every agent as a card in its chart colour, every running
   session as a face (`<boop-face>` from `boopface`, flat 2D) at its desk with a speech bubble
   saying in plain words what it does, and its current step under the title. The head takes the
   agent's chart colour (`fg-muted` grey until the theme's colour is known); the expression
@@ -228,8 +233,8 @@ a sign-in link and a QR code). Source in `broker/webui/` (React, built by `make 
   previews with the chat's Markdown in document mode (real `h1` to `h6`, the first two
   underlined) in a 48 rem column; HTML fills the rest of the window in a sandboxed iframe on
   white.
-- **Session rail and switcher**: beside the Terminal, and beside the Conversation on a phone (from 640 px the
-  side navigation holds the sessions), a 44 px rail (agent
+- **Session rail and switcher**: beside the Conversation and the Terminal on a phone (from 640 px
+  the side navigation holds the sessions), a 44 px rail (agent
   number in its chart colour, one dot per session: `warning` pulsing when waiting, `brand` when
   working, `line-strong` when idle) that opens to 260 px on hover (300 ms) or **»**, and can be
   pinned. Open, it shows titles, current steps, "waiting", terminal links and team actions.
@@ -266,7 +271,7 @@ a sign-in link and a QR code). Source in `broker/webui/` (React, built by `make 
   (with `'unsafe-hashes'` for its attribute style); a test renders a real face and checks each
   hash, so an update that changes them fails the build. `/terminal.html` keeps
   `'unsafe-inline'` styles for xterm.js, and only the web UI's own origin may frame it.
-  Code blocks use the GitHub highlighting palette, one set per theme (`index.css`). Mermaid diagrams (```mermaid fences in Markdown, `components/mermaid.jsx`) show as an `<img>`
-  of their SVG from a `data:` URL, where the SVG's own `<style>` applies. Every text from Claude rendered as text,
+  Code blocks use the GitHub highlighting palette, one set per theme (`index.css`). Mermaid diagrams (`mermaid` code blocks in Markdown, `components/mermaid.jsx`) show as an `<img>`
+  of their SVG from a `data:` URL, where the SVG's own `<style>` applies. Every text from an agent rendered as text,
   cookie-authenticated changes must be same-origin JSON. Dependencies are pinned to releases at least two weeks old.
 - **Review gate**: screenshots in light and dark at 1440, 1100, 900 and 390 wide.

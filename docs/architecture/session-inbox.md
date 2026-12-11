@@ -26,7 +26,7 @@ sources:
 
 # The session inbox
 
-The inbox is the one list of everything the agents' Claude sessions wait for. The
+The inbox is the one list of everything the agents' sessions wait for. The
 session-broker builds it from Claude Code hooks, the agents' relays and its own MCP server, and
 stackctl and the web UI show the same items and send answers back.[^inbox]
 
@@ -65,9 +65,9 @@ sequenceDiagram
   Note over C,B: Answered in the terminal instead: the next PostToolUse,<br/>Stop or UserPromptSubmit of the session releases the waiting hook.
 ```
 
-If the broker cannot be reached, the hook prints nothing, which Claude reads as "no decision":
+If the broker cannot be reached, the hook prints nothing, which Claude Code reads as "no decision":
 it asks in the terminal as usual.[^hook] A question (`AskUserQuestion`) waits `BROKER_QUESTION_WAIT`
-seconds (default 300) for a remote answer, then the terminal asks;[^main] if Claude then raises a
+seconds (default 300) for a remote answer, then the terminal asks;[^main] if Claude Code then raises a
 `PermissionRequest` for the same question, the inbox shows the question again instead of its
 raw tool input, so the same question never appears twice.
 
@@ -80,9 +80,9 @@ so the broker's item comes first and nothing pops up or pushes twice.[^phei]
 
 # How does a finished turn become an item?
 
-When a turn ends, the `Stop` hook sends Claude's last message.
+When a turn ends, the `Stop` hook sends the agent's last message.
 
-If Claude called **`report_turn`** in that turn (MCP server `marathon`, `agents/turn-mcp.py`,
+If the agent called **`report_turn`** in that turn (MCP server `marathon`, `agents/turn-mcp.py`,
 built into every agent), the item comes from that call instead:[^turnreport] the broker takes the
 arguments from the `PostToolUse` hook (`broker/turnreport.go`). `summary` becomes the
 inbox line and the push text when nothing is open, and each of `open_points` becomes an open
@@ -102,7 +102,7 @@ Without a report, the broker parses a `Still open:` list at the end of the messa
 | `Which port should the API use?` | `text` | A text field |
 | A statement without a question mark | `note` | An optional comment |
 
-`agents/managed-CLAUDE.md` asks Claude to end a turn with such a list and to name the options
+`agents/managed-CLAUDE.md` asks the agent to end a turn with such a list and to name the options
 in brackets.[^managed-claude] Each answer is sent back as one numbered reply, followed by the next prompt if
 one was written.
 
@@ -127,17 +127,17 @@ sequenceDiagram
 ```
 
 A turn that ends while Bash commands still run in the background is shown as **Background**,
-not as finished: Claude continues by itself when they end, and the item goes away when the
+not as finished: the agent continues by itself when they end, and the item goes away when the
 session uses a tool again.
 
 # What is an interrupted session?
 
-A background command dies with its Claude process, for example when the agent container
+A background command dies with its agent process (Claude Code), for example when the agent container
 restarts. When the session is resumed, Claude Code records a task notification "stopped …
 before the previous session ended" but starts no turn, so the session would look idle while its
 task is unfinished. The relay finds these notifications in the transcript and reports them; the
 broker turns them into an `interrupted` item.[^interrupted] **Continue the task** types an instruction that
-names the stopped commands and their output files and asks Claude to pick the task up.
+names the stopped commands and their output files and asks the agent to pick the task up.
 
 A session resumed with **Resume** under **Stopped by restart** on the Agents page does not wait
 for that click: the person asked for it to go on, so for 10 minutes after the Resume the broker
@@ -174,7 +174,7 @@ stateDiagram-v2
 
 Items are also removed when the session moves on without the inbox: a prompt typed in the
 terminal (`UserPromptSubmit`), a tool call (`PostToolUse`), the end of the session
-(`SessionEnd`), or the Claude process disappearing from the relay's report.
+(`SessionEnd`), or the agent process disappearing from the relay's report.
 
 # How are items rendered?
 

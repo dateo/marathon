@@ -31,8 +31,8 @@ written answer, presses the request's main button, for example **Send to the age
 # How do I answer a permission prompt?
 
 The request names the tool and shows what it wants to do: the command, the diff or the file.
-**Allow** runs it once, **Always allow** also adds the rule Claude suggests, **Deny** stops it with
-an optional reason that Claude reads.[^a2ui] stackctl: `a`, `A`, `d` (with reason), `D`.
+**Allow** runs it once, **Always allow** also adds the rule the agent suggests, **Deny** stops it with
+an optional reason that the agent reads.[^a2ui] stackctl: `a`, `A`, `d` (with reason), `D`.
 
 # How do I answer a question from AskUserQuestion?
 
@@ -44,7 +44,7 @@ answers within `BROKER_QUESTION_WAIT` seconds (default 300), the terminal asks.[
 
 ![A finished turn with three open points: a choice, yes/no and a question](../images/inbox.png)
 
-When Claude ends a turn with open points (reported through `report_turn`, or as a
+When the agent ends a turn with open points (reported through `report_turn`, or as a
 `Still open:` list in its reply), every point becomes its own answer:
 
 - A yes/no question gets **Yes** and **No**.
@@ -80,7 +80,7 @@ the terminal instead, or once the session goes on, the question in phei is withd
 open a day; then it expires, and the item stays in the inbox. The inbox shows the decision once,
 on the finished turn, not as a question of its own.
 
-# How do I get better buttons from Claude?
+# How do I get better buttons from the agent?
 
 Agents are told (in `/etc/claude-code/CLAUDE.md`) to name the options of a point in brackets:[^managed-claude]
 
@@ -94,14 +94,14 @@ Bracketed options are used exactly as written; without them the inbox guesses fr
 
 # What does a session marked "Background" mean?
 
-The turn ended while Bash commands still run in the background. Claude continues by itself when
+The turn ended while Bash commands still run in the background. The agent continues by itself when
 they finish; a prompt sent now starts right away. The request disappears when the session uses a
 tool again.
 
 # What does "Waits for you in the terminal" mean?
 
 Claude Code reports a question, permission prompt or dialog on the session's screen that the
-inbox has no request for, for example because the broker restarted while it waited and Claude
+inbox has no request for, for example because the broker restarted while it waited and the agent
 then asked in the terminal. The Agents page says **Waits for you in the
 terminal** with Claude Code's reason below it, the Sessions page and the conversation say
 **Needs you**.[^agents-page] This wins over **Background**: the session waits for you even while background
@@ -109,14 +109,14 @@ commands run. Open its terminal and answer there.
 
 # How do I continue an interrupted session?
 
-**Interrupted** means a background command was stopped because the session's Claude process
+**Interrupted** means a background command was stopped because the session's agent process
 ended, typically when the agent container was recreated. **Continue the task** types an
-instruction that names the stopped commands and their output files and asks Claude to check
+instruction that names the stopped commands and their output files and asks the agent to check
 partial results, re-run what is needed and continue; add your own instruction in the field if
 you like. **Dismiss** hides it.[^interrupted]
 
 A session you resume with **Resume** under **Stopped by restart** on the Agents page continues
-its task by itself: the inbox sends **Continue the task** for you. Resumed any other way, Claude
+its task by itself: the inbox sends **Continue the task** for you. Resumed any other way, the agent
 does not pick the task up by itself and the request waits for your click. See
 [State and restarts](../architecture/state-and-restarts.md#what-happens-when-an-agent-container-is-recreated).
 
@@ -146,14 +146,14 @@ characters.[^a2ui] stackctl sends answers without a comment.
 # How do I stop a session that is working?
 
 **Stop** on the Agents page or in the conversation sends Esc to the session's pane, as in the
-terminal: Claude ends the current turn and waits for your next prompt. The button appears only
+terminal: the agent ends the current turn and waits for your next prompt. The button appears only
 for agents whose relay supports it.
 
 # What if an answer is not delivered?
 
 | What you see | What it means | What to do |
 |---|---|---|
-| "Not delivered: that Claude session is no longer running in pane %3" | The session ended or was restarted after the request was made | Resume the session, or answer in the terminal |
+| "Not delivered: that session is no longer running in pane %3" | The session ended or was restarted after the request was made | Resume the session, or answer in the terminal |
 | "No stack-inbox-relay is running in claude-1" | The agent's relay is down or the image predates it | Check `/tmp/stack-inbox-relay.log` in the agent; rebuild the agent image |
 | "This session (…) does not run in tmux" | The session was started outside tmux, so its hook had no `TMUX_PANE`; the note names the agent and session, and the broker logs each such item (`docker logs` of the session broker: "item without a tmux pane") | Answer in its terminal |
 

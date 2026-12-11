@@ -39,7 +39,7 @@ flowchart LR
    it needs to `Item` (with `omitempty` JSON tags).[^inbox]
 2. **Creation and removal.** Decide where items come from (a hook event in `handleHook`, a relay
    report in `handleRelayActivity`, an MCP tool) and when they end: on the session's next
-   prompt or tool call (`RemoveSession` in `handleHook`), when the Claude process ends
+   prompt or tool call (`RemoveSession` in `handleHook`), when the agent process ends
    (`PruneIdle`), on dismissal. Remember dismissed items if a report could bring them back
    (`Store.Dismiss`).
 3. **Surface.** Add a `case` to `Surface` in `broker/a2ui.go`: a title Text, the body, input

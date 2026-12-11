@@ -1,7 +1,7 @@
 ---
 type: Howto
 title: "How do I update the stack?"
-description: "Update Claude Code, the agent image, the broker and the MCP services, know which updates end running Claude sessions, and pick up changes to .env and compose.yaml."
+description: "Update Claude Code, the agent image, the broker and the MCP services, know which updates end running sessions, and pick up changes to .env and compose.yaml."
 tags: [howto, update, rebuild, containers]
 aliases: [upgrade, aktualisieren, rebuild agents]
 status: stable
@@ -22,9 +22,9 @@ From the shell: `make build` and `make up`.[^makefile]
 
 ![Containers page: state, image freshness and configuration per service](../images/containers.png)
 
-# Which updates end my Claude sessions?
+# Which updates end my sessions?
 
-| Update | Command | Ends tmux and Claude sessions? |
+| Update | Command | Ends tmux and sessions? |
 |---|---|---|
 | Broker (`session-broker`)[^compose] | `docker compose build session-broker && docker compose up -d --no-deps session-broker` | No. The inbox is rebuilt from the agents, see [State and restarts](../architecture/state-and-restarts.md). |
 | An MCP service or MegaLinter | `u` on the service | No, but tools of that server fail while it restarts. |
