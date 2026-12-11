@@ -242,7 +242,7 @@ See [Run local-model agents](../how-to/run-local-model-agents.md).
   agent act only on its own containers, execs and networks ("No such container" for the
   others').[^compose-docker][^gate-policy] A symlink race between its check and the mount is the
   risk left, see [Let the agents use Docker](../how-to/let-agents-use-docker.md).
-- All containers but `dind` and the one-shot `dind-certs` (no network) run with `no-new-privileges`; Claude Code runs as a non-root user.
+- All containers but `dind` run with `no-new-privileges`; Claude Code runs as a non-root user.
 - The browser containers run Chromium with `--no-sandbox`; never publish their ports.
 - Shared skills are instructions to the model, not a sandbox: review them before use.
 - Claude Code's folder-trust question is answered Yes after 30 seconds if nobody answers it in

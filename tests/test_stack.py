@@ -2151,7 +2151,7 @@ class DindEntitlementTests(unittest.TestCase):
         compose = yaml.safe_load((ROOT / 'compose.docker.yaml').read_text())
         script = compose['services']['dind']['entrypoint'][2].replace('$$', '$')
         start = script.index('daemon_json=/etc/docker/daemon.json')
-        end = script.index('eval "$(sed')
+        end = script.index('# The API listens')
         self.block = script[start:end]
 
     def run_block(self, content=None):
