@@ -208,6 +208,29 @@ ruleset lets `main` change only through pull requests, and private vulnerability
 `scripts/github-settings.sh` applies both, and secret scanning with push protection. [OpenSSF Baseline Level 1](docs/developer/openssf-baseline.md)
 shows how each of the 24 controls is met.
 
+### What security scanners report
+
+Automated scanners for MCP servers (such as m8ven.ai) grade marathon C. These are the findings
+they are likely to report, and why each one stays:
+
+- **A hard-coded client secret and passwords.** `scripts/keycloak/marathon-realm.json` sets the
+  client secret `marathon-local-keycloak-test` and test users whose password is their name (`ada`,
+  `bob`, …). They exist only for the local Keycloak test in `scripts/keycloak/`, whose client
+  accepts only `127.0.0.1` callbacks. `.gitleaks.toml` lists the secret as known. Never import this
+  realm into a Keycloak that others can reach.
+- **A key sent over plain HTTP.** The `marathon` MCP server (`agents/turn-mcp.py`) sends
+  `MCP_GATEWAY_KEY` as a Bearer token to `http://session-broker:8790`. Port 8790 is not published:
+  the request stays on the stack's internal Docker network, between its own containers.
+- **Tool text that tells the model what to do.** `report_turn`'s description and the server's
+  instructions ask Claude to call it before ending a turn. That is the tool's whole purpose, not
+  a hidden instruction: the tool only checks its arguments and has no network, file or shell access.
+- **A privileged container.** With `DOCKER_FOR_AGENTS=on`, `compose.docker.yaml` runs `dind` with
+  `privileged: true`. No agent gets that container or the Docker socket; they reach it only through
+  docker-gate, which asks you before every pull, build and new container and refuses privileged
+  options. See [Let agents use Docker](docs/how-to/let-agents-use-docker.md).
+
+The GitHub Actions in CI are pinned to commit SHAs, and Dependabot keeps them current.
+
 ## Contributing
 
 Questions, bugs and proposals go into [GitHub issues](https://github.com/dateo/marathon/issues);
