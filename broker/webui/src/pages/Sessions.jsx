@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Hand, History, LoaderCircle, MessagesSquare, MoreHorizontal, Play, Plus, Search, Server, SquareTerminal, Trash2, Unplug, ListChecks } from "lucide-react";
+import { History, LoaderCircle, MessagesSquare, MoreHorizontal, Play, Plus, Search, Server, SquareTerminal, Trash2, Sparkles } from "lucide-react";
 import { Card } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Table, TableHead, TableRow, TableCell } from "@/components/ui/table";
 import { ConfirmDialog } from "@/components/ui/dialog";
-import { AgentChip, EmptyState, ErrorLine, hideToast, showToast, toast, useTick } from "@/components/common";
+import { AgentChip, StateBadge, EmptyState, ErrorLine, hideToast, showToast, toast, useTick } from "@/components/common";
 import { currentStep, toolFor, toolWords } from "@/lib/sessions";
+import { sessionState } from "@/lib/sessionstate";
 import { RenameTitle } from "@/components/rename";
 import { SidePanel, Facts } from "@/components/panel";
 import { isLocalAgent } from "@/lib/agentlooks";
@@ -22,28 +22,17 @@ import { agentNumber, chatHash, compact, rel, absFmt, plural, shortPath, termLin
 // (working, waiting for you) from the agents' relays.
 // URL: #/sessions?q=&agent=&live=1&sort=usage, #/sessions/s/<agent>/<id>.
 
-const labelOf = (s) => (s.pending ? "New Claude session (no prompt yet)" : s.title || s.firstPrompt || "(no prompt)");
+const labelOf = (s) => (s.pending ? "New session (no prompt yet)" : s.title || s.firstPrompt || "(no prompt)");
 const inTokens = (u) => (u?.input || 0) + (u?.cacheWrite || 0);
 // A session that has no transcript yet (a new one, or one waiting at a startup
 // question) has no ID: its process stands in for it, in the URL too.
 const sid = (s) => s.id || `pid${s.live?.pid || 0}`;
 const keyOf = (s) => `${s.agent}/${sid(s)}`;
 
+// stateOf: the session's state (lib/sessionstate.js); the host's report says
+// whether it runs when the agent's activity has not seen it.
 export function stateOf(s, act) {
-  if (act?.waiting === "permission" || act?.waiting === "question" || act?.waiting === "ask" || act?.waiting === "dialog") return { tone: "warning", word: "Needs you", Icon: Hand };
-  if (s.live && act?.waiting === "interrupted") return { tone: "danger", word: "Interrupted", Icon: Unplug };
-  // A finished turn whose last message lists open points waits for answers, it is not idle.
-  if (s.live && act?.waiting === "idle" && act.waitingOpen > 0)
-    return { tone: "warning", word: act.waitingOpen === 1 ? "1 open point" : `${act.waitingOpen} open points`, Icon: ListChecks };
-  if (!s.live) return { tone: "neutral", word: "Ended" };
-  if (s.pending) return { tone: "info", word: "New" };
-  if (act?.status === "waiting") return { tone: "warning", word: "Needs you", Icon: Hand }; // a question in its terminal
-  if ((act?.status || s.live.status) === "busy") return { tone: "info", word: "Working", Icon: LoaderCircle, spin: true };
-  if (act?.shells > 0) return { tone: "info", word: "Background" };
-  return { tone: "success", word: "Idle" };
-}
-function StateBadge({ st }) {
-  return <Badge tone={st.tone}>{st.Icon && <st.Icon className={st.spin ? "animate-spin" : ""} aria-hidden />}{st.word}</Badge>;
+  return sessionState(act ? { ...act, status: act.status || s.live?.status } : s.live ? { status: s.live.status } : null, { live: !!s.live, pending: !!s.pending });
 }
 
 function useSessions(onSignedOut) {
@@ -284,7 +273,7 @@ export function SessionsPage({ activity, query, open, onSignedOut }) {
 
       <ConfirmDialog open={!!ask} title={ask ? `Delete “${labelOf(ask).slice(0, 60)}”?` : ""} action="Delete session" tone="danger"
         onCancel={() => setAsk(null)} onConfirm={() => { const s = ask; setAsk(null); op("session_delete", s); }}>
-        {ask && <>{ask.live && <>The session is still running: its Claude is ended and its tmux pane closed. </>}The transcript and file history of this session on {ask.agent} are removed for good; it can no longer be resumed.</>}
+        {ask && <>{ask.live && <>The session is still running: its agent process is ended and its tmux pane closed. </>}The transcript and file history of this session on {ask.agent} are removed for good; it can no longer be resumed.</>}
       </ConfirmDialog>
     </main>
   );
@@ -323,10 +312,11 @@ export function RowOps({ s, act, why, busy, op, onDelete, big }) {
   return <span className={`flex gap-1.5 ${big ? "" : "justify-end"}`}>{reply}{resume}{del}</span>;
 }
 
-function SessionPanel({ s, act, why, busy, op, onDelete, onClose }) {
+export function SessionPanel({ s, act, why, busy, op, onDelete, onClose }) {
   const st = stateOf(s, act);
   const u = s.usage || {};
   const models = Object.entries(s.models || {}).sort((a, b) => b[1] - a[1]);
+  const skills = Object.entries(s.skills || {}).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
   return (
     <SidePanel title={s.id ? <RenameTitle agent={s.agent} session={s.id} title={labelOf(s)} /> : labelOf(s)} titleKey={`${s.agent}/${sid(s)}`} head={<><AgentChip agent={s.agent} /><StateBadge st={st} /></>} onClose={onClose}
       foot={<>
@@ -336,7 +326,7 @@ function SessionPanel({ s, act, why, busy, op, onDelete, onClose }) {
         <Button asChild><a href={`#/sessions/new?agent=${encodeURIComponent(s.agent)}`}><Plus />New session on {s.agent}</a></Button>
       </>}>
       {currentStep(act) && <p className="m-0 text-table text-muted">Now: {currentStep(act)}</p>}
-      {act?.tool && st.word === "Working" && (
+      {act?.tool && st.key === "working" && (
         <p className="m-0 rounded-md border border-line bg-subtle px-3 py-2 text-table">
           {toolWords(act.tool)}{toolFor(act.tool) ? <span className="text-muted"> · {toolFor(act.tool)}</span> : null}
         </p>
@@ -363,6 +353,18 @@ function SessionPanel({ s, act, why, busy, op, onDelete, onClose }) {
           ["Context now", s.context ? s.context.toLocaleString() : ""],
         ]} />
         {models.length > 1 && <p className="m-0 text-caption text-faint">Output by model: {models.map(([m, n]) => `${m.replace(/^claude-/, "")} ${compact(n)}`).join(" · ")}</p>}
+      </section>
+      <section className="flex flex-col gap-2" aria-label="Skills">
+        <h3 className="m-0 text-label text-muted">Skills</h3>
+        {skills.length === 0 ? <p className="m-0 text-caption text-faint">No skills used.</p> : (
+          <ul className="m-0 flex list-none flex-wrap gap-1.5 p-0">
+            {skills.map(([name, n]) => (
+              <li key={name} className="inline-flex items-center gap-1 rounded-sm border border-line bg-subtle px-2 py-0.5 text-table" translate="no">
+                <Sparkles className="size-3.5 text-muted" aria-hidden />{name}{n > 1 && <span className="text-caption text-muted">×{n}</span>}
+              </li>
+            ))}
+          </ul>
+        )}
       </section>
       {s.pending && !act?.waitingItem && <p className="m-0 text-caption text-faint">This session has no prompt yet. If Claude Code shows a question at start (for example whether to trust the folder), it appears in the inbox; otherwise open its tmux to see the screen.</p>}
       {!s.live && <p className="m-0 text-caption text-faint">Resume continues this conversation with <code className="text-data">claude --resume</code> in a new window of {s.agent}'s tmux; it then appears on the Agents page and asks through the inbox.</p>}

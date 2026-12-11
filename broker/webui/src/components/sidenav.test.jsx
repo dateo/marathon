@@ -19,7 +19,7 @@ describe("SideNav", () => {
     localStorage.setItem("stack.nav.collapsed", "0");
     nav({ page: "inbox" });
     const pages = screen.getByRole("navigation", { name: "Pages" });
-    expect(within(pages).getAllByRole("link").map((a) => a.textContent)).toEqual(["Agents", "Sessions", "Inbox2", "Usage", "Containers", "MCP", "Teams", "Artifacts", "Channels"]);
+    expect(within(pages).getAllByRole("link").map((a) => a.textContent)).toEqual(["Agents", "Sessions", "claude-1tmux", "Inbox2", "Usage", "Containers", "MCP", "Teams", "Artifacts", "Channels"]);
     expect(within(pages).getByRole("link", { name: /Inbox/ }).getAttribute("aria-current")).toBe("page");
     cleanup();
     nav({ admin: true });
@@ -36,6 +36,20 @@ describe("SideNav", () => {
     expect(location.hash).toBe("#/chat/claude-1/a1?from=%23%2Fusage");
     const term = within(run).getByRole("link", { name: "Fix the login in the terminal" });
     expect(term.getAttribute("href")).toContain("pane=%252");
+  });
+  it("lists each agent's tmux under Sessions, opening in the page", () => {
+    localStorage.setItem("stack.nav.collapsed", "0");
+    location.hash = "#/terminal/claude-1?pane=%252&back=%23%2Fusage";
+    nav({ page: "terminal", terminal: { agent: "claude-1", pane: "%2" } });
+    const terms = screen.getByRole("list", { name: "Terminals" });
+    const link = within(terms).getByRole("link", { name: /claude-1/ });
+    // Moving between terminals keeps the page Back returns to.
+    expect(link.getAttribute("href")).toBe("#/terminal/claude-1?back=%23%2Fusage");
+    expect(link.getAttribute("aria-current")).toBe("page");
+    expect(screen.getByRole("link", { name: "Sessions" }).getAttribute("aria-current")).toBe("page");
+    // The session tmux shows is the current one in the list.
+    const run = screen.getByRole("region", { name: "Running sessions" });
+    expect(within(run).getByText("Fix the login").closest("[aria-current]")).toBeTruthy();
   });
   it("collapses to icons and dots, and keeps the choice", () => {
     localStorage.setItem("stack.nav.collapsed", "0");

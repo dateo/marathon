@@ -194,7 +194,7 @@ func TestIdleReplyRelay(t *testing.T) {
 		t.Fatalf("idle item %+v", it)
 	}
 	raw, _ := json.Marshal(it.A2UI)
-	if !strings.Contains(string(raw), `"open1"`) || !strings.Contains(string(raw), `"Send to Claude"`) {
+	if !strings.Contains(string(raw), `"open1"`) || !strings.Contains(string(raw), `"Send to the agent"`) {
 		t.Fatalf("surface lacks open-point fields: %s", raw)
 	}
 	if resp, _ := h.post(context.Background(), h.ui.URL, "/api/action", "ui",

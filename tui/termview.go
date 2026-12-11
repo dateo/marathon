@@ -54,7 +54,7 @@ var tmuxLegend = []legendSection{
 		{"F1", "hide this legend"},
 	}},
 	{"Windows", [][2]string{
-		{"^b C", "new Claude window"},
+		{"^b C", "new agent session"},
 		{"^b c", "new shell window"},
 		{"^b n / p", "next / previous"},
 		{"^b 0…9 / w", "go to / pick"},
@@ -72,7 +72,7 @@ var tmuxLegend = []legendSection{
 		{"Ctrl-Shift-V", "paste clipboard"},
 	}},
 	{"Claude Code", [][2]string{
-		{"Esc", "interrupt Claude"},
+		{"Esc", "interrupt the agent"},
 		{"Esc Esc", "rewind / edit"},
 		{"/", "slash commands"},
 		{"Shift+Tab", "permission mode"},

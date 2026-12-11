@@ -31,15 +31,15 @@ describe("unseen", () => {
 });
 
 describe("ChatPage sending", () => {
-  it("shows your message at once, queued while Claude works, until the transcript has it", async () => {
+  it("shows your message at once, queued while the agent works, until the transcript has it", async () => {
     entries = [{ id: "u1", kind: "user", ts: new Date().toISOString(), text: "Fix the tests" }];
     busy.agents[0].sessions[0].title = "Tests";
     const { rerender } = render(<ChatPage agent="claude-2" session={SID} activity={busy} inbox={[]} onSignedOut={() => {}} />);
     await screen.findByText("Fix the tests", { selector: "[data-anchor] div" });
-    fireEvent.change(screen.getByLabelText("Message to Claude"), { target: { value: "also check the linter" } });
+    fireEvent.change(screen.getByLabelText("Message to the agent"), { target: { value: "also check the linter" } });
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
     expect(screen.getByLabelText("Your message, not read yet").textContent).toContain("also check the linter");
-    expect(await screen.findByText("Queued: Claude reads it after its current step.")).toBeTruthy();
+    expect(await screen.findByText("Queued: the agent reads it after its current step.")).toBeTruthy();
     expect(sends).toEqual([{ agent: "claude-2", session: SID, text: "also check the linter" }]);
 
     // Claude reads it mid-turn: the relay reports it as your message, the waiting copy goes.
@@ -49,12 +49,12 @@ describe("ChatPage sending", () => {
     expect(screen.queryByText(/Queued:/)).toBeNull();
     expect(screen.queryByLabelText("Your message, not read yet")).toBeNull();
     expect(screen.getAllByText("also check the linter", { selector: "[data-anchor] div" })).toHaveLength(1);
-    expect(screen.getByText("Read while Claude worked")).toBeTruthy();
+    expect(screen.getByText("Read while the agent worked")).toBeTruthy();
   });
 
   it("takes the waiting copy back when sending fails, and keeps the text", async () => {
     render(<ChatPage agent="claude-2" session={SID} activity={busy} inbox={[]} onSignedOut={() => {}} />);
-    const box = screen.getByLabelText("Message to Claude");
+    const box = screen.getByLabelText("Message to the agent");
     fireEvent.change(box, { target: { value: "fail" } });
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
     expect(await screen.findByRole("alert")).toBeTruthy();

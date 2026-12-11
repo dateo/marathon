@@ -243,7 +243,10 @@ func securityHeaders(h http.Handler) http.Handler {
 		if r.URL.Path == "/terminal.html" {
 			// xterm.js draws with <style> elements and has no nonce option: this page
 			// alone allows inline styles. Scripts stay 'self' (no inline script).
-			w.Header().Set("Content-Security-Policy", strings.Replace(csp, "style-src "+styleSrc, "style-src 'self' 'unsafe-inline'", 1))
+			// The web UI frames it (#/terminal/…), so its own origin may.
+			policy := strings.Replace(csp, "style-src "+styleSrc, "style-src 'self' 'unsafe-inline'", 1)
+			w.Header().Set("Content-Security-Policy", strings.Replace(policy, "frame-ancestors 'none'", "frame-ancestors 'self'", 1))
+			w.Header().Set("X-Frame-Options", "SAMEORIGIN")
 		}
 		h.ServeHTTP(w, r)
 	})

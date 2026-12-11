@@ -8,7 +8,7 @@ import { api, SignedOut } from "@/lib/api";
 import { absFmt, chatHash, rel, termLink, until, untilLong, shortPath } from "@/lib/format";
 import { isLocalAgent } from "@/lib/agentlooks";
 
-export const DONE = { allow: "Allowed", allow_always: "Allowed, and Claude remembers the rule", deny: "Denied",
+export const DONE = { allow: "Allowed", allow_always: "Allowed, and the agent remembers the rule", deny: "Denied",
   answer: "Answer sent", release: "Question handed to the terminal", reply: "Reply sent", continue: "Sent: continue the task", choose: "Answered", dismiss: "Dismissed" };
 
 // Sends a button's A2UI action for a surface (the inbox panel and the chat).

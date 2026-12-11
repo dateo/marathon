@@ -41,6 +41,13 @@ const MAX_HIGHLIGHT = 60000; // larger blocks are shown as they are
 
 const escape = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
+// refine marks what highlight.js leaves plain in Go: the name a type
+// declaration introduces (type Cursor struct), as other languages' class names.
+function refine(html, language) {
+  if (language !== "Go") return html;
+  return html.replace(/(<span class="hljs-keyword">type<\/span>\s+)([A-Za-z_][A-Za-z0-9_]*)/g, '$1<span class="hljs-title class_">$2</span>');
+}
+
 // highlight returns HTML (escaped by highlight.js) and the label to show.
 export function highlight(code, lang) {
   const want = (lang || "").trim().toLowerCase();
@@ -49,10 +56,10 @@ export function highlight(code, lang) {
     const known = hljs.getLanguage(want);
     if (!known) return { html: escape(code), label: want };
     const r = hljs.highlight(code, { language: want, ignoreIllegals: true });
-    return { html: r.value, label: want === "plaintext" ? "text" : want };
+    return { html: refine(r.value, known.name), label: want === "plaintext" ? "text" : want };
   }
   const r = hljs.highlightAuto(code, AUTO);
-  if (r.language && r.relevance >= 3) return { html: r.value, label: r.language };
+  if (r.language && r.relevance >= 3) return { html: refine(r.value, hljs.getLanguage(r.language)?.name), label: r.language };
   return { html: escape(code), label: "text" };
 }
 

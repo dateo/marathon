@@ -47,8 +47,8 @@ function sessionsOf(activity, agent) {
 function confirmFor(op, svc, activity, services) {
   const all = (activity?.agents || []).reduce((n, a) => n + (a.sessions?.length || 0), 0);
   const ends = (n, agent) => (n
-    ? <> {n === 1 ? "The" : "All"} <b className="text-fg">{plural(n, "running Claude session")}</b> on {agent} and {n === 1 ? "its" : "their"} tmux windows end; the login stays.</>
-    : <> No Claude session runs on {agent} right now.</>);
+    ? <> {n === 1 ? "The" : "All"} <b className="text-fg">{plural(n, "running session")}</b> on {agent} and {n === 1 ? "its" : "their"} tmux windows end; the login stays.</>
+    : <> No session runs on {agent} right now.</>);
   const names = (xs) => xs.map((x) => x.name).join(", ");
   switch (op) {
     case "update": {
@@ -69,10 +69,10 @@ function confirmFor(op, svc, activity, services) {
         : { title: `Restart ${svc.name}?`, action: `Restart ${svc.name}`, tone: "primary", body: <>Agents cannot use it while it restarts.</> };
     case "update_all":
       return { title: "Update all images?", action: "Update all", tone: "danger",
-        body: <>Pulls and rebuilds every image and recreates the containers that change. Agents that are recreated end their sessions; {all ? <b className="text-fg">{plural(all, "Claude session")} run now</b> : "no Claude session runs now"}.</> };
+        body: <>Pulls and rebuilds every image and recreates the containers that change. Agents that are recreated end their sessions; {all ? <b className="text-fg">{plural(all, "session")} run now</b> : "no session runs now"}.</> };
     case "apply":
       return { title: "Apply the configuration?", action: "Apply", tone: "danger",
-        body: <>Runs scripts/up.sh: containers whose compose.yaml or .env settings changed are recreated, agents above the number are removed (their volumes stay). For an agent that ends its sessions; {all ? <b className="text-fg">{plural(all, "Claude session")} run now</b> : "no Claude session runs now"}.</> };
+        body: <>Runs scripts/up.sh: containers whose compose.yaml or .env settings changed are recreated, agents above the number are removed (their volumes stay). For an agent that ends its sessions; {all ? <b className="text-fg">{plural(all, "session")} run now</b> : "no session runs now"}.</> };
   }
   return null;
 }

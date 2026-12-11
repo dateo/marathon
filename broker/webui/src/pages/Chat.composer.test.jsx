@@ -12,7 +12,7 @@ describe("Composer keys", () => {
     touchScreen(true);
     const onSend = vi.fn(async () => ({}));
     render(<Composer live act={act} onSend={onSend} />);
-    const box = screen.getByLabelText("Message to Claude");
+    const box = screen.getByLabelText("Message to the agent");
     fireEvent.change(box, { target: { value: "hello" } });
     fireEvent.keyDown(box, { key: "Enter" });
     expect(onSend).not.toHaveBeenCalled();
@@ -23,7 +23,7 @@ describe("Composer keys", () => {
     touchScreen(false);
     const onSend = vi.fn(async () => ({}));
     render(<Composer live act={act} onSend={onSend} />);
-    const box = screen.getByLabelText("Message to Claude");
+    const box = screen.getByLabelText("Message to the agent");
     fireEvent.change(box, { target: { value: "hi" } });
     fireEvent.keyDown(box, { key: "Enter", shiftKey: true });
     expect(onSend).not.toHaveBeenCalled();
@@ -43,7 +43,7 @@ describe("Composer files", () => {
     fireEvent.change(screen.getByTestId("file-input"), { target: { files: [photo()] } });
     expect(onUpload).toHaveBeenCalledTimes(1);
     await screen.findByText("Uploading…");
-    fireEvent.change(screen.getByLabelText("Message to Claude"), { target: { value: "What is wrong here?" } });
+    fireEvent.change(screen.getByLabelText("Message to the agent"), { target: { value: "What is wrong here?" } });
     expect(screen.getByRole("button", { name: "Send" }).disabled).toBe(true); // waits for the upload
     finish({ path: "/home/dev/chat-uploads/s/photo.png" });
     await waitFor(() => expect(screen.getByRole("button", { name: "Send" }).disabled).toBe(false));
@@ -57,7 +57,7 @@ describe("Composer files", () => {
     const onUpload = vi.fn(async (f) => { if (f.name === "bad.pdf") throw new Error("disk full"); return { path: `/u/${f.name}` }; });
     const onSend = vi.fn(async () => ({}));
     render(<Composer live act={act} onSend={onSend} onUpload={onUpload} canUpload />);
-    const box = screen.getByLabelText("Message to Claude");
+    const box = screen.getByLabelText("Message to the agent");
     fireEvent.paste(box, { clipboardData: { items: [{ kind: "file", getAsFile: () => photo() }] } });
     fireEvent.change(screen.getByTestId("file-input"), { target: { files: [new File(["x"], "bad.pdf", { type: "application/pdf" })] } });
     await screen.findByText("disk full");

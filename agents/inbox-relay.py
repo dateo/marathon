@@ -156,9 +156,9 @@ def check_pane(pane, proc=""):
     # shell's process group and tmux reports "bash" while Claude is running.
     if proc:
         if not owns_pane(proc, pane):
-            return "that Claude session is no longer running in pane %s" % pane
+            return "that session is no longer running in pane %s" % pane
     elif not any(owns_pane(p, pane) for p in alive_claudes()):
-        return "pane %s no longer runs Claude (now: %s)" % (pane, r.stdout.strip() or "?")
+        return "pane %s no longer runs the agent (now: %s)" % (pane, r.stdout.strip() or "?")
     return None
 
 
@@ -301,11 +301,11 @@ def end_session(pane, proc):
             if process_gone(pid, start):
                 break
         else:
-            return "the session's Claude process (pid %d) did not exit" % pid
+            return "the session's agent process (pid %d) did not exit" % pid
     except ProcessLookupError:
         pass
     except PermissionError:
-        return "not allowed to end the session's Claude process (pid %d)" % pid
+        return "not allowed to end the session's agent process (pid %d)" % pid
     tmux("kill-pane", "-t", pane)  # it holds only the shell Claude fell back to
     return None
 

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import {
-  Bot, ChartColumn, Library, Container, History, Inbox, KeyRound, LogOut, PanelLeftClose, PanelLeftOpen, Plug, Radio, Settings, Users,
+  Bot, ChartColumn, Library, Container, History, Inbox, KeyRound, LogOut, PanelLeftClose, PanelLeftOpen, Plug, Radio, Settings, SquareTerminal, Users,
 } from "lucide-react";
 import { SessionList } from "@/components/switcher";
 import { flattenSessions, touchMru } from "@/lib/sessions";
@@ -14,7 +14,9 @@ import { isLocalAgent } from "@/lib/agentlooks";
 // session opens from every page: a row opens the conversation, its terminal
 // icon the session's tmux window, the agent's name the agent's whole tmux.
 // Team actions stay in the terminal's rail and on the Teams page, so the list
-// keeps to one line per session. Below 640 px the tab bar (tabbar.jsx) takes over.
+// keeps to one line per session. Under Sessions, each agent's tmux is a
+// subitem: the terminal opens in the page (#/terminal/<agent>), beside this
+// navigation. Below 640 px the tab bar (tabbar.jsx) takes over.
 
 const KEY = "stack.nav.collapsed";
 export function readCollapsed(win = typeof window === "undefined" ? undefined : window) {
@@ -32,10 +34,16 @@ export const NAV_PAGES = [
 ];
 export const ADMIN_NAV_PAGES = [["signin", "Sign-in", KeyRound], ["settings", "Settings", Settings]];
 
-export function SideNav({ page, chat, activity, waiting, admin, connected, onSignOut }) {
+// terminalAgents: the agents with a tmux (a local-model agent has none), by name.
+export const terminalAgents = (activity) => (activity?.agents || []).map((a) => a.agent)
+  .filter((a) => a && !isLocalAgent(a)).sort((x, y) => x.localeCompare(y, "en", { numeric: true }));
+
+export function SideNav({ page, chat, terminal, activity, waiting, admin, connected, onSignOut }) {
   const [collapsed, setCollapsed] = useState(readCollapsed);
   const sessions = flattenSessions(activity);
-  const current = chat?.agent && chat?.id ? `${chat.agent}/${chat.id}` : "";
+  const shownInTerminal = terminal?.pane ? sessions.find((s) => s.agent === terminal.agent && s.pane === terminal.pane) : null;
+  const current = chat?.agent && chat?.id ? `${chat.agent}/${chat.id}` : shownInTerminal?.key || "";
+  const terminals = terminalAgents(activity);
   useEffect(() => {
     if (!current) return undefined;
     const t = setTimeout(() => touchMru(current), 2000);
@@ -46,7 +54,14 @@ export function SideNav({ page, chat, activity, waiting, admin, connected, onSig
     return () => { delete document.documentElement.dataset.nav; };
   }, [collapsed]);
   const toggle = () => { saveCollapsed(!collapsed); setCollapsed(!collapsed); };
-  const back = () => `/${location.hash || "#/agents"}`;
+  // Back from a terminal or conversation: the page you are on, or, from a
+  // terminal, the page that terminal returns to.
+  const back = () => {
+    const h = location.hash || "#/agents";
+    if (!h.startsWith("#/terminal/")) return `/${h}`;
+    const b = new URLSearchParams(h.split("?")[1] || "").get("back") || "";
+    return `/${b.startsWith("#/") ? b : "#/agents"}`;
+  };
   const pages = admin ? [...NAV_PAGES, ...ADMIN_NAV_PAGES] : NAV_PAGES;
   const waitingSessions = sessions.filter((s) => s.waiting).length;
 
@@ -68,9 +83,9 @@ export function SideNav({ page, chat, activity, waiting, admin, connected, onSig
 
       <nav aria-label="Pages" className={`flex shrink-0 flex-col gap-0.5 ${collapsed ? "items-center px-1" : "px-2"}`}>
         {pages.map(([p, label, Icon]) => {
-          const on = page === p || (p === "sessions" && page === "chat");
+          const on = page === p || (p === "sessions" && (page === "chat" || page === "terminal"));
           const count = p === "inbox" ? waiting : 0;
-          return (
+          const link = (
             <a key={p} href={`#/${p}`} aria-current={on ? "page" : undefined} aria-label={collapsed ? (count ? `${label}, ${count} waiting` : label) : undefined}
               title={collapsed ? label : undefined}
               className={`relative flex items-center gap-2.5 rounded-md text-label no-underline ${collapsed ? "size-10 justify-center" : "h-9 px-2.5"} ${on ? "bg-nav-hover text-nav-active shadow-[inset_2px_0_0_var(--brand)]" : "text-nav-fg hover:bg-nav-hover hover:text-nav-active"}`}>
@@ -80,6 +95,27 @@ export function SideNav({ page, chat, activity, waiting, admin, connected, onSig
                 ? <span className="absolute top-1 right-1 rounded-full bg-warning px-1 text-[10px] font-semibold leading-3.5 text-surface" aria-hidden>{count}</span>
                 : <span className="rounded-full bg-warning px-1.5 text-caption font-semibold text-surface">{count}</span>)}
             </a>
+          );
+          if (p !== "sessions" || collapsed || terminals.length === 0) return link;
+          return (
+            <div key={p} className="flex flex-col gap-0.5">
+              {link}
+              <ul aria-label="Terminals" className="m-0 ml-[18px] flex list-none flex-col gap-0.5 border-l border-white/10 p-0 pl-2">
+                {terminals.map((a) => {
+                  const here = page === "terminal" && terminal?.agent === a;
+                  return (
+                    <li key={a}>
+                      <a href={termLink(a, "", back().replace(/^\//, ""))} aria-current={here ? "page" : undefined} title={`${a}'s tmux in the page`}
+                        className={`flex h-8 items-center gap-2 rounded-md px-2 text-caption no-underline ${here ? "bg-nav-hover text-nav-active" : "text-nav-fg hover:bg-nav-hover hover:text-nav-active"}`}>
+                        <SquareTerminal className="size-3.5 shrink-0" aria-hidden />
+                        <span className="min-w-0 flex-1 truncate" translate="no">{a}</span>
+                        <span className="text-faint">tmux</span>
+                      </a>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
           );
         })}
       </nav>

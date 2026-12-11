@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { ArrowDown, ArrowUp, Check, ChevronDown, ChevronLeft, CircleX, Clock, FileText, MessageSquareText, Hand, LoaderCircle, PanelRight, Paperclip, SquareTerminal, TriangleAlert, Unplug, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Check, ChevronDown, ChevronLeft, CircleX, Clock, FileText, MessageSquareText, LoaderCircle, PanelRight, Paperclip, SquareTerminal, TriangleAlert, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { AgentChip, KindBadge, toast, useTick } from "@/components/common";
+import { AgentChip, KindBadge, StateBadge, toast, useTick } from "@/components/common";
+import { sessionState } from "@/lib/sessionstate";
 import { Markdown, Surface, FootButtons } from "@/components/a2ui";
 import { CodeBlock } from "@/components/code";
 import { BrowserBar, browserState, ChatImages } from "@/components/chatmedia";
@@ -64,9 +65,9 @@ function SentTurn({ m, busy, now, agent }) {
   const { text, files } = splitAttached(m.text);
   const stale = m.state === "sent" && now - m.at > SENT_STALE_MS;
   const note = m.state === "sending" ? "Sending…"
-    : stale ? "Not in the conversation yet. Look in the terminal whether Claude got it."
-    : busy ? "Queued: Claude reads it after its current step."
-    : "Sent. Waiting for Claude to read it.";
+    : stale ? "Not in the conversation yet. Look in the terminal whether the agent got it."
+    : busy ? "Queued: the agent reads it after its current step."
+    : "Sent. Waiting for the agent to read it.";
   return (
     <div className="flex flex-col items-end gap-1" aria-label="Your message, not read yet">
       {text && <div className="max-w-[min(85%,44rem)] whitespace-pre-wrap break-words rounded-lg rounded-br-sm border border-dashed border-brand bg-brand-soft px-3 py-2 text-body text-fg">{text}</div>}
@@ -189,7 +190,7 @@ function UserTurn({ e, agent, session }) {
       )}
       <AttachedFiles files={files} agent={agent} />
       {e.images?.length > 0 && <div className="max-w-[min(85%,44rem)]"><ChatImages agent={agent} session={session} images={e.images} label="Your picture" /></div>}
-      {e.midTurn && <span className="text-caption text-faint">Read while Claude worked</span>}
+      {e.midTurn && <span className="text-caption text-faint">Read while the agent worked</span>}
     </div>
   );
 }
@@ -318,7 +319,7 @@ export function Composer({ live, act, onSend, onUpload, canUpload = false, dropR
     } catch (e) { setError(e.message); } finally { setBusy(false); box.current?.focus(); }
   };
   const hint = outside ? "This session runs outside tmux; write in its terminal."
-    : live ? `Goes to tmux ${act?.window || act?.pane} as if typed there.` : "Claude continues this conversation in a new tmux window.";
+    : live ? `Goes to tmux ${act?.window || act?.pane} as if typed there.` : "The agent continues this conversation in a new tmux window.";
   return (
     <div className="flex flex-col gap-1.5">
       <div className="flex flex-col gap-2 rounded-lg border border-line-strong bg-surface p-2 shadow-sm focus-within:outline-2 focus-within:outline-brand">
@@ -334,9 +335,9 @@ export function Composer({ live, act, onSend, onUpload, canUpload = false, dropR
               </Button>
             </>
           )}
-          <label htmlFor="chat-box" className="sr-only">Message to Claude</label>
+          <label htmlFor="chat-box" className="sr-only">Message to the agent</label>
           <textarea id="chat-box" ref={box} rows={2} value={text} disabled={outside}
-            placeholder={live ? "Write to Claude…" : "Continue the conversation…"}
+            placeholder={live ? "Write to the agent…" : "Continue the conversation…"}
             onChange={(e) => setText(e.target.value)}
             onPaste={(e) => { const list = filesFrom(e.clipboardData); if (list.length) { e.preventDefault(); addFiles(list); } }}
             onKeyDown={(e) => {
@@ -459,10 +460,8 @@ export function ChatPage({ agent, session, from, activity, inbox, onSignedOut })
       throw e;
     }
   };
-  const state = !live ? { tone: "neutral", word: "Ended" }
-    : waiting.some((it) => it.kind === "interrupted") ? { tone: "danger", word: "Interrupted", Icon: Unplug }
-    : waiting.length || onScreen ? { tone: "warning", word: "Needs you", Icon: Hand }
-    : busy ? { tone: "info", word: "Working", Icon: LoaderCircle } : { tone: "success", word: "Idle" };
+  // The inbox may know of a request before the next activity report does.
+  const state = sessionState(act && !act.waiting && waiting.length ? { ...act, waiting: waiting[0].kind, waitingOpen: waiting[0].openItems?.length || 0 } : act, { live });
 
   return (
     <main id="main" className={`mx-auto flex h-[calc(100dvh-var(--top-h))] w-full ${pane ? "max-w-[1760px]" : "max-w-[960px]"}`}>
@@ -487,7 +486,7 @@ export function ChatPage({ agent, session, from, activity, inbox, onSignedOut })
             {act?.cwd && <span className="truncate text-data text-faint sm:hidden" translate="no">{shortPath(act.cwd)}</span>}
           </span>
         </div>
-        <Badge tone={state.tone} className="shrink-0">{state.Icon && <state.Icon className={state.word === "Working" ? "animate-spin" : ""} aria-hidden />}<span className="max-[380px]:sr-only">{state.word}</span></Badge>
+        <StateBadge st={state} compact className="shrink-0" />
         {act?.pane && !isLocalAgent(agent) && (
           <Button asChild size="icon" variant="ghost" className="shrink-0 sm:hidden"><a href={termLink(agent, act.pane, `/${chatHash(agent, session, from)}`)} aria-label="Terminal" title="Terminal"><SquareTerminal /></a></Button>
         )}

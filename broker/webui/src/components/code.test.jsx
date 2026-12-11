@@ -16,6 +16,12 @@ describe("highlight", () => {
     expect(highlight("plain words", "txt").html).toBe("plain words");
   });
 
+  it("marks the name a Go type declaration introduces", () => {
+    const go = highlight("type Cursor struct {\n\tID int64\n}", "go");
+    expect(go.html).toContain('<span class="hljs-keyword">type</span> <span class="hljs-title class_">Cursor</span>');
+    expect(go.html).toContain('<span class="hljs-type">int64</span>');
+  });
+
   it("detects a language when the fence names none, and escapes everything", () => {
     const yaml = highlight("services:\n  web:\n    image: nginx:1.27\n    ports:\n      - \"80:80\"\n", "");
     expect(yaml.label).toBe("yaml");

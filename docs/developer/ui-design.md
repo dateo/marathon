@@ -95,7 +95,7 @@ Colour is never the only signal: every state has its word.
 | Where | Words |
 | --- | --- |
 | Containers | Running, Not created, Exited, Restarting · Up to date, Update available, Old image: recreate, Not built, Not pulled · In sync, Changed: apply |
-| Sessions | Needs you, Interrupted, N open points, Ended, New, Working, Background, Idle (in that order of precedence) |
+| Sessions | Needs you, Interrupted, N open points, Ended, New, Working, Background, Idle (in that order of precedence; one definition in `lib/sessionstate.js` for the Sessions page, the conversation, the Agents page's faces and the team board's dots) |
 | Inbox | Decision (`warning`), Question (`brand`), Idle (`success`), Interrupted (`danger`) · Sending…, Not delivered |
 | Accounts | Not logged in, Not running · Local model: … (a local agent, in `info`) |
 
@@ -170,7 +170,7 @@ a sign-in link and a QR code). Source in `broker/webui/` (React, built by `make 
   identity colours.
 - **Sessions**: the TUI's Sessions tab as a DataTable with a totals row (cards below `sm`), one
   filter row above it (search, agent, Running only, sort; all in the URL), state as StatusBadges
-  (Working, Needs you, Idle, Background, New, Ended) merged from the agents' live activity, the
+  (see [State words](#state-words-statusbadge)) merged from the agents' live activity, the
   selected session in the SideSheet with Resume (primary), Delete (danger, confirmed in a
   `<dialog>`; also for a running session whose turn has finished, which is ended first, never
   for one that is working) and New session; the SideSheet title renames in place (pencil, Enter saves, Esc
@@ -241,17 +241,22 @@ a sign-in link and a QR code). Source in `broker/webui/` (React, built by `make 
   conversation (rail, switcher, terminal) keeps the first one's `from`; the Terminal's Back
   returns to the Conversation with it. Without `from` (an old link) the arrow opens the session's
   details on the Sessions page.
-- **Terminal** (`/terminal.html`): xterm.js on `nav-bg`, the session's title in the header, a key
-  bar on touch, links clickable (http and https only), tmux copies to the clipboard with a
-  "Copied" badge, the session rail; each view is its own grouped tmux session.
+- **Terminal** (`#/terminal/<agent>?pane=%N&back=…`): an agent's tmux inside the page, beside
+  the navigation, which lists each agent's tmux under **Sessions**. The terminal itself is
+  `/terminal.html` in a same-origin frame (`components/terminalframe.jsx`): xterm.js on `nav-bg`,
+  the session's title in the header, a key bar on touch, links clickable (http and https only),
+  tmux copies to the clipboard with a "Copied" badge, the session rail below 640 px; each view is
+  its own grouped tmux session. The frame reports the tmux window it shows and the address follows
+  without reconnecting; a new address from the navigation goes to the frame as a message.
 - **Settings**: the `.env` keys in groups (Speech to text and Docker for agents have their own),
   each with the field its values call for, as the host worker describes it (`tui/envinput.go`):
   a Switch (radix-ui) for on/off keys, a native drop-down for a fixed set of values (with a short
   label, and a value outside the set kept and named), a number field with its range, a URL field,
   else text; secrets a write-only password field. A key missing from `.env` shows its default.
 - **Side panel width**: `clamp(560px, 40vw, 960px)` above 900 px, full screen below. Dragging its left edge (or the arrow keys on it) resizes it, as it does the pane beside a conversation (`min(46vw, 780px)` from 1024 px); each width is remembered in the browser, keeps 360 px for the pane and the page, and a double-click restores the default (`components/resize.jsx`).
-- **Feedback**: a danger banner while the broker cannot be reached, toasts bottom left for done
-  actions, errors inline at the action, a polite live region for new requests.
+- **Feedback**: a danger toast once the broker has not answered for 10 s (a single failed
+  request, such as a phone waking up, retries at once and says nothing), toasts bottom right (left
+  of an open side panel; each has a close button, the broker notice too) for done actions, errors inline at the action, a polite live region for new requests.
 - **Sign-in**: the inbox token (`BROKER_TOKEN`) once, typed or from stackctl's sign-in link or QR
   code (the token sits in the URL fragment, which browsers do not send); the browser then holds a
   signed, HttpOnly, SameSite=Strict session cookie for 30 days, valid until the token changes.
@@ -260,6 +265,8 @@ a sign-in link and a QR code). Source in `broker/webui/` (React, built by `make 
   one library that injects styles, BoopFace, is allowed exactly its inline styles by SHA-256 hash
   (with `'unsafe-hashes'` for its attribute style); a test renders a real face and checks each
   hash, so an update that changes them fails the build. `/terminal.html` keeps
-  `'unsafe-inline'` styles for xterm.js. Every text from Claude rendered as text,
+  `'unsafe-inline'` styles for xterm.js, and only the web UI's own origin may frame it.
+  Code blocks use the GitHub highlighting palette, one set per theme (`index.css`). Mermaid diagrams (```mermaid fences in Markdown, `components/mermaid.jsx`) show as an `<img>`
+  of their SVG from a `data:` URL, where the SVG's own `<style>` applies. Every text from Claude rendered as text,
   cookie-authenticated changes must be same-origin JSON. Dependencies are pinned to releases at least two weeks old.
 - **Review gate**: screenshots in light and dark at 1440, 1100, 900 and 390 wide.

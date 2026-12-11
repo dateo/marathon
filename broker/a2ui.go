@@ -89,7 +89,7 @@ func Surface(it *Item) []map[string]any {
 			children = append(children, c.add(text("detail", d, false)))
 		}
 		children = append(children, c.add(map[string]any{"id": "reason", "component": "TextField",
-			"label": "Reason (sent to Claude when you deny)", "value": path("/reason"), "placeholder": "Why not, or what Claude should do instead…"}))
+			"label": "Reason (sent to the agent when you deny)", "value": path("/reason"), "placeholder": "Why not, or what the agent should do instead…"}))
 		data["reason"] = ""
 		btns := []string{button(&c, "allow", "Allow", "allow", true, map[string]any{})}
 		if len(it.Suggestions) > 0 {
@@ -146,7 +146,7 @@ func Surface(it *Item) []map[string]any {
 		}
 		if it.Background > 0 {
 			title = fmt.Sprintf("**%s** is not done: %s still running in the background. "+
-				"Claude continues by itself when they finish; a prompt sent now starts right away.", it.Agent, shells(it.Background))
+				"The agent continues by itself when they finish; a prompt sent now starts right away.", it.Agent, shells(it.Background))
 		}
 		children = append(children, c.add(text("title", title, false)),
 			c.add(text("where", it.Cwd, true)))
@@ -194,7 +194,7 @@ func Surface(it *Item) []map[string]any {
 		data["prompt"] = ""
 		var btns []string
 		if it.Pane != "" {
-			btns = append(btns, button(&c, "reply", "Send to Claude", "reply", true,
+			btns = append(btns, button(&c, "reply", "Send to the agent", "reply", true,
 				map[string]any{"open": path("/open"), "choice": path("/choice"), "prompt": path("/prompt")}))
 			if it.Suggestion != "" {
 				// Claude Code's suggested next prompt, sent as it is.
@@ -217,7 +217,7 @@ func Surface(it *Item) []map[string]any {
 		}
 		children = append(children,
 			c.add(text("title", fmt.Sprintf("**%s** was interrupted: the session ended while %s. "+
-				"Claude does not continue by itself.", it.Agent, what), false)),
+				"The agent does not continue by itself.", it.Agent, what), false)),
 			c.add(text("where", it.Cwd, true)))
 		if it.Message != "" {
 			children = append(children, c.add(text("message", "Last message: "+it.Message, false)))
@@ -369,7 +369,7 @@ func Surface(it *Item) []map[string]any {
 		children = append(children, c.add(map[string]any{"id": "comment", "component": "TextField", "label": "Comment (optional)",
 			"variant": "longText", "value": path("/comment")}))
 		data["comment"] = ""
-		note := "Claude keeps working meanwhile and picks the answer up when it is sent."
+		note := "The agent keeps working meanwhile and picks the answer up when it is sent."
 		if len(it.Default) > 0 {
 			note += " If nobody answers in time, it takes the default: " + string(it.Default) + "."
 		}
@@ -484,7 +484,7 @@ func choiceOptions(list [][2]string) []map[string]any {
 func NewSessionSurface(f newSessionForm) []map[string]any {
 	var c comps
 	children := []string{
-		c.add(text("about", "Starts Claude in a new window of the agent's tmux, with the agent's account. Answer it here like any other session.", true)),
+		c.add(text("about", "Starts a session in a new window of the agent's tmux, with the agent's account. Answer it here like any other session.", true)),
 	}
 	data := map[string]any{"prompt": ""}
 	if len(f.Agents) == 0 {
@@ -618,7 +618,7 @@ func NewSessionSurface(f newSessionForm) []map[string]any {
 	}
 	// 4. What: the first prompt, and claude's options.
 	children = append(children, c.add(map[string]any{"id": "prompt", "component": "TextField", "label": "First prompt (optional)",
-		"placeholder": "What should Claude do? Ctrl+Enter starts.", "variant": "longText", "value": path("/prompt")}))
+		"placeholder": "What should the agent do? Ctrl+Enter starts.", "variant": "longText", "value": path("/prompt")}))
 	if f.Options {
 		for _, o := range []struct {
 			id, label string

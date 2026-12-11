@@ -19,13 +19,13 @@ export function StopButton({ agent, session, size = "sm", className = "" }) {
   }, [state]);
   const stop = async () => {
     setState("stopping");
-    try { await api("/api/chat/interrupt", { agent, session }); setState("sent"); toast("Stopping. Claude ends its current step."); }
+    try { await api("/api/chat/interrupt", { agent, session }); setState("sent"); toast("Stopping. The agent ends its current step."); }
     catch (e) { setState(""); toast(e.message); }
   };
   const busy = state !== "";
   return (
     <Button size={size} variant="default" disabled={busy} onClick={stop} className={className} aria-live="polite"
-      title="Stop what Claude is doing (Esc in the terminal)">
+      title="Stop what the agent is doing (Esc in the terminal)">
       {busy ? <LoaderCircle className="animate-spin" aria-hidden /> : <Square className="fill-current" aria-hidden />}{busy ? "Stopping…" : "Stop"}
     </Button>
   );

@@ -1,10 +1,12 @@
 import { createContext, useContext } from "react";
 import { CodeBlock } from "@/components/code";
+import { MermaidBlock } from "@/components/mermaid";
 import { portLinkHref } from "@/lib/agentlinks";
 
 // Markdown as Claude writes it, rendered as React elements (never as HTML):
 // paragraphs (single line breaks kept), headings, nested "-"/"1." lists,
-// GFM tables, block quotes, rules, ``` fences; inline `code`, **bold**,
+// GFM tables, block quotes, rules, ``` fences (```mermaid as a diagram,
+// components/mermaid.jsx); inline `code`, **bold**,
 // *italic*, ~~strike~~, [links](https://…) and bare https URLs. In an
 // agent's text, links to the agent's own machine open through the broker
 // (portLinkHref).
@@ -185,17 +187,23 @@ export function Inline({ text }) {
 const ALIGN = { left: "text-left", center: "text-center", right: "text-right" };
 
 // A document (the file viewer) gets real h1 to h6 at document sizes; a chat
-// message keeps its headings small, as headings inside a message.
+// message (the conversation, the inbox panel) a smaller step of the same
+// hierarchy, as headings inside a message.
 const DOC_HEADING = {
   1: "mt-4 border-b border-line pb-2 text-[26px] leading-tight first:mt-0",
   2: "mt-4 border-b border-line pb-1.5 text-[20px] leading-snug first:mt-0",
   3: "mt-3 text-[17px] first:mt-0",
 };
+const CHAT_HEADING = {
+  1: "mt-2 border-b border-line pb-1 text-[17px] leading-snug first:mt-0",
+  2: "mt-2 text-[16px] leading-snug first:mt-0",
+  3: "mt-1.5 text-[15px] first:mt-0",
+};
 
 function Block({ b, doc }) {
   switch (b.t) {
     case "code":
-      return <CodeBlock code={b.text} lang={b.lang} />;
+      return b.lang.toLowerCase() === "mermaid" ? <MermaidBlock code={b.text} /> : <CodeBlock code={b.text} lang={b.lang} />;
     case "hr":
       return <hr className="m-0 border-0 border-t border-line" />;
     case "h":
@@ -203,7 +211,7 @@ function Block({ b, doc }) {
         const H = `h${Math.min(6, b.level)}`;
         return <H className={`m-0 font-semibold text-fg ${DOC_HEADING[b.level] || "mt-2 text-[15px] first:mt-0"}`}><Inline text={b.text} /></H>;
       }
-      return <p role="heading" aria-level={Math.min(6, b.level + 2)} className={`m-0 font-semibold text-fg ${b.level <= 2 ? "text-[15px]" : ""}`}><Inline text={b.text} /></p>;
+      return <p role="heading" aria-level={Math.min(6, b.level + 2)} className={`m-0 font-semibold text-fg ${CHAT_HEADING[b.level] || "mt-1 first:mt-0"}`}><Inline text={b.text} /></p>;
     case "quote":
       return <blockquote className="m-0 flex flex-col gap-2 border-l-2 border-line-strong pl-3 text-muted">{b.children.map((c, n) => <Block key={n} b={c} doc={doc} />)}</blockquote>;
     case "table":
@@ -248,7 +256,7 @@ export function Markdown({ text, caption, doc = false, agent = "" }) {
   const blocks = parseBlocks(String(text ?? "").replace(/\r\n?/g, "\n").split("\n"));
   return (
     <LinkAgent.Provider value={agent}>
-      <div className={caption ? "flex min-w-0 flex-col gap-2 text-caption text-faint" : `flex min-w-0 flex-col ${doc ? "gap-3" : "gap-2"}`}>
+      <div className={caption ? "flex min-w-0 flex-col gap-2 text-caption text-faint" : `flex min-w-0 flex-col ${doc ? "gap-3" : "gap-2.5"} leading-relaxed`}>
         {blocks.map((b, n) => <Block key={n} b={b} doc={doc} />)}
       </div>
     </LinkAgent.Provider>
