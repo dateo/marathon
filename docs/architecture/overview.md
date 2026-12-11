@@ -4,7 +4,7 @@ title: "Architecture overview"
 description: "The services of the stack, how they connect, and which part does what: agents, the local-model agent, session-broker, phei, MCP services, MegaLinter and the stackctl host tool."
 tags: [architecture, compose, overview]
 status: stable
-generated: {by: claude-code/opus-5-5, at: "2026-12-07T12:00:00Z"}
+generated: {by: claude-code/opus-5-5, at: "2026-12-11T17:40:00Z"}
 sources:
   - {id: compose, resource: ../../compose.yaml, title: "Services, networks, volumes and the published broker port"}
   - {id: agents-config, resource: ../../scripts/agents-config.py, title: "The agent services, their count and the forwarded ports"}
@@ -130,7 +130,7 @@ stack's own scripts:[^dockerfile]
 | `/usr/local/bin/stack-inbox-relay` | `agents/inbox-relay.py` | Long-running relay: types replies into tmux, reports activity, usage and MCP status, applies the stack MCP list. |
 | `/etc/claude-code/managed-settings.json` | `agents/managed-settings.json` | Wires the hook into every session and allows `report_turn`, the artifact library tools and reading `~/chat-uploads` (files sent with chat messages) without a prompt. |
 | `/etc/claude-code/CLAUDE.md` | `agents/managed-CLAUDE.md` | Stack-wide instructions: ending a turn with `report_turn` and the `Still open:` list, formatting for the inbox and the phone, asking through phei, keeping a to-do list for the current step, and how to work with local-model agents. |
-| `/usr/local/bin/stack-osc52` | `agents/osc52.sh` | tmux's copy command: sends copied text to the attached terminals as OSC 52, so it reaches the browser's clipboard. |
+| `/usr/local/bin/stack-osc52` | `agents/osc52.sh` | tmux's copy command: sends copied text to the attached terminals as OSC 52, so it reaches the browser's clipboard; the web terminal writes it only within 2 seconds of a key, click or touch there. |
 | `/usr/local/bin/sync-claude-skills` | `agents/sync-skills.sh` | Links shared skills into the agent's own skills folder. |
 | `/usr/local/bin/megalint` | `agents/megalint.sh` | Asks the megalinter service for a scan. |
 

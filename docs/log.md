@@ -2,6 +2,7 @@
 
 ## 2026-12-11
 
+* **Fix**: The web terminal strips control characters from every paste and asks before a paste of several lines; an agent's clipboard write (OSC 52) is copied only within 2 s of your key, click or touch, otherwise **Show the agent's text** offers it; OSC 8 links show their target before they open ([Use the web UI](how-to/use-the-web-ui-from-your-phone.md), [security](architecture/security.md#how-is-the-browser-protected), [troubleshooting](how-to/troubleshoot.md)).
 * **Fix**: The web UI says the session broker does not answer only after 10 s without an answer. A single failed request (a phone waking up, a changed network, a broker restart) retries at once, and again when the tab comes back; a request that hangs on a dead connection ends after 40 s.
 * **Update**: Toasts sit bottom right, left of an open side panel, and each has a close button, the broker notice too.
 * **Fix**: Code blocks in the inbox panel, the conversation and the file viewer are highlighted in the GitHub palette (light and dark), with distinct colours for keywords, strings, types and names; a Go type declaration's name is marked too.

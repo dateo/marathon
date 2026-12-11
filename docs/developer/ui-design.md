@@ -4,7 +4,7 @@ title: "UI design: stackctl and the web UI"
 description: "How stackctl and the web UI apply the dateo Design System: the marathon mark and its rules, tokens, components, wording and accessibility rules."
 tags: [design, dateo, stackctl, web-ui]
 status: stable
-generated: {by: claude-code/opus-5-5, at: "2026-12-05T11:20:00Z"}
+generated: {by: claude-code/opus-5-5, at: "2026-12-11T17:40:00Z"}
 ---
 
 # Design: stackctl (TUI) and the web inbox
@@ -249,8 +249,11 @@ a sign-in link and a QR code). Source in `broker/webui/` (React, built by `make 
 - **Terminal** (`#/terminal/<agent>?pane=%N&back=…`): an agent's tmux inside the page, beside
   the navigation, which lists each agent's tmux under **Sessions**. The terminal itself is
   `/terminal.html` in a same-origin frame (`components/terminalframe.jsx`): xterm.js on `nav-bg`,
-  the session's title in the header, a key bar on touch, links clickable (http and https only),
-  tmux copies to the clipboard with a "Copied" badge, the session rail below 640 px; each view is
+  the session's title in the header, a key bar on touch, links clickable (http and https only;
+  an OSC 8 link confirms its target first), tmux copies to the clipboard with a "Copied" badge
+  when they follow a key, click or touch within 2 seconds (otherwise **Show the agent's text**),
+  every paste stripped of control characters and confirmed when it has several lines
+  (`lib/termpaste.js`), the session rail below 640 px; each view is
   its own grouped tmux session. The frame reports the tmux window it shows and the address follows
   without reconnecting; a new address from the navigation goes to the frame as a message.
 - **Settings**: the `.env` keys in groups (Speech to text and Docker for agents have their own),

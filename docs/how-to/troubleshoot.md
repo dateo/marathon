@@ -5,7 +5,7 @@ description: "Symptom, cause and fix for the problems seen most: the web UI not 
 tags: [troubleshooting, logs, inbox, web-ui, mcp, teams, local-model]
 aliases: [fehlersuche, debugging, problems]
 status: stable
-generated: {by: claude-code/opus-5-5, at: "2026-12-06T21:00:00Z"}
+generated: {by: claude-code/opus-5-5, at: "2026-12-11T17:40:00Z"}
 sources:
   - {id: smoke, resource: ../../scripts/smoke.sh, title: "make check: containers, MCP registrations, accounts and skills"}
   - {id: relay, resource: ../../agents/inbox-relay.py, title: "The relay's delivery errors and spawned-session checks"}
@@ -16,6 +16,7 @@ sources:
   - {id: inbox, resource: ../../broker/inbox.go, title: "The headings that start a list of open points"}
   - {id: chat, resource: ../../broker/chat.go, title: "Renaming a session through the relay"}
   - {id: clipboard, resource: ../../broker/webui/src/lib/clipboard.js, title: "Copying text outside a secure context"}
+  - {id: termpaste, resource: ../../broker/webui/src/lib/termpaste.js, title: "Pastes without control characters, clipboard writes only after a user action"}
   - {id: phei, resource: ../../broker/phei.go, title: "The broker's phei settings and their errors"}
   - {id: spawn, resource: ../../broker/spawn.go, title: "Starting team and spawned sessions"}
   - {id: llm, resource: ../../broker/llm.go, title: "The local agents' model gateway and its errors"}
@@ -76,6 +77,8 @@ account labels and skills.[^smoke] The tables below go from what you see to what
 | Renaming says "The relay in claude-N cannot rename sessions yet" | The agent's relay predates renaming | Rebuild the agent image once (Containers, **Update**)[^chat] |
 | The terminal page shows the web UI's error page instead of tmux, or stays blank | The browser cached a broker from before the terminal was framed in the page (`frame-ancestors 'none'` on `/terminal.html`) | Reload the page once; update the broker if it is older than this change |
 | A copy in the web terminal does not reach the clipboard | Over plain HTTP the browser has no clipboard API; the page falls back to a copy that only works right after you clicked or typed | Copy again with a mouse drag or the keyboard in the terminal; on HTTPS or `localhost` the clipboard API is used[^clipboard] |
+| The web terminal says "The agent wanted to set the clipboard" and nothing was copied | The agent sent text to the clipboard (OSC 52) more than 2 seconds after your last key, click or touch in the terminal; only copies that follow your own action are written | **Show the agent's text** opens it in the Copy sheet; copy it from there if you expect it, or copy again in tmux right after a key or a drag[^termpaste] |
+| A paste in the web terminal asks "Paste N lines?", or arrives without some characters | Every paste drops control characters (escape sequences included; tab and line breaks stay), and a paste of several lines waits for **Paste** so no line runs unseen | Check the text in the dialog and choose **Paste**; send escape sequences with the key bar or the keyboard instead[^termpaste] |
 | **Log in** on the Agents page opens nothing, or the terminal says no host worker is connected | The web login runs `claude auth login` through the host worker | [Run the host worker](run-the-host-worker.md), or log in from stackctl (Accounts, `l`) |
 
 # Why do teams or spawned sessions fail?
@@ -155,6 +158,7 @@ reach the broker. See [Run the host worker](run-the-host-worker.md).
 [^inbox]: `broker/inbox.go`: `openHeading`, the headings that start a list of open points.
 [^chat]: `broker/chat.go`: renaming a session, refused by a relay that predates it.
 [^clipboard]: `broker/webui/src/lib/clipboard.js`: the clipboard API in a secure context, `execCommand("copy")` otherwise.
+[^termpaste]: `broker/webui/src/lib/termpaste.js`: `sanitizePaste`, `pasteLines` and the 2-second `gestureGate` the terminal page uses for pastes and OSC 52 writes.
 [^phei]: `broker/phei.go`: phei beside the broker, `PHEI_URL`, `PHEI_TOKEN` and the errors when they are missing or refused.
 [^spawn]: `broker/spawn.go`: starting sessions for teams, `PHEI_SPAWN_TOKEN` and the relay check.
 [^llm]: `broker/llm.go`: the local agents' model gateway, its errors and the 15-second memory of a failure.
