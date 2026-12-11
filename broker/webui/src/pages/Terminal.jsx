@@ -6,6 +6,8 @@ import { WebLinksAddon } from "@xterm/addon-web-links";
 import { ClipboardAddon } from "@xterm/addon-clipboard";
 import { copyText } from "@/lib/clipboard";
 import { ClipSheet, readClipboard, screenText } from "@/components/termclip";
+import { gestureGate, pasteLines, sanitizePaste } from "@/lib/termpaste";
+import { ConfirmDialog } from "@/components/ui/dialog";
 import "@xterm/xterm/css/xterm.css";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -82,6 +84,24 @@ export function TerminalPage({ agent, pane, back, mode, standalone, embedded, ke
   const [notice, setNotice] = useState("");
   const portsRef = useRef(null);
   ctrlRef.current = ctrl;
+  // Clipboard text an agent sent (OSC 52) without a user action: offered in the Copy sheet.
+  const [offered, setOffered] = useState("");
+  const [pasteAsk, setPasteAsk] = useState(""); // a paste of several lines, waiting for OK
+  const [linkAsk, setLinkAsk] = useState(""); // an OSC 8 link's target, waiting for OK
+  const gesture = useRef(null);
+  gesture.current ||= gestureGate();
+
+  // paste: every paste into the terminal goes here (lib/termpaste.js). No
+  // control characters reach it, and several lines wait for a confirmation.
+  const paste = useCallback((text) => {
+    const clean = sanitizePaste(text);
+    if (!clean) return;
+    if (pasteLines(clean) > 1) { setPasteAsk(clean); return; }
+    term.current?.paste(clean);
+    term.current?.focus();
+  }, []);
+  const pasteRef = useRef(paste);
+  pasteRef.current = paste;
 
   // The agent's forwarded ports, once per agent: the links to them need the map.
   useEffect(() => {
@@ -95,6 +115,11 @@ export function TerminalPage({ agent, pane, back, mode, standalone, embedded, ke
     const id = setTimeout(() => setNotice(""), 6000);
     return () => clearTimeout(id);
   }, [notice]);
+  useEffect(() => {
+    if (!offered) return;
+    const id = setTimeout(() => setOffered(""), 60000);
+    return () => clearTimeout(id);
+  }, [offered]);
 
   useEffect(() => {
     setState("connecting");
@@ -103,8 +128,9 @@ export function TerminalPage({ agent, pane, back, mode, standalone, embedded, ke
     const t = new Terminal({
       fontFamily: '"IBM Plex Mono", ui-monospace, monospace', fontSize: 13, cursorBlink: true, scrollback: 5000,
       allowProposedApi: false, macOptionIsMeta: true,
-      // OSC 8 hyperlinks (e.g. from Claude Code) open in a new tab.
-      linkHandler: { activate: (e, uri) => open(uri) },
+      // OSC 8 hyperlinks (e.g. from Claude Code) open in a new tab once the
+      // user saw their target: the text shown can name another place.
+      linkHandler: { activate: (e, uri) => { if (/^https?:\/\//i.test(uri)) setLinkAsk(uri); } },
       theme: { background: css("--nav-bg") || "#0f1724", foreground: "#e6eaf0", cursor: css("--brand") || "#5c95f2", selectionBackground: "#2a3a5c" },
     });
     const fit = new FitAddon();
@@ -122,13 +148,29 @@ export function TerminalPage({ agent, pane, back, mode, standalone, embedded, ke
         done(links.length ? links : undefined);
       },
     });
-    // tmux copies (mouse drag, copy mode) arrive as OSC 52: to the clipboard.
+    // tmux copies (mouse drag, copy mode) arrive as OSC 52: to the clipboard,
+    // but only right after the user acted on this terminal. Any process in the
+    // agent can send OSC 52 (agents/tmux.conf's buffer hooks pass tmux buffers
+    // on); without a user action its text is only offered in the Copy sheet.
     // Reading the clipboard through OSC 52 stays off.
     t.loadAddon(new ClipboardAddon(undefined, {
       readText: async () => "",
-      writeText: async (_sel, text) => { if (await copyText(text)) { setCopied(true); setTimeout(() => setCopied(false), 1500); } },
+      writeText: async (_sel, text) => {
+        if (!gesture.current.recent()) { setOffered(text); setNotice("The agent wanted to set the clipboard"); return; }
+        if (await copyText(text)) { setCopied(true); setTimeout(() => setCopied(false), 1500); }
+      },
     }));
     t.open(box.current);
+    const el = box.current;
+    const mark = () => gesture.current.mark();
+    // The browser's paste (Ctrl+V, the context menu) goes through paste() too, not xterm's own.
+    const onPaste = (e) => {
+      e.preventDefault(); e.stopPropagation();
+      const text = e.clipboardData?.getData("text/plain");
+      if (text) pasteRef.current(text);
+    };
+    for (const ev of ["keydown", "mouseup", "touchend"]) el.addEventListener(ev, mark, true);
+    el.addEventListener("paste", onPaste, true);
     fit.fit();
     term.current = t;
     t.attachCustomKeyEventHandler((e) => !keyRef.current?.(e));
@@ -164,16 +206,20 @@ export function TerminalPage({ agent, pane, back, mode, standalone, embedded, ke
     const ro = new ResizeObserver(() => { try { fit.fit(); } catch { /* not visible */ } });
     ro.observe(box.current);
     term.sendKey = send;
-    return () => { ro.disconnect(); paths.dispose(); onTitle.dispose(); onData.dispose(); onResize.dispose(); sock.onopen = sock.onmessage = sock.onclose = null; sock.close(1000, "detached"); t.dispose(); };
+    return () => {
+      for (const ev of ["keydown", "mouseup", "touchend"]) el.removeEventListener(ev, mark, true);
+      el.removeEventListener("paste", onPaste, true);
+      ro.disconnect(); paths.dispose(); onTitle.dispose(); onData.dispose(); onResize.dispose(); sock.onopen = sock.onmessage = sock.onclose = null; sock.close(1000, "detached"); t.dispose(); };
   }, [agent, pane, mode, connectKey]);
 
   const closeClip = () => { setClip(null); term.current?.focus(); };
   const key = async (seq) => {
+    gesture.current.mark();
     if (seq === null) { setCtrl((c) => !c); term.current?.focus(); return; }
     if (seq === "copy") { if (term.current) setClip({ mode: "copy", text: screenText(term.current) }); return; }
     if (seq === "paste") { // read the clipboard where the page may (https), else the paste box
       const text = await readClipboard();
-      if (text) { term.current?.paste(text); term.current?.focus(); } else setClip({ mode: "paste" });
+      if (text) paste(text); else setClip({ mode: "paste" });
       return;
     }
     term.current?.sendKey?.(seq);
@@ -193,6 +239,12 @@ export function TerminalPage({ agent, pane, back, mode, standalone, embedded, ke
         {state === "closed" && <Badge tone="neutral">Ended</Badge>}
         {copied && <Badge tone="info">Copied</Badge>}
         {notice && <Badge tone="warning" role="status">{notice}</Badge>}
+        {offered && (
+          <Button variant="ghost" size="sm" className="text-nav-fg hover:bg-nav-hover hover:text-nav-active"
+            onClick={() => { setClip({ mode: "copy", text: offered, offered: true }); setOffered(""); }}>
+            Show the agent's text
+          </Button>
+        )}
         <span className="flex-1" />
         <Button variant="ghost" size="sm" className="text-nav-fg hover:bg-nav-hover hover:text-nav-active" aria-pressed={legend} onClick={() => setLegend((l) => !l)}>
           <Keyboard />Shortcuts
@@ -233,8 +285,21 @@ export function TerminalPage({ agent, pane, back, mode, standalone, embedded, ke
           </aside>
         )}
         {details}
-        {clip && <ClipSheet mode={clip.mode} text={clip.text} onSend={(t) => term.current?.paste(t)} onClose={closeClip} />}
+        {clip && <ClipSheet mode={clip.mode} text={clip.text} offered={clip.offered} onSend={paste} onClose={closeClip} />}
       </div>
+
+      <ConfirmDialog open={!!pasteAsk} title={`Paste ${pasteLines(pasteAsk)} lines?`} action="Paste"
+        onConfirm={() => { const t = pasteAsk; setPasteAsk(""); term.current?.paste(t); term.current?.focus(); }}
+        onCancel={() => { setPasteAsk(""); term.current?.focus(); }}>
+        <p className="m-0 mb-2">The terminal gets this text as one paste. Paste only what you expect to run.</p>
+        <pre className="m-0 max-h-48 overflow-auto rounded-md border border-line bg-sunken p-2 font-mono text-caption whitespace-pre-wrap break-all text-fg">{pasteAsk}</pre>
+      </ConfirmDialog>
+      <ConfirmDialog open={!!linkAsk} title="Open this link?" action="Open"
+        onConfirm={() => { const u = linkAsk; setLinkAsk(""); openLink(u, agent, portsRef.current, setNotice); }}
+        onCancel={() => { setLinkAsk(""); term.current?.focus(); }}>
+        <p className="m-0 mb-2">The link in the terminal goes to:</p>
+        <p className="m-0 font-mono text-caption break-all text-fg" data-link-target>{linkAsk}</p>
+      </ConfirmDialog>
 
       <nav aria-label="Keys" className="flex gap-1 overflow-x-auto border-t border-white/10 px-2 pt-1.5 pb-safe [scrollbar-width:none]">
         {KEYS.map(([label, seq]) => (
