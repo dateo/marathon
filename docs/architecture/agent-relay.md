@@ -21,7 +21,7 @@ sources:
 
 `stack-inbox-relay` runs in every agent container (started by the entrypoint and restarted if
 it exits).[^entrypoint] It is the broker's hands inside the agent: it does what needs the agent's tmux,
-processes and transcripts, and it reports what the agent's Claude sessions are doing. Its log is
+processes and transcripts, and it reports what the agent's sessions are doing. Its log is
 `/tmp/stack-inbox-relay.log` in the container.
 
 # What work does the broker hand the relay?
@@ -32,7 +32,7 @@ The relay long-polls `GET /relay/next` (25 seconds) and answers each delivery wi
 | Delivery kind | Does | Used by |
 |---|---|---|
 | `reply` | Pastes text into a tmux pane (bracketed paste, then Enter) | Inbox replies, chat messages, "Continue the task" |
-| `start` | Opens a new tmux window with `claude` (optionally `--resume <id>`, New session's `options` as `--model`, `--permission-mode` and `--effort`, checked against fixed lists, and `--add-dir` for each of `addDirs`, which must be absolute and exist, and a first prompt).[^relay] With a team it sets `PHEI_TEAM` in Claude's environment, with a task `PHEI_TASK`; with a worktree it first creates a git worktree for the session | New session, resume, Resume after a restart, chat to an ended session, a team leader's spawned session |
+| `start` | Opens a new tmux window with `claude` (optionally `--resume <id>`, New session's `options` as `--model`, `--permission-mode` and `--effort`, checked against fixed lists, and `--add-dir` for each of `addDirs`, which must be absolute and exist, and a first prompt).[^relay] With a team it sets `PHEI_TEAM` in the agent's environment, with a task `PHEI_TASK`; with a worktree it first creates a git worktree for the session | New session, resume, Resume after a restart, chat to an ended session, a team leader's spawned session |
 | `transcript` | Reads a session's transcript from a byte position on, as chat entries | Conversation view, restoring finished turns |
 | `image` | Reads one picture of a session's transcript (a tool's screenshot, a pasted picture) by its reference, png, jpeg, gif or webp only | Pictures in the conversation view |
 | `interrupt` | Sends Esc to a pane | Stop button |
@@ -53,7 +53,7 @@ sequenceDiagram
     R->>B: GET /relay/next?agent=claude-1&alive=pid:start,…
     B-->>R: {kind, pane, proc, text, session, cursor}
     alt reply or interrupt
-      R->>R: is process "proc" still the Claude in "pane"?
+      R->>R: is process "proc" still the agent in "pane"?
       R->>T: paste-buffer + Enter, or send-keys Escape
       T->>C: input
     else start
@@ -68,12 +68,12 @@ sequenceDiagram
   end
 ```
 
-# Why can a reply fail with "no longer runs Claude"?
+# Why can a reply fail with "no longer runs the agent"?
 
-Before it types anything, the relay checks that the Claude process the item belongs to (the
+Before it types anything, the relay checks that the agent process (Claude Code) the item belongs to (the
 `pid:starttime` the hook reported) still runs in that pane. It walks the process tree rather than
 trusting tmux's `pane_current_command`: a window started as `claude …; exec bash -l` shares the
-shell's process group, so tmux reports `bash` while Claude runs. If the process ended or another
+shell's process group, so tmux reports `bash` while Claude Code runs. If the process ended or another
 one took the pane, the delivery fails with the reason and the item shows "Not delivered", so a
 reply never lands in the wrong program.
 
@@ -101,12 +101,12 @@ while a process still has its current folder inside the worktree, and logs each 
 
 | Report | Endpoint | Every | Content |
 |---|---|---|---|
-| Activity[^activity] | `POST /relay/activity` | 4 seconds | Each running Claude process: session ID, pane, window, folder, title, first prompt, status (`busy`, `idle` or `waiting`) with `waitingFor`, the current step, current tool, last text, model, context size, background shells, stopped background commands, and for a session without a transcript a startup question on its screen. Also the account identity, the sessions a restart stopped (`restarted`), the relay's `features`, and after each scan (every 5 minutes) or once a minute the git repositories below `~/src` and the shared roots, at most three folders deep (`repos`, New session's folder suggestions; the broker keeps the last list). |
+| Activity[^activity] | `POST /relay/activity` | 4 seconds | Each running agent process: session ID, pane, window, folder, title, first prompt, status (`busy`, `idle` or `waiting`) with `waitingFor`, the current step, current tool, last text, model, context size, background shells, stopped background commands, and for a session without a transcript a startup question on its screen. Also the account identity, the sessions a restart stopped (`restarted`), the relay's `features`, and after each scan (every 5 minutes) or once a minute the git repositories below `~/src` and the shared roots, at most three folders deep (`repos`, New session's folder suggestions; the broker keeps the last list). |
 | MCP status | `POST /relay/mcp` | 10 minutes, after each change of the stack list, and on request | Every MCP server Claude Code knows in this agent with its health-check result and where it comes from (stack list, the agent itself, a plugin, claude.ai). Before reporting, the relay applies the stack list when it changed. |
 | Artifacts[^artifacts] | `POST /relay/artifacts` | 10 seconds, when there is something new | The claude-artifacts tool calls (`publish_version`, `publish_files` with its files, `edit_version`, `read_artifact`, `get_artifact`, `list_artifacts`) found in the transcripts since the last report, each with its answer, and the account. The read offset per transcript is kept in `~/.claude/stack-artifacts.json`; the first run reads every transcript from the start. See [the artifact library](../how-to/share-artifacts-between-accounts.md). |
 | Usage | `POST /relay/usage` | 1 minute (plan limits every 5 minutes) | Token counts from the agent's transcripts (35 days) per hour, model and session, and the plan limits from the same endpoint Claude Code's `/usage` reads; only percentages leave the container. |
 
-The `alive` list on every poll lets the broker drop finished-turn items of Claude processes
+The `alive` list on every poll lets the broker drop finished-turn items of agent processes
 that ended without a `SessionEnd` hook, for example when their tmux window was closed.
 
 # Where do status, title and current step come from?
@@ -130,7 +130,7 @@ that ended without a `SessionEnd` hook, for example when their tmux window was c
 # How does the relay remember sessions across a restart?
 
 On every activity pass the relay writes the running sessions to `~/.claude/stack-live.json` on
-the agent's volume, with folder, window, title, and the team and task read from the Claude
+the agent's volume, with folder, window, title, and the team and task read from the agent
 process's environment. The relay starts only with its container, so at start it moves every
 session on that list to "stopped" and reports them as `restarted`. A stopped session that runs
 again leaves the list; `dismiss_restarted` takes one off. The web UI offers them under

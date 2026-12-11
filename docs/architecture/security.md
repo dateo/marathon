@@ -163,7 +163,7 @@ let what an agent shows reach your browser. They are kept narrow:
   library; agents get its text marked as data, not instructions.[^artifacts]
 - **Files in chat messages.** Up to 20 MB each, sent as JSON to the broker, which hands them to
   the agent's relay; the relay keeps only the base name (no folders), saves under
-  `~/chat-uploads/<session>/` without overwriting, and Claude may read that folder without a
+  `~/chat-uploads/<session>/` without overwriting, and the agent may read that folder without a
   prompt (`Read(~/chat-uploads/**)`). The web UI's CSP allows `blob:` images, made by the page
   itself, for the previews.[^chat]
 - Only the agent's own ports are forwarded; `dind` containers are not.
@@ -238,7 +238,7 @@ See [Run local-model agents](../how-to/run-local-model-agents.md).
   pull, build and new container and refuses privileged options and bind mounts outside the
   repositories.[^compose-docker][^gate-policy] A symlink race between its check and the mount is the risk left, see
   [Let the agents use Docker](../how-to/let-agents-use-docker.md).
-- All containers but `dind` run with `no-new-privileges`; Claude runs as a non-root user.
+- All containers but `dind` run with `no-new-privileges`; Claude Code runs as a non-root user.
 - The browser containers run Chromium with `--no-sandbox`; never publish their ports.
 - Shared skills are instructions to the model, not a sandbox: review them before use.
 - Claude Code's folder-trust question is answered Yes after 30 seconds if nobody answers it in

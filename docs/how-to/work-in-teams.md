@@ -29,7 +29,7 @@ sources:
 
 # How do agents work in teams?
 
-A team is a group of Claude sessions that work together through phei: its members see each
+A team is a group of agent sessions that work together through phei: its members see each
 other, hand tasks on and ask the leader before they ask you. phei keeps the teams. The web UI
 shows them on the **Teams** page, and you start sessions for a team with **Start session** on its card or **New session**. A team
 leader can also start sessions on the team's agents itself, each in its own git worktree.
@@ -133,7 +133,7 @@ Open the session rail beside a conversation or terminal and expand it (**»**, o
 session in a team shows "team shop" and a **leave** link. Any other session has an **Add to
 team…** choice with the standing teams of its agent and the teams a leader formed itself (a lead
 session that set up its own team); a team agents formed without a leader is not offered.[^switcher] In phei a session is named
-`cc-<Claude's session id>`.[^teams-lib]
+`cc-<the session's id>`.[^teams-lib]
 
 # How does a leader start sessions on other agents?
 
@@ -177,7 +177,7 @@ sequenceDiagram
   the new worktree and branch again.
 - **When the task is finished:** once its team task is done or failed and the session has sat
   idle for 15 minutes, the broker asks the relay to end it. The 15 minutes leave the leader time
-  for a follow-up. Its Claude process exits and its window closes; the transcript stays, so you
+  for a follow-up. Its agent process exits and its window closes; the transcript stays, so you
   can resume it from the web UI. A session that is working, runs a background command or whose
   task is still open is left alone, and so is every session no leader spawned.[^spawnend]
 - **When the session is done:** the relay removes the worktree and the branch, but never work.

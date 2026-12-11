@@ -14,7 +14,7 @@ sources:
 
 # How do I lint the shared repositories with MegaLinter?
 
-Run `megalint` in an agent's shell, or let Claude run it with its Bash tool. It takes no
+Run `megalint` in an agent's shell, or let the agent run it with its Bash tool. It takes no
 arguments.[^megalint] Every `claude-N` can; a local-model agent only with `LOCAL_AGENT_ACCESS=shared`,
 because a fenced-in one cannot reach the service.
 

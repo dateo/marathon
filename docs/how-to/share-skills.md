@@ -45,7 +45,7 @@ in a repository's `.claude/skills/` are found through the repository as usual.
 
 1. Create `skills/<name>/SKILL.md` (or point `SHARED_SKILLS_DIR` at another host folder).
 2. `make skills` links new or removed folders in the running agents.
-3. In Claude, `/reload-skills` if a new skill does not show yet.
+3. In Claude Code, `/reload-skills` if a new skill does not show yet.
 
 Changing `SHARED_SKILLS_DIR` itself needs the containers recreated (`./scripts/up.sh`).
 
@@ -70,7 +70,7 @@ Changing a pinned commit or version needs `docker compose build`.[^dockerfile]
 At start each agent installs the plugins that `STACK_PLUGINS` names (default: all five); a
 plugin dropped from the list is uninstalled at the next start. The local-model agents get none.[^entrypoint]
 
-pstack's routing hook, which tells Claude to use `/poteto-mode` for any bigger task, is off:
+pstack's routing hook, which tells the agent to use `/poteto-mode` for any bigger task, is off:
 its skills work when you call them. `PSTACK_SESSION_HOOK=on` in `.env` turns routing on.[^compose]
 
 | Setting in `.env` | Default | Effect |

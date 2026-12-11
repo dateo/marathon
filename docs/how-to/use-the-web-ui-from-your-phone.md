@@ -18,6 +18,12 @@ sources:
   - {id: switchkeys, resource: ../../broker/webui/src/lib/switchkeys.js, title: "The keyboard switcher's keys"}
   - {id: rename, resource: ../../broker/webui/src/components/rename.jsx, title: "Renaming a session in place"}
   - {id: terminal, resource: ../../broker/webui/src/pages/Terminal.jsx, title: "An agent's tmux in the browser"}
+  - {id: terminalframe, resource: ../../broker/webui/src/components/terminalframe.jsx, title: "The terminal inside the web UI, beside the navigation"}
+  - {id: sidenav, resource: ../../broker/webui/src/components/sidenav.jsx, title: "The navigation with each agent's tmux under Sessions"}
+  - {id: sessionstate, resource: ../../broker/webui/src/lib/sessionstate.js, title: "A session's state, the same on every page"}
+  - {id: markdown, resource: ../../broker/webui/src/components/markdown.jsx, title: "Markdown in the conversation and the inbox"}
+  - {id: mermaid, resource: ../../broker/webui/src/components/mermaid.jsx, title: "Mermaid diagrams in Markdown"}
+  - {id: sessions-scan, resource: ../../tui/sessions.py, title: "The host's session list, with the skills each session loaded"}
   - {id: chatmedia, resource: ../../broker/webui/src/components/chatmedia.jsx, title: "Pictures and the browser bar in a conversation"}
   - {id: livepane, resource: ../../broker/webui/src/components/livepane.jsx, title: "The live view: Browser, VM, Docker and Session tabs"}
   - {id: sessionmedia, resource: ../../broker/webui/src/lib/sessionmedia.js, title: "A session's pictures, files, pages, VMs, skills and MCP servers"}
@@ -85,11 +91,11 @@ not use the stack inbox" instead, the phone's address is not in `BROKER_ALLOW`.[
 
 | Page | Shows | Does |
 |---|---|---|
-| **Agents** | Every Claude session as a face in the agent's colour that works, waits for you, idles or sleeps, with the current tool, its current step (the to-do item in progress or its latest progress report), runs from `notify_*` and the account per agent. A session with a question or dialog on its screen says "Waits for you in the terminal". Each agent shows by its name and icon (see [Manage agents](manage-agents-and-accounts.md)) and its login as **Anthropic · e-mail**. An agent without a Claude login shows **Not logged in**; a local agent shows **Local agent · <model>** (several local agents can share one model server) and has no tmux: its sessions open as conversations. Sessions a container restart stopped are listed under **Stopped by restart** | Answer or continue a waiting session, **Stop** a working one, open the conversation or tmux, start a new session, **Log in** an agent, set an agent's name and icon (pencil, admins), **Resume** (or **Resume all**) sessions stopped by a restart |
-| **Sessions** | All sessions, running and ended, with tokens, context, search and filters; a running session's side panel shows "Now:" and its current step | Resume, delete, rename, open the conversation; a waiting session links to its request. Delete also works for a running session whose turn has finished: it ends the session first. The page says at once what it does ("Ending … then deleting it…") and drops the row when done |
+| **Agents** | Every session as a face in the agent's colour that works, waits for you, idles or sleeps, with the current tool, its current step (the to-do item in progress or its latest progress report), runs from `notify_*` and the account per agent. A session with a question or dialog on its screen says "Waits for you in the terminal". Each agent shows by its name and icon (see [Manage agents](manage-agents-and-accounts.md)) and its login as **Anthropic · e-mail**. An agent without a Claude login shows **Not logged in**; a local agent shows **Local agent · <model>** (several local agents can share one model server) and has no tmux: its sessions open as conversations. Sessions a container restart stopped are listed under **Stopped by restart** | Answer or continue a waiting session, **Stop** a working one, open the conversation or tmux, start a new session, **Log in** an agent, set an agent's name and icon (pencil, admins), **Resume** (or **Resume all**) sessions stopped by a restart |
+| **Sessions** | All sessions, running and ended, with their [state](#what-do-the-session-states-mean), tokens, context, search and filters; a session's side panel shows "Now:" and its current step while it runs, and the skills it loaded (with the Skill tool or a typed `/command`), most used first[^sessions-scan] | Resume, delete, rename, open the conversation; a waiting session links to its request. Delete also works for a running session whose turn has finished: it ends the session first. The page says at once what it does ("Ending … then deleting it…") and drops the row when done |
 | **Inbox** | The same requests as stackctl's Inbox tab, each with its session's name (the title, or its first prompt) in the **Session** column, under the request on narrower screens and in the flyout's facts; a request opens in a flyout beside the list | Answer, see [Answer the inbox](answer-the-inbox.md); the flyout's footer always has **Open chat** and **tmux** for the request's session (switched off, with the reason, when they cannot work) |
-| **Conversation** | Your messages, Claude's answers (Markdown with tables, code highlighted in its language with a Copy button), its steps in words (a step's command and output as copyable code), the screenshots of its steps (Playwright, Chrome DevTools, a QEMU VM) and pictures you pasted, small under the steps without opening them, waiting requests, and the session's current step under its title. The [session rail](#how-do-i-switch-between-sessions) sits at the left edge | Tap a picture to see it large and download it.[^chatmedia] While the session uses a browser (Playwright or Chrome DevTools), a bar under the title says **Playwright at work** or **open**, with the current step, the page and its latest screenshot; it goes away when the browser is closed or after ten idle minutes. The panel button opens the [live view and the session tree](#how-do-i-watch-the-browser-vms-and-containers-beside-the-conversation) beside the conversation. Write into the session, add photos and files with the paperclip, by dropping or pasting them ([Send a photo or a file](#how-do-i-send-a-photo-or-a-file)), or dictate it with the microphone beside the box[^dictate] ([Dictate a message](dictate-in-the-chat.md); it needs `SPEECH_TO_TEXT=on` and an HTTPS address): your message shows at once, marked **Queued** while Claude works, until Claude reads it (a message it reads within the running turn says "Read while Claude worked") (on a phone Enter adds a line and Ctrl+Enter or the button sends; on a computer Enter sends); resumes an ended session with your message; rename the session with the pencil next to its title |
-| **Terminal** | The agent's tmux in the browser, with a key bar for Esc, Tab, Ctrl, arrows and the tmux prefix, and the session rail. **Details** opens the current session's pane on the right (Browser, VM, Docker, Session), as beside a conversation. In the terminal each Claude session is a tmux window: ^b n and p or ^b ) and ( go to the next or previous one, ^b w or s list this view's windows only, ^b $ does not rename the view, and the session menu (right-click on the status bar's left end) dims Next, Previous, Rename and New Session: each browser tab has its own view of the agent's tmux. Links in the output open in a new tab; what you copy in tmux, and what Claude Code copies, lands in your phone's or computer's clipboard | Detach ends only the view. **New session** opens the new session's window here; **Log in** opens `claude auth login` here[^terminal] |
+| **Conversation** | Your messages, the agent's answers (Markdown with headings, tables, code highlighted in its language with a Copy button, and Mermaid diagrams drawn as pictures with their source a click away[^mermaid]; headings, lists and links as in the file viewer[^markdown]), its steps in words (a step's command and output as copyable code), the screenshots of its steps (Playwright, Chrome DevTools, a QEMU VM) and pictures you pasted, small under the steps without opening them, waiting requests, and the session's current step under its title. The [session rail](#how-do-i-switch-between-sessions) sits at the left edge | Tap a picture to see it large and download it.[^chatmedia] While the session uses a browser (Playwright or Chrome DevTools), a bar under the title says **Playwright at work** or **open**, with the current step, the page and its latest screenshot; it goes away when the browser is closed or after ten idle minutes. The panel button opens the [live view and the session tree](#how-do-i-watch-the-browser-vms-and-containers-beside-the-conversation) beside the conversation. Write into the session, add photos and files with the paperclip, by dropping or pasting them ([Send a photo or a file](#how-do-i-send-a-photo-or-a-file)), or dictate it with the microphone beside the box[^dictate] ([Dictate a message](dictate-in-the-chat.md); it needs `SPEECH_TO_TEXT=on` and an HTTPS address): your message shows at once, marked **Queued** while the agent works, until the agent reads it (a message it reads within the running turn says "Read while the agent worked") (on a phone Enter adds a line and Ctrl+Enter or the button sends; on a computer Enter sends); resumes an ended session with your message; rename the session with the pencil next to its title |
+| **Terminal** | The agent's tmux inside the web UI, beside the navigation, which lists each agent's tmux under **Sessions**.[^terminalframe] A key bar for Esc, Tab, Ctrl, arrows and the tmux prefix; on a phone also the session rail. **Details** opens the current session's pane on the right (Browser, VM, Docker, Session), as beside a conversation. In the terminal each session is a tmux window: ^b n and p or ^b ) and ( go to the next or previous one, ^b w or s list this view's windows only, ^b $ does not rename the view, and the session menu (right-click on the status bar's left end) dims Next, Previous, Rename and New Session: each browser tab has its own view of the agent's tmux. Links in the output open in a new tab; what you copy in tmux, and what Claude Code copies, lands in your phone's or computer's clipboard | Detach ends only the view. **New session** opens the new session's window here; **Log in** opens `claude auth login` here[^terminal] |
 | **Usage** | Tokens per day, hour, agent, model and session, plan limits per account, and an API-price estimate | |
 | **Containers** | State, image freshness, config sync and Claude Code version per service; the **Local models** card lists the models the local model server offers | Check, update, restart, logs, update all, apply configuration; choose the local agents' model |
 | **MCP** | The stack's MCP servers with their status in each agent, and servers agents added themselves | Add, edit, switch off, delete for all agents; check now; remove an agent's own server |
@@ -106,21 +112,44 @@ pushes it aside instead of covering it; on a phone it takes the screen.[^panel] 
 sit in a tab bar at the bottom: **Agents**, **Inbox** (with the number waiting), **Sessions**,
 and **More** for the others, the running sessions (a tap opens the conversation, the terminal
 icon its tmux window), the connection state and Sign out. On a wider screen the pages and the
-running sessions sit in a navigation on the left, which collapses to icons. On the Sessions page, the **⋯**
+running sessions sit in a navigation on the left, which collapses to icons; expanded, it lists
+each agent's tmux under **Sessions**, and the terminal opens there beside it.[^sidenav] On the Sessions page, the **⋯**
 next to a session opens its details with Resume, Delete and tmux.
 
 The pages update as soon as something changes: the broker tells the browser (live updates) when
 a session works on, the host reports, or an operation moves on, and the page fetches it at
 once. An operation on the host (an update, a restart, saving `.env`) shows at the
-bottom as a notice that stays while it runs, with its step and how long it takes, and briefly
-after it ended; **Details** opens its output. So do Resume and Delete on the Sessions page and a
-broker that does not answer: notices at the bottom, not banners over the page. A new request from an agent shows as a message at the
-bottom with **Open**, unless you are on the inbox or that session's conversation.
+bottom right as a notice that stays while it runs, with its step and how long it takes, and
+briefly after it ended; **Details** opens its output. So do Resume and Delete on the Sessions
+page, and a broker that has not answered for 10 seconds (a single failed request, such as when
+a phone wakes up, is retried at once and says nothing). Notices sit at the bottom right, left of
+an open flyout, never as banners over the page, and **×** closes any of them. A new request
+from an agent shows as a message there with **Open**, unless you are on the inbox or that
+session's conversation.
 
 On the Sessions page, **All tokens** adds the input, cached and context columns. In a
-conversation, an answer says how long Claude worked on it, the working line says what Claude
-does now in words and for how long, and the speech-bubble button goes back to your previous
+conversation, an answer says how long the agent worked on it, the working line says what the
+agent does now in words and for how long, and the speech-bubble button goes back to your previous
 message.
+
+# What do the session states mean?
+
+The Sessions page, the conversation's title bar, the Agents page's faces and the team board's
+dots show a session's state the same way. When several apply, the first in this list wins:[^sessionstate]
+
+| State | Means | What you do |
+|---|---|---|
+| **Needs you** | A decision, a question or a startup dialog waits in the inbox, or a question is on the session's screen | Answer it in the inbox, or in the terminal when the inbox has nothing |
+| **Interrupted** | The session ended while background commands ran; it does not continue by itself | **Continue** in the inbox |
+| **N open points** | The turn finished with a "Still open:" list | Answer the points in the inbox |
+| **Ended** | The session no longer runs | **Resume** it, or delete it |
+| **New** | The session started and has no prompt yet | Write the first prompt |
+| **Working** | A turn runs | Watch, or **Stop** it |
+| **Background** | The turn finished, but background shells still run; the agent continues when they end | Nothing, or send a prompt that starts right away |
+| **Idle** | The turn finished and the agent waits for your next prompt | Write the next prompt |
+
+On the Agents page a face also falls asleep after ten idle minutes, and the team board's dot
+groups the states into waiting (the first three), working, idle and ended.
 
 # How do I watch the browser, VMs and containers beside the conversation?
 
@@ -130,7 +159,7 @@ tabs:
 
 - **Browser**: while the session has a Playwright or Chrome DevTools browser open, its page
   live, about every 1.5 seconds, with the page's title and address. The broker takes these
-  pictures on the session's own browser, so they never show up in Claude's conversation.[^live] Below
+  pictures on the session's own browser, so they never show up in the session's conversation.[^live] Below
   are the screenshots the session took, with back and forward; a tap shows one large. Without
   an open browser the tab shows only these screenshots.
 - **VM**: the QEMU VMs that run, the ones this session started first (others are marked "other
@@ -160,7 +189,8 @@ and asks for pictures and logs only while the page is visible.
 
 # How do I switch between sessions?
 
-Use the session rail on the Conversation and Terminal pages, or the keyboard switcher on every
+Use the session rail on the Conversation page (and on the Terminal page on a phone; on a wider
+screen the navigation on the left lists the sessions there), or the keyboard switcher on every
 page. Both list the running sessions of all agents, agent by agent, each agent's oldest session
 first: a session keeps its place however active it is.
 
@@ -224,7 +254,7 @@ its size; **×** takes it off again. Send works once every file is up, with or w
 
 The agent's relay saves each file under `~/chat-uploads/<session>/` in the agent, with a safe
 name and never over an earlier file, and the message names it on an `Attached: <path>` line.
-Claude reads it from there with its Read tool, pictures included, without asking for
+The agent reads it from there with its Read tool, pictures included, without asking for
 permission. In the conversation the files show as chips that open the file viewer.[^save-upload]
 
 # How do I rename a session?
@@ -264,6 +294,12 @@ the field empty to go back to Claude Code's own title. Ended sessions can be ren
 [^switchkeys]: `broker/webui/src/lib/switchkeys.js`: the keyboard switcher and its keys.
 [^rename]: `broker/webui/src/components/rename.jsx`: renaming a session in place.
 [^terminal]: `broker/webui/src/pages/Terminal.jsx`: an agent's tmux in the browser with its key bar.
+[^terminalframe]: `broker/webui/src/components/terminalframe.jsx`: `#/terminal/<agent>` frames the terminal page beside the navigation; the address follows the tmux window it shows, and switching windows keeps the connection.
+[^sidenav]: `broker/webui/src/components/sidenav.jsx`: the pages, each agent's tmux under Sessions, and the running sessions.
+[^sessionstate]: `broker/webui/src/lib/sessionstate.js`: the states and their order, used by the Sessions page, the conversation, the Agents page and the team board.
+[^markdown]: `broker/webui/src/components/markdown.jsx`: Markdown as React elements, never as HTML, for the conversation, the inbox panels and team messages.
+[^mermaid]: `broker/webui/src/components/mermaid.jsx`: a `mermaid` code block as a picture of its SVG, its source on request, and the reason when it cannot be drawn.
+[^sessions-scan]: `tui/sessions.py`: `scan` counts the skills a session loaded, from its Skill tool calls and from a typed `/command` that Claude Code loaded as a skill.
 [^chatmedia]: `broker/webui/src/components/chatmedia.jsx`: pictures in a conversation and the browser bar that goes away after ten idle minutes.
 [^livepane]: `broker/webui/src/components/livepane.jsx`: the live view beside a conversation: the Browser, VM, Docker and Session tabs and how often they refresh.
 [^sessionmedia]: `broker/webui/src/lib/sessionmedia.js`: a session's pictures, files, pages, VMs, skills and MCP servers, and the file tree.
@@ -277,4 +313,4 @@ the field empty to go back to Claude Code's own title. Ended sessions can be ren
 [^teamboard]: `broker/webui/src/components/teamboard.jsx`: a team's board on the Teams page.
 [^dictate]: `broker/webui/src/components/dictate.jsx`: the microphone beside the chat box.
 [^uploads]: `broker/webui/src/lib/uploads.js`: uploading each file at once, the limits, and the `Attached:` lines.
-[^save-upload]: `agents/inbox-relay.py`: `save_upload` saves a message's file under `~/chat-uploads/<session>/`; `agents/managed-settings.json` lets Claude read that folder.
+[^save-upload]: `agents/inbox-relay.py`: `save_upload` saves a message's file under `~/chat-uploads/<session>/`; `agents/managed-settings.json` lets the agent read that folder.
