@@ -4,7 +4,7 @@ title: "Security model"
 description: "Who can reach what in the stack: the two broker listeners and their tokens, the web access list, browser protections, secrets in .env, the local-model agent's boundary, and the limits of agent isolation."
 tags: [architecture, security, tokens, access, csp]
 status: stable
-generated: {by: claude-code/opus-5-5, at: "2026-12-05T19:20:00Z"}
+generated: {by: claude-code/opus-5-5, at: "2026-12-11T17:55:00Z"}
 sources:
   - {id: compose, resource: ../../compose.yaml, title: "Published ports, networks, environment per service, no-new-privileges"}
   - {id: broker-main, resource: ../../broker/main.go, title: "The two listeners and bearerOnly for /host/*"}
@@ -20,6 +20,10 @@ sources:
   - {id: inbox-relay, resource: ../../agents/inbox-relay.py, title: "Spawned sessions in a git worktree, with the git safety options"}
   - {id: dialog, resource: ../../broker/dialog.go, title: "The folder-trust question's default after 30 seconds"}
   - {id: setup, resource: ../../scripts/setup.sh, title: ".env with mode 0600 and a random gateway key"}
+  - {id: rotate, resource: ../../scripts/rotate-secrets.py, title: "New values for the stack's own secrets"}
+  - {id: envadmin, resource: ../../broker/envadmin.go, title: "The .env keys the web UI may change"}
+  - {id: hostfile, resource: ../../tui/hostfile.go, title: "Opening a mapped folder on the host, checked twice"}
+  - {id: term, resource: ../../tui/term.go, title: "stackctl's terminal: clipboard writes and pastes"}
   - {id: phei-config, resource: ../../scripts/phei-config.py, title: "phei's tokens and which may change teams"}
   - {id: agents-config, resource: ../../scripts/agents-config.py, title: "Each local agent's own gateway token"}
   - {id: live, resource: ../../broker/live.go, title: "The browser MCP traffic through the hook port"}
@@ -119,6 +123,13 @@ Prefer loopback or a VPN interface for `BROKER_BIND`, and list the clients. See
   line breaks and `$`, and recreates the broker. The client secret is write-only: the page never
   gets it back, and the broker hands it to the worker once without keeping a copy. If a change
   locks you out, stackctl still signs in with `BROKER_TOKEN` and can switch OIDC off in Setup.
+- **Changing `.env` from the web UI** (page Settings) covers only keys that do not decide what
+  the host mounts, builds or runs: agents, ports, speech, plugins, the MCP backends' URLs and
+  tokens, the broker's address and access list, sign-in, push and the model server. Host paths and
+  folders, `COMPOSE_*`, the registry and image versions, Docker and iPhone for the agents, the
+  local agents' access, CA certificates, phei's source and the secrets the stack generates show
+  read-only there and change only in stackctl on the host. The broker and the host worker both
+  refuse the other keys, so a web admin cannot reach the host through `.env`.[^envadmin]
 - **Cross-site requests** are refused: writing API calls need `Content-Type: application/json`
   and a same-origin `Origin` header; the terminal WebSocket checks the origin too.
 - **Content Security Policy**: `default-src 'self'`, scripts and styles only from the broker,
@@ -151,8 +162,9 @@ let what an agent shows reach your browser. They are kept narrow:
   `allow-same-origin`. A PDF takes the same link and header, but its frame has no sandbox
   attribute, because Chromium shows no PDF in a sandboxed frame; the header alone keeps it in
   an opaque origin. **Open in the host's file manager** opens only a real folder inside one of the
-  agent's bind mounts: the worker resolves symlinks first and refuses a path that leads out of
-  the mount. Markdown previews are built as React elements, never as HTML. The link itself is
+  agent's bind mounts: the worker resolves symlinks first, refuses a path that leads out of
+  the mount, holds the folder open and checks right before the opener runs that the path still
+  leads to it ("the folder changed while it was checked" otherwise).[^hostfile] Markdown previews are built as React elements, never as HTML. The link itself is
   the credential for that hour: it works without a sign-in, it survives a logout, and only
   `BROKER_ALLOW` limits who can use it. Anyone who gets the link can read that folder of that
   agent until it expires. Without `BROKER_TOKEN` no link is made at all.[^files]
@@ -182,7 +194,9 @@ listener starts. File links still work.
 `.env` holds the shared MCP backend tokens (GitLab, Sentry, SonarQube), `MCP_GATEWAY_KEY`,
 `BROKER_TOKEN` and, with OIDC, `BROKER_OIDC_CLIENT_SECRET` (passed to the broker only). `scripts/setup.sh` creates it with mode 0600 and a random gateway key;[^setup] stackctl's
 Environment tab keeps that mode, masks secrets and can generate new keys. `.env` is ignored by
-Git. The Sentry token goes only to the Sentry MCP container. The GitLab token
+Git. If someone else may have read it, `scripts/rotate-secrets.py` gives the stack's own secrets
+new values (with a 0600 backup) and lists the tokens to rotate where they were issued; see
+[Update the stack](../how-to/update-and-rebuild.md#how-do-i-give-the-stacks-own-secrets-new-values).[^rotate] The Sentry token goes only to the Sentry MCP container. The GitLab token
 (`GITLAB_PERSONAL_ACCESS_TOKEN`, also as `GITLAB_TOKEN`) and the SonarQube token are in the
 agents' environment as well, so tools in the agents' shells can use them; `claude-local-1` gets
 neither.
@@ -233,6 +247,11 @@ See [Run local-model agents](../how-to/run-local-model-agents.md).
   logins and histories are separate volumes, not a security boundary against someone with Docker
   access on the host.
 - No Docker socket is mounted into any container; Docker work is done by the host worker.
+- Agents get the host's Go SDK and `GOPATH` read-only and no host build cache: each keeps its
+  `GOCACHE` in its own home volume, so nothing an agent builds is linked by the host's `go build`.[^compose]
+- stackctl's embedded terminal passes an agent's clipboard write (OSC 52) on only within 2
+  seconds of your key or click in that pane; otherwise it holds it and `F2` copies it. Pastes
+  lose their control characters.[^term]
 - With `DOCKER_FOR_AGENTS=on` (off by default) a privileged `dind` runs the agents' containers.
   Its API needs a client certificate only `docker-gate` has; the gate asks you before every
   pull, build and new container and refuses privileged options and bind mounts outside the
@@ -269,6 +288,10 @@ See [Run local-model agents](../how-to/run-local-model-agents.md).
 [^inbox-relay]: `agents/inbox-relay.py`: `make_worktree`, the repository roots, the git safety options and the 20-second timeout.
 [^dialog]: `broker/dialog.go`: `trustDefaultAfter`, the folder-trust answer after 30 seconds.
 [^setup]: `scripts/setup.sh`: `.env` with mode 0600 and a random gateway key.
+[^rotate]: `scripts/rotate-secrets.py`: new random values for the stack's own secrets, the backup, and the tokens issued elsewhere.
+[^envadmin]: `broker/envadmin.go`: `webEditable`, the keys the web UI may change; `tui/envreport.go` keeps the same list on the host worker.
+[^hostfile]: `tui/hostfile.go`: `openOnHost`, `pinHostDir` and `recheckHostDir`.
+[^term]: `tui/term.go`: the 2-second window for clipboard writes, the held write that `F2` copies, and the paste filter.
 [^phei-config]: `scripts/phei-config.py`: phei's tokens and which may change teams.
 [^agents-config]: `scripts/agents-config.py`: each local agent's own gateway token, `LLM_TOKEN_LOCAL_<n>`.
 [^live]: `broker/live.go`: the browser MCP traffic through the hook port, without the `X-Phei-*` headers.

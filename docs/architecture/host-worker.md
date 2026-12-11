@@ -4,13 +4,14 @@ title: "The host worker"
 description: "How the web UI's Containers, Sessions and terminal features work although the broker has no Docker access: stackctl on the host reports status, runs a fixed set of operations and bridges tmux into the browser."
 tags: [architecture, stackctl, host-worker, containers, terminal]
 status: stable
-generated: {by: claude-code/opus-5-5, at: "2026-12-05T19:20:00Z"}
+generated: {by: claude-code/opus-5-5, at: "2026-12-11T17:55:00Z"}
 sources:
   - {id: hostworker, resource: ../../tui/hostworker.go, title: "The worker: report and session intervals, operations"}
   - {id: hostterm, resource: ../../tui/hostterm.go, title: "The worker side of terminals"}
   - {id: terminalframe, resource: ../../broker/webui/src/components/terminalframe.jsx, title: "The terminal inside the web UI"}
   - {id: sessions, resource: ../../tui/sessions.py, title: "The host's session list"}
   - {id: hostfile, resource: ../../tui/hostfile.go, title: "The worker side of the file viewer"}
+  - {id: envreport, resource: ../../tui/envreport.go, title: "env_save and the keys the web UI may change"}
   - {id: stackops, resource: ../../tui/stackops.go, title: "The steps of update, apply, restart and logs"}
   - {id: containers, resource: ../../broker/containers.go, title: "The operations, unclaimedAfter and the /host/* handlers"}
   - {id: term, resource: ../../broker/term.go, title: "The WebSocket bridge"}
@@ -36,7 +37,7 @@ worker.[^main]
 | Operations | Long-polls `GET /host/next`, runs the operation, streams output to `POST /host/job` | on demand, one at a time |
 | Session list | `POST /host/sessions`: every agent's sessions from stackctl's `sessions.py`: folder, branch, title, prompts, tokens per model, context, the skills each session loaded, and whether it runs[^sessions] | every 30 seconds, and after each operation |
 | Terminals | Long-polls `GET /host/term-next`, opens a pty and connects it to `GET /host/term` (WebSocket)[^hostterm] | on demand |
-| Files | Long-polls `GET /host/file-next`, reads the file or lists the folder for the web UI's file viewer and posts it to `POST /host/file`; opens a mapped folder in the host's file manager on request[^hostfile][^files] | on demand |
+| Files | Long-polls `GET /host/file-next`, reads the file or lists the folder for the web UI's file viewer and posts it to `POST /host/file`; opens a mapped folder in the host's file manager on request, after checking again right before the opener runs that the path still leads to the same folder[^hostfile][^files] | on demand |
 
 The operations are a fixed list for services that exist in the stack: `check` (look for newer
 images and a newer Claude Code), `update` (rebuild or pull,
@@ -45,7 +46,10 @@ then recreate every container on that image), `restart`, `logs`, `update_all` an
 `session_resume` and `session_delete` (a running session whose turn has finished is ended first:
 its agent process (Claude Code) gets SIGTERM and its tmux pane is closed; one working on a turn is refused), `mcp_save`, which validates and writes the
 stack MCP list (`config/mcp-servers.json`) that the web UI sends, and `oidc_save` and `env_save`,
-which write the Settings page's changes into `.env`.[^stackops] The status report also carries
+which write the Settings page's changes into `.env`.[^stackops] `env_save` takes only keys that
+do not decide what the host mounts, builds or runs, the same list the broker checks; host paths,
+`COMPOSE_*`, image versions, Docker and iPhone for the agents and the stack's own secrets change
+only in stackctl's Env tab.[^envreport] The status report also carries
 that list, so the web UI can show it. New sessions do not need the worker: the agent's relay
 starts them. An operation that no worker picks up within 30 seconds fails with an
 explanation.[^containers]
@@ -105,7 +109,8 @@ running after you log out. See [Run the host worker](../how-to/run-the-host-work
 [^hostterm]: `tui/hostterm.go`: the worker side of terminals.
 [^terminalframe]: `broker/webui/src/components/terminalframe.jsx` and `broker/webui/src/pages/Terminal.jsx`: the frame, its `marathon-terminal` and `marathon-terminal-go` messages, and the terminal page's embedded mode.
 [^sessions]: `tui/sessions.py`: `scan` reads each transcript once per change (cached by size and time) and counts tokens, models and the skills loaded with the Skill tool or a typed `/command`.
-[^hostfile]: `tui/hostfile.go`: the worker side of the file viewer.
+[^hostfile]: `tui/hostfile.go`: the worker side of the file viewer; `openOnHost` pins the folder and rechecks it before the opener runs.
+[^envreport]: `tui/envreport.go`: `saveEnvChange` and `webEditableKeys`.
 [^stackops]: `tui/stackops.go`: the steps of update, apply, restart and logs that the worker runs.
 [^containers]: `broker/containers.go`: `hostOps`, `unclaimedAfter`, the `/host/*` handlers.
 [^term]: `broker/term.go`: the WebSocket bridge and its 15-second wait for a worker.

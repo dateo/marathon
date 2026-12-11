@@ -5,7 +5,7 @@ description: "Publish the web UI on a VPN interface, allow your phone's address,
 tags: [howto, web-ui, phone, vpn, access, sessions]
 aliases: [mobile, handy, wireguard, qr code, session switcher, rename]
 status: stable
-generated: {by: claude-code/opus-5-5, at: "2026-12-05T16:30:00Z"}
+generated: {by: claude-code/opus-5-5, at: "2026-12-11T17:55:00Z"}
 sources:
   - {id: access, resource: ../../broker/access.go, title: "Who may reach the web UI (BROKER_ALLOW)"}
   - {id: web, resource: ../../broker/web.go, title: "The web UI's sign-in, cookie and pages"}
@@ -14,6 +14,7 @@ sources:
   - {id: wizard, resource: ../../tui/wizard.go, title: "The setup step Web inbox access that writes .env"}
   - {id: settings, resource: ../../broker/webui/src/pages/Settings.jsx, title: "The Settings page: Connect a phone and Environment"}
   - {id: envgroups, resource: ../../broker/webui/src/lib/envgroups.js, title: "The groups of .env keys on the Settings page"}
+  - {id: envadmin, resource: ../../broker/envadmin.go, title: "The .env keys the web UI may change"}
   - {id: switcher, resource: ../../broker/webui/src/components/switcher.jsx, title: "The session rail"}
   - {id: switchkeys, resource: ../../broker/webui/src/lib/switchkeys.js, title: "The keyboard switcher's keys"}
   - {id: rename, resource: ../../broker/webui/src/components/rename.jsx, title: "Renaming a session in place"}
@@ -103,7 +104,7 @@ not use the stack inbox" instead, the phone's address is not in `BROKER_ALLOW`.[
 | **Artifacts** | The claude.ai artifacts of every account in the stack, with their account and the state of marathon's copy; one opens with its copy in a sandboxed frame, its files and history | Filter, open on claude.ai, add an account's older artifacts once, remove a copy (admins); see [See the artifacts of the other accounts](share-artifacts-between-accounts.md) |
 | **Channels** | The channels phei reaches you on (inbox, Matrix, mail, …), internal or external cloud, and what each can do | Read how to add another channel; nothing is changed from here |
 | **Sign-in** | How people sign in to the web UI (admins only) | See [Sign in with OIDC](sign-in-with-oidc.md) |
-| **Settings** | Admins only. **Connect a phone**: the address, who may connect and the sign-in QR code (shown on request). **Environment (.env)**: the keys of `.env` and `.env.example` in folding groups (Agents, Local models, Web UI and access, Sign-in, iPhone push, phei, MCP servers, Host and folders, Speech to text, Docker for agents, Other) with their description and stackctl's check; a group with a wrong value opens by itself, the filter opens the groups that match. Keys the stack sets itself (`AGENT_COUNT` and `LOCAL_AGENT_COUNT`, set with + and − on Containers › Agents, the local agents' tokens, the compose settings) show under **Show N more keys** or when wrong; secrets show only whether they are set[^envgroups] | Copy the sign-in link; change values (a secret only by typing a new one), **Save** (the host worker writes `.env`), then **Apply to the containers** (as Containers › Apply) |
+| **Settings** | Admins only. **Connect a phone**: the address, who may connect and the sign-in QR code (shown on request). **Environment (.env)**: the keys of `.env` and `.env.example` in folding groups (Agents, Local models, Web UI and access, Sign-in, iPhone push, phei, MCP servers, Host and folders, Speech to text, Docker for agents, Other) with their description and stackctl's check; a group with a wrong value opens by itself, the filter opens the groups that match. Keys the stack sets itself (`AGENT_COUNT` and `LOCAL_AGENT_COUNT`, set with + and − on Containers › Agents, the local agents' tokens, the compose settings) show under **Show N more keys** or when wrong; secrets show only whether they are set[^envgroups]. Keys that decide what the host mounts, builds or runs (host paths and folders, `COMPOSE_*`, the registry and versions, `DOCKER_FOR_AGENTS`, `IOS_DEVICE`, the local agents' access, CA certificates, phei's source) and the secrets the stack generates are shown read-only with "Decides what the host mounts or runs: change it in stackctl on the host"[^envadmin] | Copy the sign-in link; change values (a secret only by typing a new one), **Save** (the host worker writes `.env`), then **Apply to the containers** (as Containers › Apply) |
 
 The pages are built for touch: inputs use 16-pixel text so the phone does not zoom, buttons are
 large enough to tap, and wide tables scroll sideways instead of squeezing. On a screen 900 pixels
@@ -290,6 +291,7 @@ the field empty to go back to Claude Code's own title. Ended sessions can be ren
 [^wizard]: `tui/wizard.go`: the setup step "Web inbox access" that writes `BROKER_BIND` and `BROKER_ALLOW` to `.env`.
 [^settings]: `broker/webui/src/pages/Settings.jsx`: Connect a phone (address, QR code on request, Copy sign-in link) and the Environment card with the keys the stack sets itself.
 [^envgroups]: `broker/webui/src/lib/envgroups.js`: the groups the `.env` keys fold into.
+[^envadmin]: `broker/envadmin.go`: `webEditable`, the keys the web UI may change; the rest are marked `locked` and refused on save.
 [^switcher]: `broker/webui/src/components/switcher.jsx`: the session rail with Pin and Add to team.
 [^switchkeys]: `broker/webui/src/lib/switchkeys.js`: the keyboard switcher and its keys.
 [^rename]: `broker/webui/src/components/rename.jsx`: renaming a session in place.

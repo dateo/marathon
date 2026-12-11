@@ -4,7 +4,7 @@ title: "Architecture overview"
 description: "The services of the stack, how they connect, and which part does what: agents, the local-model agent, session-broker, phei, MCP services, MegaLinter and the stackctl host tool."
 tags: [architecture, compose, overview]
 status: stable
-generated: {by: claude-code/opus-5-5, at: "2026-12-07T12:00:00Z"}
+generated: {by: claude-code/opus-5-5, at: "2026-12-11T17:55:00Z"}
 sources:
   - {id: compose, resource: ../../compose.yaml, title: "Services, networks, volumes and the published broker port"}
   - {id: agents-config, resource: ../../scripts/agents-config.py, title: "The agent services, their count and the forwarded ports"}
@@ -98,7 +98,7 @@ only those two; the broker talks to vLLM over `mcp-net`.[^llm]
 | `sentry-mcp` | `srcgrp/sentry-mcp-server`, bridged to HTTP | Tools for a self-hosted Sentry. |
 | `sonarqube-mcp` | `mcp/sonarqube` | SonarQube tools. |
 | `playwright-mcp` | Microsoft Playwright MCP, headless Chromium | Browser automation; the agents reach it through the broker, which shows each session's browser live in the web UI.[^live] |
-| `chrome-devtools-mcp` | Google Chrome DevTools MCP, headless Chromium | Browser debugging, through the broker like Playwright. |
+| `chrome-devtools-mcp` | Google Chrome DevTools MCP (the version the agent image pins), headless Chromium | Browser debugging, through the broker like Playwright. |
 | `megalinter` | MegaLinter v10 with a small HTTP wrapper | Linting of the shared repositories, started by `megalint` in an agent. |
 | `qemu-mcp` | QEMU, qemu-img and OVMF with a small Go MCP server (`qemu-mcp/`) | VMs for testing Linux images, with `/dev/kvm` when the host has it. See [Test images in VMs](../how-to/test-images-in-vms.md). |
 

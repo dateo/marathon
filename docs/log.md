@@ -2,6 +2,7 @@
 
 ## 2026-12-11
 
+* **Fix**: Agents no longer mount the host's Go build cache (`HOST_GOCACHE` is gone; each agent keeps its own); the web UI's Settings page changes only keys that do not decide what the host mounts or runs, the rest are read-only there; stackctl holds an agent's clipboard write without your key or click (`F2` copies it) and filters pastes; opening a host folder is checked again; `chrome-devtools-mcp` is pinned. New `scripts/rotate-secrets.py` ([Update the stack](how-to/update-and-rebuild.md#how-do-i-give-the-stacks-own-secrets-new-values), [security](architecture/security.md)).
 * **Fix**: The web UI says the session broker does not answer only after 10 s without an answer. A single failed request (a phone waking up, a changed network, a broker restart) retries at once, and again when the tab comes back; a request that hangs on a dead connection ends after 40 s.
 * **Update**: Toasts sit bottom right, left of an open side panel, and each has a close button, the broker notice too.
 * **Fix**: Code blocks in the inbox panel, the conversation and the file viewer are highlighted in the GitHub palette (light and dark), with distinct colours for keywords, strings, types and names; a Go type declaration's name is marked too.

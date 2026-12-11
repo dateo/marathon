@@ -4,7 +4,7 @@ title: "session-broker HTTP API"
 description: "Every endpoint of the session-broker's two listeners: hook and relay endpoints for the agents, the web and stackctl API, and the host worker endpoints, with authentication and purpose."
 tags: [developer, api, session-broker, reference]
 status: stable
-generated: {by: claude-code/opus-5-5, at: "2026-12-06T20:30:00Z"}
+generated: {by: claude-code/opus-5-5, at: "2026-12-11T17:55:00Z"}
 sources:
   - {id: main, resource: ../../broker/main.go, title: "The listeners and every registered route"}
   - {id: relay, resource: ../../agents/inbox-relay.py, title: "The relay's polls and report intervals"}
@@ -85,7 +85,7 @@ sign-in is never an admin's (`broker/admin.go`).[^admin]
 | `GET /api/me` | `{user, admin}`: who is signed in (`""` for the token) and whether they are an admin. |
 | `GET /api/phone` | Admins: the phone sign-in code as stackctl shows it: `{address, loopback, allow, link, qr}`, `link` being `<address>#token=<BROKER_TOKEN>` and `qr` an SVG of it. The address is the host worker's (`BROKER_BIND`, or the first VPN or LAN address for all interfaces), else the one the page was opened on. `{oidcOnly: true}` with `BROKER_OIDC_ONLY`. |
 | `GET /api/env` | Admins: `.env` as the host worker last reported it: `{env: {path, error, rows: [{key, value, secret, set, missing, problem, description, group, default, input}]}, hostWorker, workerOutdated}`. A secret's value is never reported, only `set`. `input` is the field the Settings page draws (`tui/envinput.go`): `{type: "switch"\|"choice", choices: [{value, label}]}`, `{type: "number", min, max}` or `{type: "url"}`; none means text. |
-| `POST /api/env/save` | Admins: `{set: {KEY: value}}`. Only reported keys, no line breaks or `$`, at most 4,096 characters; an empty secret keeps it, unchanged values are dropped (422 "Nothing changed" if nothing is left). The host worker checks the values as stackctl's Env tab does and writes `.env` (job `env_save`; the broker hands the values over once and keeps none). Containers pick the change up with `apply`. |
+| `POST /api/env/save` | Admins: `{set: {KEY: value}}`. Only reported keys the web UI may change (`webEditable` in `broker/envadmin.go`; `GET /api/env` marks the others `locked`, and saving one answers 422 "… change it in stackctl on the host"), no line breaks or `$`, at most 4,096 characters; an empty secret keeps it, unchanged values are dropped (422 "Nothing changed" if nothing is left). The host worker checks the values as stackctl's Env tab does and writes `.env` (job `env_save`; the broker hands the values over once and keeps none). Containers pick the change up with `apply`. |
 | `GET /api/node` | Public: which stack this is (shown on the sign-in page): `node`, `address`, `client`, and the sign-in methods `sso`, `ssoApp` (the iOS app's SSO sign-in is available) and `tokenSignIn`. |
 | `GET /api/session` | 204 if signed in. |
 | `GET /api/inbox?since=&wait=` | Items and a version; with `since` equal to the current version, waits up to `wait` seconds (at most 60) for a change. Each item has `sessionTitle`: its session's title or first prompt (first line, at most 120 characters) from the relay while it runs, else from the host's session list; empty when neither knows the session. |

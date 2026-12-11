@@ -5,7 +5,7 @@ description: "Symptom, cause and fix for the problems seen most: the web UI not 
 tags: [troubleshooting, logs, inbox, web-ui, mcp, teams, local-model]
 aliases: [fehlersuche, debugging, problems]
 status: stable
-generated: {by: claude-code/opus-5-5, at: "2026-12-06T21:00:00Z"}
+generated: {by: claude-code/opus-5-5, at: "2026-12-11T17:55:00Z"}
 sources:
   - {id: smoke, resource: ../../scripts/smoke.sh, title: "make check: containers, MCP registrations, accounts and skills"}
   - {id: relay, resource: ../../agents/inbox-relay.py, title: "The relay's delivery errors and spawned-session checks"}
@@ -21,6 +21,9 @@ sources:
   - {id: llm, resource: ../../broker/llm.go, title: "The local agents' model gateway and its errors"}
   - {id: compose, resource: ../../compose.yaml, title: "BROKER_BIND and the Playwright MCP flags"}
   - {id: files, resource: ../../broker/files.go, title: "The file viewer and its 15-second wait for the host worker"}
+  - {id: envadmin, resource: ../../broker/envadmin.go, title: "The .env keys the web UI may change"}
+  - {id: hostfile, resource: ../../tui/hostfile.go, title: "Opening a mapped folder on the host"}
+  - {id: term, resource: ../../tui/term.go, title: "stackctl's terminal: held clipboard writes"}
 ---
 
 # Troubleshoot the stack
@@ -130,7 +133,17 @@ See [Run local-model agents](run-local-model-agents.md).
 | The file viewer says no host worker answered | Neither stackctl nor `stackctl serve` runs, or it did not answer within 15 s[^files] | [Run the host worker](run-the-host-worker.md) |
 | The file viewer says the host worker is older than the broker and cannot read files | The running stackctl (TUI or `stackctl serve`) was built before the file viewer | `make tui-build`, then `systemctl --user restart stackctl-serve`, or quit and start stackctl again |
 
+| Opening a folder in the host's file manager says "the folder changed while it was checked" | The path in the agent changed (a symlink or another folder) between the worker's check and the opener | Try again; if it repeats, look at what in the agent replaces that folder[^hostfile] |
+
 More in [Open what an agent shows me](open-agent-links-and-ports.md#troubleshooting).
+
+# Why can't I change a setting, or why was a copy held back?
+
+| What you see | Cause | Fix |
+|---|---|---|
+| A key on the web UI's **Settings** page has no field and says "Decides what the host mounts or runs: change it in stackctl on the host" | Host paths and folders, `COMPOSE_*`, the registry and image versions, `DOCKER_FOR_AGENTS`, `IOS_DEVICE`, the local agents' access, CA certificates, phei's source and the stack's own secrets change only on the host | Change it in stackctl's Env tab or in `.env`, then `make up`[^envadmin] |
+| Saving on the Settings page answers "… decides what the host mounts or runs" | A script or an older page sent one of those keys; the broker and the host worker refuse it | As above |
+| stackctl says "the agent wanted to set the clipboard … F2 copies it" | An agent sent a clipboard write (OSC 52) without a key or click of yours in the pane within 2 seconds | Press `F2` if you expect that text; otherwise ignore it[^term] |
 
 # Why does the Containers page show nothing?
 
@@ -160,3 +173,6 @@ reach the broker. See [Run the host worker](run-the-host-worker.md).
 [^llm]: `broker/llm.go`: the local agents' model gateway, its errors and the 15-second memory of a failure.
 [^compose]: `compose.yaml`: `BROKER_BIND` (default loopback) and `playwright-mcp` with `--isolated` and `--allowed-hosts`.
 [^files]: `broker/files.go`: the file viewer and its 15-second wait for the host worker.
+[^envadmin]: `broker/envadmin.go`: `webEditable` and the 422 for any other key; `tui/envreport.go` checks the same list.
+[^hostfile]: `tui/hostfile.go`: `recheckHostDir` and its error.
+[^term]: `tui/term.go`: the 2-second window and the held write; `tui/model.go` binds `F2` while one waits.
