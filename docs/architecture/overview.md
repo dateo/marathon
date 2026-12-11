@@ -4,7 +4,7 @@ title: "Architecture overview"
 description: "The services of the stack, how they connect, and which part does what: agents, the local-model agent, session-broker, phei, MCP services, MegaLinter and the stackctl host tool."
 tags: [architecture, compose, overview]
 status: stable
-generated: {by: claude-code/opus-5-5, at: "2026-12-11T17:55:00Z"}
+generated: {by: claude-code/opus-5-5, at: "2026-12-11T18:05:00Z"}
 sources:
   - {id: compose, resource: ../../compose.yaml, title: "Services, networks, volumes and the published broker port"}
   - {id: agents-config, resource: ../../scripts/agents-config.py, title: "The agent services, their count and the forwarded ports"}
@@ -93,11 +93,11 @@ only those two; the broker talks to vLLM over `mcp-net`.[^llm]
 | `claude-local-1` | `local/claude-tmux` | Claude Code on your vLLM through the broker's `/llm` gateway; no Claude login. Only on `local-net`; works in `LOCAL_REPOS_DIR`. `LOCAL_AGENT_COUNT` says how many run (template `local-agent-base`). See [Run local-model agents](../how-to/run-local-model-agents.md). |
 | `session-broker` | `local/session-broker` (built from `broker/Dockerfile`) | Inbox for permission prompts, questions and finished turns; the stack MCP server; the web UI and its API; the `/llm` gateway to vLLM for the local agents. |
 | `phei` | `local/phei` (built from `PHEI_SRC`, or a placeholder) | Notifies and asks you through its channels, and runs the agents' teams. Config from `phei/phei.yaml`, written by `scripts/phei-config.py`. See [Work in teams](../how-to/work-in-teams.md) and [Set up phei's channels](../how-to/set-up-phei-channels.md). |
-| `gitlab-mcp` | `@zereight/mcp-gitlab`, bridged from stdio to HTTP | GitLab tools for the agents. |
+| `gitlab-mcp` | `@zereight/mcp-gitlab` (pinned 3.1.0), bridged from stdio to HTTP | GitLab tools for the agents. |
 | `github-mcp` | GitHub's `github-mcp-server` (pinned v2.1.0), bridged from stdio to HTTP | GitHub tools; the token stays in this container. |
-| `sentry-mcp` | `srcgrp/sentry-mcp-server`, bridged to HTTP | Tools for a self-hosted Sentry. |
-| `sonarqube-mcp` | `mcp/sonarqube` | SonarQube tools. |
-| `playwright-mcp` | Microsoft Playwright MCP, headless Chromium | Browser automation; the agents reach it through the broker, which shows each session's browser live in the web UI.[^live] |
+| `sentry-mcp` | `srcgrp/sentry-mcp-server` (pinned to a commit), bridged to HTTP | Tools for a self-hosted Sentry. |
+| `sonarqube-mcp` | `mcp/sonarqube` (pinned by digest) | SonarQube tools. |
+| `playwright-mcp` | Microsoft Playwright MCP (pinned v0.0.86), headless Chromium | Browser automation; the agents reach it through the broker, which shows each session's browser live in the web UI.[^live] |
 | `chrome-devtools-mcp` | Google Chrome DevTools MCP (the version the agent image pins), headless Chromium | Browser debugging, through the broker like Playwright. |
 | `megalinter` | MegaLinter v10 with a small HTTP wrapper | Linting of the shared repositories, started by `megalint` in an agent. |
 | `qemu-mcp` | QEMU, qemu-img and OVMF with a small Go MCP server (`qemu-mcp/`) | VMs for testing Linux images, with `/dev/kvm` when the host has it. See [Test images in VMs](../how-to/test-images-in-vms.md). |

@@ -4,7 +4,7 @@ title: "Conventions"
 description: "The rules the stack's code and docs follow: dependencies and registries, security boundaries, A2UI usage, UI design and accessibility, compatibility with running agents, and the documentation format."
 tags: [developer, conventions, security, design, docs]
 status: stable
-generated: {by: claude-code/opus-5-5, at: "2026-12-04T08:00:00Z"}
+generated: {by: claude-code/opus-5-5, at: "2026-12-11T18:05:00Z"}
 ---
 
 # Conventions
@@ -17,6 +17,14 @@ generated: {by: claude-code/opus-5-5, at: "2026-12-04T08:00:00Z"}
   helm and golangci-lint.
 - Docker Hub images are pulled through `DOCKER_REGISTRY` (`docker.io`); images from
   ghcr.io, mcr.microsoft.com and gcr.io come from those registries.
+- A service image that is pulled, not built, is pinned as `tag@sha256:<digest>`, the digest
+  of the multi-arch index (the registry's `Docker-Content-Digest` for the tag), never `:latest`.
+  An image that publishes only `latest` is pinned by digest alone, with the date in a comment.
+- `npm install -g` names an exact version for every package; a source cloned with git is
+  checked out at a full commit hash and checked with `git rev-parse HEAD`.
+  `tests/test_stack.py` (`SupplyChainTests`) fails on `:latest` images in the compose files and
+  on unpinned global npm installs in the Dockerfiles. `CLAUDE_CODE_VERSION=latest` is the one
+  exception: `make build` resolves it to the current version first.
 
 # Which security rules must every change keep?
 

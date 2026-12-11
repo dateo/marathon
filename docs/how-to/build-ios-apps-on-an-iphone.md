@@ -5,7 +5,7 @@ description: "Let the agents build, install, launch and read the logs of xtool (
 tags: [howto, ios, iphone, xtool, xtools-mcp, mcp]
 aliases: [iPhone, iOS device, xtool, xtools-mcp, IOS_DEVICE, usbmuxd, build on the phone]
 status: draft
-generated: {by: claude-code/opus-5-5, at: "2026-12-11T17:55:00Z"}
+generated: {by: claude-code/opus-5-5, at: "2026-12-11T18:05:00Z"}
 sources:
   - {id: compose-ios, resource: ../../compose.ios.yaml, title: "The xtools-mcp service, its mounts and its token"}
   - {id: dockerfile, resource: ../../xtools-mcp/Dockerfile, title: "The pinned xtools-mcp image"}
@@ -31,6 +31,12 @@ The service is `xtools-mcp` (compose.ios.yaml), on the stack's MCP network only,
 digest.[^dockerfile] It reaches the phone through the host's usbmuxd
 socket, in a folder of its own that the service mounts read-only; nothing else of the host's
 `/var/run` is in its reach, and nothing about the phone is exposed outside the stack.
+
+> **Warning:** a build runs the project's own code (`Package.swift`, build plugins) in the
+> container that holds your Apple sign-in and the phone's connection. Whoever can change a listed
+> project can take over that Apple account. Read
+> [What can a project reach during a build?](#what-can-a-project-reach-during-a-build) before
+> you switch this on.
 
 ## Switch it on
 
@@ -145,6 +151,38 @@ itself, in user space, and mounts the developer disk image:
   service sees it at the same path.
 
 `status` shows which image is mounted.
+
+## What can a project reach during a build?
+
+Everything xtools-mcp can. `build` and `run` call `xtool dev build` and `xtool dev run` in the
+project's folder, and SwiftPM compiles and runs `Package.swift` and every build plugin of the
+package and its dependencies. On Linux, SwiftPM runs them without a sandbox. They run in the one
+`xtools-mcp` container, as `HOST_UID`, with:[^compose-ios]
+
+- `/data` (the `xtools-data` volume): xtool's Apple sign-in, the App Store Connect key or the
+  password session, and the signing certificates;
+- the usbmuxd socket, so the attached iPhone;
+- the shared repositories, read and write;
+- `XTOOLS_MCP_TOKEN` in the environment, which is the stack's `MCP_GATEWAY_KEY` (the agents
+  have it anyway);
+- the MCP network, which reaches the internet.
+
+So an agent that edits a listed project, or a dependency it adds, can read the Apple
+credentials, sign and upload apps under your account, use the phone, and send any of it out.
+Prompt injection that reaches an agent can do the same. Until this is fixed:
+
+- List in `config/xtools-mcp.json` only projects you would let an agent sign and upload under
+  your Apple account, and review new SwiftPM dependencies and plugins before a build.
+- Prefer an App Store Connect API key with only the role xtool needs, which you can revoke
+  without touching the account; revoke it if you suspect a build.
+- Keep `IOS_DEVICE=off` when you do not need the phone.
+
+The fix belongs in xtools-mcp: compile in a separate container (or user) that has the repository
+and the SDK read-only, but not `/data`'s sign-in, the usbmuxd socket or the token, with
+`xtool dev build`, which neither signs nor needs the device; then sign, install and upload the
+finished `.app` in the privileged container, which never runs project code. Without a separate
+container, the build user must not be able to read `/data`, and the service must drop the token
+from the build's environment. See [Security model](../architecture/security.md#how-far-does-isolation-between-agents-go).
 
 ## Switch it off
 

@@ -1310,6 +1310,62 @@ class DevToolingTests(unittest.TestCase):
         compose = yaml.safe_load((ROOT / 'compose.yaml').read_text())
         self.assertIn('shm_size', compose['services']['agent-base'])
 
+class SupplyChainTests(unittest.TestCase):
+    """What the stack pulls or installs at build time is pinned: no image by
+    :latest from a registry, no global npm package without an exact version."""
+
+    # Built here, never pulled: their :latest is the local build.
+    LOCAL_IMAGE = re.compile(r'^local/')
+    # Resolved to the concrete npm version before every build (common.sh
+    # export_claude_version), so the image layer follows Claude Code releases.
+    NPM_FOLLOWS_RELEASES = {'@anthropic-ai/claude-code'}
+
+    def compose_files(self):
+        return sorted(ROOT.glob('compose*.yaml')) + sorted(ROOT.glob('scripts/**/compose*.yaml'))
+
+    def dockerfiles(self):
+        return [p for p in ROOT.rglob('Dockerfile*')
+                if 'node_modules' not in p.parts and '.git' not in p.parts]
+
+    def test_no_pulled_image_floats(self):
+        for path in self.compose_files():
+            for n, line in enumerate(path.read_text().splitlines(), 1):
+                m = re.match(r'\s*image:\s*(\S+)', line)
+                if not m or self.LOCAL_IMAGE.match(m.group(1)):
+                    continue
+                image = m.group(1)
+                where = f'{path.relative_to(ROOT)}:{n}: {image}'
+                self.assertNotRegex(image, r':latest(@|$)', where)
+                self.assertTrue('@sha256:' in image or re.search(r':[^/:]*\d[^/:]*$', image), where)
+
+    def test_global_npm_installs_are_exact(self):
+        for path in self.dockerfiles():
+            text = path.read_text()
+            args = dict(re.findall(r'(?m)^ARG (\w+)=(\S+)$', text))
+            for cmd in re.findall(r'npm install -g((?:[^\n]*\\\n)*[^\n]*)', text):
+                for word in shlex.split(cmd.replace('\\\n', ' ')):
+                    if word in ('&&', ';', '||'):
+                        break
+                    if word.startswith('-'):
+                        continue
+                    # The version follows the last @ that is not a scope's.
+                    name, _, version = word[1:].partition('@')
+                    name = word[0] + name
+                    where = f'{path.relative_to(ROOT)}: {word}'
+                    self.assertTrue(version, f'{where}: no version')
+                    if name in self.NPM_FOLLOWS_RELEASES:
+                        continue
+                    var = re.fullmatch(r'\$\{(\w+)\}', version)
+                    if var:
+                        version = args.get(var.group(1), '')
+                    self.assertRegex(version, r'^\d+\.\d+\.\d+(-[\w.]+)?$', where)
+
+    def test_git_sources_are_commits(self):
+        bridge = (ROOT / 'mcp-bridge/Dockerfile').read_text()
+        self.assertRegex(bridge, r'(?m)^ARG SENTRY_GIT_REF=[0-9a-f]{40}$')
+        self.assertIn('test "$(git rev-parse HEAD)" = "$SENTRY_GIT_REF"', bridge)
+
+
 class DockerWrapperTests(unittest.TestCase):
     """Bash(docker:*) auto-allows the docker command, so /usr/local/bin/docker is
     a wrapper that only lets the real CLI talk to docker-gate: not to a daemon
@@ -2528,8 +2584,9 @@ class PheiTests(unittest.TestCase):
             # Three agents; PHEI_TOKEN_9 is of an agent removed since: still accepted.
             env.write_text('USER_NAME=dev\nAGENT_COUNT=3\nPHEI_TOKEN_2=phei_kept\nPHEI_TOKEN_9=phei_old\n')
             out = Path(tmp) / 'phei' / 'phei.yaml'
+            clean = {k: v for k, v in os.environ.items() if k not in ('PHEI_SRC', 'PHEI_SECRET_ENV')}
             run = lambda: subprocess.run(['python3', str(ROOT / 'scripts/phei-config.py'), str(env), str(out)],
-                                         capture_output=True, text=True, check=True)
+                                         capture_output=True, text=True, check=True, env=clean)
             run()
             values = dict(l.split('=', 1) for l in env.read_text().splitlines() if '=' in l)
             # Missing tokens and the secret are made; an existing token is kept.
@@ -2552,6 +2609,50 @@ class PheiTests(unittest.TestCase):
             run()
             self.assertEqual(before, (env.read_text(), out.read_text()))
 
+
+    def test_secret_stays_out_of_the_file_when_phei_reads_it_from_env(self):
+        try:
+            import yaml
+        except ImportError:
+            self.skipTest('PyYAML not installed')
+        clean = {k: v for k, v in os.environ.items() if k not in ('PHEI_SRC', 'PHEI_SECRET_ENV')}
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            src = tmp / 'phei-src' / 'internal' / 'config'
+            src.mkdir(parents=True)
+            # phei main: secret only (client_secret_env is the OIDC one).
+            (src / 'config.go').write_text('\tSecret string `yaml:"secret"`\n\tX string `yaml:"client_secret_env"`\n')
+            env = tmp / '.env'
+            out = tmp / 'phei' / 'phei.yaml'
+
+            def config(env_text):
+                env.write_text('USER_NAME=dev\nPHEI_SECRET=s3cr3t-value\n' + env_text)
+                subprocess.run(['python3', str(ROOT / 'scripts/phei-config.py'), str(env), str(out)],
+                               capture_output=True, text=True, check=True, env=clean)
+                return out.read_text()
+
+            # A phei without secret_env, a git URL (unknown) or no phei: inline, as before.
+            for env_text in ('PHEI_SRC=./phei-src\n', 'PHEI_SRC=https://github.com/dateo/phei.git\n', ''):
+                text = config(env_text)
+                self.assertEqual(yaml.safe_load(text)['secret'], 's3cr3t-value', env_text)
+                self.assertNotIn('secret_env', text)
+            # A phei that knows secret_env: the value never reaches the 0644 file.
+            (src / 'config.go').write_text('\tSecretEnv string `yaml:"secret_env"`\n')
+            for env_text in ('PHEI_SRC=./phei-src\n', 'PHEI_SRC=https://x/phei.git\nPHEI_SECRET_ENV=on\n'):
+                text = config(env_text)
+                self.assertNotIn('s3cr3t-value', text, env_text)
+                parsed = yaml.safe_load(text)
+                self.assertEqual(parsed['secret_env'], 'PHEI_SECRET')
+                self.assertNotIn('secret', parsed)
+            # off wins over detection.
+            self.assertIn('s3cr3t-value', config('PHEI_SRC=./phei-src\nPHEI_SECRET_ENV=off\n'))
+
+    def test_only_phei_gets_its_secret(self):
+        services = self.compose()['services']
+        self.assertEqual(services['phei']['environment']['PHEI_SECRET'], '${PHEI_SECRET:-}')
+        for name, service in services.items():
+            if name != 'phei':
+                self.assertNotIn('PHEI_SECRET', service.get('environment') or {}, name)
 
 class PheiChannelsTests(unittest.TestCase):
     """phei/channels.yaml (the user's channels) is merged into phei/phei.yaml by

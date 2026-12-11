@@ -283,7 +283,10 @@ services:
     security_opt: [no-new-privileges:true]
 
   sonarqube-mcp:
-    image: ${DOCKER_REGISTRY:-docker.io}/mcp/sonarqube:latest
+    # mcp/sonarqube publishes only "latest": pinned to the image that was
+    # latest on 2026-12-11 (built 2026-07-08 from SonarSource/sonarqube-mcp-server
+    # 9721d04). Multi-arch index digest.
+    image: ${DOCKER_REGISTRY:-docker.io}/mcp/sonarqube@sha256:925c88bc7cab2a1e1025b0bd43f0af504cd8ce1b99e9663ececaca914fb632e7
     restart: unless-stopped
     init: true
     environment:
@@ -296,7 +299,9 @@ services:
     security_opt: [no-new-privileges:true]
 
   playwright-mcp:
-    image: mcr.microsoft.com/playwright/mcp:latest
+    # Multi-arch index digest of v0.0.86 (2026-11-18): the newest release at
+    # least two weeks old on 2026-12-11 (v0.0.87 is from 2026-12-10).
+    image: mcr.microsoft.com/playwright/mcp:v0.0.86@sha256:2dfc17e08e8db54678ec965ce9ffb4100be0aa68135774d761bac9035ceb6668
     restart: unless-stopped
     init: true
     entrypoint: ["node"]
@@ -503,6 +508,9 @@ services:
     environment:
       # Sent to the broker's /hook/spawn (spawner.token_env in phei.yaml).
       PHEI_SPAWN_TOKEN: ${PHEI_SPAWN_TOKEN:-}
+      # Signs answer links (secret_env in phei.yaml, scripts/phei-config.py),
+      # so it need not be in the world-readable config file.
+      PHEI_SECRET: ${PHEI_SECRET:-}
     volumes:
       - phei_state:/var/lib/phei
       - type: bind
