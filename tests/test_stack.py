@@ -795,7 +795,8 @@ class DockerSwitchTests(unittest.TestCase):
         out = []
         for extra in ('', 'DOCKER_FOR_AGENTS=off\n'):
             with tempfile.TemporaryDirectory() as tmp:
-                out.append(self.configure(tmp, 'USER_NAME=dev\nAGENT_COUNT=2\n' + extra))
+                # The same hook secret in both, or each run makes its own.
+                out.append(self.configure(tmp, 'USER_NAME=dev\nAGENT_COUNT=2\nBROKER_HOOK_SECRET=' + '0' * 64 + '\n' + extra))
         (text_a, env_a), (text_b, env_b) = out
         self.assertEqual(text_a, text_b)
         self.assertEqual(self.compose_file(env_a), self.compose_file(env_b))
