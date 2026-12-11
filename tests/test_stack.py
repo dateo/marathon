@@ -208,6 +208,34 @@ class ComposeTests(unittest.TestCase):
         self.assertFalse([n for n in compose['services'] if re.fullmatch(r'claude-(local-)?\d+', n)],
                          'the agents are generated, not listed in compose.yaml')
 
+    def test_web_editable_env_keys_match_in_broker_and_worker(self):
+        # The broker and the host worker each refuse a web change to a key that
+        # decides what the host mounts or runs: both must hold the same list.
+        def keys(path):
+            text = (ROOT / path).read_text()
+            block = re.search(r'var webEditableKeys = map\[string\]bool\{(.*?)\n\}', text, re.S).group(1)
+            pattern = re.search(r'var webEditablePattern = regexp\.MustCompile\(`([^`]*)`\)', text).group(1)
+            return sorted(re.findall(r'"([A-Z0-9_]+)": true', block)), pattern
+        broker, worker = keys('broker/envadmin.go'), keys('tui/envreport.go')
+        self.assertTrue(broker[0])
+        self.assertEqual(broker, worker)
+
+    def test_agents_do_not_share_the_host_go_build_cache(self):
+        # The host's `go build` (make, stackctl) links objects from its GOCACHE:
+        # an agent must never be able to write there.
+        text = (ROOT / 'compose.yaml').read_text()
+        self.assertNotIn('HOST_GOCACHE', text)
+        self.assertNotIn('HOST_GOCACHE', (ROOT / '.env.example').read_text())
+        try:
+            import yaml
+        except ImportError:
+            self.skipTest('PyYAML not installed')
+        compose = yaml.safe_load(text)
+        for name, service in compose['services'].items():
+            for m in service.get('volumes') or []:
+                target = m.get('target', '') if isinstance(m, dict) else str(m)
+                self.assertNotIn('.cache/go-build', target, name)
+
     def test_any_number_of_agents(self):
         try:
             import yaml  # noqa: F401
@@ -1122,6 +1150,14 @@ class DevToolingTests(unittest.TestCase):
         self.assertIn('-checksums.txt', dockerfile)
         self.assertIn('signed-by=/etc/apt/keyrings/google-chrome.asc', dockerfile)
         self.assertIn('chrome-devtools-mcp@${CHROME_DEVTOOLS_MCP_VERSION}', dockerfile)
+
+    def test_chrome_devtools_sidecar_pins_the_agents_version(self):
+        def pin(path):
+            m = re.search(r'(?m)^ARG CHROME_DEVTOOLS_MCP_VERSION=(\S+)$', (ROOT / path).read_text())
+            self.assertIsNotNone(m, path)
+            return m.group(1)
+        self.assertEqual(pin('chrome-devtools/Dockerfile'), pin('agents/Dockerfile'))
+        self.assertIn('chrome-devtools-mcp@${CHROME_DEVTOOLS_MCP_VERSION}', (ROOT / 'chrome-devtools/Dockerfile').read_text())
 
     def test_github_cli_is_pinned_and_verified(self):
         dockerfile = (ROOT / 'agents/Dockerfile').read_text()

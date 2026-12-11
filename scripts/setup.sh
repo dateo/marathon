@@ -28,7 +28,6 @@ def go_env(name, fallback):
 host_paths = {
     'HOST_GOROOT': go_env('GOROOT', '/usr/local/go'),
     'HOST_GOPATH': go_env('GOPATH', home / 'go'),
-    'HOST_GOCACHE': go_env('GOCACHE', home / '.cache/go-build'),
     'HOST_SSH_PATH': str(home / '.ssh'),
     'HOST_KUBE_PATH': str(home / '.kube'),
     'HOST_GIT_CONFIG': str(home / '.gitconfig'),
@@ -88,7 +87,7 @@ source scripts/common.sh
 export_env_file .env
 
 # Warn about bind-mount sources that do not exist on this host.
-for var in SHARED_REPOS_DIR HOST_GOROOT HOST_GOPATH HOST_GOCACHE HOST_SSH_PATH HOST_KUBE_PATH HOST_GIT_CONFIG; do
+for var in SHARED_REPOS_DIR HOST_GOROOT HOST_GOPATH HOST_SSH_PATH HOST_KUBE_PATH HOST_GIT_CONFIG; do
   path="${!var:-}"
   if [ -z "$path" ] || [ ! -e "$path" ]; then
     printf 'WARNING: %s=%s does not exist on this host.\n' "$var" "${path:-<unset>}" >&2

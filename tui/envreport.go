@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 )
@@ -97,9 +98,44 @@ func envReport(root string, env *EnvFile) hostEnvReport {
 	return r
 }
 
+// webEditableKeys are the .env keys the web UI may change (operation
+// env_save). Every other key decides what the host mounts, builds or runs
+// (COMPOSE_*, host paths and folders, the image registry and versions, Docker
+// for the agents, the iPhone's usbmuxd socket, the local agents' access, CA
+// certificates, phei's source) or is a secret the stack generates itself:
+// those stay with stackctl's Env tab, so a web admin (or a broker that is not
+// what it seems) cannot reach the host through .env. The broker refuses the
+// same keys (broker/envadmin.go); keep the two lists equal
+// (tests/test_stack.py checks).
+var webEditableKeys = map[string]bool{
+	"AGENT_COUNT": true, "LOCAL_AGENT_COUNT": true, "AGENT_DISPLAY_MODE": true,
+	"AGENT_PORTS": true, "AGENT_PORT_BASE": true,
+	"DOCKER_GATE_WAIT": true,
+	"SPEECH_TO_TEXT":   true, "SPEECH_TO_TEXT_APP": true, "WHISPER_MODEL": true, "WHISPER_THREADS": true,
+	"UP_WAIT": true, "UP_SHELL_AGE": true, "UP_RESUME": true,
+	"STACK_PLUGINS": true, "PSTACK_SESSION_HOOK": true,
+	"GITLAB_API_URL": true, "GITLAB_PERSONAL_ACCESS_TOKEN": true,
+	"SENTRY_BASE_URL": true, "SENTRY_AUTH_TOKEN": true, "SENTRY_ORG_SLUG": true,
+	"SONARQUBE_URL": true, "SONARQUBE_TOKEN": true, "SONARQUBE_TOOLSETS": true,
+	"GITHUB_PERSONAL_ACCESS_TOKEN": true, "GITHUB_TOOLSETS": true, "GITHUB_HOST": true,
+	"MEGALINTER_TIMEOUT": true, "MEGALINTER_CLIENT_TIMEOUT": true, "BROWSER_SHM_SIZE": true,
+	"QEMU_MAX_VMS": true, "QEMU_MAX_MEMORY_MB": true, "QEMU_MAX_CPUS": true, "QEMU_FORWARD_PORTS": true,
+	"BROKER_TOKEN": true, "BROKER_BIND": true, "BROKER_PORT": true, "BROKER_ALLOW": true,
+	"BROKER_QUESTION_WAIT": true, "BROKER_PUBLIC_URL": true,
+	"BROKER_APNS_KEY_ID": true, "BROKER_APNS_TEAM_ID": true, "BROKER_APNS_TOPIC": true,
+	"PHEI_PUBLIC_URL": true,
+	"VLLM_URL":        true, "VLLM_API_KEY": true,
+}
+
+var webEditablePattern = regexp.MustCompile(`^(AGENT_[0-9]+_LABEL|BROKER_OIDC_[A-Z0-9_]+)$`)
+
+func webEditable(key string) bool {
+	return webEditableKeys[key] || webEditablePattern.MatchString(key)
+}
+
 // saveEnvChange writes the web UI's change (operation env_save): only keys of
-// .env or .env.example, no line breaks or $, and every value must pass the
-// Env tab's checks.
+// .env or .env.example that the web UI may change (webEditable), no line
+// breaks or $, and every value must pass the Env tab's checks.
 func saveEnvChange(root string, env *EnvFile, data json.RawMessage) (string, error) {
 	var req struct {
 		Set map[string]string `json:"set"`
@@ -122,6 +158,9 @@ func saveEnvChange(root string, env *EnvFile, data json.RawMessage) (string, err
 		_, inFile := env.Get(k)
 		if _, known := meta[k]; !inFile && !known {
 			return "", fmt.Errorf("%s is not in .env or .env.example", k)
+		}
+		if !webEditable(k) {
+			return "", fmt.Errorf("%s decides what the host mounts or runs: change it in stackctl on the host", k)
 		}
 		if strings.ContainsAny(v, "\r\n\x00$") {
 			return "", fmt.Errorf("%s must not contain line breaks or $", k)

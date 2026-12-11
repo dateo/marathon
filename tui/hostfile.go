@@ -286,11 +286,50 @@ func (w *hostWorker) openOnHost(ctx context.Context, req fileReq) (string, []byt
 	if !ok {
 		return "error", []byte("this folder is not mapped from the host")
 	}
-	dir, err := hostDir(source, rel)
+	dir, pin, err := pinHostDir(source, rel)
 	if err != nil {
 		return "error", []byte(err.Error())
 	}
+	defer pin.Close()
+	// The agent can change the mount at any time: right before the opener runs,
+	// the path must still resolve to the very folder checked above.
+	if err := recheckHostDir(source, rel, dir, pin); err != nil {
+		return "error", []byte(err.Error())
+	}
 	return runOpener(exec.Command(fileManager(), dir), 3*time.Second)
+}
+
+// pinHostDir is hostDir with the folder held open (no symlink at its end), so
+// recheckHostDir can tell whether the path still names the same folder.
+func pinHostDir(source, rel string) (string, *os.File, error) {
+	dir, err := hostDir(source, rel)
+	if err != nil {
+		return "", nil, err
+	}
+	fd, err := syscall.Open(dir, syscall.O_RDONLY|syscall.O_DIRECTORY|syscall.O_NOFOLLOW|syscall.O_CLOEXEC, 0)
+	if err != nil {
+		return "", nil, errors.New("the folder changed while it was checked")
+	}
+	return dir, os.NewFile(uintptr(fd), dir), nil
+}
+
+// recheckHostDir resolves the path again and refuses when it no longer leads
+// to the pinned folder: a component swapped for a symlink, or the folder for
+// another one, since pinHostDir checked it.
+func recheckHostDir(source, rel, dir string, pin *os.File) error {
+	again, err := hostDir(source, rel)
+	if err != nil || again != dir {
+		return errors.New("the folder changed while it was checked")
+	}
+	if real, err := filepath.EvalSymlinks(dir); err != nil || real != dir {
+		return errors.New("the folder changed while it was checked")
+	}
+	held, err1 := pin.Stat()
+	now, err2 := os.Lstat(dir)
+	if err1 != nil || err2 != nil || !now.IsDir() || !os.SameFile(held, now) {
+		return errors.New("the folder changed while it was checked")
+	}
+	return nil
 }
 
 // runOpener starts the file manager's opener. One that fails does so at once

@@ -22,6 +22,9 @@ x-agent-env: &agent-env
   STACK_PLUGINS: ${STACK_PLUGINS-pstack gopls-lsp typescript-lsp frontend-design anthropic-skills}
   PSTACK_SESSION_HOOK: ${PSTACK_SESSION_HOOK:-off}
   GOMODCACHE: /home/${USER_NAME:-developer}/go/pkg/mod
+  # The build cache lives in the agent's own home volume, never the host's:
+  # an agent that could write the host GOCACHE could plant objects the host's
+  # `go build` (make, stackctl) links.
   GOCACHE: /home/${USER_NAME:-developer}/.cache/go-build
   GIT_CONFIG_GLOBAL: /etc/claude-shared/gitconfig
 
@@ -30,7 +33,6 @@ x-agent-volumes:
   ssh: &ssh "${HOST_SSH_PATH:?Set HOST_SSH_PATH in .env (run ./scripts/setup.sh)}:/home/${USER_NAME:-developer}/.ssh:ro"
   kube: &kube "${HOST_KUBE_PATH:?Set HOST_KUBE_PATH in .env (run ./scripts/setup.sh)}:/home/${USER_NAME:-developer}/.kube:ro"
   go-path: &go-path "${HOST_GOPATH:?Set HOST_GOPATH in .env (run ./scripts/setup.sh)}:/home/${USER_NAME:-developer}/go:ro"
-  go-cache: &go-cache "${HOST_GOCACHE:?Set HOST_GOCACHE in .env (run ./scripts/setup.sh)}:/home/${USER_NAME:-developer}/.cache/go-build:rw"
   git-config: &git-config "${HOST_GIT_CONFIG:?Set HOST_GIT_CONFIG in .env (run ./scripts/setup.sh)}:/etc/claude-shared/gitconfig:ro"
 
   # The stack MCP list (config/mcp-servers.json), applied by each agent's relay.
@@ -66,7 +68,6 @@ x-shared-mounts: &shared-mounts
   - *kube
   - *go-sdk
   - *go-path
-  - *go-cache
   - *git-config
   - *shared-skills
   - *stack-config
@@ -193,7 +194,6 @@ services:
       - *kube
       - *go-sdk
       - *go-path
-      - *go-cache
       - *git-config
       - *shared-skills
       - *stack-config
