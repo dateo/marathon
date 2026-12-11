@@ -3,7 +3,7 @@
 # pull-through cache to avoid Docker Hub's rate limit.
 ARG DOCKER_REGISTRY=docker.io
 
-FROM ${DOCKER_REGISTRY}/golang:1.26-alpine AS build
+FROM ${DOCKER_REGISTRY}/golang:1.27-alpine AS build
 WORKDIR /src
 COPY qemu-mcp/go.mod qemu-mcp/go.sum ./
 RUN go mod download

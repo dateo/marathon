@@ -7,9 +7,9 @@
 ARG DOCKER_REGISTRY=docker.io
 
 FROM ${DOCKER_REGISTRY}/debian:trixie-slim AS build
-# whisper.cpp v1.9.5 (2026-10-06), MIT; the tag must point at this commit.
-ARG WHISPER_VERSION=v1.9.5
-ARG WHISPER_COMMIT=d1be6fde11ac6e0407606b4e42fe72d34add8037
+# whisper.cpp v1.9.6 (2026-11-23), MIT; the tag must point at this commit.
+ARG WHISPER_VERSION=v1.9.6
+ARG WHISPER_COMMIT=96ec4d9823e9d0211944172da35f9f29134af990
 RUN apt-get update && apt-get install -y --no-install-recommends \
       build-essential cmake git ca-certificates curl && \
     rm -rf /var/lib/apt/lists/*

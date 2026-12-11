@@ -95,7 +95,7 @@ session gets the current list; in a running session, `/mcp` reconnects.
 # How is the GitHub MCP server set up?
 
 `github` is in the list by default and points at the `github-mcp` container, which runs GitHub's
-official `github-mcp-server` (pinned to v2.1.0 by digest in `github-mcp/Dockerfile`)[^github-mcp] behind the
+official `github-mcp-server` (pinned to v2.3.0 by digest in `github-mcp/Dockerfile`)[^github-mcp] behind the
 stack's stdio-to-HTTP bridge with the gateway key. Set `GITHUB_PERSONAL_ACCESS_TOKEN` in `.env`
 (a fine-grained token), optionally `GITHUB_TOOLSETS` (default `default`) and `GITHUB_HOST` for
 GitHub Enterprise Server, then `docker compose up -d github-mcp`. The token is passed to that
@@ -201,7 +201,7 @@ not ask to recreate it.[^mcp-page] Its `phei` shows under **Added inside agents*
 [^mcpconfig]: `tui/mcpconfig.go`: stackctl writing `config/mcp-servers.json` and refusing a save when the file changed elsewhere.
 [^mcptab]: `tui/mcptab.go`: stackctl's MCP tab, its status symbols and keys.
 [^mcp-page]: `broker/webui/src/pages/MCP.jsx`: the web UI's MCP page, its status words, Check now, Add server and Added inside agents.
-[^github-mcp]: `github-mcp/Dockerfile`: `github-mcp-server` v2.1.0 pinned by digest.
+[^github-mcp]: `github-mcp/Dockerfile`: `github-mcp-server` v2.3.0 pinned by digest.
 [^compose]: `compose.yaml`: the `github-mcp` service with `GITHUB_PERSONAL_ACCESS_TOKEN`, `GITHUB_TOOLSETS` and `GITHUB_HOST`.
 [^bootstrap]: `agents/bootstrap.mjs`: the agent's start, which leaves the stack servers to the relay; with `STACK_LOCAL_MODEL=1` only `phei`.
 [^live]: `broker/live.go`: `/browser/{name}/mcp`, the browser MCP servers through the broker, and a live screenshot at most every 1.5 seconds.

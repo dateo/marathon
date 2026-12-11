@@ -142,7 +142,7 @@ full walkthrough is in [Set up the stack](docs/how-to/get-started.md) and
 | You need | For |
 |---|---|
 | Linux with Docker Engine and Docker Compose v2 | the agents, the broker and the MCP services |
-| The Go SDK on the host (Go 1.26.2 or newer) | building stackctl; the agents mount it as `HOST_GOROOT` |
+| The Go SDK on the host (Go 1.27.4 or newer) | building stackctl; the agents mount it as `HOST_GOROOT` |
 | A Claude account per Claude agent (optional) | each agent logs in with `/login` in its own container, under that account's terms ([Intended use](docs/intended-use.md)) |
 | A model server or provider API key (optional) | the local-model agents: vLLM, Ollama, an OpenAI-compatible server, or a hosted provider such as OpenAI, through the broker |
 | Network access from Docker builds | Docker Hub (or `DOCKER_REGISTRY`), GitHub, npm, ghcr.io, mcr.microsoft.com, gcr.io |

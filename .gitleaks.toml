@@ -2,11 +2,12 @@
 # plus one allowed value. uitest-0123456789abcdef is the documented sign-in
 # token of a local test broker (docs/developer/test-broker.md, scripts/demo),
 # never a real token. marathon-local-keycloak-test is the client secret of the
-# throwaway Keycloak in scripts/keycloak/. Allow values only, never whole files or rules.
+# throwaway Keycloak in scripts/keycloak/. dGhlIHNhbXBsZSBub25jZQ== is the
+# sample Sec-WebSocket-Key from RFC 6455 (broker tests). Allow values only, never whole files or rules.
 [extend]
 useDefault = true
 
 [allowlist]
 description = "Test values from the docs and the demo scripts"
 regexTarget = "secret"
-regexes = ['''^uitest-0123456789abcdef$''', '''^marathon-local-keycloak-test$''']
+regexes = ['''^uitest-0123456789abcdef$''', '''^marathon-local-keycloak-test$''', '''^dGhlIHNhbXBsZSBub25jZQ==$''']

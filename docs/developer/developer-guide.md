@@ -30,7 +30,7 @@ automated tests.[^makefile]
 
 | Tool | Version | For |
 |---|---|---|
-| Go | 1.26 (`broker/go.mod`, `tui/go.mod`)[^broker-go-mod][^tui-go-mod] | broker, stackctl, docker-gate |
+| Go | 1.27.4 (`broker/go.mod`, `tui/go.mod`)[^broker-go-mod][^tui-go-mod] | broker, stackctl, docker-gate |
 | Node.js and npm | 22 | web UI build and tests |
 | Python | 3 | agent hook and relay, `tests/`, scripts |
 | Docker Engine, Compose v2 | | building and running the stack |
@@ -110,8 +110,8 @@ See [Conventions](conventions.md) and [Repository layout](repository-layout.md).
 [^makefile]: `Makefile`: `make web`, `make test` (broker, docker-gate, stackctl, web UI), `make tui-build` and `make hooks`.
 [^broker-dockerfile]: `broker/Dockerfile`: the broker image, which builds the web UI in a Node 22 stage.
 [^vite]: `broker/webui/vite.config.js`: the web UI build into `broker/web/`.
-[^broker-go-mod]: `broker/go.mod`: the broker's Go module, Go 1.26.
-[^tui-go-mod]: `tui/go.mod`: stackctl's Go module, Go 1.26.
+[^broker-go-mod]: `broker/go.mod`: the broker's Go module, Go 1.27.4.
+[^tui-go-mod]: `tui/go.mod`: stackctl's Go module, Go 1.27.4.
 [^tests]: `tests/`: the Python tests, among them `test_stack.py` (compose and scripts) and `test_docs.py` (the docs).
 [^test-requirements]: `tests/requirements.txt`: the pinned PyYAML.
 [^ci]: `.github/workflows/ci.yml`: the commit message check, the check for build output in `broker/web/`, and the tests.

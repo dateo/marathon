@@ -46,7 +46,7 @@ text**:
 2. Run `make up`.
 
 `make up` runs `scripts/agents-config.py`, which adds `compose.speech.yaml` to `COMPOSE_FILE`.[^agents-config]
-Compose builds the `whisper` service: whisper.cpp v1.9.5 from source for this machine's CPU, with
+Compose builds the `whisper` service: whisper.cpp v1.9.6 from source for this machine's CPU, with
 one model baked in, checked against its SHA-256.[^whisper] The first build takes a few minutes and
 downloads the model once. The broker then gets `WHISPER_URL` and the chat box its
 microphone.
