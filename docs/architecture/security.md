@@ -4,7 +4,7 @@ title: "Security model"
 description: "Who can reach what in the stack: the two broker listeners and their tokens, the web access list, browser protections, secrets in .env, the local-model agent's boundary, and the limits of agent isolation."
 tags: [architecture, security, tokens, access, csp]
 status: stable
-generated: {by: claude-code/opus-5-5, at: "2026-12-05T19:20:00Z"}
+generated: {by: claude-code/opus-5-5, at: "2026-12-11T18:10:00Z"}
 sources:
   - {id: compose, resource: ../../compose.yaml, title: "Published ports, networks, environment per service, no-new-privileges"}
   - {id: broker-main, resource: ../../broker/main.go, title: "The two listeners and bearerOnly for /host/*"}
@@ -110,7 +110,9 @@ Prefer loopback or a VPN interface for `BROKER_BIND`, and list the clients. See
 
 # How is the browser protected?
 
-- **Sign-in** exchanges the token for a cookie: `HttpOnly`, `SameSite=Strict`, `Secure` over TLS,
+- **Sign-in** exchanges the token for a cookie: `HttpOnly`, `SameSite=Strict`, `Secure` over TLS
+  (also when TLS ends at a proxy in front of the broker and `BROKER_PUBLIC_URL` or the OIDC
+  redirect URL starts with `https://`),
   valid 30 days, signed with `BROKER_TOKEN` (changing the token signs everyone out).[^web]
 - **OIDC sign-in** (optional, `BROKER_OIDC_*`) lets people sign in through a provider such as
   Keycloak instead of knowing the token: Authorization Code flow with PKCE, state and nonce, a
@@ -207,7 +209,7 @@ one `PHEI_TOKEN_<n>` per agent plus `PHEI_TOKEN_LOCAL_1` (they may read teams), 
 are in `phei/phei.env`, which only the phei container reads. `phei/phei.yaml`,
 `phei/channels.yaml` and `phei/phei.env` are ignored by Git.
 
-The model servers' keys go to the broker only: `VLLM_API_KEY` from `.env`, and the keys of servers added in the web UI, which the broker keeps in its state volume (`llm.json`, mode 0600) and never returns to the page. Each local agent has its
+The model servers' keys go to the broker only: `VLLM_API_KEY` from `.env`, and the keys of servers added in the web UI, which the broker keeps in its state volume (`llm.json`, mode 0600) and never returns to the page; changing a server's URL needs its key again, so a saved key never goes to a new address. Each local agent has its
 own gateway token, `LLM_TOKEN_LOCAL_<n>` (written by `scripts/agents-config.py`), that is
 good for `/llm` and nothing else.[^agents-config]
 
@@ -272,7 +274,7 @@ See [Run local-model agents](../how-to/run-local-model-agents.md).
 [^compose]: `compose.yaml`: published ports, `local-net`, environment per service, `no-new-privileges`.
 [^broker-main]: `broker/main.go`: the listeners `:8790` and `:8791`, and `bearerOnly` for `/host/*`.
 [^access]: `broker/access.go`: `BROKER_ALLOW` parsing and the local exceptions.
-[^web]: `broker/web.go`: the 30-day cookie, `sameOrigin`, the CSP and its relaxation for `/terminal.html`.
+[^web]: `broker/web.go`: the 30-day cookie and `secureCookies`, `sameOrigin`, the CSP and its relaxation for `/terminal.html`.
 [^oidc]: `broker/oidc.go`: the OIDC flow, ID token checks, allow lists and `BROKER_OIDC_SESSION_HOURS` (default 12).
 [^oidcapp]: `broker/oidcapp.go`: the iOS app's sign-in: its redirect, the two-minute code and the PKCE challenge.
 [^llm]: `broker/llm.go`: the `/llm` gateway, its per-agent tokens (Bearer or `X-Api-Key`, constant-time) and the vLLM key.

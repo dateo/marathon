@@ -5,7 +5,7 @@ description: "Run a second session-broker on local ports with test tokens, feed 
 tags: [developer, testing, session-broker, web-ui]
 aliases: [local broker, dev server]
 status: stable
-generated: {by: claude-code/opus-5-5, at: "2026-12-04T08:00:00Z"}
+generated: {by: claude-code/opus-5-5, at: "2026-12-11T18:10:00Z"}
 sources:
   - {id: main, resource: ../../broker/main.go, title: "The broker's settings, listeners and hook routes"}
   - {id: vite, resource: ../../broker/webui/vite.config.js, title: "The web UI's dev server proxy and build"}
@@ -110,7 +110,7 @@ no sideways scroll, inputs use at least 16-pixel text, and tap targets are large
 
 - Terminals and container operations need a host worker; the test broker has none unless you run
   `stackctl serve` against it.
-- Never use the real `BROKER_TOKEN` or `MCP_GATEWAY_KEY` for tests.
+- Never use the real `BROKER_TOKEN`, `BROKER_HOOK_SECRET` or `MCP_GATEWAY_KEY` for tests.
 
 [^main]: `broker/main.go`: the broker's settings (`BROKER_HOOK_SECRET`, `BROKER_UI_TOKEN`, `BROKER_HOOK_ADDR`, `BROKER_UI_ADDR`), its listeners and the `/hook` and `/relay/*` routes.
 [^vite]: `broker/webui/vite.config.js`: the web UI's dev server, its `/api` proxy, and the build.

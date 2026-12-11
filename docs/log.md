@@ -2,6 +2,7 @@
 
 ## 2026-12-11
 
+* **Fix**: Each agent has its own broker hook token (`BROKER_HOOK_TOKEN`, derived from the new `BROKER_HOOK_SECRET` that `make up` writes); `MCP_GATEWAY_KEY` no longer works on the hook listener, and an agent reads and settles only its own deliveries. Fenced local agents get no `MCP_GATEWAY_KEY` and a 403 on the browsers and the artifact library; the sign-in cookie is `Secure` behind an https proxy; a model server's new URL needs its key again. Run `make up` ([Update the stack](how-to/update-and-rebuild.md#why-must-i-run-make-up-after-an-update-that-changes-the-agents-tokens), [security](architecture/security.md), [troubleshooting](how-to/troubleshoot.md)).
 * **Fix**: The web UI says the session broker does not answer only after 10 s without an answer. A single failed request (a phone waking up, a changed network, a broker restart) retries at once, and again when the tab comes back; a request that hangs on a dead connection ends after 40 s.
 * **Update**: Toasts sit bottom right, left of an open side panel, and each has a close button, the broker notice too.
 * **Fix**: Code blocks in the inbox panel, the conversation and the file viewer are highlighted in the GitHub palette (light and dark), with distinct colours for keywords, strings, types and names; a Go type declaration's name is marked too.

@@ -5,10 +5,11 @@ description: "Update Claude Code, the agent image, the broker and the MCP servic
 tags: [howto, update, rebuild, containers]
 aliases: [upgrade, aktualisieren, rebuild agents]
 status: stable
-generated: {by: claude-code/opus-5-5, at: "2026-12-03T10:50:00Z"}
+generated: {by: claude-code/opus-5-5, at: "2026-12-11T18:10:00Z"}
 sources:
   - {id: makefile, resource: ../../Makefile, title: "make build, make up, make down and make tui-build"}
   - {id: up-script, resource: ../../scripts/up.sh, title: "Writes the agent services and phei's tokens, then recreates the containers"}
+  - {id: agents-config, resource: ../../scripts/agents-config.py, title: "BROKER_HOOK_SECRET and each agent's BROKER_HOOK_TOKEN"}
   - {id: stackops, resource: ../../tui/stackops.go, title: "The container operations of stackctl and the web UI"}
   - {id: compose, resource: ../../compose.yaml, title: "The services and the named volumes"}
   - {id: env-example, resource: ../../.env.example, title: "CLAUDE_CODE_VERSION and its default"}
@@ -51,6 +52,16 @@ recreate the agent once" or "The relay in claude-2 cannot rename sessions yet", 
 **Stopped by restart** list. Update the agent once (Containers, **Update**); like every agent
 update, this ends its running sessions.
 
+# Why must I run make up after an update that changes the agents' tokens?
+
+Each agent authenticates to the broker's hook listener with its own token, `BROKER_HOOK_TOKEN`,
+derived from `BROKER_HOOK_SECRET`; the shared `MCP_GATEWAY_KEY` no longer works there. Coming
+from a release before that, run `make up` once: `scripts/agents-config.py` writes a random
+`BROKER_HOOK_SECRET` into `.env` and every agent's token into `compose.agents.yaml` (mode 0600),
+and the broker and every agent are recreated, which ends running sessions.[^agents-config]
+Plain `docker compose up` stops with "Set BROKER_HOOK_SECRET"; an agent left from the old image
+gets 401 "bad token" until it is recreated. Running `make up` again keeps the secret.
+
 # Steps for a Claude Code update
 
 1. Set `CLAUDE_CODE_VERSION` in `.env` (`latest` or a version), or leave `latest`.[^env-example]
@@ -74,5 +85,6 @@ history. `make down` stops all profiles and keeps the volumes.
 [^makefile]: `Makefile`: `make build`, `make up`, `make down` and `make tui-build`.
 [^up-script]: `scripts/up.sh`: writing `compose.agents.yaml` and phei's tokens, then `docker compose up -d --build --remove-orphans`.
 [^stackops]: `tui/stackops.go`: the container operations of stackctl and the web UI.
+[^agents-config]: `scripts/agents-config.py`: `BROKER_HOOK_SECRET` when missing, and each agent's `BROKER_HOOK_TOKEN` in `compose.agents.yaml`.
 [^compose]: `compose.yaml`: the services and the named volumes.
 [^env-example]: `.env.example`: `CLAUDE_CODE_VERSION=latest`.

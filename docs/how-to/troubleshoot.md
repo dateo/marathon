@@ -5,7 +5,7 @@ description: "Symptom, cause and fix for the problems seen most: the web UI not 
 tags: [troubleshooting, logs, inbox, web-ui, mcp, teams, local-model]
 aliases: [fehlersuche, debugging, problems]
 status: stable
-generated: {by: claude-code/opus-5-5, at: "2026-12-06T21:00:00Z"}
+generated: {by: claude-code/opus-5-5, at: "2026-12-11T18:10:00Z"}
 sources:
   - {id: smoke, resource: ../../scripts/smoke.sh, title: "make check: containers, MCP registrations, accounts and skills"}
   - {id: relay, resource: ../../agents/inbox-relay.py, title: "The relay's delivery errors and spawned-session checks"}
@@ -19,6 +19,7 @@ sources:
   - {id: phei, resource: ../../broker/phei.go, title: "The broker's phei settings and their errors"}
   - {id: spawn, resource: ../../broker/spawn.go, title: "Starting team and spawned sessions"}
   - {id: llm, resource: ../../broker/llm.go, title: "The local agents' model gateway and its errors"}
+  - {id: hookauth, resource: ../../broker/hookauth.go, title: "Each agent's own hook token and its errors"}
   - {id: compose, resource: ../../compose.yaml, title: "BROKER_BIND and the Playwright MCP flags"}
   - {id: files, resource: ../../broker/files.go, title: "The file viewer and its 15-second wait for the host worker"}
 ---
@@ -54,6 +55,9 @@ account labels and skills.[^smoke] The tables below go from what you see to what
 |---|---|---|
 | "Not delivered: that session is no longer running in pane %N" | The agent process (Claude Code) the request belongs to has ended or was restarted | Resume the session and answer again, or answer in the terminal[^relay] |
 | "Not delivered: pane %N no longer runs the agent (now: …)" | Another program runs in the pane | Answer in the terminal |
+| Nothing from an agent reaches the inbox; its relay log or the broker log shows 401 "bad token" on `/hook` or `/relay/next` | The agent still sends the old shared `MCP_GATEWAY_KEY`, or its `BROKER_HOOK_TOKEN` was made from another `BROKER_HOOK_SECRET` | `make up`: it writes the secret and every agent's token and recreates the broker and the agents. See [Update the stack](update-and-rebuild.md#why-must-i-run-make-up-after-an-update-that-changes-the-agents-tokens)[^hookauth] |
+| `docker compose up` stops with "Set BROKER_HOOK_SECRET" | The secret is made by `scripts/agents-config.py`, which plain `docker compose up` does not run | `make up` (or `./scripts/up.sh`) |
+| 403 "X-Agent does not match the token" or "agent does not match the token" | A script or an older hook names another agent than the one its token belongs to | Use that agent's own token; the broker takes the agent from it[^hookauth] |
 | "no stack-inbox-relay is running in claude-N" | The relay is not running, or the agent image predates it | Check the relay log; rebuild the agent image[^broker-main] |
 | The terminal also showed the dialog and I answered there | Both work; the first answer wins | Nothing to do: the inbox item disappears |
 
@@ -94,6 +98,8 @@ See [Work in teams](work-in-teams.md).
 
 | What you see | Cause | Fix |
 |---|---|---|
+| 403 "not for local-model agents" on the browser MCP servers or the artifact library | Local agents without `LOCAL_AGENT_ACCESS=shared` get neither: a browser would give them internet access | Expected; use a Claude agent for browser work, or `LOCAL_AGENT_ACCESS=shared` when the data may leave your infrastructure[^hookauth] |
+| Saving a model server says "enter the key again for the new URL" | Its URL changed; the saved key goes only to the address it was entered for | Enter the key again with the new URL[^llm] |
 | "no local model configured (VLLM_URL, VLLM_API_KEY)" | The broker has no model server address or key | Set both in `.env`, then `make up`[^llm] |
 | "the local model server did not answer" or "no model from the local model server" | vLLM is down or unreachable from the broker | Check vLLM; the broker log shows its errors. A failure is remembered for 15 seconds |
 | "bad token", or the local agent shows **Not logged in** | `LLM_TOKEN_LOCAL_1` was empty when the broker or the agent started | `make up` (it adds the token and recreates the broker and the local agent) |
@@ -157,6 +163,7 @@ reach the broker. See [Run the host worker](run-the-host-worker.md).
 [^clipboard]: `broker/webui/src/lib/clipboard.js`: the clipboard API in a secure context, `execCommand("copy")` otherwise.
 [^phei]: `broker/phei.go`: phei beside the broker, `PHEI_URL`, `PHEI_TOKEN` and the errors when they are missing or refused.
 [^spawn]: `broker/spawn.go`: starting sessions for teams, `PHEI_SPAWN_TOKEN` and the relay check.
-[^llm]: `broker/llm.go`: the local agents' model gateway, its errors and the 15-second memory of a failure.
+[^llm]: `broker/llm.go`: the local agents' model gateway, its errors and the 15-second memory of a failure; a changed server URL needs its key again.
+[^hookauth]: `broker/hookauth.go`: 401 "bad token", the 403 when a request names another agent, and the 403 for fenced local agents.
 [^compose]: `compose.yaml`: `BROKER_BIND` (default loopback) and `playwright-mcp` with `--isolated` and `--allowed-hosts`.
 [^files]: `broker/files.go`: the file viewer and its 15-second wait for the host worker.
