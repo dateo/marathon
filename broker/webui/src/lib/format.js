@@ -78,10 +78,24 @@ export function chatHash(agent, session, from = location.hash) {
   return back.startsWith("#/") ? `${path}?${new URLSearchParams({ from: back })}` : path;
 }
 
-// The terminal page (its own document, see terminal-main.jsx).
+// An agent's tmux inside the web UI: #/terminal/<agent>?pane=%N&back=<page>.
+// The page frames the terminal's own document (terminalFrame), so the
+// navigation stays beside it. back is the page Back returns to ("#/…").
 // mode "login": the terminal runs claude auth login instead of attaching tmux.
 export function termLink(agent, pane, back, mode) {
-  const p = new URLSearchParams({ agent, back });
+  const p = new URLSearchParams();
+  if (pane) p.set("pane", pane);
+  const b = (back || "").replace(/^\//, "");
+  if (b.startsWith("#/") && !b.startsWith("#/terminal/")) p.set("back", b);
+  if (mode) p.set("mode", mode);
+  const q = p.toString();
+  return `#/terminal/${encodeURIComponent(agent)}${q ? `?${q}` : ""}`;
+}
+
+// terminalFrame: the terminal's own document (terminal-main.jsx), which alone
+// may use inline styles (xterm.js), for the frame on #/terminal/….
+export function terminalFrame(agent, pane, back, mode) {
+  const p = new URLSearchParams({ agent, back: `/${back || "#/agents"}`, embed: "1" });
   if (pane) p.set("pane", pane);
   if (mode) p.set("mode", mode);
   return `/terminal.html#${p}`;

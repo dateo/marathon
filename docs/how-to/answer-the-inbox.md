@@ -26,7 +26,7 @@ Open the **Inbox** (web UI or stackctl tab 4), pick a request and answer it ther
 keeps working at the same time: whichever answer comes first wins.
 
 In the web UI, Ctrl+Enter (Cmd+Enter on a Mac) in a text field, such as **Next prompt** or a
-written answer, presses the request's main button, for example **Send to Claude**.[^a2ui-web]
+written answer, presses the request's main button, for example **Send to the agent**.[^a2ui-web]
 
 # How do I answer a permission prompt?
 
@@ -53,7 +53,7 @@ When Claude ends a turn with open points (reported through `report_turn`, or as 
 - Every point with buttons also has a comment field for what the buttons do not cover. Tap a
   selected button again to clear it.[^openpoints]
 
-Add a **Next prompt** if you like, then **Send to Claude**. Claude receives your next prompt,
+Add a **Next prompt** if you like, then **Send to the agent**. The agent receives your next prompt,
 then "Answers to the open points:" with each answered point and your answer below it (a picked
 option and a comment are joined, for example `web only — keep the API draft`).
 Points you left empty are skipped. The reply is typed into the session's tmux pane. In stackctl, options show as

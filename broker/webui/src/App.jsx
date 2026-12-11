@@ -22,15 +22,7 @@ import { SideNav } from "@/components/sidenav";
 import { SessionsPage } from "@/pages/Sessions";
 import { ChatPage } from "@/pages/Chat";
 import { chatHash, termLink } from "@/lib/format";
-
-function ForwardToTerminal({ agent, pane, back }) {
-  useEffect(() => {
-    // A local-model agent has no terminal: back to where the link came from.
-    if (isLocalAgent(agent)) { location.replace(back.startsWith("#") ? back : "#/agents"); return; }
-    location.replace(termLink(agent, pane, back.startsWith("#") ? `/${back}` : back));
-  }, [agent, pane, back]);
-  return null;
-}
+import { TerminalFrame } from "@/components/terminalframe";
 
 // openChatWhenReady: a session just started on a local-model agent opens as a
 // conversation once its relay reports the session's id (it has no terminal).
@@ -49,6 +41,10 @@ export async function openChatWhenReady({ agent, pane }, from, tries = 30, wait 
 import { isLocalAgent, setAgentLooks } from "@/lib/agentlooks";
 import { api, signIn, sleep, SignedOut } from "@/lib/api";
 
+// BROKER_GRACE: how long the broker may fail to answer before the page says so.
+const BROKER_GRACE = 10000;
+const timeoutSignal = (ms) => (typeof AbortSignal.timeout === "function" ? AbortSignal.timeout(ms) : undefined);
+
 // Routes live in the URL (Interface rules): #/agents, #/agents/new?agent=…, #/teams/new?agent=…&team=…,
 // #/inbox, #/inbox/r/<id>, #/inbox/new, #/usage?range=7d&metric=cost,
 // #/containers, #/containers/job/<id>, #/signin, #/settings, #/sessions?q=&agent=&live=1&sort=usage,
@@ -64,7 +60,10 @@ export function parseRoute(hash) {
   if (parts[1] === "job" && parts[2]) panel = { type: "job", id: parts[2] };
   if (parts[1] === "s" && parts[2] && parts[3]) panel = { type: "session", agent: parts[2], id: parts[3] };
   if (page === "artifacts") return { page, panel: null, query: q, slug: decodeURIComponent(parts[1] || "") };
-  if (page === "terminal") return { page, panel: null, query: q, terminal: { agent: parts[1] || "", pane: q.get("pane") || "", back: q.get("back") || "#/agents" } };
+  if (page === "terminal") {
+    const back = q.get("back") || "";
+    return { page, panel: null, query: q, terminal: { agent: decodeURIComponent(parts[1] || ""), pane: q.get("pane") || "", back: back.startsWith("#/") ? back : "#/agents", mode: q.get("mode") === "login" ? "login" : "" } };
+  }
   if (page === "chat") {
     const from = q.get("from") || "";
     return { page, panel: null, query: q, chat: { agent: parts[1] || "", id: parts[2] || "", from: from.startsWith("#/") && !from.startsWith("#/chat/") ? from : "" } };
@@ -101,6 +100,7 @@ export default function App() {
   // Who is signed in; admin decides the Settings and Sign-in pages (broker/admin.go).
   const [me, setMe] = useState(null);
   const [live, setLive] = useState("");
+  const [termShown, setTermShown] = useState(null); // the tmux window the framed terminal shows
   const seen = useRef(new Set());
   const answered = useRef(new Set()); // requests answered from this page
 
@@ -131,14 +131,25 @@ export default function App() {
   useEffect(() => {
     if (auth.state !== "in") return;
     let stop = false;
+    let cleanup = () => {};
     (async () => {
       let version = 0;
       let first = true;
+      // A phone waking up, a changed network or a restarting broker fails a
+      // request or two: only failures for longer than BROKER_GRACE count.
+      let failingSince = 0;
+      let retryNow = () => {};
+      const wake = () => retryNow();
+      window.addEventListener("online", wake);
+      document.addEventListener("visibilitychange", wake);
+      cleanup = () => { window.removeEventListener("online", wake); document.removeEventListener("visibilitychange", wake); };
       while (!stop) {
         try {
-          const d = await api(`/api/inbox?since=${version}&wait=25`);
+          // The broker answers within 25 s; a request still open after 40 s hangs on a dead connection.
+          const d = await api(`/api/inbox?since=${version}&wait=25`, undefined, undefined, timeoutSignal(40000));
           if (stop) return;
           version = d.version;
+          failingSince = 0;
           setConnected(true);
           const items = d.items || [];
           for (const it of items) {
@@ -157,17 +168,21 @@ export default function App() {
           setInbox({ items, version, loaded: true, updated: new Date() });
         } catch (e) {
           if (e instanceof SignedOut) { signedOut(); return; }
-          setConnected(false);
-          await sleep(3000);
+          if (stop) return;
+          failingSince ||= Date.now();
+          if (Date.now() - failingSince >= BROKER_GRACE) setConnected(false);
+          // Soon after the first failure, then every 3 s; at once when the page comes back.
+          await new Promise((r) => { const t = setTimeout(r, Date.now() - failingSince < BROKER_GRACE ? 1000 : 3000); retryNow = () => { clearTimeout(t); r(); }; });
+          retryNow = () => {};
         }
       }
     })();
-    return () => { stop = true; };
+    return () => { stop = true; cleanup(); };
   }, [auth.state, signedOut]);
 
   // The broker not answering: a toast that stays until it answers again.
   useEffect(() => {
-    if (auth.state === "in" && !connected) showToast("broker", { tone: "danger", closable: false, text: "The session broker does not answer. Requests still appear in the agents' terminals; this page retries every few seconds." });
+    if (auth.state === "in" && !connected) showToast("broker", { tone: "danger", text: "The session broker does not answer. Requests still appear in the agents' terminals; this page retries every few seconds." });
     else hideToast("broker");
   }, [connected, auth.state]);
   const loadActivity = useRef(() => {});
@@ -258,13 +273,13 @@ export default function App() {
       {auth.state === "out" && <LoginPage message={auth.message} onSignedIn={() => setAuth({ state: "in", message: "" })} />}
       {auth.state === "in" && (
         <div className="sm:flex">
-          <SideNav page={route.page} chat={route.chat || null} activity={activity} waiting={waiting} admin={!!me?.admin} connected={connected} onSignOut={signOut} />
+          <SideNav page={route.page} chat={route.chat || null} terminal={route.page === "terminal" ? termShown || route.terminal : null} activity={activity} waiting={waiting} admin={!!me?.admin} connected={connected} onSignOut={signOut} />
           <div className="min-w-0 flex-1">
           {route.page !== "chat" && route.page !== "terminal" && <HostJobBar page={route.page} />}
           {route.page === "agents" && <AgentsPage activity={activity} theme={theme} admin={!!me?.admin} />}
           {route.page === "inbox" && <InboxPage items={inbox.items} updated={inbox.updated} openId={route.panel?.id} panelOpen={!!route.panel} />}
           {route.page === "usage" && <UsagePage range={route.range} metric={route.metric} onSignedOut={signedOut} />}
-          {route.page === "terminal" && <ForwardToTerminal {...route.terminal} />}
+          {route.page === "terminal" && <TerminalFrame key={route.terminal.mode} {...route.terminal} at={route} onShown={setTermShown} />}
           {route.page === "chat" && <div className="relative max-sm:pl-[44px]"><div className="sm:hidden"><ChatRail activity={activity} agent={route.chat.agent} session={route.chat.id} /></div><ChatPage agent={route.chat.agent} session={route.chat.id} from={route.chat.from} activity={activity} inbox={inbox.items} onSignedOut={signedOut} /></div>}
           {route.page === "sessions" && <SessionsPage activity={activity} query={route.query} open={route.panel?.type === "session" ? route.panel : null} onSignedOut={signedOut} />}
           {route.page === "mcp" && <MCPPage onSignedOut={signedOut} />}
@@ -284,7 +299,7 @@ export default function App() {
             // Straight to the new session's terminal window (not tmux's active one);
             // a local-model agent's to its conversation, as it has no terminal.
             if (started?.pane && isLocalAgent(started.agent)) openChatWhenReady(started, `#/${route.page}`);
-            else if (started?.pane) location.assign(termLink(started.agent, started.pane, `/#/${route.page}`));
+            else if (started?.pane) location.assign(termLink(started.agent, started.pane, `#/${route.page}`));
           }} onSignedOut={signedOut} />}
           </div>
         </div>

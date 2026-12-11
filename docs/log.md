@@ -1,5 +1,16 @@
 # Documentation update log
 
+## 2026-12-11
+
+* **Fix**: The web UI says the session broker does not answer only after 10 s without an answer. A single failed request (a phone waking up, a changed network, a broker restart) retries at once, and again when the tab comes back; a request that hangs on a dead connection ends after 40 s.
+* **Update**: Toasts sit bottom right, left of an open side panel, and each has a close button, the broker notice too.
+* **Fix**: Code blocks in the inbox panel, the conversation and the file viewer are highlighted in the GitHub palette (light and dark), with distinct colours for keywords, strings, types and names; a Go type declaration's name is marked too.
+* **New**: A session's details on the Sessions page list the skills it loaded, with the Skill tool or a typed `/command`, most used first (stackctl's host worker reports them).
+* **Update**: A session's state has one definition for the Sessions page, the conversation, the Agents page and the team board: Needs you, Interrupted, N open points, Working, Background, New, Idle, Ended ([UI design](developer/ui-design.md#state-words-statusbadge)). The conversation now also shows Background, open points and New, and no longer calls a finished turn with background shells Working.
+* **Update**: An agent's tmux opens inside the web UI (`#/terminal/<agent>`), beside the navigation, which lists each agent's tmux under **Sessions**. Switching tmux windows keeps the connection; the address follows ([UI design](developer/ui-design.md)).
+* **New**: Markdown in the conversation, the inbox panel and team messages draws ```mermaid blocks as diagrams, with the source a click away, and its headings follow the file viewer's hierarchy. The agents' managed instructions ask for clean Markdown and Mermaid instead of ASCII diagrams (takes effect when the agent image is rebuilt).
+* **Update**: The interface says "the agent" where it said "Claude" for the session's agent (**Send to the agent**, **Message to the agent**, Stop, the inbox panels, stackctl), as agents may run other providers; Claude accounts and Claude Code keep their names.
+
 ## 2026-12-10
 
 * **Creation**: [Who is marathon for, and how may it be used?](intended-use.md): personal, business and local use; the model providers (Claude accounts, hosted OpenAI-compatible APIs such as OpenAI with its Codex models, vLLM, Ollama, OpenAI-compatible servers); each account under its provider's terms, and no pooling of accounts, switching accounts at a limit or sharing one person's subscription. The README (tagline, intro, local-model agents, requirements, new section **Intended use**), the [index](index.md), [Set up the stack](how-to/get-started.md), [Manage agents](how-to/manage-agents-and-accounts.md#which-account-may-an-agent-use), [Run local-model agents](how-to/run-local-model-agents.md) and the [glossary](glossary.md) link to it.

@@ -51,12 +51,24 @@ export function KindBadge({ kind, background, open = 0 }) {
 }
 export const kindWord = (kind) => (KIND[kind] || { word: kind }).word;
 
+// StateBadge: a session's state from lib/sessionstate.js; compact hides the word on narrow screens.
+export function StateBadge({ st, compact = false, className = "" }) {
+  return (
+    <Badge tone={st.tone} className={className} title={compact ? st.word : undefined}>
+      {st.Icon && <st.Icon className={st.spin ? "animate-spin" : ""} aria-hidden />}
+      <span className={compact ? "max-[380px]:sr-only" : ""}>{st.word}</span>
+    </Badge>
+  );
+}
+
 export function WaitingBadge() {
   return <Badge tone="warning"><Hand aria-hidden />Needs you</Badge>;
 }
 
-// Toasts (dateo Toast): bottom left, fg ground with surface text, 5 s. An
-// action ({href, label}) adds a link and keeps the toast for 10 s.
+// Toasts (dateo Toast): bottom right, fg ground with surface text, 5 s. An
+// action ({href, label}) adds a link and keeps the toast for 10 s. Every
+// toast has a close button; closing a live notice hides it until it is shown
+// anew (showToast with the same key).
 //
 // Live notices (an operation that runs, the broker not answering) are toasts
 // too, kept by a key: showToast(key, {text, action, tone, spin}) shows or
@@ -78,7 +90,7 @@ export function Toaster() {
     push = (text, action) => {
       const id = ++seq.current;
       setItems((xs) => [...xs.slice(-3), { id, text, action }]);
-      setTimeout(() => setItems((xs) => xs.filter((x) => x.id !== id)), action ? 10000 : 5000);
+      timers.current[`t${id}`] = setTimeout(() => setItems((xs) => xs.filter((x) => x.id !== id)), action ? 10000 : 5000);
     };
     drop = (key) => {
       clearTimeout(timers.current[key]);
@@ -91,7 +103,9 @@ export function Toaster() {
     };
     return () => { push = () => {}; keep = () => {}; drop = () => {}; };
   }, []);
-  const row = (key, t, closable) => {
+  const close = (id) => { clearTimeout(timers.current[`t${id}`]); setItems((xs) => xs.filter((x) => x.id !== id)); };
+  const iconButton = "grid size-6 shrink-0 place-items-center rounded-sm text-surface/80 hover:text-surface focus-visible:outline-2 focus-visible:outline-surface";
+  const row = (key, t, passing) => {
     const Icon = t.spin ? LoaderCircle : TOAST_ICON[t.tone || "info"];
     return (
       <div key={key} role={t.tone === "danger" ? "alert" : "status"}
@@ -99,14 +113,14 @@ export function Toaster() {
         <Icon className={`size-4 shrink-0 ${t.spin ? "animate-spin" : ""}`} aria-hidden />
         <span className="min-w-0">{t.text}</span>
         {t.action && <a href={t.action.href} className="shrink-0 font-semibold text-surface underline underline-offset-2">{t.action.label}</a>}
-        {closable && <button type="button" onClick={() => drop(key)} aria-label="Close" className="-mr-2 grid size-6 shrink-0 place-items-center rounded-sm text-surface/80 hover:text-surface"><X className="size-3.5" aria-hidden /></button>}
+        <button type="button" onClick={() => (passing ? close(key) : drop(key))} aria-label="Close" title="Close" className={`-mr-2 ${iconButton}`}><X className="size-3.5" aria-hidden /></button>
       </div>
     );
   };
   return (
-    <div aria-live="polite" className="fixed bottom-4 left-[calc(var(--nav-w)+1rem)] z-50 max-sm:bottom-[calc(72px+env(safe-area-inset-bottom))] flex max-w-[calc(100%-2rem)] flex-col gap-2 sm:max-w-[560px]">
-      {Object.entries(kept).map(([key, t]) => row(key, t, !t.spin && t.closable !== false))}
-      {items.map((t) => row(t.id, t, false))}
+    <div id="toasts" aria-live="polite" className="fixed right-4 bottom-4 z-50 flex max-w-[calc(100%-2rem)] flex-col items-end gap-2 max-sm:bottom-[calc(72px+env(safe-area-inset-bottom))] sm:max-w-[min(560px,calc(100%-var(--nav-w)-2rem))]">
+      {Object.entries(kept).map(([key, t]) => row(key, t, false))}
+      {items.map((t) => row(t.id, t, true))}
     </div>
   );
 }

@@ -40,7 +40,7 @@ func TestIdleSuggestion(t *testing.T) {
 	report("idle", "also restart the other deployments")
 	it := shown("also restart the other deployments")
 	raw, _ := json.Marshal(it.A2UI)
-	if !strings.Contains(string(raw), `Send: \"also restart the other deployments\"`) || !strings.Contains(string(raw), `"Send to Claude"`) {
+	if !strings.Contains(string(raw), `Send: \"also restart the other deployments\"`) || !strings.Contains(string(raw), `"Send to the agent"`) {
 		t.Fatalf("surface lacks the suggestion button: %s", raw)
 	}
 

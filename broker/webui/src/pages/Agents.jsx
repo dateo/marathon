@@ -1,3 +1,4 @@
+import { sessionStateKey } from "@/lib/sessionstate";
 import { useState } from "react";
 import { ThinkingOrb } from "thinking-orbs";
 import { Hand, LoaderCircle, LogIn, Pencil, Plus, PlugZap, Bot, SquareTerminal, RotateCcw, X } from "lucide-react";
@@ -25,12 +26,9 @@ const SLEEP_AFTER = 10 * 60; // seconds idle before a bot dozes off
 // mood: the inbox's open requests first, then a question or dialog on the
 // session's screen (Claude Code's "waiting"), before any background shells.
 export function mood(s) {
-  if (s.waiting === "permission" || s.waiting === "question" || s.waiting === "ask" || s.waiting === "interrupted" || s.waiting === "dialog" || (s.waiting === "idle" && s.waitingOpen > 0)) return "waiting";
-  if (s.status === "waiting") return "waiting";
-  if (s.status === "busy") return "working";
-  if (s.shells > 0) return "background";
-  if (s.new) return "new";
-  return Date.now() / 1000 - s.since > SLEEP_AFTER ? "sleeping" : "idle";
+  const key = sessionStateKey(s, { live: true, pending: !!s.new });
+  const m = { "needs-you": "waiting", interrupted: "waiting", "open-points": "waiting" }[key] || key;
+  return m === "idle" && Date.now() / 1000 - s.since > SLEEP_AFTER ? "sleeping" : m;
 }
 
 function Bubble({ s, m }) {

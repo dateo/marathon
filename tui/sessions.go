@@ -30,6 +30,7 @@ type Session struct {
 	Pending      bool             `json:"pending"` // running, but no prompt/transcript yet
 	Model        string           `json:"model"`   // model of the last response
 	Models       map[string]int64 `json:"models"`  // output tokens per model
+	Skills       map[string]int   `json:"skills"`  // times each skill was loaded
 	Context      int64            `json:"context"` // tokens sent with the last main-thread request
 	Usage        TokenWindow      `json:"usage"`
 	Live         *struct {
@@ -43,7 +44,7 @@ type Session struct {
 
 func (s Session) Label() string {
 	if s.Pending {
-		return "New Claude session (no prompt yet)"
+		return "New session (no prompt yet)"
 	}
 	if s.Title != "" {
 		return s.Title

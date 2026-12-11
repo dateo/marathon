@@ -323,7 +323,7 @@ export function MCPPage({ onSignedOut }) {
         onCancel={() => setAsk(null)}
         onConfirm={() => { const a = ask; setAsk(null); if (a.kind === "delete") save(servers.filter((_, j) => j !== a.index)); else removeOwn(a); }}>
         {ask?.kind === "delete"
-          ? <>Every agent drops this server within seconds. Running Claude sessions keep it until they restart.</>
+          ? <>Every agent drops this server within seconds. Running sessions keep it until they restart.</>
           : <>The server was added inside {ask?.agent}; it is removed from that agent's own configuration.</>}
       </ConfirmDialog>
     </main>

@@ -129,6 +129,16 @@ type Cursor struct {
 }
 ```
 
+## How a page is read
+
+```mermaid
+sequenceDiagram
+    Client->>API: GET /orders?cursor=c
+    API->>DB: rows after (t, id), limit 50
+    DB-->>API: 50 orders
+    API-->>Client: orders and the next cursor
+```
+
 All 218 integration tests pass.
 
 Still open:

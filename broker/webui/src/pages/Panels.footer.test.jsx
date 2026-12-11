@@ -25,7 +25,7 @@ describe("ItemPanel footer", () => {
     show(item());
     const f = within(footer());
     expect(f.getByRole("link", { name: /Open chat/ }).getAttribute("href")).toMatch(/^#\/chat\/claude-2\/aaaaaaaa-0000-4000-8000-000000000001/);
-    expect(f.getByRole("link", { name: /tmux/ }).getAttribute("href")).toBe("/terminal.html#agent=claude-2&back=%2F%23%2Finbox%2Fr%2Fx1&pane=%253");
+    expect(f.getByRole("link", { name: /tmux/ }).getAttribute("href")).toBe("#/terminal/claude-2?pane=%253&back=%23%2Finbox%2Fr%2Fx1");
   });
 
   it("keeps both buttons, switched off with the reason, when they cannot work", () => {

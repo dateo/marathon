@@ -120,7 +120,7 @@ func (m *model) handleInboxAction(msg inboxActionMsg) tea.Cmd {
 		return nil
 	}
 	m.inboxForm = nil
-	done := map[string]string{"allow": "Allowed", "allow_always": "Allowed, and Claude remembers the rule", "deny": "Denied",
+	done := map[string]string{"allow": "Allowed", "allow_always": "Allowed, and the agent remembers the rule", "deny": "Denied",
 		"answer": "Answer sent", "release": "Question handed to the terminal", "reply": "Reply sent", "dismiss": "Dismissed"}[msg.name]
 	m.setFlash(fmt.Sprintf("%s: %s.", firstNonEmpty(done, actionLabel(msg.name)), msg.item.Agent), false)
 	return nil
@@ -173,7 +173,7 @@ func (m *model) keyInbox(key string) (tea.Model, tea.Cmd) {
 			return m, m.sendAction(*it, "allow", nil)
 		case "A":
 			if len(it.Suggestions) == 0 {
-				m.setFlash("Claude offered no rule to remember for this request. Press a to allow it once.", true)
+				m.setFlash("The agent offered no rule to remember for this request. Press a to allow it once.", true)
 				return m, nil
 			}
 			return m, m.sendAction(*it, "allow_always", nil)
@@ -216,7 +216,7 @@ func (m *model) keyInbox(key string) (tea.Model, tea.Cmd) {
 
 func actionLabel(name string) string {
 	return map[string]string{"allow": "Allow", "allow_always": "Always allow", "deny": "Deny", "answer": "Send answer",
-		"release": "Answer in the terminal", "reply": "Send to Claude", "continue": "Continue the task", "dismiss": "Dismiss"}[name]
+		"release": "Answer in the terminal", "reply": "Send to the agent", "continue": "Continue the task", "dismiss": "Dismiss"}[name]
 }
 
 func newInput(placeholder string, width int) textinput.Model {
@@ -719,9 +719,9 @@ func (m *model) viewInboxDetail(it InboxItem, width int) string {
 		if it.Deadline != nil {
 			open := "Open until " + it.Deadline.Local().Format("Mon 15:04") + " (in " + until(*it.Deadline) + ")"
 			if len(it.Default) > 0 {
-				open += ", then Claude takes the default: " + string(it.Default)
+				open += ", then the agent takes the default: " + string(it.Default)
 			}
-			d.WriteString(dimStyle.Render(truncate(open+". Claude keeps working meanwhile.", inner)) + "\n")
+			d.WriteString(dimStyle.Render(truncate(open+". The agent keeps working meanwhile.", inner)) + "\n")
 		}
 		switch {
 		case it.AskKind == "confirm":
@@ -779,7 +779,7 @@ func (m *model) viewInboxDetail(it InboxItem, width int) string {
 		d.WriteString("\n" + help("1-9", "answer", "t", "answer in the terminal", "g", "go to session"))
 	case "interrupted":
 		d.WriteString(errStyle.Render("■ ") + boldStyle.Render(it.Agent+" was interrupted: the session ended while background work was running") + "\n")
-		d.WriteString(mutedStyle.Render("Claude does not continue by itself. Continue sends it what was stopped and asks it to pick the task up.") + "\n")
+		d.WriteString(mutedStyle.Render("The agent does not continue by itself. Continue sends it what was stopped and asks it to pick the task up.") + "\n")
 		if it.Message != "" {
 			d.WriteString(truncate("  Last message: "+it.Message, inner) + "\n")
 		}
@@ -808,7 +808,7 @@ func (m *model) viewInboxDetail(it InboxItem, width int) string {
 	case "idle":
 		if it.Background > 0 {
 			d.WriteString(boldStyle.Render(fmt.Sprintf("%s is not done: %s in the background", it.Agent, plural(it.Background, "shell")+" still running")) + "\n")
-			d.WriteString(mutedStyle.Render("Claude continues by itself when they finish; a prompt sent now starts right away.") + "\n")
+			d.WriteString(mutedStyle.Render("The agent continues by itself when they finish; a prompt sent now starts right away.") + "\n")
 		} else {
 			d.WriteString(boldStyle.Render(it.Agent+" is waiting for your next prompt") + "\n")
 		}

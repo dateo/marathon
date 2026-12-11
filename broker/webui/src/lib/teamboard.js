@@ -4,17 +4,14 @@
 // team view, the agents' activity and the agents' conversation.
 
 import { currentStep } from "@/lib/sessions";
+import { SESSION_STATES, sessionStateKey } from "@/lib/sessionstate";
 import { spawnedTask } from "@/lib/teams";
 
 export const shortId = (sid) => String(sid || "").replace(/^cc-/, "").slice(0, 8);
 
 // state of a session for the dot: working, waiting (for you), idle, ended.
 function stateOf(act, peer) {
-  if (act) {
-    if (act.status === "waiting" || (act.waiting && act.waiting !== "idle")) return "waiting";
-    if (act.status === "busy" || act.shells > 0) return "working";
-    return "idle";
-  }
+  if (act) return SESSION_STATES[sessionStateKey(act)].group;
   const s = peer?.info?.state;
   return s === "working" || s === "waiting" || s === "idle" ? s : "ended";
 }

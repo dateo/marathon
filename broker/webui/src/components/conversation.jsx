@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowRight, Check, LoaderCircle, MessagesSquare, Send } from "lucide-react";
+import { Markdown } from "@/components/markdown";
 import { Card, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -50,7 +51,7 @@ function Message({ m }) {
           : <span className="text-faint">waiting</span>}
         <time className="text-faint" dateTime={m.created} title={absFmt.format(new Date(m.created))}>{rel(m.created)} ago</time>
       </div>
-      {m.text && <p className="m-0 whitespace-pre-wrap break-words text-table">{m.text}</p>}
+      {m.text && <div className="text-table"><Markdown text={m.text} agent={m.fromAgent || ""} /></div>}
     </li>
   );
 }

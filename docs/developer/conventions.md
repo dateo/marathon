@@ -25,7 +25,7 @@ generated: {by: claude-code/opus-5-5, at: "2026-12-04T08:00:00Z"}
 - Only the broker's UI listener is published, loopback by default. New endpoints go behind the
   access list and `authUI` (or `bearerOnly` for host worker endpoints).
 - Browser-facing writes need JSON and a same-origin `Origin`. Keep the strict Content Security
-  Policy: no inline scripts or styles; only `/terminal.html` may use inline styles (xterm.js).
+  Policy: no inline scripts or styles; only `/terminal.html` may use inline styles (xterm.js), and only the web UI frames it.
 - Secrets never go into logs, test fixtures or chat transcripts. Tests use test tokens such as
   `hooktest` and `uitest-0123456789abcdef`.
 - The relay types into a tmux pane only after checking that the item's Claude process still owns

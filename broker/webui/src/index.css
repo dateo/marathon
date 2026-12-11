@@ -92,20 +92,33 @@
 /* The bottom edge on phones with a home indicator: keep controls above it. */
 @utility pb-safe { padding-bottom: max(0.75rem, env(safe-area-inset-bottom)); }
 
-/* Syntax highlighting (highlight.js classes, components/code.jsx), from the
-   dateo tokens so it follows light and dark mode; no inline styles (CSP). */
-.hljs-keyword, .hljs-selector-tag, .hljs-section, .hljs-name, .hljs-built_in { color: var(--brand); }
-.hljs-string, .hljs-selector-attr, .hljs-template-tag { color: var(--success); }
-.hljs-number, .hljs-literal, .hljs-symbol, .hljs-bullet { color: var(--chart-4); }
-.hljs-title, .hljs-title.function_, .hljs-title.class_ { color: var(--chart-5); }
-.hljs-attr, .hljs-attribute, .hljs-property, .hljs-selector-class, .hljs-selector-id { color: var(--chart-3); }
-.hljs-type, .hljs-params { color: var(--chart-6); }
-.hljs-variable, .hljs-template-variable, .hljs-subst { color: var(--chart-7); }
-.hljs-regexp, .hljs-link { color: var(--warning); }
-.hljs-meta, .hljs-meta .hljs-keyword, .hljs-doctag { color: var(--fg-muted); }
-.hljs-comment, .hljs-quote { color: var(--fg-subtle); font-style: italic; }
-.hljs-deletion { color: var(--danger); background: var(--danger-soft); }
-.hljs-addition { color: var(--success); background: var(--success-soft); }
+/* Syntax highlighting (highlight.js classes, components/code.jsx): the
+   GitHub palette people read code in every day, one set for light and one for
+   dark mode, with clearly distinct hues for keywords, strings, names, types
+   and numbers; no inline styles (CSP). */
+:root {
+  --code-keyword: #cf222e; --code-string: #0a3069; --code-title: #8250df; --code-type: #953800;
+  --code-number: #0550ae; --code-attr: #0550ae; --code-variable: #953800; --code-comment: #6e7781;
+  --code-meta: #57606a; --code-del-bg: #ffebe9; --code-add-bg: #dafbe1; --code-del: #82071e; --code-add: #116329;
+}
+[data-theme=dark] {
+  --code-keyword: #ff7b72; --code-string: #a5d6ff; --code-title: #d2a8ff; --code-type: #ffa657;
+  --code-number: #79c0ff; --code-attr: #79c0ff; --code-variable: #ffa657; --code-comment: #8b949e;
+  --code-meta: #8b949e; --code-del-bg: rgba(248, 81, 73, 0.15); --code-add-bg: rgba(46, 160, 67, 0.15); --code-del: #ffdcd7; --code-add: #aff5b4;
+}
+.hljs-keyword, .hljs-selector-tag, .hljs-meta .hljs-keyword, .hljs-template-tag, .hljs-template-variable, .hljs-variable.language_ { color: var(--code-keyword); }
+.hljs-string, .hljs-regexp, .hljs-meta .hljs-string { color: var(--code-string); }
+.hljs-title, .hljs-title.function_, .hljs-title.class_, .hljs-title.class_.inherited__, .hljs-section { color: var(--code-title); }
+.hljs-type, .hljs-built_in, .hljs-class .hljs-title { color: var(--code-type); }
+.hljs-number, .hljs-literal, .hljs-symbol, .hljs-bullet, .hljs-attr, .hljs-attribute, .hljs-property,
+.hljs-selector-attr, .hljs-selector-class, .hljs-selector-id, .hljs-selector-pseudo, .hljs-operator, .hljs-link { color: var(--code-number); }
+.hljs-variable, .hljs-subst { color: var(--code-variable); }
+.hljs-name, .hljs-quote, .hljs-selector-tag { color: var(--code-keyword); }
+.hljs-meta, .hljs-doctag { color: var(--code-meta); }
+.hljs-comment, .hljs-code, .hljs-formula { color: var(--code-comment); }
+.hljs-comment { font-style: italic; }
+.hljs-deletion { color: var(--code-del); background: var(--code-del-bg); }
+.hljs-addition { color: var(--code-add); background: var(--code-add-bg); }
 .hljs-emphasis { font-style: italic; }
 .hljs-strong { font-weight: 600; }
 
@@ -118,6 +131,8 @@
 :root { --live-pane-w: min(46vw, 780px); }
 @media (min-width: 900px) {
   html[data-side-panel] #main { margin-right: var(--side-panel-w); width: auto; }
+  /* Toasts (components/common.jsx) sit bottom right, left of an open panel. */
+  html[data-side-panel] #toasts { right: calc(var(--side-panel-w) + 1rem); }
 }
 
 /* The top bar is the phone's only (52px); from 640px the side navigation

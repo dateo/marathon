@@ -158,7 +158,7 @@ def ts(value):
 # Parsed transcripts are cached by (size, mtime) in the container's /tmp, so a
 # refresh only re-reads sessions that changed. Nothing is written under ~/.claude.
 CACHE = os.path.join("/tmp", "stackctl-sessions-%d.json" % os.getuid())
-CACHE_VERSION = 2
+CACHE_VERSION = 3
 
 
 def load_cache():
@@ -181,14 +181,19 @@ def save_cache(entries):
         pass
 
 
+COMMAND = re.compile(r"<command-name>([^<]*)</command-name>")
+SKILL_LOADED = "Base directory for this skill:"
+
+
 def scan(path):
     st = os.stat(path)
     info = {"id": os.path.basename(path)[:-6], "project": os.path.basename(os.path.dirname(path)),
             "size": st.st_size, "lastActivity": int(st.st_mtime), "cwd": "", "gitBranch": "",
             "title": "", "firstPrompt": "", "started": None, "prompts": 0, "model": "",
             "usage": {"input": 0, "output": 0, "cacheWrite": 0, "cacheRead": 0, "messages": 0},
-            "context": 0, "models": {}}
+            "context": 0, "models": {}, "skills": {}}
     custom = ai = summary = None
+    command = ""  # the last /command typed: a skill when Claude Code loads one right after it
     seen = set()
     with open(path, errors="replace") as f:
         for line in f:
@@ -197,7 +202,9 @@ def scan(path):
             # Tool results are also "user" records but never prompts, and huge.
             is_user = '"type":"user"' in line and '"tool_use_id"' not in line
             has_usage = '"usage"' in line and '"type":"assistant"' in line
-            if not (need or marker or is_user or has_usage):
+            # A skill the agent loaded with its Skill tool, or one loaded after a /command.
+            skill = '"Skill"' in line or SKILL_LOADED in line
+            if not (need or marker or is_user or has_usage or skill):
                 continue
             try:
                 d = json.loads(line)
@@ -240,8 +247,21 @@ def scan(path):
                         info["models"][model] = info["models"].get(model, 0) + out
                     if not d.get("isSidechain"):
                         info["context"] = fresh + cw + cr  # size of the last main-thread request
+            if t == "assistant" and isinstance(msg, dict) and isinstance(msg.get("content"), list):
+                for block in msg["content"]:
+                    if isinstance(block, dict) and block.get("type") == "tool_use" and block.get("name") == "Skill":
+                        name = (block.get("input") or {}).get("skill") or (block.get("input") or {}).get("command") or ""
+                        if isinstance(name, str) and name.strip():
+                            name = name.strip().lstrip("/")
+                            info["skills"][name] = info["skills"].get(name, 0) + 1
+            if t == "user" and d.get("isMeta") and not d.get("sourceToolUseID") and command:
+                if text_of((msg or {}).get("content")).lstrip().startswith(SKILL_LOADED):
+                    info["skills"][command] = info["skills"].get(command, 0) + 1
+                command = ""
             if t == "user" and not d.get("isMeta") and not d.get("isSidechain"):
                 text = text_of((d.get("message") or {}).get("content")).strip()
+                m = COMMAND.search(text)
+                command = m.group(1).strip().lstrip("/") if m else ""
                 if text and not text.startswith("<"):
                     info["prompts"] += 1
                     if not info["firstPrompt"]:
@@ -294,7 +314,7 @@ def cmd_list():
                             "cwd": p["cwd"], "gitBranch": "", "title": "", "firstPrompt": "",
                             "prompts": 0, "size": 0, "started": p["started"], "model": "", "context": 0,
                             "usage": {"input": 0, "output": 0, "cacheWrite": 0, "cacheRead": 0, "messages": 0},
-                            "models": {},
+                            "models": {}, "skills": {},
                             "lastActivity": p["started"], "live": live})
     sessions = pending + sorted(by_id.values(), key=lambda s: s["lastActivity"], reverse=True)
     print(json.dumps(sessions))

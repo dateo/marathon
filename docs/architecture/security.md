@@ -124,7 +124,8 @@ Prefer loopback or a VPN interface for `BROKER_BIND`, and list the clients. See
 - **Content Security Policy**: `default-src 'self'`, scripts and styles only from the broker,
   `frame-ancestors 'none'`, plus `X-Frame-Options: DENY` and `X-Content-Type-Options: nosniff`.
   Only the terminal page (`/terminal.html`) allows inline styles, because xterm.js draws with
-  `<style>` elements; its scripts stay `'self'`. Elsewhere, the three inline styles of the
+  `<style>` elements; its scripts stay `'self'`. The web UI shows it in a frame, so its
+  `frame-ancestors` is `'self'` (`X-Frame-Options: SAMEORIGIN`); every other page refuses frames. Elsewhere, the three inline styles of the
   Agents page's BoopFace faces are allowed by their SHA-256 hash (`'unsafe-hashes'`, so the hash
   also matches a style attribute); any other inline style stays blocked. A test recomputes the
   hashes from the installed `boopface`, so an update that changes them fails the build.

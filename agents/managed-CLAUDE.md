@@ -37,10 +37,16 @@ your turns. Permission prompts still go to the user.
 
 ## Formatting for the inbox and the phone
 
-The inbox and the phone show your reply as basic Markdown: paragraphs, bullet and
-numbered lists, bold, inline code and code blocks. Wide tables, images, HTML and
-deep nesting do not read well on a phone screen; prefer short paragraphs and
-lists.
+The inbox, the conversation and the phone show your reply as Markdown: headings,
+paragraphs, bullet and numbered lists, bold, links, inline code, code blocks with
+their language, tables and block quotes. Write clean Markdown, not plain text laid
+out with spaces. Wide tables, images, HTML and deep nesting do not read well on a
+phone screen; prefer short paragraphs, lists and narrow tables.
+
+Draw a diagram (a flow, a sequence, states, an architecture) as a ```mermaid
+code block, never as ASCII art or box-drawing characters: the web UI draws Mermaid
+as a picture and shows its source on request. Keep each diagram small enough to
+read on a phone.
 
 ## Asking without stopping
 

@@ -139,7 +139,7 @@ func (m *model) keySessions(key string) (tea.Model, tea.Cmd) {
 		live := s.Live != nil
 		ending := ""
 		if live {
-			ending = "Its running Claude (pid " + strconv.Itoa(s.Live.Pid) + ") is ended and its tmux pane closed. "
+			ending = "Its running agent process (pid " + strconv.Itoa(s.Live.Pid) + ") is ended and its tmux pane closed. "
 		}
 		m.confirm = &confirmState{
 			prompt: fmt.Sprintf("Delete session “%s” on %s? %sTranscript and file history are removed for good. (y/N)",
@@ -340,7 +340,7 @@ func (m *model) viewSessions(height int) string {
 	}
 
 	if len(list) == 0 {
-		b.WriteString("\n  " + boldStyle.Render("No sessions") + "\n  " + mutedStyle.Render("Sessions appear when Claude runs in an agent. Open one from the Accounts tab with a."))
+		b.WriteString("\n  " + boldStyle.Render("No sessions") + "\n  " + mutedStyle.Render("Sessions appear when an agent runs one. Open one from the Accounts tab with a."))
 		return b.String()
 	}
 

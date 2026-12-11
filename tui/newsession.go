@@ -187,7 +187,7 @@ func (m *model) viewNewSession() string {
 	f := m.newSession
 	var b strings.Builder
 	b.WriteString(boldStyle.Render("New session on ") + m.agentChip(f.agent) + "\n")
-	b.WriteString(mutedStyle.Render("Starts Claude in a new window of the agent's tmux, with the same account. It appears in the Sessions tab.") + "\n\n")
+	b.WriteString(mutedStyle.Render("Starts a session in a new window of the agent's tmux, with the same account. It appears in the Sessions tab.") + "\n\n")
 	labels := []string{"Folder", "First prompt (optional)"}
 	for i, in := range f.inputs {
 		l := labels[i]

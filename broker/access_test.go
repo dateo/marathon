@@ -115,5 +115,11 @@ func TestTerminalPageCSP(t *testing.T) {
 		if strings.Contains(style, "'sha256-") == inline {
 			t.Errorf("%s: style-src %q", path, style)
 		}
+		// The web UI frames the terminal page; nothing frames the rest.
+		framed := strings.Contains(c, "frame-ancestors 'self'") && rec.Header().Get("X-Frame-Options") == "SAMEORIGIN"
+		denied := strings.Contains(c, "frame-ancestors 'none'") && rec.Header().Get("X-Frame-Options") == "DENY"
+		if framed != inline || denied == inline {
+			t.Errorf("%s: framing %q, X-Frame-Options %q", path, c, rec.Header().Get("X-Frame-Options"))
+		}
 	}
 }
