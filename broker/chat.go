@@ -262,7 +262,7 @@ func (b *Broker) handleChatSend(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if _, ok := b.relayCall(w, r, &Delivery{Kind: "reply", Agent: req.Agent, Pane: s.Pane, Proc: s.Proc, Text: text}, 30*time.Second); ok {
-			b.store.RemoveSession(req.Session, "idle") // the turn it waited for has an answer now
+			b.store.RemoveSession(req.Agent, req.Session, "idle") // the turn it waited for has an answer now
 			writeJSON(w, http.StatusOK, map[string]any{"ok": true, "how": "sent", "pane": s.Pane})
 		}
 		return

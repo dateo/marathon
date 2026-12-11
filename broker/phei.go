@@ -352,14 +352,20 @@ func pheiErr(err error) string {
 
 // handlePheiTeams forwards the Teams page's calls to phei's team API
 // (/api/phei/teams… → /api/teams…) with the broker's token, phei's admin
-// token in the stack: phei's status and body come back as they are.
+// token in the stack: phei's status and body come back as they are. Only the
+// routes uiMux lists get here, and phei's path is built from their checked
+// parts (pheiTeamsPath), never copied from the request.
 func (b *Broker) handlePheiTeams(w http.ResponseWriter, r *http.Request) {
 	if !b.phei.on() {
 		fail(w, http.StatusServiceUnavailable, "phei is not configured for the broker (PHEI_URL, PHEI_TOKEN)")
 		return
 	}
+	path, ok := pheiTeamsPath(r)
+	if !ok {
+		fail(w, http.StatusBadRequest, "not a team or session id")
+		return
+	}
 	body, _ := io.ReadAll(io.LimitReader(r.Body, 64<<10))
-	path := "/api" + strings.TrimPrefix(r.URL.EscapedPath(), "/api/phei")
 	req, err := http.NewRequestWithContext(r.Context(), r.Method, b.phei.url+path, bytes.NewReader(body))
 	if err != nil {
 		fail(w, http.StatusBadRequest, err.Error())
@@ -395,6 +401,38 @@ type pheiTeam struct {
 }
 
 var teamIDRe = regexp.MustCompile(`^t_[0-9a-f]{16}$`)
+
+// pheiSessionRe is a phei session id in a path: one plain segment, never
+// "." or ".." and no escapes ("cc-<uuid>", a worker's id).
+var pheiSessionRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$`)
+
+// pheiTeamsPath is phei's path for a Teams page call, from the matched route
+// and its checked wildcards. The ServeMux matches escaped segments as they
+// are, so {team} could hold "%2e%2e" or "a%2Fb"; copying the request's path
+// would send those to phei with the admin token.
+func pheiTeamsPath(r *http.Request) (string, bool) {
+	path := "/api/teams"
+	if strings.Contains(r.Pattern, "{team}") {
+		team := r.PathValue("team")
+		if !teamIDRe.MatchString(team) {
+			return "", false
+		}
+		path += "/" + team
+	}
+	switch {
+	case strings.HasSuffix(r.Pattern, "/members/{session}"):
+		session := r.PathValue("session")
+		if !pheiSessionRe.MatchString(session) {
+			return "", false
+		}
+		path += "/members/" + session
+	case strings.HasSuffix(r.Pattern, "/members"):
+		path += "/members"
+	case strings.HasSuffix(r.Pattern, "/leader"):
+		path += "/leader"
+	}
+	return path, true
+}
 
 // pheiTeamsOf are the standing teams that list agent (none when phei is
 // off; with an error when it is away).

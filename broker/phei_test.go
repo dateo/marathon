@@ -366,6 +366,24 @@ func TestPheiTeamsForwarded(t *testing.T) {
 			t.Fatalf("phei's message lost: %s", body)
 		}
 	}
+	// Escaped dot segments and slashes match a wildcard as they are: they must
+	// not reach phei, which the broker calls with its admin token.
+	n := len(got)
+	for _, c := range []struct{ method, path string }{
+		{http.MethodDelete, "/api/phei/teams/%2e%2e"},
+		{http.MethodPatch, "/api/phei/teams/t_0123456789abcdef%2F..%2F..%2Ftokens"},
+		{http.MethodPost, "/api/phei/teams/.%2e/members"},
+		{http.MethodPost, "/api/phei/teams/workers%2Fx%2Fnext/leader"},
+		{http.MethodDelete, "/api/phei/teams/t_0123456789abcdef/members/%2e%2e"},
+		{http.MethodDelete, "/api/phei/teams/t_0123456789abcdef/members/..%2F..%2Fworkers%2Fx"},
+	} {
+		if code, body := do(c.method, c.path, ""); code != http.StatusBadRequest {
+			t.Fatalf("%s %s: %d %s", c.method, c.path, code, body)
+		}
+	}
+	if len(got) != n {
+		t.Fatalf("forwarded to phei: %+v", got[n:])
+	}
 	fake.Close()
 	if code, _ := do(http.MethodGet, "/api/phei/teams", ""); code != http.StatusBadGateway {
 		t.Fatalf("phei away: %d", code)

@@ -8,6 +8,7 @@ generated: {by: claude-code/opus-5-5, at: "2026-12-06T20:30:00Z"}
 sources:
   - {id: main, resource: ../../broker/main.go, title: "The listeners and every registered route"}
   - {id: hookauth, resource: ../../broker/hookauth.go, title: "Per-agent hook tokens and the agent taken from the token"}
+  - {id: sessionowner, resource: ../../broker/sessionowner.go, title: "Each session belongs to the agent that named it first"}
   - {id: relay, resource: ../../agents/inbox-relay.py, title: "The relay's polls and report intervals"}
   - {id: docker, resource: ../../broker/docker.go, title: "POST /hook/docker for docker-gate"}
   - {id: spawn, resource: ../../broker/spawn.go, title: "POST /hook/spawn and its checks"}
@@ -52,6 +53,14 @@ All need the calling agent's own `Authorization: Bearer <BROKER_HOOK_TOKEN>`
 `X-Agent` header, `?agent=` or an `agent` field in a report that names another agent gets a 403,
 and `/relay/done` settles only the agent's own deliveries. Fenced-in local agents get a 403 on
 `/browser/*/mcp` and `GET /relay/artifacts…`.[^hookauth]
+
+A session belongs to the agent that names it first (a hook's `session_id`, a session in an
+activity report, an `Mcp-Session-Id` on `/mcp`). A hook naming another agent's session gets a 403
+and changes nothing; an activity report leaves out sessions of other agents; a request on `/mcp`
+with another agent's `Mcp-Session-Id` gets a 403. The inbox's session operations (release a
+waiting prompt, drop a finished turn, settle an interrupted task, the turn report) touch only the
+calling agent's items in any case. The broker keeps the owners in memory: after a restart the
+relays claim their sessions again with their next report.[^sessionowner]
 
 | Method and path | Caller | Does |
 |---|---|---|
@@ -106,7 +115,7 @@ sign-in is never an admin's (`broker/admin.go`).[^admin]
 | `GET /api/phei/conversation` | The agents' messages through phei, the last day as phei keeps it: `{messages, sessions}`. `messages` oldest first (at most 300), each `{id, kind, text, fromSession, fromAgent, toSession, toAgent, taskId, created, delivered}`; no `fromSession` is the user's own. `sessions` are the open phei sessions `{id, agent}`. 503 without phei settings, 502 if phei does not answer.[^phei] |
 | `POST /api/phei/conversation` | `{session, text}`: the user's message to a phei session, sent to phei as kind `prompt`. 204; 400 without session or text. |
 | `GET /api/phei/channels` | phei's running channels and its question mode `{channels, questionMode}`. 503 without phei settings. |
-| `GET`, `POST /api/phei/teams`; `PATCH`, `DELETE /api/phei/teams/{team}`; `POST /api/phei/teams/{team}/members`; `DELETE /api/phei/teams/{team}/members/{session}`; `POST /api/phei/teams/{team}/leader` (`{session_id, pin}`) | Passed to phei's `/api/teams…` with the broker's phei token, phei's status and body unchanged. phei's 401 becomes 502 "phei: it does not accept the broker's token; …". |
+| `GET`, `POST /api/phei/teams`; `PATCH`, `DELETE /api/phei/teams/{team}`; `POST /api/phei/teams/{team}/members`; `DELETE /api/phei/teams/{team}/members/{session}`; `POST /api/phei/teams/{team}/leader` (`{session_id, pin}`) | Passed to phei's `/api/teams…` with the broker's phei token, phei's status and body unchanged. phei's path is built from the route, with `{team}` checked as `t_<16 hex>` and `{session}` as one plain segment: an escaped slash or dot segment (`%2F`, `%2e%2e`) gets a 400 and does not reach phei. phei's 401 becomes 502 "phei: it does not accept the broker's token; …". |
 | `GET /api/llm` | The local models: `{configured, servers: [{id, name, type, url, hasKey, fromEnv, models: [{id, maxModelLen}], error}], default, agents: [{agent, choice, server, model, stale, error}]}`; `default` and each agent have `choice` (null: none, the agent follows the default) and the route in use. Keys are never returned; a server that does not answer is reported in its `error`. `stats`: per local agent the medians of its last 50 requests since the broker started, `[{agent, requests, failed, firstMs, totalMs, input, cachedShare (-1: not reported), outputPerSec, promptPerSec, last, since}]`. |
 | `GET /api/llm/models` | The default route's server: `{configured, models, model, stale, error}` (from before servers). |
 | `PUT /api/llm/model` | `{agent?, server?, model}`: the model for one local agent, or the default (no agent); `{agent}` alone: the agent follows the default again. The model must be one the server lists; no server: the first one. Kept in `BROKER_STATE_DIR/llm.json`. 204, 400 for an unlisted model or an agent that is not local, 503 without any server. |
@@ -257,6 +266,7 @@ Use a test broker and test tokens for experiments, see [Run a test broker](test-
 
 [^main]: `broker/main.go`: the listeners and every route (`hookMux`, `uiMux`).
 [^hookauth]: `broker/hookauth.go`: the per-agent hook tokens and the agent taken from the token.
+[^sessionowner]: `broker/sessionowner.go`: the owner of each Claude Code and MCP session, and the activity reports cut to the agent's own sessions.
 [^relay]: `agents/inbox-relay.py`: the relay's long poll, activity every 4 s and usage every minute.
 [^docker]: `broker/docker.go`: `POST /hook/docker`, 404 without `DOCKER_GATE_TOKEN`.
 [^spawn]: `broker/spawn.go`: `POST /hook/spawn`, its checks and answers.
