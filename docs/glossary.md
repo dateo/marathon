@@ -21,7 +21,8 @@ generated: {by: claude-code/opus-5-5, at: "2026-12-04T07:00:00Z"}
 | **Features** | What an agent's relay announces it can do beyond replies (`interrupt`, `mcp`, `dialog`, `team`, `restarted`, `spawn`, `rename`, `start-options`), so the broker never sends an older relay something it does not understand. |
 | **Finished turn** | Inbox item of kind `idle`: the agent ended a turn and waits for the next prompt. |
 | **Flyout** | A panel at the right edge of a web UI page (an inbox request, New session, a session's details): from 900 pixels it pushes the page aside instead of covering it; on a phone it takes the screen. |
-| **Gateway key** | `MCP_GATEWAY_KEY`: the token between agents and the broker's hook listener, the MCP bridges and MegaLinter. |
+| **Gateway key** | `MCP_GATEWAY_KEY`: the token between the Claude agents and the MCP bridges and MegaLinter. |
+| **Hook token** | `BROKER_HOOK_TOKEN`: each agent's own token for the broker's hook listener, derived from `BROKER_HOOK_SECRET`; it names the agent. |
 | **Hook** | A Claude Code hook; `stack-inbox-hook` sends permission requests, questions, finished turns and session events to the broker. |
 | **Host worker** | stackctl on the host (`stackctl serve` or the open TUI) that runs Docker operations and terminals for the web UI. |
 | **Inbox** | The list of everything the sessions wait for, shared by stackctl and the web UI. |

@@ -83,8 +83,8 @@ compatible with older relays (see the `features` list in
 # How do I try a change without touching the real stack?
 
 Run a second broker on other ports with test tokens and drive it with hand-made hook calls, see
-[Run a test broker](test-broker.md). Use test tokens there, never the real `BROKER_TOKEN` or
-`MCP_GATEWAY_KEY`.
+[Run a test broker](test-broker.md). Use test tokens there, never the real `BROKER_TOKEN`,
+`BROKER_HOOK_SECRET` or `MCP_GATEWAY_KEY`.
 
 # How do I set up the commit hooks?
 

@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -163,6 +164,13 @@ func TestLLMServersPersistAndKeysStayHidden(t *testing.T) {
 	// Renamed, key kept.
 	if _, err := g.SaveServer(llmServerIn{ID: id, Name: "Ollama", Type: "ollama", URL: o.URL, KeepKey: true}); err != nil {
 		t.Fatal(err)
+	}
+	// A new URL with the saved key: refused, the key would go to the new host.
+	if _, err := g.SaveServer(llmServerIn{ID: id, Name: "Ollama", Type: "ollama", URL: "http://elsewhere.example:11434", KeepKey: true}); !errors.Is(err, errBadRequest) {
+		t.Fatalf("new URL kept the key: %v", err)
+	}
+	if g.server(id).URL != o.URL || g.server(id).Key != "secret-1" {
+		t.Fatalf("refused change saved: %+v", g.server(id))
 	}
 	info, _ := os.Stat(state)
 	if info.Mode().Perm() != 0o600 {

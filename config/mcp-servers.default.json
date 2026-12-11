@@ -68,7 +68,7 @@
       "enabled": true,
       "config": {
         "headers": {
-          "Authorization": "Bearer ${MCP_GATEWAY_KEY}"
+          "Authorization": "Bearer ${BROKER_HOOK_TOKEN}"
         },
         "headersHelper": "exec phei mcp-headers",
         "type": "http",
@@ -81,7 +81,7 @@
       "enabled": true,
       "config": {
         "headers": {
-          "Authorization": "Bearer ${MCP_GATEWAY_KEY}"
+          "Authorization": "Bearer ${BROKER_HOOK_TOKEN}"
         },
         "headersHelper": "exec phei mcp-headers",
         "type": "http",

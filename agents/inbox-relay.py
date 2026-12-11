@@ -24,7 +24,8 @@ import urllib.request
 
 BASE = os.environ.get("STACK_INBOX_URL", "http://session-broker:8790").rstrip("/")
 AGENT = os.environ.get("STACK_AGENT_NAME") or socket.gethostname()
-TOKEN = os.environ.get("MCP_GATEWAY_KEY", "")
+# This agent's own token for the broker's hook listener (scripts/agents-config.py).
+TOKEN = os.environ.get("BROKER_HOOK_TOKEN", "")
 PANE = re.compile(r"^%\d+$")
 
 

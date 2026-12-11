@@ -620,12 +620,16 @@ func (s *artifactStore) forget(slug string) bool {
 	return true
 }
 
-// ---- relay and agents (hook listener, gateway key) ------------------------------
+// ---- relay and agents (hook listener, the agent's hook token) ------------------------------
 
 func (b *Broker) handleRelayArtifacts(w http.ResponseWriter, r *http.Request) {
 	var rep artifactReport
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxArtifactReport)).Decode(&rep); err != nil || !agentRe.MatchString(rep.Agent) {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxArtifactReport)).Decode(&rep); err != nil {
 		fail(w, http.StatusBadRequest, "bad artifact report")
+		return
+	}
+	var ok bool
+	if rep.Agent, ok = claimedAgent(w, r, rep.Agent); !ok {
 		return
 	}
 	changed := false

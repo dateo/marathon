@@ -106,6 +106,6 @@ copy** opens it in a tab of its own.[^store]
 
 [^relay]: `agents/inbox-relay.py`: `artifact_scan` pairs each artifact call with its answer and reads `publish_files`' files; `artifact_loop` reports every 10 s and starts every transcript from the beginning on its first run.
 [^store]: `broker/artifacts.go`: building the copy from the calls, the states, `POST /api/artifacts/import` and its session, the signed `/artifact-view/` link and its CSP, and the store in `BROKER_STATE_DIR/artifacts`.
-[^mcp]: `agents/turn-mcp.py`: `list_library_artifacts` and `read_library_artifact`, listed only with the gateway key.
+[^mcp]: `agents/turn-mcp.py`: `list_library_artifacts` and `read_library_artifact`, listed only with a hook token (`BROKER_HOOK_TOKEN`) and not for a fenced-in local agent.
 [^page]: `broker/webui/src/pages/Artifacts.jsx`: the list, the filter, the detail with the sandboxed frame, and Add older artifacts.
 [^settings]: `agents/managed-settings.json`: both tools are allowed without a prompt.

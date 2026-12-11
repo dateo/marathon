@@ -170,6 +170,7 @@ func TestLiveVM(t *testing.T) {
 	t.Cleanup(q.Close)
 	t.Setenv("QEMU_MCP_URL", q.URL)
 	h := newHarness(t)
+	h.b.cfg.GatewayKey = "gw"
 	h.b.browsers = newBrowserLive()
 	req, _ := http.NewRequest(http.MethodGet, h.ui.URL+"/api/live/vm/screen?name=fw6d&x=1", nil)
 	req.Header.Set("Authorization", "Bearer ui")
@@ -179,7 +180,7 @@ func TestLiveVM(t *testing.T) {
 	}
 	b, _ := io.ReadAll(resp.Body)
 	resp.Body.Close()
-	if string(b) != "VM screen" || gotAuth != "Bearer hook" || gotPath != "/live/screen?name=fw6d" {
+	if string(b) != "VM screen" || gotAuth != "Bearer gw" || gotPath != "/live/screen?name=fw6d" {
 		t.Fatalf("passed: %q %q %q", b, gotAuth, gotPath)
 	}
 	req, _ = http.NewRequest(http.MethodGet, h.ui.URL+"/api/live/vm/../env", nil)

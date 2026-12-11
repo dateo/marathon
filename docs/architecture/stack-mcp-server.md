@@ -10,8 +10,8 @@ sources:
   - {id: mcprevive, resource: ../../broker/mcprevive.go, title: "Session revival after a broker restart"}
   - {id: bootstrap, resource: ../../agents/bootstrap.mjs, title: "Registers phei in place of the old stack entry"}
   - {id: mcp-list, resource: ../../config/mcp-servers.default.json, title: "The default stack MCP list with its phei entry"}
-  - {id: main, resource: ../../broker/main.go, title: "/mcp on the hook listener, behind the hook token"}
-  - {id: compose, resource: ../../compose.yaml, title: "BROKER_HOOK_TOKEN set from MCP_GATEWAY_KEY"}
+  - {id: main, resource: ../../broker/main.go, title: "/mcp on the hook listener, behind the agent's hook token"}
+  - {id: compose, resource: ../../broker/hookauth.go, title: "each agent's BROKER_HOOK_TOKEN, derived from BROKER_HOOK_SECRET"}
 ---
 
 # The stack MCP server
@@ -19,8 +19,8 @@ sources:
 Besides the hooks, the session-broker is an MCP server (streamable HTTP) at
 `http://session-broker:8790/mcp`. Agents now reach the same tools through phei, which runs as its own compose service and is
 the `phei` entry of the stack MCP list (`config/mcp-servers.json`);[^mcp-list][^bootstrap] phei's questions show in
-the inbox. The broker's own server stays available as a client of the gateway key
-(`MCP_GATEWAY_KEY`)[^compose] with the agent's name in `X-Agent`.[^main] Its
+the inbox. The broker's own server stays available to an agent with its own hook token
+(`BROKER_HOOK_TOKEN`), which also names the agent.[^compose][^main] Its
 tools have the names, arguments and results of [phei](https://github.com/dateo/phei),
 so prompts written for phei work here.
 
@@ -79,5 +79,5 @@ Open questions and runs themselves are still kept in memory only and are lost on
 [^mcprevive]: `broker/mcprevive.go`: session revival.
 [^bootstrap]: `agents/bootstrap.mjs`: registers `phei` and drops the old `stack` entry when the user left it unchanged.
 [^mcp-list]: `config/mcp-servers.default.json`: the default stack MCP list, used while `config/mcp-servers.json` does not exist, with its `phei` entry.
-[^main]: `broker/main.go`: `/mcp` on the hook listener, behind the hook token.
-[^compose]: `compose.yaml`: `BROKER_HOOK_TOKEN` is `MCP_GATEWAY_KEY`.
+[^main]: `broker/main.go`: `/mcp` on the hook listener, behind the agent's hook token.
+[^compose]: `broker/hookauth.go`: each agent's `BROKER_HOOK_TOKEN`, derived from `BROKER_HOOK_SECRET`; the agent comes from the token.

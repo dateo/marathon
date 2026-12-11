@@ -6,7 +6,7 @@ source scripts/common.sh
 # again after it ran, unless they came from the shell, which wins as in Compose:
 # otherwise Compose would run with the COMPOSE_FILE from before, without the
 # file that defines a network the new compose.agents.yaml already uses.
-generated_keys=(AGENT_COUNT LOCAL_AGENT_COUNT COMPOSE_PROFILES COMPOSE_FILE DOCKER_GATE_TOKEN)
+generated_keys=(AGENT_COUNT LOCAL_AGENT_COUNT COMPOSE_PROFILES COMPOSE_FILE DOCKER_GATE_TOKEN BROKER_HOOK_SECRET)
 from_shell=()
 for key in "${generated_keys[@]}"; do
   [[ -n "${!key+x}" ]] && from_shell+=("$key")

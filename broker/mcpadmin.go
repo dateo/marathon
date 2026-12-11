@@ -45,8 +45,12 @@ type mcpStore struct {
 
 func (b *Broker) handleRelayMCP(w http.ResponseWriter, r *http.Request) {
 	var rep mcpReport
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&rep); err != nil || !agentRe.MatchString(rep.Agent) {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&rep); err != nil {
 		fail(w, http.StatusBadRequest, "bad MCP report")
+		return
+	}
+	var ok bool
+	if rep.Agent, ok = claimedAgent(w, r, rep.Agent); !ok {
 		return
 	}
 	rep.Received = time.Now()

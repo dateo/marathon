@@ -21,7 +21,8 @@ sources:
   - {id: dialog, resource: ../../broker/dialog.go, title: "The folder-trust question's default after 30 seconds"}
   - {id: setup, resource: ../../scripts/setup.sh, title: ".env with mode 0600 and a random gateway key"}
   - {id: phei-config, resource: ../../scripts/phei-config.py, title: "phei's tokens and which may change teams"}
-  - {id: agents-config, resource: ../../scripts/agents-config.py, title: "Each local agent's own gateway token"}
+  - {id: agents-config, resource: ../../scripts/agents-config.py, title: "Each local agent's own gateway token and each agent's hook token"}
+  - {id: hookauth, resource: ../../broker/hookauth.go, title: "Per-agent hook tokens and the agent taken from the token"}
   - {id: live, resource: ../../broker/live.go, title: "The browser MCP traffic through the hook port"}
   - {id: ports, resource: ../../broker/ports.go, title: "The agent ports' access check and cookie stripping"}
   - {id: files, resource: ../../broker/files.go, title: "The file grants, the size limit and the sandbox header"}
@@ -56,9 +57,9 @@ flowchart LR
     ui[":8791 UI listener<br/>published on BROKER_BIND:BROKER_PORT"]
   end
   vllm(["vLLM (VLLM_URL)"])
-  agents -->|"Bearer MCP_GATEWAY_KEY"| hook
+  agents -->|"Bearer BROKER_HOOK_TOKEN (its own)"| hook
   agents -->|"Bearer MCP_GATEWAY_KEY"| mcps
-  local -->|"Bearer LLM_TOKEN_LOCAL_1 on /llm,<br/>MCP_GATEWAY_KEY on /hook, /relay"| hook
+  local -->|"Bearer LLM_TOKEN_LOCAL_1 on /llm,<br/>its own BROKER_HOOK_TOKEN on /hook, /relay"| hook
   local -->|"PHEI_TOKEN_LOCAL_1"| phei
   phei -->|"Bearer PHEI_SPAWN_TOKEN on /hook/spawn"| hook
   hook -->|"Bearer VLLM_API_KEY"| vllm
@@ -71,14 +72,26 @@ flowchart LR
 
 | Listener | Reachable from | Authentication | Serves |
 |---|---|---|---|
-| `:8790` (hook) | `mcp-net` and `local-net`, never published | `Authorization: Bearer MCP_GATEWAY_KEY` | `/hook`, `/relay/*`, `/mcp`, `/browser/*/mcp` (passed on to the browser MCP containers)[^broker-main][^live] |
+| `:8790` (hook) | `mcp-net` and `local-net`, never published | `Authorization: Bearer <BROKER_HOOK_TOKEN>`, each agent's own token[^hookauth] | `/hook`, `/relay/*`, `/mcp`, `/browser/*/mcp` (passed on to the browser MCP containers; not for fenced-in local agents)[^broker-main][^live] |
 | | | `Bearer PHEI_SPAWN_TOKEN` (phei only; agents never get it) | `/hook/spawn`: phei starts a team leader's spawned session[^spawn] |
 | | | `Bearer DOCKER_GATE_TOKEN` (docker-gate only, with `DOCKER_FOR_AGENTS=on`; agents never get it) | `/hook/docker`: docker-gate asks before an agent's pull, load, build, new container, or exec into a container it did not approve[^docker-hook] |
 | | | Each local agent's own `LLM_TOKEN_LOCAL_<n>` (as Bearer or `X-Api-Key`, compared in constant time) | `/llm/v1/messages`, `/llm/v1/messages/count_tokens`: the gateway to vLLM[^llm] |
 | `:8791` (UI) | `BROKER_BIND:BROKER_PORT` on the host, `127.0.0.1:8791` by default[^compose] | Access list first, then `BROKER_TOKEN` as Bearer (stackctl, host worker) or a signed session cookie (browser, after the token or an OIDC sign-in) | Web UI, `/api/*`, `/host/*` |
 
 The `/host/*` endpoints accept only the Bearer token, so a browser session cannot act as a host
-worker.[^broker-main] `MCP_GATEWAY_KEY` also protects the stdio-to-HTTP MCP bridges and MegaLinter.
+worker.[^broker-main] `MCP_GATEWAY_KEY` protects the stdio-to-HTTP MCP bridges and MegaLinter; the
+hook listener does not take it.
+
+Each agent's hook token is `<agent>.<hex HMAC-SHA256(BROKER_HOOK_SECRET, "marathon-hook:<agent>")>`.
+`scripts/agents-config.py` writes the secret into `.env` and each agent's token into
+`compose.agents.yaml` (mode 0600); only the broker gets the secret.[^agents-config] The token names
+the agent and proves it, so the broker takes the agent from the token alone: an `X-Agent` header,
+`?agent=` or a report's `agent` field that names another agent is refused (403). An agent
+therefore reads only its own relay deliveries (chat messages, prompts, uploads) and settles only
+those, and reports activity, usage and MCP status only as itself. The secret is not
+`MCP_GATEWAY_KEY` on purpose: the Claude agents hold that key for the bridges, and could make any
+agent's token from it. Fenced-in local agents get a 403 on `/browser/*/mcp`, which would give them
+a browser with internet access.
 
 `/hook/spawn` has its own token so that an agent cannot start sessions past phei: phei asks you
 first (or not, as the team says) and keeps the team's limit, and only then calls the broker. With
@@ -159,8 +172,8 @@ let what an agent shows reach your browser. They are kept narrow:
 - **Artifact copies.** The artifact library serves a copy of an account's claude.ai artifact
   with the same sandbox CSP plus `frame-ancestors 'self'` (only the web UI's Artifacts page may
   frame it) from a one-hour link for one artifact, so the page has no cookie and no API. Everyone
-  signed in to the web UI, and every agent with the gateway key, can read every artifact in the
-  library; agents get its text marked as data, not instructions.[^artifacts]
+  signed in to the web UI, and every agent, can read every artifact in the
+  library (agents with their hook token); agents get its text marked as data, not instructions.[^artifacts]
 - **Files in chat messages.** Up to 20 MB each, sent as JSON to the broker, which hands them to
   the agent's relay; the relay keeps only the base name (no folders), saves under
   `~/chat-uploads/<session>/` without overwriting, and the agent may read that folder without a
@@ -180,7 +193,7 @@ listener starts. File links still work.
 # Where are the secrets?
 
 `.env` holds the shared MCP backend tokens (GitLab, Sentry, SonarQube), `MCP_GATEWAY_KEY`,
-`BROKER_TOKEN` and, with OIDC, `BROKER_OIDC_CLIENT_SECRET` (passed to the broker only). `scripts/setup.sh` creates it with mode 0600 and a random gateway key;[^setup] stackctl's
+`BROKER_HOOK_SECRET` (the broker's only), `BROKER_TOKEN` and, with OIDC, `BROKER_OIDC_CLIENT_SECRET` (passed to the broker only). `scripts/setup.sh` creates it with mode 0600 and a random gateway key;[^setup] stackctl's
 Environment tab keeps that mode, masks secrets and can generate new keys. `.env` is ignored by
 Git. The Sentry token goes only to the Sentry MCP container. The GitLab token
 (`GITLAB_PERSONAL_ACCESS_TOKEN`, also as `GITLAB_TOKEN`) and the SonarQube token are in the
@@ -222,8 +235,9 @@ more tightly than the other agents:
   `~/.ssh`, `~/.kube`, Go, `agent-mounts.yaml`). Its data can then leave your
   infrastructure like the Claude agents' data; the vLLM key still stays in the broker.
 - It registers only the `phei` MCP server.
-- It holds `MCP_GATEWAY_KEY` like every agent, for its hooks and relay. That key also opens the
-  MCP bridges, but they are not reachable from `local-net`.
+- It holds only its own hook token (`BROKER_HOOK_TOKEN`) for its hooks and relay, not
+  `MCP_GATEWAY_KEY`. The token cannot read or settle another agent's deliveries, and the broker
+  refuses it the browser MCP servers (`/browser/*/mcp`).
 
 See [Run local-model agents](../how-to/run-local-model-agents.md).
 
@@ -270,7 +284,8 @@ See [Run local-model agents](../how-to/run-local-model-agents.md).
 [^dialog]: `broker/dialog.go`: `trustDefaultAfter`, the folder-trust answer after 30 seconds.
 [^setup]: `scripts/setup.sh`: `.env` with mode 0600 and a random gateway key.
 [^phei-config]: `scripts/phei-config.py`: phei's tokens and which may change teams.
-[^agents-config]: `scripts/agents-config.py`: each local agent's own gateway token, `LLM_TOKEN_LOCAL_<n>`.
+[^agents-config]: `scripts/agents-config.py`: each local agent's own gateway token, `LLM_TOKEN_LOCAL_<n>`, `BROKER_HOOK_SECRET` and each agent's `BROKER_HOOK_TOKEN`.
+[^hookauth]: `broker/hookauth.go`: the per-agent hook tokens, the agent taken from the token, and the browser refused to fenced-in local agents.
 [^live]: `broker/live.go`: the browser MCP traffic through the hook port, without the `X-Phei-*` headers.
 [^ports]: `broker/ports.go`: the agent ports' access check and cookie stripping.
 [^files]: `broker/files.go`: the file grants (one hour, 5 MB) and the sandbox header.

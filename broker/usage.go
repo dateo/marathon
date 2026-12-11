@@ -182,8 +182,12 @@ type usageStore struct {
 
 func (b *Broker) handleRelayUsage(w http.ResponseWriter, r *http.Request) {
 	var rep UsageReport
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<20)).Decode(&rep); err != nil || !agentRe.MatchString(rep.Agent) {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<20)).Decode(&rep); err != nil {
 		fail(w, http.StatusBadRequest, "bad usage report")
+		return
+	}
+	var ok bool
+	if rep.Agent, ok = claimedAgent(w, r, rep.Agent); !ok {
 		return
 	}
 	rep.updated = time.Now()

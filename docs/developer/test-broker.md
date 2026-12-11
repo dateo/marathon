@@ -32,7 +32,7 @@ agents: you play the hooks and the relay with `curl`.
 2. Start it on other ports than the real stack, with test tokens:[^main]
 
    ```bash
-   BROKER_HOOK_TOKEN=hooktest BROKER_UI_TOKEN=uitest-0123456789abcdef \
+   BROKER_HOOK_SECRET=hooktest BROKER_UI_TOKEN=uitest-0123456789abcdef \
    BROKER_HOOK_ADDR=127.0.0.1:18790 BROKER_UI_ADDR=127.0.0.1:18791 /tmp/test-broker
    ```
 
@@ -55,10 +55,12 @@ screenshots in `docs/images/`; see `scripts/demo/README.md`.[^demo]
 
 # How do I create inbox items by hand?
 
-Send hook payloads to `/hook` as the agent's hook would:
+Each agent has its own token, made from `BROKER_HOOK_SECRET` (`broker/hookauth.go`). Make
+claude-3's, then send hook payloads to `/hook` as the agent's hook would:
 
 ```bash
-H=(-H "Authorization: Bearer hooktest" -H "Content-Type: application/json" -H "X-Agent: claude-3" -H "X-Tmux-Pane: %4")
+T="claude-3.$(printf 'marathon-hook:claude-3' | openssl dgst -sha256 -hmac hooktest -r | cut -d' ' -f1)"
+H=(-H "Authorization: Bearer $T" -H "Content-Type: application/json" -H "X-Agent: claude-3" -H "X-Tmux-Pane: %4")
 
 # a finished turn with open points
 curl -s "${H[@]}" http://127.0.0.1:18790/hook -d '{
@@ -77,16 +79,16 @@ Post an activity report every few seconds, so the Agents and Sessions pages have
 answer deliveries from `/relay/next`:
 
 ```bash
-curl -s -H "Authorization: Bearer hooktest" -H "Content-Type: application/json" \
+curl -s -H "Authorization: Bearer $T" -H "Content-Type: application/json" \
   http://127.0.0.1:18790/relay/activity -d '{"agent": "claude-3", "features": ["interrupt"],
   "sessions": [{"sessionId": "9d2b0c11-0000-4000-8000-000000000041", "pid": 77, "pane": "%4",
   "proc": "77:1234", "cwd": "/home/dev/src/demo", "title": "Demo", "status": "busy",
   "tool": {"name": "Bash", "detail": "Run the tests"}}]}'
 
 # take one delivery and report it done
-d=$(curl -s -H "Authorization: Bearer hooktest" "http://127.0.0.1:18790/relay/next?agent=claude-3&alive=77:1234")
+d=$(curl -s -H "Authorization: Bearer $T" "http://127.0.0.1:18790/relay/next?alive=77:1234")
 echo "$d"
-curl -s -H "Authorization: Bearer hooktest" -H "Content-Type: application/json" \
+curl -s -H "Authorization: Bearer $T" -H "Content-Type: application/json" \
   http://127.0.0.1:18790/relay/done -d "{\"id\": $(echo "$d" | jq .id), \"ok\": true}"
 ```
 
@@ -110,7 +112,7 @@ no sideways scroll, inputs use at least 16-pixel text, and tap targets are large
   `stackctl serve` against it.
 - Never use the real `BROKER_TOKEN` or `MCP_GATEWAY_KEY` for tests.
 
-[^main]: `broker/main.go`: the broker's settings (`BROKER_HOOK_TOKEN`, `BROKER_UI_TOKEN`, `BROKER_HOOK_ADDR`, `BROKER_UI_ADDR`), its listeners and the `/hook` and `/relay/*` routes.
+[^main]: `broker/main.go`: the broker's settings (`BROKER_HOOK_SECRET`, `BROKER_UI_TOKEN`, `BROKER_HOOK_ADDR`, `BROKER_UI_ADDR`), its listeners and the `/hook` and `/relay/*` routes.
 [^vite]: `broker/webui/vite.config.js`: the web UI's dev server, its `/api` proxy, and the build.
 [^makefile]: `Makefile`: `make web`.
 [^keycloak]: `scripts/keycloak/`: `compose.yaml` (Keycloak on `127.0.0.1:18180`) and `test-broker.sh`.

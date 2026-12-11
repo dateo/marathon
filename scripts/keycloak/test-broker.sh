@@ -39,7 +39,7 @@ done
 echo "Test broker: http://127.0.0.1:18791/ (token sign-in: uitest-0123456789abcdef). Ctrl-C stops."
 cd "$tmp"
 HOME="$tmp" \
-BROKER_HOOK_TOKEN=hooktest BROKER_UI_TOKEN=uitest-0123456789abcdef \
+BROKER_HOOK_SECRET=hooktest BROKER_UI_TOKEN=uitest-0123456789abcdef \
 BROKER_HOOK_ADDR=127.0.0.1:18790 BROKER_UI_ADDR=127.0.0.1:18791 \
 BROKER_ALLOW= BROKER_BIND= PHEI_URL= PHEI_TOKEN= \
 BROKER_OIDC_ISSUER=$issuer \
