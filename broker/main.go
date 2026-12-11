@@ -593,6 +593,10 @@ func (b *Broker) handleRelayDone(w http.ResponseWriter, r *http.Request) {
 
 // ---- UI listener ------------------------------------------------------------------
 
+// teamChangeRoutes change phei's teams through the broker: admins only.
+var teamChangeRoutes = []string{"POST /api/phei/teams", "PATCH /api/phei/teams/{team}", "DELETE /api/phei/teams/{team}",
+	"POST /api/phei/teams/{team}/members", "DELETE /api/phei/teams/{team}/members/{session}", "POST /api/phei/teams/{team}/leader"}
+
 func (b *Broker) uiMux() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/inbox", b.authUI(b.handleInbox))
@@ -602,16 +606,17 @@ func (b *Broker) uiMux() http.Handler {
 	mux.HandleFunc("POST /api/phei/conversation", b.authUI(b.handleConversationSend))
 	mux.HandleFunc("POST /api/restarted/resume", b.authUI(b.handleRestarted))
 	mux.HandleFunc("POST /api/restarted/dismiss", b.authUI(b.handleRestarted))
-	for _, route := range []string{"GET /api/phei/teams", "POST /api/phei/teams", "PATCH /api/phei/teams/{team}", "DELETE /api/phei/teams/{team}",
-		"POST /api/phei/teams/{team}/members", "DELETE /api/phei/teams/{team}/members/{session}", "POST /api/phei/teams/{team}/leader"} {
-		mux.HandleFunc(route, b.authUI(b.handlePheiTeams))
+	// Everyone signed in sees the teams; only an admin changes them.
+	mux.HandleFunc("GET /api/phei/teams", b.authUI(b.handlePheiTeams))
+	for _, route := range teamChangeRoutes {
+		mux.HandleFunc(route, b.adminUI(b.handlePheiTeams))
 	}
 	mux.HandleFunc("GET /api/session", b.authUI(b.handleSession))
 	mux.HandleFunc("GET /api/new-session", b.authUI(b.handleNewSessionSurface))
 	mux.HandleFunc("GET /api/activity", b.authUI(b.handleActivity))
 	mux.HandleFunc("PUT /api/agents/look", b.adminUI(b.handleAgentLook))
 	mux.HandleFunc("GET /api/teamflows", b.authUI(b.handleTeamFlows))
-	mux.HandleFunc("PUT /api/teamflows/{team}", b.authUI(b.handleTeamFlows))
+	mux.HandleFunc("PUT /api/teamflows/{team}", b.adminUI(b.handleTeamFlows))
 	mux.HandleFunc("GET /api/live/browser", b.authUI(b.handleLiveBrowser))
 	mux.HandleFunc("GET /api/live/vm/{what}", b.authUI(b.handleLiveVM))
 	mux.HandleFunc("GET /api/live/docker/{what}", b.authUI(b.handleLiveDocker))

@@ -38,7 +38,7 @@ const adhoc = { team: { id: "t_1111111111111111", name: "adhoc", members: [{ ses
 describe("TeamsPage", () => {
   it("offers a local agent as member and as leader of a new team", async () => {
     teams = [];
-    render(<TeamsPage activity={{ agents: [{ agent: "claude-1" }, { agent: "claude-local-1", local: true }] }} onSignedOut={() => {}} />);
+    render(<TeamsPage activity={{ agents: [{ agent: "claude-1" }, { agent: "claude-local-1", local: true }] }} admin onSignedOut={() => {}} />);
     fireEvent.click(await screen.findByRole("button", { name: "New team" }));
     fireEvent.click(screen.getByRole("checkbox", { name: "claude-local-1" }));
     expect(screen.getByRole("radio", { name: "claude-local-1" })).toBeTruthy();
@@ -46,7 +46,7 @@ describe("TeamsPage", () => {
 
   it("lists standing teams with agents, chosen leader and members; agent-formed teams read-only", async () => {
     teams = [shop, adhoc];
-    render(<TeamsPage activity={activity} onSignedOut={() => {}} />);
+    render(<TeamsPage activity={activity} admin onSignedOut={() => {}} />);
     // One tab per team; the first one shows.
     expect((await screen.findAllByRole("tab")).map((t) => t.textContent)).toEqual(["shop2 sessions", "adhoc1 session", "All messages"]);
     const card = document.querySelector("[data-team]");
@@ -66,7 +66,7 @@ describe("TeamsPage", () => {
 
   it("creates a team from the stack's agents", async () => {
     teams = [];
-    render(<TeamsPage activity={activity} onSignedOut={() => {}} />);
+    render(<TeamsPage activity={activity} admin onSignedOut={() => {}} />);
     fireEvent.click(await screen.findByRole("button", { name: "New team" }));
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "docs" } });
     fireEvent.click(screen.getByRole("checkbox", { name: "claude-1" }));
@@ -80,7 +80,7 @@ describe("TeamsPage", () => {
 
   it("edits only what changed and shows phei's message", async () => {
     teams = [shop];
-    render(<TeamsPage activity={activity} onSignedOut={() => {}} />);
+    render(<TeamsPage activity={activity} admin onSignedOut={() => {}} />);
     fireEvent.click(await screen.findByRole("button", { name: "Edit" }));
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "taken" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
@@ -90,7 +90,7 @@ describe("TeamsPage", () => {
 
   it("deletes after confirming", async () => {
     teams = [shop];
-    render(<TeamsPage activity={activity} onSignedOut={() => {}} />);
+    render(<TeamsPage activity={activity} admin onSignedOut={() => {}} />);
     fireEvent.click(await screen.findByRole("button", { name: "Delete" }));
     expect(calls.find((c) => c.method === "DELETE")).toBeUndefined();
     fireEvent.click(screen.getByRole("button", { name: "Delete team" }));
@@ -99,7 +99,7 @@ describe("TeamsPage", () => {
 
   it("explains when phei is unreachable", async () => {
     fail = "phei: connection refused";
-    render(<TeamsPage activity={activity} onSignedOut={() => {}} />);
+    render(<TeamsPage activity={activity} admin onSignedOut={() => {}} />);
     expect(await screen.findByText(/phei: connection refused/)).toBeTruthy();
     expect(screen.queryByText(/No teams/)).toBeNull();
   });
@@ -108,7 +108,7 @@ describe("TeamsPage", () => {
     teams = [{ ...shop,
       peers: [{ sessionId: "cc-a", agent: "claude-3", role: "leader", label: "claude-3", info: { state: "working" }, run: { title: "Port the API" } }],
       tasks: [{ status: "open" }, { status: "assigned" }, { status: "done" }] }];
-    render(<TeamsPage activity={activity} onSignedOut={() => {}} />);
+    render(<TeamsPage activity={activity} admin onSignedOut={() => {}} />);
     await screen.findAllByRole("tab");
     const card = document.querySelector("[data-team]");
     expect(within(card).getByText(/Port the API/)).toBeTruthy();
@@ -120,7 +120,7 @@ describe("TeamsPage", () => {
 
   it("sets how the leader may start sessions", async () => {
     teams = [{ team: { ...shop.team, spawn: { mode: "ask", max: 3 } } }];
-    render(<TeamsPage activity={activity} onSignedOut={() => {}} />);
+    render(<TeamsPage activity={activity} admin onSignedOut={() => {}} />);
     await screen.findAllByRole("tab");
     const card = document.querySelector("[data-team]");
     expect(within(card).getByText(/starts sessions after you allow each, at most 3/)).toBeTruthy();
@@ -135,7 +135,7 @@ describe("TeamsPage", () => {
 
   it("marks sessions the leader spawned, with their task", async () => {
     teams = [{ ...shop, tasks: [{ id: "k_1", title: "Fix the tests", spawnAgent: "claude-2", assignee: "cc-b", status: "assigned" }] }];
-    render(<TeamsPage activity={activity} onSignedOut={() => {}} />);
+    render(<TeamsPage activity={activity} admin onSignedOut={() => {}} />);
     await screen.findAllByRole("tab");
     // Right under its leader, indented, with its task.
     const rows = [...document.querySelectorAll("[data-session]")];
@@ -143,5 +143,30 @@ describe("TeamsPage", () => {
     expect(rows[1].closest("li").className).toContain("ml-5");
     expect(rows[1].textContent).toContain("spawned");
     expect(rows[1].textContent).toContain("Task: Fix the tests");
+  });
+
+  it("shows the teams to a user who is not an admin, without the controls to change them", async () => {
+    teams = [{ ...shop, peers: [{ sessionId: "cc-b", agent: "claude-2", role: "member", info: { state: "working" } }] }, adhoc];
+    render(<TeamsPage activity={activity} onSignedOut={() => {}} />);
+    await screen.findAllByRole("tab");
+    expect(screen.getByText(/Only an admin can change teams\./)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "New team" })).toBeNull();
+    fireEvent.click(screen.getByRole("tab", { name: /shop/ }));
+    const card = document.querySelector("[data-team]");
+    for (const name of ["Edit", "Delete", /Make .* the leader/]) expect(within(card).queryByRole("button", { name })).toBeNull();
+    // Starting a session for the team stays; its flow shows, but does not change.
+    expect(within(card).getByRole("link", { name: "Start session" })).toBeTruthy();
+    expect((await within(card).findByRole("checkbox", { name: "pstack" })).disabled).toBe(true);
+    fireEvent.click(screen.getByRole("tab", { name: /adhoc/ }));
+    const other = document.querySelector("[data-team]");
+    expect(within(other).queryByRole("button", { name: "Add agents" })).toBeNull();
+    expect(within(other).queryByRole("button", { name: "Delete" })).toBeNull();
+    expect(calls.filter((c) => c.method !== "GET")).toEqual([]);
+  });
+
+  it("tells a user who is not an admin who makes teams", async () => {
+    teams = [];
+    render(<TeamsPage activity={activity} onSignedOut={() => {}} />);
+    expect(await screen.findByText("An admin makes them from the agents.")).toBeTruthy();
   });
 });

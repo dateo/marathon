@@ -287,7 +287,7 @@ export default function App() {
           {route.page === "settings" && <SettingsPage admin={me ? !!me.admin : undefined} onSignedOut={signedOut} />}
           {route.page === "channels" && <ChannelsPage onSignedOut={signedOut} />}
           {route.page === "artifacts" && <ArtifactsPage slug={route.slug} admin={!!me?.admin} onSignedOut={signedOut} />}
-          {route.page === "teams" && <TeamsPage activity={activity} onSignedOut={signedOut} />}
+          {route.page === "teams" && <TeamsPage activity={activity} admin={!!me?.admin} onSignedOut={signedOut} />}
           <AppSwitcher activity={activity} page={route.page} chat={route.chat || null} />
           {route.page === "containers" && <ContainersPage activity={activity} admin={!!me?.admin} jobId={route.panel?.type === "job" ? route.panel.id : ""} onSignedOut={signedOut} />}
           {route.panel?.type === "item" && inbox.loaded && (

@@ -220,9 +220,11 @@ one `PHEI_TOKEN_<n>` per agent plus `PHEI_TOKEN_LOCAL_1` (they may read teams), 
 are in `phei/phei.env`, which only the phei container reads. `phei/phei.yaml`,
 `phei/channels.yaml` and `phei/phei.env` are ignored by Git.
 
-Every signed-in web UI user, not only admins, reaches phei's team API through the broker
-(`/api/phei/teams…`), which calls it with `PHEI_BROKER_TOKEN`: they can make, change and delete
-teams, their members and leaders, and nothing else of phei's admin API. The broker lists each
+The broker reaches phei's team API (`/api/phei/teams…`) with `PHEI_BROKER_TOKEN`. Every
+signed-in web UI user may read the teams through it, but only an admin may make, change and
+delete teams, their members and leaders, and set a team's pstack and Goal switches
+(`PUT /api/teamflows/{team}`); anyone else gets a 403 and nothing reaches phei. None of them
+reaches the rest of phei's admin API. The broker lists each
 route with its method and builds phei's path from the checked team id (`t_<16 hex>`) and
 session id; it never copies the request's path, in which an escaped slash or dot segment
 (`%2F`, `%2e%2e`) would pass the router as part of one segment.[^phei]

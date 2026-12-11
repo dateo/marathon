@@ -84,13 +84,14 @@ describe("TeamBoard", () => {
   });
 });
 
+const formed = (members) => ({ team: { id: "t_2", name: "research", members }, peers: [], tasks: [] });
+
 describe("TeamBoard of a team its agents formed", () => {
-  const formed = (members) => ({ team: { id: "t_2", name: "research", members }, peers: [], tasks: [] });
 
   it("offers to add agents when a leader formed it, which makes it a standing team", () => {
     const onEdit = vi.fn();
     render(<TeamBoard view={formed([{ sessionId: A, agent: "claude-1", role: "leader" }])} activity={activity} conversation={{ messages: [], sessions: [] }}
-      onEdit={onEdit} onDelete={() => {}} onSignedOut={() => {}} />);
+      admin onEdit={onEdit} onDelete={() => {}} onSignedOut={() => {}} />);
     fireEvent.click(screen.getByRole("button", { name: "Add agents" }));
     expect(onEdit).toHaveBeenCalled();
     expect(screen.queryByRole("button", { name: "Start session" })).toBeNull();
@@ -99,17 +100,29 @@ describe("TeamBoard of a team its agents formed", () => {
   it("without a leader it offers only to delete it, as one left behind with gone sessions", () => {
     const onDelete = vi.fn();
     render(<TeamBoard view={formed([{ sessionId: "J4LHZJXKOYHAXYVKZCYZY2E5IN", agent: "claude-1", role: "member" }])} activity={activity}
-      conversation={{ messages: [], sessions: [] }} onEdit={() => {}} onDelete={onDelete} onSignedOut={() => {}} />);
+      conversation={{ messages: [], sessions: [] }} admin onEdit={() => {}} onDelete={onDelete} onSignedOut={() => {}} />);
     expect(screen.queryByRole("button", { name: "Add agents" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Delete" }));
     expect(onDelete).toHaveBeenCalled();
   });
 });
 
+describe("TeamBoard for a user who is not an admin", () => {
+  it("offers no team changes: no add agents, delete or make leader", () => {
+    render(<TeamBoard view={formed([{ sessionId: A, agent: "claude-1", role: "leader" }])} activity={activity} conversation={{ messages: [], sessions: [] }}
+      onEdit={() => {}} onDelete={() => {}} onSignedOut={() => {}} />);
+    expect(screen.queryByRole("button", { name: "Add agents" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Delete" })).toBeNull();
+    cleanup();
+    render(<TeamBoard view={view} activity={activity} conversation={conversation} onLead={() => {}} onSignedOut={() => {}} />);
+    expect(screen.queryAllByRole("button", { name: /^Make .* the leader$/ })).toEqual([]);
+  });
+});
+
 describe("TeamBoard leader", () => {
   it("makes a member the leader; not the leader itself, nor a spawned session", () => {
     const onLead = vi.fn();
-    render(<TeamBoard view={view} activity={activity} conversation={conversation} onLead={onLead} onSignedOut={() => {}} />);
+    render(<TeamBoard view={view} activity={activity} conversation={conversation} admin onLead={onLead} onSignedOut={() => {}} />);
     const buttons = screen.getAllByRole("button", { name: /^Make .* the leader$/ });
     expect(buttons.map((b) => b.getAttribute("aria-label"))).toEqual(["Make claude-3 Docs the leader"]);
     fireEvent.click(buttons[0]);
