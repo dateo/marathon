@@ -38,6 +38,6 @@ export function TerminalFrame({ agent, pane, back, mode, at, onShown }) {
   if (isLocalAgent(agent)) return null;
   return (
     <iframe ref={frame} src={src} title={`Terminal of ${agent}`}
-      className="block h-[calc(100dvh-var(--top-h))] w-full border-0 bg-nav" allow="clipboard-write" />
+      className="block h-[calc(100dvh-var(--top-h))] w-full border-0 bg-nav" allow="clipboard-read; clipboard-write" />
   );
 }

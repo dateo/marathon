@@ -9,6 +9,7 @@ vi.mock("@xterm/xterm", () => ({
   Terminal: class {
     constructor(opts) { this.opts = opts; this.cols = 80; this.rows = 24; fake.terms.push(this); }
     loadAddon(a) { (this.addons ||= []).push(a); } open() {} focus() {} write() {} dispose() {}
+    paste(d) { (this.pasted ||= []).push(d); }
     onData() { return { dispose() {} }; }
     onResize() { return { dispose() {} }; }
     attachCustomKeyEventHandler(fn) { this.keyFn = fn; }
@@ -49,6 +50,20 @@ beforeEach(() => {
 afterEach(() => { cleanup(); localStorage.clear(); });
 
 describe("TerminalPage", () => {
+  it("pastes through a text box and copies the screen where the page may not use the clipboard (phones, http)", async () => {
+    render(<TerminalPage agent="claude-1" pane="%4" back="/#/agents" standalone />);
+    fireEvent.click(screen.getByRole("button", { name: "Paste" }));
+    const box = await screen.findByRole("textbox", { name: "Text to paste" });
+    fireEvent.change(box, { target: { value: "git status\n" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    expect(last().pasted).toEqual(["git status\n"]);
+    expect(screen.queryByRole("dialog")).toBeNull();
+
+    last().lines = ["$ make   ", "ok", "", ""];
+    fireEvent.click(screen.getByRole("button", { name: "Copy" }));
+    expect(screen.getByRole("textbox", { name: "Text on the screen" }).value).toBe("$ make\nok");
+  });
+
   it("links open in a new tab, and tmux's copies (OSC 52) reach the clipboard", () => {
     const opened = vi.spyOn(window, "open").mockImplementation(() => null);
     render(<TerminalPage agent="claude-1" pane="%4" back="/#/agents" standalone />);
