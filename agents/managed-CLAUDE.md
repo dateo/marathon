@@ -121,6 +121,11 @@ other than 0); root, a user name, and `exec -u` with another user are refused th
 so is `docker cp` into it: you have the repositories mounted, so copy there directly.
 Ryuk is off for testcontainers, so clean up with `docker container prune`.
 
+Each agent works only with the containers, execs and networks it made: another agent's
+answers `No such container`, and a prune removes only your own. A bind source may not pass
+through a symlink; mount the real path (`realpath`). `docker tag` asks the user, and a
+container started more than 5 times a minute asks again.
+
 ## Team tasks: done conditions and pstack
 
 The user can set a team so that each of its sessions starts in pstack's

@@ -5,7 +5,7 @@ description: "Symptom, cause and fix for the problems seen most: the web UI not 
 tags: [troubleshooting, logs, inbox, web-ui, mcp, teams, local-model]
 aliases: [fehlersuche, debugging, problems]
 status: stable
-generated: {by: claude-code/opus-5-5, at: "2026-12-06T21:00:00Z"}
+generated: {by: claude-code/opus-5-5, at: "2026-12-11T18:25:00Z"}
 sources:
   - {id: smoke, resource: ../../scripts/smoke.sh, title: "make check: containers, MCP registrations, accounts and skills"}
   - {id: relay, resource: ../../agents/inbox-relay.py, title: "The relay's delivery errors and spawned-session checks"}
@@ -144,6 +144,7 @@ reach the broker. See [Run the host worker](run-the-host-worker.md).
 | `Set … in .env` | A required setting is empty | Fill it in, or run `./scripts/setup.sh` |
 | `bind source path does not exist` | A host path from `compose.yaml` is missing | Create it, see [Set up the stack](get-started.md) |
 | HTTP 429 while pulling | Docker Hub rate limit | Set `DOCKER_REGISTRY` to a pull-through cache |
+| `dind` stays unhealthy, or `docker-gate` cannot reach it, after an update | The certificates now come from the one-shot `dind-certs` service; `dind` and `docker-gate` must start after it with its volumes | `docker compose up -d --force-recreate dind-certs dind docker-gate`, then remove the old volume: `docker volume rm marathon_dind_certs`; see [Let the agents use Docker](let-agents-use-docker.md#updating-from-a-version-with-dind_certs) |
 | TLS errors to internal services | The company CA is not trusted | Mount the CA certificate into the affected services; `NODE_EXTRA_CA_CERTS` covers Node processes only, not Java (SonarQube) or Chromium |
 
 [^smoke]: `scripts/smoke.sh`: `make check`, with container status, MCP registrations, account display and mounted skills per agent.
