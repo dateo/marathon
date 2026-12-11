@@ -121,8 +121,10 @@ other than 0); root, a user name, and `exec -u` with another user are refused th
 so is `docker cp` into it: you have the repositories mounted, so copy there directly.
 Ryuk is off for testcontainers, so clean up with `docker container prune`.
 
-Each agent works only with the containers, execs and networks it made: another agent's
-answers `No such container`, and a prune removes only your own. A bind source may not pass
+Each agent works only with the containers, execs, networks and named volumes it made:
+another agent's answers `No such container` (or `no such volume`), and a prune removes only
+your own. You may delete or tag only images you built and pulled ones; `docker run -v
+name:/path` creates a missing named volume as yours. A bind source may not pass
 through a symlink; mount the real path (`realpath`). `docker tag` asks the user, and a
 container started more than 5 times a minute asks again.
 

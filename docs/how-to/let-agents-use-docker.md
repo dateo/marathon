@@ -5,7 +5,7 @@ description: "Give the agents Docker without the host's Docker: switch on DOCKER
 tags: [howto, docker, dind, docker-gate, security, testcontainers]
 aliases: [docker-in-docker, dind, docker-gate, DOCKER_FOR_AGENTS, DOCKER_HOST, testcontainers]
 status: stable
-generated: {by: claude-code/opus-5-5, at: "2026-12-04T09:00:00Z"}
+generated: {by: claude-code/opus-5-5, at: "2026-12-11T19:30:00Z"}
 sources:
   - {id: compose-docker, resource: ../../compose.docker.yaml, title: "The dind and docker-gate services, TLS-only API, networks and volumes"}
   - {id: gate-route, resource: ../../docker-gate/route.go, title: "Which Docker API requests pass, ask or are refused"}
@@ -15,6 +15,8 @@ sources:
   - {id: gate-main, resource: ../../docker-gate/main.go, title: "The gate settings and their defaults"}
   - {id: gate-agent, resource: ../../docker-gate/agent.go, title: "Which agent a request comes from"}
   - {id: gate-live, resource: ../../docker-gate/live.go, title: "The marathon.agent label and the read-only live port"}
+  - {id: gate-volumes, resource: ../../docker-gate/volumes.go, title: "Which named volumes are an agent's own"}
+  - {id: gate-images, resource: ../../docker-gate/images.go, title: "The gate's record of who built an image"}
   - {id: broker-live, resource: ../../broker/live.go, title: "/api/live/docker, passed on to the gate"}
   - {id: livepane, resource: ../../broker/webui/src/components/livepane.jsx, title: "The Docker tab of the live view"}
   - {id: broker-docker, resource: ../../broker/docker.go, title: "The inbox item for a Docker question"}
@@ -88,15 +90,16 @@ dind.[^broker-live]
 | Request | What happens |
 |---|---|
 | Reads: `ps`, `inspect`, `logs`, `images`, events | Passes[^gate-route] (about a container: only the agent's own, see below) |
-| Stop, kill, pause, rename, remove a container of the agent's own; create or remove a volume; remove an image; prune | Passes. A container prune removes only the agent's own containers, a network prune only its own networks |
+| Stop, kill, pause, rename, remove a container of the agent's own; create, inspect or remove a volume of its own; prune | Passes. A container, network, volume or image prune removes only what carries the agent's `marathon.agent` label; `docker volume ls` lists only its own volumes |
+| Remove an image | Passes for an image the agent built and for a pulled one; refused for one another agent built; asks for one whose builder is unknown (see [Images](#images-and-volumes-between-agents)) |
 | Restart a container | Like a start, below |
 | Create a network (`bridge` driver only), remove one, `docker network connect` and `disconnect` | Passes for the agent's own networks and containers |
-| `docker tag` | Asks: which image gets which name. A tag could give an agent's own image the name of one you know |
+| `docker tag` | Asks: which image gets which name, who built it, and which image the name held before. A tag could give an agent's own image the name of one you know. Refused when the image, or the image the name held, is another agent's build |
 | `docker pull` | Asks: image, tag, agent[^broker-docker] |
 | `docker load` | Asks |
 | `docker build` (BuildKit, the default) | Asks. One approval covers at most 8 more BuildKit connections of the agent, within 2 minutes of the approval, and within that only while one is open or for 10 s after the last closes[^gate-ask]. The base-image pulls inside are covered. The question shows no image tag or `FROM` lines: the gate cannot see inside BuildKit's traffic |
-| `docker build` (classic builder) | Asks per build: tag, the Dockerfile's `FROM` lines when readable, a remote context, the network, the build args |
-| `docker run`, `docker create` | Checks the refuse list, then asks: image, command, mounts (read-only ones marked), `--volumes-from`, tmpfs, a read-only root filesystem, every namespace mode (`--network`, `--pid`, `--ipc`, ... `container:<name>` too), cgroup parent, sysctls, security options, published ports, networks, the names of the environment variables (not their values), user, agent |
+| `docker build` (classic builder) | Asks per build: tag, the Dockerfile's `FROM` lines when readable, a remote context, the network, the build args. Refused when a tag would take the name of another agent's image; the image gets the `marathon.agent` label |
+| `docker run`, `docker create` | Checks the refuse list, then asks: image with its short ID and who built it (another agent's build or an image of unknown origin is named in the question's first line), new named volumes, command, mounts (read-only ones marked), `--volumes-from`, tmpfs, a read-only root filesystem, every namespace mode (`--network`, `--pid`, `--ipc`, ... `container:<name>` too), cgroup parent, sysctls, security options, published ports, networks, the names of the environment variables (not their values), user, agent |
 | Starting or restarting a container the gate approved | Passes up to 5 times a minute per container, then asks again; any other start or restart asks |
 | `docker exec`, `docker cp` into a container the gate approved | Passes; into any other asks. `docker cp` into a container that mounts a repository is refused, exec see below |
 | `docker update`, plugins, swarm, secrets, configs, services, anything not listed | Refused |
@@ -120,6 +123,12 @@ Refused at once, without asking you:[^gate-policy]
 - anything about a container, exec or network of another agent: it answers `No such
   container`, as if it did not exist. That covers `--volumes-from`, `--pid`, `--ipc` and
   `--network container:<name>` naming another agent's container;
+- a named volume of another agent, or one without an owner, in `-v name:/path` or `--mount`;
+  `docker volume inspect` or `rm` of another agent's volume (`no such volume`); `docker volume
+  create` with a name another agent's volume holds; a `marathon.agent` label set on a volume in
+  `--mount`;
+- deleting or tagging an image another agent built, and a tag (or a classic build's `-t`) that
+  would take the name of one;
 - `docker cp` into a container that mounts a repository (see below).
 
 ## Root never touches the repositories
@@ -235,6 +244,8 @@ After a change to `agent-mounts.yaml`, run `make up`.
 - **Agents apart.** A container belongs to the agent that created it (the `marathon.agent`
   label the gate sets). Every request about a container, an exec instance or a network
   connection is checked against it, and approvals count only for the agent that got them.
+  Named volumes carry the same label; images are judged by the gate's own record of who built
+  them, see [Images and volumes between agents](#images-and-volumes-between-agents).
 - **Root never touches the repositories**, as above.
 - **Only docker-gate's daemon, and no files outside the repositories.** Claude Code lets the
   agents run `docker` without asking (`Bash(docker:*)`). The `docker` they run is a wrapper
@@ -345,8 +356,13 @@ Also left, by design:
 - Approved containers reach what `dind` reaches through its way out (`dind-egress`): the
   internet, your LAN and the host's published ports.
 - One approved BuildKit connection that an agent keeps open can still carry several builds
-  through a client of its own: the gate cannot see the builds inside it. It no longer lets new
-  connections in after 2 minutes.
+  (solves) through a client of its own. The gate counts connections, not solves: the solves
+  are gRPC calls inside an HTTP/2 stream, and telling them apart would need an HTTP/2 and
+  HPACK decoder in the gate, which has no dependencies and does not parse that traffic. A
+  count of HTTP/2 streams would be small to add but counts every call (workers, status,
+  solves) and so bounds nothing a user can reason about. The gate no longer lets new
+  connections in after 2 minutes; what one held connection builds is still credited to that
+  agent (below).
 
 Left open in the wrapper, accepted:
 
@@ -376,9 +392,45 @@ Left open in the wrapper, accepted:
   repositories, but its values are interpolated unseen). `include:` and `extends:` with
   `file:` are refused, as above.
 
-The agents share one daemon: `docker ps` lists every agent's containers, but an agent can act
-only on its own. Images and volumes are shared: an agent can use, remove or prune the
-others' images and named volumes.
+The agents share one daemon: `docker ps` and `docker images` list everything, but an agent
+can act only on its own containers and volumes, and change only its own and pulled images.
+
+## Images and volumes between agents
+
+**Volumes.** `docker volume create` and a container create that names a missing volume
+(`-v cache:/cache`, `--mount type=volume,src=cache`) make the volume with the
+`marathon.agent` label; the gate creates such a volume itself, after you allowed the
+container, and the question lists it as `new volume`. Only that agent may mount, inspect or
+remove it; `docker volume ls` and `docker volume prune` see only its own. Anonymous volumes
+(from an image's `VOLUME`, or `-v /path`) and volumes from before this change have no owner:
+no agent can mount or inspect them, any agent can remove one, which the daemon refuses while a
+container still uses it. A volume prune therefore never removes anonymous volumes; `docker rm
+-v` and `--rm` do.
+
+**Images.** An image's labels cannot say who made it: a Dockerfile sets any label, base images
+pass theirs on, and the gate cannot add one to a BuildKit build. So the gate keeps its own
+record by image ID. Every pull, import, load, classic build and BuildKit connection it let
+through is a producer while it runs; an image ID the gate sees for the first time belongs to
+the producers that ran since it last looked (two agents building at once both own it; then
+neither may delete it alone).
+
+- Pulled images are shared: any agent may run, tag or delete them, as anyone can pull them
+  again.
+- An image an agent built (or loaded, or imported) only that agent may delete or tag, and no
+  one else's tag or classic `-t` may take its name.
+- Push is refused for all images.
+- The create question names who built the image (`built by claude-1 (another agent)`), so an
+  image that took the name of one you know (`alpine:3.20`) does not pass for it; if the name
+  points at another image by the time you answer, the create is refused.
+- The record lives in the gate's memory. After a restart of `docker-gate`, images already
+  there have no known origin: those with a registry digest count as pulled; for the others
+  (`made locally by an unknown agent`) a removal asks you, and the create and tag questions
+  name them.
+- Not covered: a BuildKit build's `-t` can still move any name, the other agent's image
+  included (the gate cannot see the tag); the create question then shows the new image's
+  builder. The `marathon.agent` label on images only narrows `docker image prune`: classic
+  builds get it, BuildKit builds only with `--label marathon.agent=<agent>`, and an image built
+  from another agent's image inherits that agent's label.
 
 # How do I switch it off?
 
@@ -422,6 +474,10 @@ The volumes carry the compose project's name; `docker volume ls` shows them.
 | `… outside the allowed roots` | The path is not in the repositories or a folder of `agent-mounts.yaml`. |
 | `… is a symlink, and bind sources may not pass through one` | Mount the folder the link leads to, by its real path (`realpath`). |
 | `No such container: … only containers you created are yours to use` | Another agent made the container. Each agent works with its own. |
+| `no such volume (docker-gate: only volumes you created are yours to use)`, or `volume … is not yours to mount` | Another agent made the volume, or it has no owner (anonymous, or from before volume ownership). Use a volume of your own. An agent can remove a volume without an owner once no container uses it, see [Images and volumes](#images-and-volumes-between-agents). |
+| `volume name … is taken` | Another agent's volume has that name. Choose another. |
+| `image … is not yours to delete` (or `tag`, `replace`) | Another agent built it. Build or tag under another name; that agent can remove it. |
+| `image … changed while waiting for the answer` | The name pointed at another image when you answered. Run the command again. |
 | A start or restart asks again although you approved the container | It was started more than 5 times in a minute. |
 | `docker-gate only serves the numbered agents` | The request came from somewhere other than a `claude-N` on `docker-net`. |
 | Pulls fail with certificate errors | Mount your CA at `/stack-ca.d/`, see above. |
@@ -436,7 +492,7 @@ The logs: `docker compose logs docker-gate` (every question, answer and refusal)
 [^gate-route]: `docker-gate/route.go`: which requests pass, ask or are refused.
 [^gate-policy]: `docker-gate/policy.go`: the refuse list, the bind checks and the root rule.
 [^gate-inspect]: `docker-gate/inspect.go`: the start check and what makes a container a repository container.
-[^gate-ask]: `docker-gate/gate.go`: asking, the timeout, the BuildKit grants, the start limit and the refusals; `docker-gate/owner.go`: which containers, execs and networks are an agent's own.
+[^gate-ask]: `docker-gate/gate.go`: asking, the timeout, the BuildKit grants, the start limit and the refusals; `docker-gate/owner.go`: which containers, execs and networks are an agent's own; `docker-gate/volumes.go` and `docker-gate/images.go`: volume ownership and the record of who built an image.
 [^gate-main]: `docker-gate/main.go`: `DOCKER_GATE_WAIT` (default 600) and `DOCKER_GATE_LIVE_LISTEN` (default `:2380`).
 [^gate-agent]: `docker-gate/agent.go`: which agent a request comes from, by its compose service name.
 [^gate-live]: `docker-gate/live.go`: the `marathon.agent` label and the live view's port: the containers and their logs.

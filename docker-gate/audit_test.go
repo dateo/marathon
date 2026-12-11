@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -436,7 +437,278 @@ func TestAuditTagAsks(t *testing.T) {
 	if q := asker.last(); q.Action != "tag" || q.Summary != "tag image myorg/evil:1 as alpine:3.20" {
 		t.Errorf("asked %+v", q)
 	}
-	if d.count() != 0 {
+	if d.saw("POST") {
 		t.Error("a denied tag reached the daemon")
+	}
+}
+
+// switchAgent makes the gate take every request as coming from the agent
+// last passed to the returned func (claude-2 at first).
+func switchAgent(g *Gate) func(agent string) {
+	var mu sync.Mutex
+	who := "claude-2"
+	g.Lookup = func(context.Context, string) ([]string, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		return []string{"marathon-" + who + "-1.marathon_docker-net."}, nil
+	}
+	return func(agent string) {
+		mu.Lock()
+		defer mu.Unlock()
+		who = agent
+	}
+}
+
+// V1: named volumes were shared: an agent mounted, inspected, removed or
+// pruned another agent's volumes. They are now the creating agent's.
+func TestAuditVolumesBelongToTheirAgent(t *testing.T) {
+	d, up := newDaemon(t)
+	asker := &fakeAsker{}
+	_, gate := newGate(t, up, asker)
+	d.mu.Lock()
+	d.volumes["theirs"] = map[string]string{agentLabel: "claude-1"}
+	d.volumes["theirs2"] = map[string]string{agentLabel: "claude-1"}
+	d.volumes["nobodys"] = nil
+	d.mu.Unlock()
+
+	for _, c := range [][2]string{
+		{"GET", "/volumes/theirs"},
+		{"HEAD", "/v1.47/volumes/theirs"},
+		{"DELETE", "/volumes/theirs?force=1"},
+		{"GET", "/volumes/nobodys"},
+		{"GET", "/volumes/missing"},
+	} {
+		if code, resp := send(t, gate, c[0], c[1], "", ""); code != http.StatusNotFound {
+			t.Errorf("%s %s: %d %s", c[0], c[1], code, resp)
+		}
+	}
+	if d.saw("DELETE") {
+		t.Error("removing another agent's volume reached the daemon")
+	}
+	// A volume without an owner (anonymous, or from before the label) stays
+	// removable; the daemon refuses while a container uses it.
+	if code, resp := send(t, gate, "DELETE", "/volumes/nobodys", "", ""); code != http.StatusNoContent {
+		t.Errorf("removing an unowned volume: %d %s", code, resp)
+	}
+
+	// A create takes another agent's name: the daemon would hand back theirs.
+	if code, resp := send(t, gate, "POST", "/volumes/create", "application/json", `{"Name":"theirs"}`); code != http.StatusConflict {
+		t.Errorf("create over another agent's volume: %d %s", code, resp)
+	}
+	// The label is the gate's, whatever the agent writes.
+	send(t, gate, "POST", "/volumes/create", "application/json", `{"Name":"mine","Labels":{"marathon.agent":"claude-1"}}`)
+	send(t, gate, "POST", "/volumes/create", "application/json", "")
+	d.mu.Lock()
+	if d.volumes["mine"][agentLabel] != "claude-2" {
+		t.Errorf("volume created with labels %v", d.volumes["mine"])
+	}
+	for name, labels := range d.volumes {
+		if strings.HasPrefix(name, "anon") && labels[agentLabel] != "claude-2" {
+			t.Errorf("unnamed volume created with labels %v", labels)
+		}
+	}
+	d.mu.Unlock()
+	if code, _ := send(t, gate, "GET", "/volumes/mine", "", ""); code != http.StatusOK {
+		t.Errorf("inspecting an own volume got %d", code)
+	}
+
+	// Container creates may not mount a volume that is not the agent's, nor
+	// set the owner label on a volume.
+	for _, hc := range []string{
+		`{"Binds":["theirs:/data"]}`,
+		`{"Binds":["theirs2:/data:ro"]}`,
+		`{"Mounts":[{"Type":"volume","Source":"theirs","Target":"/data"}]}`,
+		`{"Binds":["nobodys:/data"]}`,
+		`{"Mounts":[{"Type":"volume","Target":"/data","VolumeOptions":{"Labels":{"marathon.agent":"claude-1"}}}]}`,
+		`{"Binds":["../x:/data"]}`,
+	} {
+		d.mu.Lock()
+		d.volumes["nobodys"] = nil
+		d.mu.Unlock()
+		if code, resp := send(t, gate, "POST", "/containers/create", "application/json", `{"Image":"a","HostConfig":`+hc+`}`); code < 400 {
+			t.Errorf("%s: %d %s", hc, code, resp)
+		}
+	}
+	if asker.count() != 0 || d.saw("POST /containers/create") {
+		t.Error("a create with another agent's volume asked or got through")
+	}
+
+	// An own volume mounts; a missing one is created for the agent, labelled,
+	// once the user allowed the create, and the prompt says so.
+	createdID(t, gate, "a", `{"Image":"a","HostConfig":{"Binds":["mine:/data"]}}`)
+	createdID(t, gate, "b", `{"Image":"a","HostConfig":{"Binds":["cache:/cache"],"Mounts":[{"Type":"volume","Source":"tmp","Target":"/tmp",
+		"VolumeOptions":{"DriverConfig":{"Name":"local","Options":{"type":"tmpfs","o":"size=1m"}}}}]}}`)
+	if code, resp := send(t, gate, "POST", "/containers/create", "application/json",
+		`{"Image":"a","HostConfig":{"Mounts":[{"Type":"volume","Source":"x","Target":"/x","VolumeOptions":{"DriverConfig":{"Options":{"o":"bind","device":"/"}}}}]}}`); code != http.StatusForbidden {
+		t.Errorf("a new volume with bind options: %d %s", code, resp)
+	}
+	if q := asker.last(); !strings.Contains(q.Detail, "new volume cache") {
+		t.Errorf("the prompt does not show the new volume: %+v", q)
+	}
+	d.mu.Lock()
+	if d.volumes["cache"][agentLabel] != "claude-2" {
+		t.Errorf("implicit volume created with labels %v", d.volumes["cache"])
+	}
+	d.mu.Unlock()
+
+	// A denied create makes no volume.
+	asker.answer = func(context.Context, Request) (Decision, error) { return Decision{}, nil }
+	send(t, gate, "POST", "/containers/create", "application/json", `{"Image":"a","HostConfig":{"Binds":["denied:/x"]}}`)
+	// A volume another agent makes under the name while the user decides
+	// is not mounted.
+	asker.answer = func(context.Context, Request) (Decision, error) {
+		d.mu.Lock()
+		d.volumes["raced"] = map[string]string{agentLabel: "claude-1"}
+		d.mu.Unlock()
+		return Decision{Allow: true}, nil
+	}
+	if code, resp := send(t, gate, "POST", "/containers/create?name=raced", "application/json", `{"Image":"a","HostConfig":{"Binds":["raced:/x"]}}`); code != http.StatusConflict {
+		t.Errorf("create with a volume taken meanwhile: %d %s", code, resp)
+	}
+	d.mu.Lock()
+	_, denied := d.volumes["denied"]
+	d.mu.Unlock()
+	if denied || d.saw("POST /containers/create?name=raced") {
+		t.Error("a denied create made its volume, or a raced one got through")
+	}
+
+	// List and prune see only the agent's own.
+	for _, c := range [][2]string{{"GET", "/volumes"}, {"POST", "/volumes/prune"}} {
+		if code, resp := send(t, gate, c[0], c[1]+"?filters="+url.QueryEscape(`{"dangling":["true"]}`), "", ""); code >= 300 {
+			t.Fatalf("%s %s: %d %s", c[0], c[1], code, resp)
+		}
+		var f map[string][]string
+		if err := json.Unmarshal([]byte(d.sawQuery(c[0], c[1]).Get("filters")), &f); err != nil {
+			t.Fatal(err)
+		}
+		if strings.Join(f["label"], ",") != "marathon.agent=claude-2" || f["dangling"][0] != "true" {
+			t.Errorf("%s %s forwarded filters %v", c[0], c[1], f)
+		}
+	}
+}
+
+// I1: images were shared: an agent deleted or tagged over another agent's
+// images, and a locally built image could pass for another one in the
+// create prompt. Now the gate records which agent's build made an image.
+func TestAuditImagesBelongToTheirBuilder(t *testing.T) {
+	d, up := newDaemon(t)
+	asker := &fakeAsker{}
+	g, gate := newGate(t, up, asker)
+	as := switchAgent(g)
+	// Made before the gate started: built here, and pulled.
+	d.addImage("legacy")
+	d.mu.Lock()
+	_, old := d.addImageLocked("oldpull")
+	old.digests = []string{"oldpull@sha256:1"}
+	d.mu.Unlock()
+
+	as("claude-1")
+	if code, resp := send(t, gate, "POST", "/build?t=theirapp&labels="+url.QueryEscape(`{"marathon.agent":"claude-2","x":"y"}`), "application/x-tar", ""); code >= 300 {
+		t.Fatalf("build: %d %s", code, resp)
+	}
+	var labels map[string]string
+	_ = json.Unmarshal([]byte(d.sawQuery("POST", "/build").Get("labels")), &labels)
+	if labels[agentLabel] != "claude-1" || labels["x"] != "y" {
+		t.Errorf("classic build forwarded labels %v", labels)
+	}
+	d.mu.Lock()
+	d.grpcTag = "bkapp"
+	d.mu.Unlock()
+	if code, resp := send(t, gate, "POST", "/grpc", "", ""); code >= 300 {
+		t.Fatalf("buildkit: %d %s", code, resp)
+	}
+	d.mu.Lock()
+	d.grpcTag = ""
+	d.mu.Unlock()
+
+	as("claude-2")
+	if code, resp := send(t, gate, "POST", "/images/create?fromImage=alpine&tag=3.20", "", ""); code >= 300 {
+		t.Fatalf("pull: %d %s", code, resp)
+	}
+	asked := asker.count()
+	for _, c := range [][2]string{
+		{"DELETE", "/images/theirapp"},
+		{"DELETE", "/v1.47/images/bkapp:latest?force=1"},
+		{"POST", "/images/theirapp/tag?repo=mine&tag=1"},
+		{"POST", "/images/alpine:3.20/tag?repo=bkapp&tag=latest"},
+		{"POST", "/images/theirapp/push"},
+		{"POST", "/build?t=theirapp"},
+	} {
+		if code, resp := send(t, gate, c[0], c[1], "", ""); code != http.StatusForbidden {
+			t.Errorf("%s %s: %d %s", c[0], c[1], code, resp)
+		}
+	}
+	if asker.count() != asked || d.saw("DELETE") || d.saw("POST /images/theirapp") || d.saw("POST /images/alpine") {
+		t.Errorf("a change of another agent's image asked or got through: %v", d.seen)
+	}
+
+	// Nobody knows who built an image from before the gate started: the
+	// user decides about its removal.
+	asker.answer = func(context.Context, Request) (Decision, error) { return Decision{}, nil }
+	if code, resp := send(t, gate, "DELETE", "/images/legacy", "", ""); code != http.StatusForbidden {
+		t.Errorf("deleting an image of unknown origin: %d %s", code, resp)
+	}
+	if q := asker.last(); q.Action != "rmi" || !strings.Contains(q.Detail, "unknown agent") || d.saw("DELETE") {
+		t.Errorf("deleting an image of unknown origin asked %+v", q)
+	}
+	asker.answer = nil
+
+	// Pulled images are shared; an own build is the agent's.
+	if code, resp := send(t, gate, "POST", "/build?t=mine", "", ""); code >= 300 {
+		t.Fatalf("own build: %d %s", code, resp)
+	}
+	if code, resp := send(t, gate, "POST", "/images/mine/tag?repo=mine&tag=2", "", ""); code >= 300 {
+		t.Errorf("tagging an own image: %d %s", code, resp)
+	}
+	if q := asker.last(); q.Action != "tag" || !strings.Contains(q.Detail, "built by claude-2 (this agent)") {
+		t.Errorf("tag asked %+v", q)
+	}
+	for _, ref := range []string{"mine:2", "alpine:3.20", "oldpull"} {
+		if code, resp := send(t, gate, "DELETE", "/images/"+ref, "", ""); code >= 300 {
+			t.Errorf("deleting %s: %d %s", ref, code, resp)
+		}
+	}
+
+	// The create prompt says who built the image.
+	createdID(t, gate, "c1", `{"Image":"bkapp"}`)
+	if q := asker.last(); !strings.Contains(q.Summary, "built by claude-1 (another agent)") || !strings.Contains(q.Detail, "image bkapp (") {
+		t.Errorf("create from another agent's image asked %+v", q)
+	}
+	createdID(t, gate, "c2", `{"Image":"legacy"}`)
+	if q := asker.last(); !strings.Contains(q.Summary, "unknown agent") {
+		t.Errorf("create from an image of unknown origin asked %+v", q)
+	}
+	// Another agent's BuildKit build can take the name of a pulled image (the
+	// gate cannot see its tags), but not pass for it.
+	send(t, gate, "POST", "/images/create?fromImage=alpine&tag=3.20", "", "")
+	as("claude-1")
+	d.mu.Lock()
+	d.grpcTag = "alpine:3.20"
+	d.mu.Unlock()
+	send(t, gate, "POST", "/grpc", "", "")
+	as("claude-2")
+	createdID(t, gate, "c3", `{"Image":"alpine:3.20"}`)
+	if q := asker.last(); !strings.Contains(q.Summary, "built by claude-1 (another agent)") {
+		t.Errorf("create from a spoofed alpine asked %+v", q)
+	}
+	// A name that moves to another image while the user decides is refused.
+	asker.answer = func(context.Context, Request) (Decision, error) {
+		d.addImage("swapped")
+		return Decision{Allow: true}, nil
+	}
+	d.addImage("swapped")
+	if code, resp := send(t, gate, "POST", "/containers/create?name=c4", "application/json", `{"Image":"swapped"}`); code != http.StatusForbidden || !strings.Contains(resp, "changed") {
+		t.Errorf("create whose image changed: %d %s", code, resp)
+	}
+	if d.saw("POST /containers/create?name=c4") {
+		t.Error("the create went on with another image")
+	}
+
+	// An image prune is narrowed to the agent's label.
+	send(t, gate, "POST", "/images/prune", "", "")
+	var f map[string][]string
+	_ = json.Unmarshal([]byte(d.sawQuery("POST", "/images/prune").Get("filters")), &f)
+	if strings.Join(f["label"], ",") != "marathon.agent=claude-2" {
+		t.Errorf("image prune forwarded filters %v", f)
 	}
 }
