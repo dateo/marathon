@@ -2,6 +2,7 @@
 
 ## 2026-12-11
 
+* **Update**: Versions follow the dependency update: Go 1.27.4 for every module (README, [developer guide](developer/developer-guide.md)), `gh` 2.107.0 in the agent image ([Manage agents](how-to/manage-agents-and-accounts.md)), whisper.cpp v1.9.6 ([Dictate a message](how-to/dictate-in-the-chat.md)) and `github-mcp-server` v2.3.0 ([Manage MCP servers](how-to/manage-mcp-servers.md), [architecture overview](architecture/overview.md)).
 * **Fix**: The web UI says the session broker does not answer only after 10 s without an answer. A single failed request (a phone waking up, a changed network, a broker restart) retries at once, and again when the tab comes back; a request that hangs on a dead connection ends after 40 s.
 * **Update**: Toasts sit bottom right, left of an open side panel, and each has a close button, the broker notice too.
 * **Fix**: Code blocks in the inbox panel, the conversation and the file viewer are highlighted in the GitHub palette (light and dark), with distinct colours for keywords, strings, types and names; a Go type declaration's name is marked too.

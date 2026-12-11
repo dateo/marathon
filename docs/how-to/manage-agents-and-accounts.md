@@ -184,7 +184,7 @@ to the repository, on the branch `spawn/<team>/<task>`.[^relay] See [Work in tea
 
 # Can an agent use the GitHub CLI?
 
-Yes. The agent image has `gh` (2.106.0, checked against the release checksums).[^dockerfile] Nothing in the
+Yes. The agent image has `gh` (2.107.0, checked against the release checksums).[^dockerfile] Nothing in the
 stack signs it in: run `gh auth login` inside the agent, or give the agent `GH_TOKEN` or
 `GITHUB_TOKEN` yourself, for example in `compose.override.yaml`. The token in
 `GITHUB_PERSONAL_ACCESS_TOKEN` belongs to the `github-mcp` service and does not reach `gh`.

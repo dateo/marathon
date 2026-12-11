@@ -10,7 +10,7 @@ name: marathon-keycloak-test
 
 services:
   keycloak:
-    image: quay.io/keycloak/keycloak:26.4.0
+    image: quay.io/keycloak/keycloak:26.8.2
     command: ["start-dev", "--import-realm", "--http-port=18180"]
     environment:
       KC_BOOTSTRAP_ADMIN_USERNAME: admin
