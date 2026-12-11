@@ -431,6 +431,9 @@ func TestCreateResolvesSymlinks(t *testing.T) {
 		"bind via link out":   `{"Image":"a","HostConfig":{"Binds":["` + root + `/escape:/x"]}}`,
 		"mount via link out":  `{"Image":"a","HostConfig":{"Mounts":[{"Type":"bind","Source":"` + root + `/escape/sub","Target":"/x"}]}}`,
 		"missing bind source": `{"Image":"a","HostConfig":{"Binds":["` + root + `/nope:/x"]}}`,
+		// runc follows a link again when it mounts, after the gate looked.
+		"link inside":       `{"Image":"a","HostConfig":{"Binds":["` + root + `/inside:/x"]}}`,
+		"below link inside": `{"Image":"a","HostConfig":{"Mounts":[{"Type":"bind","Source":"` + root + `/inside/sub","Target":"/x"}]}}`,
 	}
 	for name, body := range refused {
 		if _, _, _, err := p.Create([]byte(body), "c"); err == nil {
@@ -439,7 +442,6 @@ func TestCreateResolvesSymlinks(t *testing.T) {
 	}
 	allowed := map[string]string{
 		"plain dir":      `{"Image":"a","HostConfig":{"Binds":["` + root + `/proj:/x"]}}`,
-		"link inside":    `{"Image":"a","HostConfig":{"Binds":["` + root + `/inside:/x"]}}`,
 		"mount the root": `{"Image":"a","HostConfig":{"Mounts":[{"Type":"bind","Source":"` + root + `","Target":"/x"}]}}`,
 	}
 	for name, body := range allowed {

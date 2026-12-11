@@ -13,6 +13,7 @@ import (
 	"net/http/httputil"
 	"net/url"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 )
@@ -29,6 +30,15 @@ const (
 	// defaultBuildGrace is how long after an approved build's last BuildKit
 	// connection closed the agent's next one still counts as the same build.
 	defaultBuildGrace = 10 * time.Second
+	// defaultBuildWindow is how long after the approval the agent's further
+	// BuildKit connections may join it at all, however long one stays open.
+	defaultBuildWindow = 2 * time.Minute
+	// buildJoins is how many further connections one approval covers.
+	buildJoins = 8
+	// startsPerMinute is how often a container may be started or restarted
+	// in a minute before the gate asks again. Each start mounts the bind
+	// sources anew, and a free retry is what a symlink race needs.
+	startsPerMinute = 5
 )
 
 // Gate is the proxy between the agents and dind. Every request is
@@ -43,17 +53,20 @@ type Gate struct {
 	Policy    Policy
 	Wait      time.Duration
 	Lookup    func(ctx context.Context, ip string) ([]string, error)
-	// BuildGrace overrides defaultBuildGrace (tests).
-	BuildGrace time.Duration
+	// BuildGrace and BuildWindow override defaultBuildGrace and
+	// defaultBuildWindow (tests).
+	BuildGrace  time.Duration
+	BuildWindow time.Duration
 
 	once     sync.Once
 	proxy    *httputil.ReverseProxy
 	approved *approvals
 	builds   *buildGrants
+	starts   *startLimit
 }
 
 // afterKey is the context key of a func(*http.Response) the proxy runs on
-// the daemon's response, to learn the outcome of a create, rename or remove.
+// the daemon's response, to learn the outcome of a create or a remove.
 type afterKey struct{}
 
 func (g *Gate) init() {
@@ -63,7 +76,12 @@ func (g *Gate) init() {
 		if grace <= 0 {
 			grace = defaultBuildGrace
 		}
-		g.builds = &buildGrants{grace: grace, open: map[string]int{}, until: map[string]time.Time{}}
+		window := g.BuildWindow
+		if window <= 0 {
+			window = defaultBuildWindow
+		}
+		g.builds = newBuildGrants(grace, window, buildJoins)
+		g.starts = &startLimit{max: startsPerMinute, per: time.Minute, seen: map[string][]time.Time{}}
 		g.proxy = &httputil.ReverseProxy{
 			Rewrite:       func(pr *httputil.ProxyRequest) { pr.SetURL(g.Upstream) },
 			Transport:     g.transport(),
@@ -104,6 +122,12 @@ func (g *Gate) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	route := classify(r.Method, r.URL.Path)
+	if route.Verdict != Refuse {
+		var ok bool
+		if r, route, ok = g.checkOwner(w, r, agent, route); !ok {
+			return
+		}
+	}
 	switch route.Verdict {
 	case Pass:
 		g.pass(w, r, agent, route)
@@ -112,6 +136,54 @@ func (g *Gate) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	default:
 		g.refuse(w, r, agent, fmt.Sprintf("%s %s is not allowed through docker-gate", r.Method, shown(r.URL.Path)))
 	}
+}
+
+// checkOwner refuses a request about a container, an exec instance or a
+// network connection that is not the agent's own. A container path goes on
+// to the full ID that was checked. On false it has answered the client.
+func (g *Gate) checkOwner(w http.ResponseWriter, r *http.Request, agent string, route Route) (*http.Request, Route, bool) {
+	ctx := r.Context()
+	segs := strings.Split(strings.Trim(apiPath(r), "/"), "/")
+	switch {
+	case route.Ref != "":
+		c, code, err := g.owned(ctx, agent, route.Ref, r.Method == http.MethodDelete && len(segs) == 2)
+		if err != nil {
+			g.fail(w, r, agent, code, err.Error())
+			return r, route, false
+		}
+		route.ID = c.Id
+		r = withRefID(r, c.Id)
+	case segs[0] == "exec" && len(segs) >= 2:
+		if code, err := g.ownedExec(ctx, agent, segs[1]); err != nil {
+			g.fail(w, r, agent, code, err.Error())
+			return r, route, false
+		}
+	case segs[0] == "networks" && len(segs) >= 2 && segs[1] != "create" && segs[1] != "prune" && r.Method != http.MethodGet && r.Method != http.MethodHead:
+		if code, err := g.networkUsable(ctx, agent, segs[1]); err != nil {
+			g.fail(w, r, agent, code, err.Error())
+			return r, route, false
+		}
+		if len(segs) == 3 && (segs[2] == "connect" || segs[2] == "disconnect") {
+			body, err := readBody(r)
+			var b struct{ Container string }
+			if err == nil {
+				if err = json.Unmarshal(body, &b); err != nil {
+					err = fmt.Errorf("unreadable network %s body: %v", segs[2], err)
+				}
+			}
+			if err != nil {
+				g.refuse(w, r, agent, err.Error())
+				return r, route, false
+			}
+			_, code, err := g.owned(ctx, agent, b.Container, false)
+			if err != nil {
+				g.fail(w, r, agent, code, err.Error())
+				return r, route, false
+			}
+			setBody(r, body)
+		}
+	}
+	return r, route, true
 }
 
 // agent returns the agent the request comes from, or "".
@@ -131,8 +203,10 @@ func (g *Gate) agent(r *http.Request) string {
 }
 
 // pass forwards a request that needs no question. A volume create is checked
-// for disguised binds, a network create for its driver; a restart starts the container again and gets the
-// start's bind check; renames and removals keep the approvals in step.
+// for disguised binds, a network create for its driver and labelled as the
+// agent's; a prune is narrowed to the agent's own containers and networks; a
+// restart starts the container again and gets the start's checks (and may
+// ask); a removal drops the container's approval.
 func (g *Gate) pass(w http.ResponseWriter, r *http.Request, agent string, route Route) {
 	action := containerAction(r)
 	switch {
@@ -164,36 +238,106 @@ func (g *Gate) pass(w http.ResponseWriter, r *http.Request, agent string, route 
 				err = fmt.Errorf("network driver %s is not allowed, only bridge", shown(n.Driver))
 			}
 		}
+		if err == nil {
+			// The network is the agent's: no other agent connects to it.
+			body, err = labelAgent(body, agent)
+		}
 		if err != nil {
 			g.refuse(w, r, agent, err.Error())
 			return
 		}
 		setBody(r, body)
-	case r.Method == http.MethodPost && action == "restart":
-		c, code, err := g.checkStart(r.Context(), route.Ref)
+	case r.Method == http.MethodPost && (apiPath(r) == "/containers/prune" || apiPath(r) == "/networks/prune"):
+		q := r.URL.Query()
+		filters, err := agentFilters(q.Get("filters"), agent)
 		if err != nil {
-			g.fail(w, r, agent, code, err.Error())
+			g.refuse(w, r, agent, err.Error())
 			return
 		}
-		r = toID(r, c.Id, action)
-	case r.Method == http.MethodPost && action == "rename":
-		ref, name := route.Ref, r.URL.Query().Get("name")
+		q.Set("filters", filters)
+		r = withQuery(r, q)
+	case r.Method == http.MethodPost && action == "restart":
+		if !g.startChecked(w, r, agent, route, "restart") {
+			return
+		}
+	case r.Method == http.MethodDelete && route.ID != "":
+		id := route.ID
 		r = withAfter(r, func(resp *http.Response) error {
 			if ok(resp) {
-				g.approved.rename(ref, name)
-			}
-			return nil
-		})
-	case r.Method == http.MethodDelete && route.Ref != "":
-		ref := route.Ref
-		r = withAfter(r, func(resp *http.Response) error {
-			if ok(resp) {
-				g.approved.remove(ref)
+				g.approved.remove(id)
 			}
 			return nil
 		})
 	}
 	g.proxy.ServeHTTP(w, r)
+}
+
+// startChecked runs the start check on a start or restart, rewrites r to
+// the checked ID and asks the user unless the container is approved and has
+// not been started too often in the last minute. On false it has answered
+// the client. A start the user approves resets the count.
+func (g *Gate) startChecked(w http.ResponseWriter, r *http.Request, agent string, route Route, action string) bool {
+	c, code, err := g.checkStart(r.Context(), route.ID)
+	if err != nil {
+		g.fail(w, r, agent, code, err.Error())
+		return false
+	}
+	key := agent + "/" + c.Id
+	if g.approved.has(agent, c.Id) && g.starts.allow(key) {
+		return true
+	}
+	q := Request{Agent: agent, Action: action, Summary: action + " container " + shown(route.Ref), Detail: c.describe()}
+	if g.approved.has(agent, c.Id) {
+		q.Summary += fmt.Sprintf(" (started more than %d times in a minute)", g.starts.max)
+	}
+	if !g.decide(w, r, q) {
+		return false
+	}
+	// The user may take minutes: check again what will be mounted.
+	again, code, err := g.checkStart(r.Context(), c.Id)
+	if err == nil && again.Id != c.Id {
+		code, err = http.StatusForbidden, fmt.Errorf("container %s changed while waiting for the answer", shown(route.Ref))
+	}
+	if err != nil {
+		g.fail(w, r, agent, code, err.Error())
+		return false
+	}
+	g.starts.reset(key)
+	return true
+}
+
+// startLimit counts the starts of each container in a sliding window.
+type startLimit struct {
+	mu   sync.Mutex
+	max  int
+	per  time.Duration
+	seen map[string][]time.Time
+}
+
+// allow records a start of key and reports whether it is within the limit.
+func (l *startLimit) allow(key string) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	now := time.Now()
+	kept := l.seen[key][:0]
+	for _, t := range l.seen[key] {
+		if now.Sub(t) < l.per {
+			kept = append(kept, t)
+		}
+	}
+	if len(kept) >= l.max {
+		l.seen[key] = kept
+		return false
+	}
+	l.seen[key] = append(kept, now)
+	return true
+}
+
+// reset starts the count of key over, with the start just approved.
+func (l *startLimit) reset(key string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.seen[key] = []time.Time{time.Now()}
 }
 
 // ask applies the policy to a request that needs the user's approval, skips
@@ -202,9 +346,6 @@ func (g *Gate) pass(w http.ResponseWriter, r *http.Request, agent string, route 
 func (g *Gate) ask(w http.ResponseWriter, r *http.Request, agent string, route Route) {
 	q := Request{Agent: agent, Action: route.Kind}
 	query := r.URL.Query()
-	// recheck, when set, runs again right before an allowed request is
-	// forwarded, since the user may take minutes to answer.
-	var recheck func() (int, error)
 
 	switch route.Kind {
 	case "pull":
@@ -239,37 +380,35 @@ func (g *Gate) ask(w http.ResponseWriter, r *http.Request, agent string, route R
 		name := query.Get("name")
 		out, summary, detail, err := g.Policy.Create(body, name)
 		if err == nil {
-			// The live view lists the agents' containers by this label.
+			// The label makes the container the agent's: the live view
+			// lists it, and no other agent may use it.
 			out, err = labelAgent(out, agent)
 		}
 		if err != nil {
 			g.refuse(w, r, agent, err.Error())
 			return
 		}
-		setBody(r, out)
-		q.Summary, q.Detail = summary, detail
-		r = withAfter(r, func(resp *http.Response) error { return g.recordCreate(resp, name) })
-	case "start":
-		c, code, err := g.checkStart(r.Context(), route.Ref)
-		if err != nil {
+		if code, err := g.checkCreateRefs(r.Context(), agent, out); err != nil {
 			g.fail(w, r, agent, code, err.Error())
 			return
 		}
+		setBody(r, out)
+		q.Summary, q.Detail = summary, detail
+		r = withAfter(r, func(resp *http.Response) error { return g.recordCreate(resp, agent) })
+	case "start":
 		// The start goes to the ID that was checked (and asked about), so a
 		// rename while the user decides cannot start another container.
-		r = toID(r, c.Id, "start")
-		if g.approved.hasID(c.Id) {
+		if g.startChecked(w, r, agent, route, "start") {
 			g.proxy.ServeHTTP(w, r)
-			return
 		}
-		q.Summary, q.Detail = "start container "+shown(route.Ref), c.describe()
-		recheck = func() (int, error) {
-			again, code, err := g.checkStart(r.Context(), c.Id)
-			if err == nil && again.Id != c.Id {
-				return http.StatusForbidden, fmt.Errorf("container %s changed while waiting for the answer", shown(route.Ref))
-			}
-			return code, err
+		return
+	case "tag":
+		segs := strings.Split(strings.Trim(apiPath(r), "/"), "/")
+		target := query.Get("repo")
+		if tag := query.Get("tag"); tag != "" {
+			target += ":" + tag
 		}
+		q.Summary = fmt.Sprintf("tag image %s as %s", shown(strings.Join(segs[1:len(segs)-1], "/")), shown(target))
 	case "exec":
 		body, err := readBody(r)
 		if err != nil {
@@ -283,7 +422,7 @@ func (g *Gate) ask(w http.ResponseWriter, r *http.Request, agent string, route R
 		}
 		// The exec goes to the container whose user was checked, by ID, so
 		// a rename cannot point it at another one.
-		c, code, err := g.inspect(r.Context(), route.Ref)
+		c, code, err := g.inspect(r.Context(), route.ID)
 		if err != nil {
 			g.fail(w, r, agent, code, err.Error())
 			return
@@ -296,13 +435,13 @@ func (g *Gate) ask(w http.ResponseWriter, r *http.Request, agent string, route R
 		}
 		setBody(r, body)
 		r = toID(r, c.Id, "exec")
-		if g.approved.hasID(c.Id) {
+		if g.approved.has(agent, c.Id) {
 			g.proxy.ServeHTTP(w, r)
 			return
 		}
 		q.Summary = summary + " in container " + shown(route.Ref)
 	case "archive":
-		c, code, err := g.inspect(r.Context(), route.Ref)
+		c, code, err := g.inspect(r.Context(), route.ID)
 		if err != nil {
 			g.fail(w, r, agent, code, err.Error())
 			return
@@ -317,7 +456,7 @@ func (g *Gate) ask(w http.ResponseWriter, r *http.Request, agent string, route R
 			return
 		}
 		r = toID(r, c.Id, "archive")
-		if g.approved.hasID(c.Id) {
+		if g.approved.has(agent, c.Id) {
 			g.proxy.ServeHTTP(w, r)
 			return
 		}
@@ -330,14 +469,8 @@ func (g *Gate) ask(w http.ResponseWriter, r *http.Request, agent string, route R
 	if !g.decide(w, r, q) {
 		return
 	}
-	if recheck != nil {
-		if code, err := recheck(); err != nil {
-			g.fail(w, r, agent, code, err.Error())
-			return
-		}
-	}
 	if route.Kind == "buildkit" {
-		defer g.builds.hold(agent)()
+		defer g.builds.grant(agent)()
 	}
 	g.proxy.ServeHTTP(w, r)
 }
@@ -345,31 +478,48 @@ func (g *Gate) ask(w http.ResponseWriter, r *http.Request, agent string, route R
 // buildGrants makes one approval cover one docker build. The CLI opens
 // several BuildKit connections (/grpc) one after another for a single build
 // (listing workers, then the solve), each a new request to the gate. An
-// approved connection lets the same agent's next ones pass while one of them
-// is open and for grace after the last closed; then the next build asks.
+// approved connection lets at most joins further connections of the same
+// agent pass, and only within window of the approval; inside that, only
+// while one of them is open or for grace after the last closed. Keeping a
+// connection open therefore no longer stretches one approval over later
+// builds. The /grpc requests carry no BuildKit session ID the gate could
+// tie them to, so a count and a deadline are what bounds a grant.
 type buildGrants struct {
-	mu    sync.Mutex
-	grace time.Duration
-	open  map[string]int
-	until map[string]time.Time
+	mu            sync.Mutex
+	grace, window time.Duration
+	joins         int
+	open          map[string]int
+	until         map[string]time.Time // grace end after the last close
+	deadline      map[string]time.Time // no joins after this
+	left          map[string]int       // joins left
 }
 
-// hold counts an approved connection of agent as open; the returned func
-// closes it.
-func (b *buildGrants) hold(agent string) func() {
+func newBuildGrants(grace, window time.Duration, joins int) *buildGrants {
+	return &buildGrants{grace: grace, window: window, joins: joins, open: map[string]int{},
+		until: map[string]time.Time{}, deadline: map[string]time.Time{}, left: map[string]int{}}
+}
+
+// grant starts a new grant for agent with the connection the user approved
+// and counts it as open; the returned func closes it.
+func (b *buildGrants) grant(agent string) func() {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	b.deadline[agent] = time.Now().Add(b.window)
+	b.left[agent] = b.joins
 	return b.holdLocked(agent)
 }
 
 // join holds a connection of agent when an approved build of agent is still
-// going on, and reports whether it did.
+// going on and has joins left, and reports whether it did.
 func (b *buildGrants) join(agent string) (func(), bool) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if b.open[agent] == 0 && !time.Now().Before(b.until[agent]) {
+	now := time.Now()
+	if b.left[agent] <= 0 || !now.Before(b.deadline[agent]) ||
+		b.open[agent] == 0 && !now.Before(b.until[agent]) {
 		return nil, false
 	}
+	b.left[agent]--
 	return b.holdLocked(agent), true
 }
 
@@ -418,9 +568,9 @@ func (g *Gate) decide(w http.ResponseWriter, r *http.Request, q Request) bool {
 	return false
 }
 
-// recordCreate remembers the container of an approved create once the
-// daemon created it. The body is read to find the ID and handed on intact.
-func (g *Gate) recordCreate(resp *http.Response, name string) error {
+// recordCreate remembers the container of an approved create for agent once
+// the daemon created it. The body is read to find the ID and handed on intact.
+func (g *Gate) recordCreate(resp *http.Response, agent string) error {
 	if resp.StatusCode != http.StatusCreated {
 		return nil
 	}
@@ -431,7 +581,7 @@ func (g *Gate) recordCreate(resp *http.Response, name string) error {
 	}
 	var created struct{ Id string }
 	if json.Unmarshal(b, &created) == nil {
-		g.approved.add(created.Id, name)
+		g.approved.add(agent, created.Id)
 	}
 	resp.Body = io.NopCloser(bytes.NewReader(b))
 	resp.ContentLength = int64(len(b))

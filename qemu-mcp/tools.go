@@ -494,13 +494,9 @@ func (g *manager) toolDiskCreate(ctx context.Context, _ *mcp.CallToolRequest, in
 		if f != "qcow2" {
 			return nil, Done{}, errors.New("backing needs format qcow2")
 		}
-		b, err := g.cfg.resolve(in.Backing, true)
+		b, bf, err := g.image(in.Backing)
 		if err != nil {
 			return nil, Done{}, err
-		}
-		bf := "raw"
-		if strings.EqualFold(filepath.Ext(b), ".qcow2") {
-			bf = "qcow2"
 		}
 		args = append(args, "-b", b, "-F", bf)
 	} else if in.Size == "" {
@@ -520,12 +516,27 @@ func (g *manager) toolDiskCreate(ctx context.Context, _ *mcp.CallToolRequest, in
 	return nil, Done{Result: out}, nil
 }
 
+// image resolves an existing image, finds its format by its content (so
+// qemu-img never probes one) and checks the files its header names.
+func (g *manager) image(p string) (path, format string, err error) {
+	if path, err = g.cfg.resolve(p, true); err != nil {
+		return "", "", err
+	}
+	if format, err = imageFormat(path); err != nil {
+		return "", "", err
+	}
+	if err = g.cfg.checkImage(path, format); err != nil {
+		return "", "", err
+	}
+	return path, format, nil
+}
+
 func (g *manager) toolDiskInfo(ctx context.Context, _ *mcp.CallToolRequest, in DiskPathIn) (*mcp.CallToolResult, Done, error) {
-	path, err := g.cfg.resolve(in.Path, true)
+	path, f, err := g.image(in.Path)
 	if err != nil {
 		return nil, Done{}, err
 	}
-	out, err := g.qemuImg(ctx, "info", "-U", "--output=json", path)
+	out, err := g.qemuImg(ctx, "info", "-U", "-f", f, "--output=json", path)
 	if err != nil {
 		return nil, Done{}, err
 	}
@@ -537,7 +548,7 @@ func (g *manager) toolDiskConvert(ctx context.Context, _ *mcp.CallToolRequest, i
 	if err != nil {
 		return nil, Done{}, err
 	}
-	from, err := g.cfg.resolve(in.From, true)
+	from, fromFormat, err := g.image(in.From)
 	if err != nil {
 		return nil, Done{}, err
 	}
@@ -545,7 +556,7 @@ func (g *manager) toolDiskConvert(ctx context.Context, _ *mcp.CallToolRequest, i
 	if err != nil {
 		return nil, Done{}, err
 	}
-	if _, err := g.qemuImg(ctx, "convert", "-U", "-O", f, from, to); err != nil {
+	if _, err := g.qemuImg(ctx, "convert", "-U", "-f", fromFormat, "-O", f, from, to); err != nil {
 		return nil, Done{}, err
 	}
 	return nil, Done{Result: fmt.Sprintf("wrote %s (%s)", in.To, f)}, nil

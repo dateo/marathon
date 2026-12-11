@@ -11,7 +11,7 @@ sources:
   - {id: gate-route, resource: ../../docker-gate/route.go, title: "Which Docker API requests pass, ask or are refused"}
   - {id: gate-policy, resource: ../../docker-gate/policy.go, title: "The refuse list, the bind checks and the root rule"}
   - {id: gate-inspect, resource: ../../docker-gate/inspect.go, title: "The start check and what makes a repository container"}
-  - {id: gate-ask, resource: ../../docker-gate/gate.go, title: "Asking, the timeout, the BuildKit grace and the refusals"}
+  - {id: gate-ask, resource: ../../docker-gate/gate.go, title: "Asking, the timeout, the BuildKit grants, the start limit and the refusals"}
   - {id: gate-main, resource: ../../docker-gate/main.go, title: "The gate settings and their defaults"}
   - {id: gate-agent, resource: ../../docker-gate/agent.go, title: "Which agent a request comes from"}
   - {id: gate-live, resource: ../../docker-gate/live.go, title: "The marathon.agent label and the read-only live port"}
@@ -42,14 +42,15 @@ own, `dind` (Docker-in-Docker).[^design]
 flowchart LR
   A[Agent claude-N] -- "DOCKER_HOST tcp://docker-gate:2375" --> G[docker-gate]
   G -- "asks: POST /hook/docker" --> B[session-broker inbox]
-  G -- "TLS client certificate" --> D[dind, privileged]
+  G -- "TLS client certificate, on dind-api" --> D[dind, privileged]
   A -- "published ports, dind:port" --> D
   R[(Shared repositories)] --- A
   R --- D
 ```
 
-Only `docker-gate` holds the client certificate for `dind`'s API. The agents reach the ports
-of the containers they started (`dind:<port>`), not the daemon.[^compose-docker]
+Only `docker-gate` holds the client certificate for `dind`'s API, and only `docker-gate`
+shares `dind-api`, the network that API listens on. The agents reach the ports of the
+containers they started (`dind:<port>`, on `docker-net`), not the daemon.[^compose-docker]
 
 # How do I switch it on?
 
@@ -86,15 +87,17 @@ dind.[^broker-live]
 
 | Request | What happens |
 |---|---|
-| Reads: `ps`, `inspect`, `logs`, `images`, events | Passes[^gate-route] |
-| Stop, kill, restart, remove a container; create or remove a volume; remove or tag an image; prune | Passes |
-| Create a network (`bridge` driver only), remove one, `docker network connect` and `disconnect` | Passes |
+| Reads: `ps`, `inspect`, `logs`, `images`, events | Passes[^gate-route] (about a container: only the agent's own, see below) |
+| Stop, kill, pause, rename, remove a container of the agent's own; create or remove a volume; remove an image; prune | Passes. A container prune removes only the agent's own containers, a network prune only its own networks |
+| Restart a container | Like a start, below |
+| Create a network (`bridge` driver only), remove one, `docker network connect` and `disconnect` | Passes for the agent's own networks and containers |
+| `docker tag` | Asks: which image gets which name. A tag could give an agent's own image the name of one you know |
 | `docker pull` | Asks: image, tag, agent[^broker-docker] |
 | `docker load` | Asks |
-| `docker build` (BuildKit, the default) | Asks. One approval covers the agent's BuildKit connections while one is open and for 10 s after the last closes[^gate-ask]; builds the agent starts in that time are not asked again. The base-image pulls inside are covered. The question shows no image tag or `FROM` lines: the gate cannot see inside BuildKit's traffic |
-| `docker build` (classic builder) | Asks per build: tag, the Dockerfile's `FROM` lines when readable |
-| `docker run`, `docker create` | Checks the refuse list, then asks: image, command, mounts (read-only ones marked), `--volumes-from`, tmpfs, a read-only root filesystem, security options, published ports, user, agent |
-| Starting a container the gate approved | Passes; any other start asks |
+| `docker build` (BuildKit, the default) | Asks. One approval covers at most 8 more BuildKit connections of the agent, within 2 minutes of the approval, and within that only while one is open or for 10 s after the last closes[^gate-ask]. The base-image pulls inside are covered. The question shows no image tag or `FROM` lines: the gate cannot see inside BuildKit's traffic |
+| `docker build` (classic builder) | Asks per build: tag, the Dockerfile's `FROM` lines when readable, a remote context, the network, the build args |
+| `docker run`, `docker create` | Checks the refuse list, then asks: image, command, mounts (read-only ones marked), `--volumes-from`, tmpfs, a read-only root filesystem, every namespace mode (`--network`, `--pid`, `--ipc`, ... `container:<name>` too), cgroup parent, sysctls, security options, published ports, networks, the names of the environment variables (not their values), user, agent |
+| Starting or restarting a container the gate approved | Passes up to 5 times a minute per container, then asks again; any other start or restart asks |
 | `docker exec`, `docker cp` into a container the gate approved | Passes; into any other asks. `docker cp` into a container that mounts a repository is refused, exec see below |
 | `docker update`, plugins, swarm, secrets, configs, services, anything not listed | Refused |
 
@@ -104,8 +107,9 @@ Refused at once, without asking you:[^gate-policy]
   (such as `seccomp=unconfined`; `no-new-privileges` is fine), changed masked or read-only paths;
 - `--network host`, `--pid host`, `--ipc host`, `--uts host`, `--userns host`, `--cgroupns host`;
   `docker build --network host`; `docker exec --privileged`;
-- a bind mount from outside the repositories and the folders of `agent-mounts.yaml`, also after
-  following symlinks; a path that does not exist;
+- a bind mount from outside the repositories and the folders of `agent-mounts.yaml`; a bind
+  source with a symlink anywhere in its path below those folders, even one that points inside
+  them (mount the folder the link leads to instead); a path that does not exist;
 - a volume that is a bind mount under another name (`local` driver with `o=bind` or `device=`),
   at `docker volume create` and in `docker run --mount`;
 - a restart policy (`--restart`) on a container that bind-mounts a repository or uses
@@ -113,15 +117,20 @@ Refused at once, without asking you:[^gate-policy]
 - a network driver other than `bridge` (`macvlan`, `ipvlan` and the like reach your LAN
   directly);
 - root in a container that mounts a repository, see below;
+- anything about a container, exec or network of another agent: it answers `No such
+  container`, as if it did not exist. That covers `--volumes-from`, `--pid`, `--ipc` and
+  `--network container:<name>` naming another agent's container;
 - `docker cp` into a container that mounts a repository (see below).
 
 ## Root never touches the repositories
 
 `dind` is privileged and has no user namespace: root in one of its containers is root on your
 host's files. A setuid binary or a git hook that root writes into a repository would be host
-root the next time you use it. So a container that bind-mounts a repository, or takes the
-volumes of another container (`--volumes-from`, which counts as mounting one whatever it
-names):
+root the next time you use it. So a container that bind-mounts a repository, takes the
+volumes of another container (`--volumes-from`), or joins another container's PID or IPC
+namespace (`--pid container:<name>`, `--ipc container:<name>`: root there reaches the other
+container's files through `/proc/<pid>/root`); the last two count as mounting one whatever they
+name:
 
 - runs as your host user (`HOST_UID:HOST_GID`) when it names no `--user`, so the files it writes
   are yours;
@@ -210,13 +219,22 @@ After a change to `agent-mounts.yaml`, run `make up`.
 
 - **No host Docker.** No container gets the host's Docker socket. `dind` is the stack's only
   privileged container and exists only with the switch on.
-- **No direct way to the daemon.** `dind` listens on TCP with TLS only and no unix socket; the
-  client certificate is mounted into `docker-gate` alone.
+- **No direct way to the daemon.** `dind` listens on TCP with TLS only and no unix socket,
+  and only on `dind-api`, a network it shares with `docker-gate` alone. A one-shot service,
+  `dind-certs`, makes the certificates: the client certificate and key go into a volume only
+  `docker-gate` mounts, the CA key into one only `dind-certs` mounts. Neither is ever in
+  `dind`'s filesystem, so a container that wins the symlink race below finds no key there to
+  take.
 - **Who asks.** The gate tells the agents apart by their address on `docker-net`, which Docker's
   DNS turns into the container name. An agent cannot claim to be another one; any other caller
   is refused.[^gate-agent]
-- **Bind sources.** The gate resolves symlinks in every bind source and refuses one that leads
-  outside the allowed folders, at create and again right before it forwards the start.
+- **Bind sources.** The gate refuses a bind source with a symlink in any part of its path
+  below the allowed folders, or that is missing, at create and again before it forwards every
+  start and restart. Starts and restarts of an approved container pass at most 5 times a
+  minute before the gate asks again, so a race cannot be retried for free.
+- **Agents apart.** A container belongs to the agent that created it (the `marathon.agent`
+  label the gate sets). Every request about a container, an exec instance or a network
+  connection is checked against it, and approvals count only for the agent that got them.
 - **Root never touches the repositories**, as above.
 - **Only docker-gate's daemon, and no files outside the repositories.** Claude Code lets the
   agents run `docker` without asking (`Bash(docker:*)`). The `docker` they run is a wrapper
@@ -313,17 +331,22 @@ After a change to `agent-mounts.yaml`, run `make up`.
 
 **The remaining risk, accepted for now:** an agent that swaps a symlink in a repository between
 the gate's last check and the moment `dind` mounts it can still win that race and bind-mount
-another path of `dind` into a container. `dind` is privileged and sees the host's devices, so
-such a container can reach the host. You still approved that container in the inbox, but the
-question showed the harmless path. Only switch Docker on for agents whose work you would trust
-with that. Closing the gap is a follow-up (a rootless `dind`).
+another path of `dind` into a container: runc resolves the path again when it mounts, after
+the gate looked. The gate's checks only narrow the window. What the container gets is `dind`'s
+filesystem, and it runs as your user with `no-new-privileges` (it mounts a repository). It
+gets neither the client key nor the CA key, which are not there. It can read what is readable
+in `dind`'s filesystem (other containers' image layers, the server key) and write where your
+user may. You still approved that container in the inbox, but the question showed the harmless
+path. Only switch Docker on for agents whose work you would trust with that. Closing the gap is
+a follow-up (a rootless `dind`).
 
 Also left, by design:
 
 - Approved containers reach what `dind` reaches through its way out (`dind-egress`): the
   internet, your LAN and the host's published ports.
-- One approved BuildKit connection that an agent keeps open carries any number of builds for as
-  long as it stays open; the gate cannot see the builds inside it.
+- One approved BuildKit connection that an agent keeps open can still carry several builds
+  through a client of its own: the gate cannot see the builds inside it. It no longer lets new
+  connections in after 2 minutes.
 
 Left open in the wrapper, accepted:
 
@@ -353,8 +376,9 @@ Left open in the wrapper, accepted:
   repositories, but its values are interpolated unseen). `include:` and `extends:` with
   `file:` are refused, as above.
 
-The agents share one daemon: they see, and can stop or remove, each other's containers and
-images.
+The agents share one daemon: `docker ps` lists every agent's containers, but an agent can act
+only on its own. Images and volumes are shared: an agent can use, remove or prune the
+others' images and named volumes.
 
 # How do I switch it off?
 
@@ -363,11 +387,27 @@ Set `DOCKER_FOR_AGENTS=off` in `.env` and run `make up`. `agents-config.py` take
 `dind` and `docker-gate` are removed, and the agents' `docker` says
 `Docker for the agents is off`. Any value other than `on` is off; `agents-config.py` warns
 about one that is neither `on` nor `off`. The pulled images and build cache stay in the volume
-`dind_data` (and the certificates in `dind_certs`) until you remove them:
+`dind_data` (and the certificates in `dind_ca`, `dind_server_certs` and `docker_gate_certs`)
+until you remove them:
 
 ```bash
-docker volume rm marathon_dind_data marathon_dind_certs
+docker volume rm marathon_dind_data marathon_dind_ca marathon_dind_server_certs marathon_docker_gate_certs
 ```
+
+## Updating from a version with `dind_certs`
+
+Before this change, `dind` made its certificates itself, in the volume `dind_certs`, client
+key included. After the update, `make up` creates the new volumes and `dind-certs` makes new
+certificates. Then remove the old volume, which still holds a client key that `dind` trusts
+until the new CA replaces it:
+
+```bash
+docker compose up -d --force-recreate dind-certs dind docker-gate
+docker volume rm marathon_dind_certs
+```
+
+Containers made before the update have no `marathon.agent` label. No agent can use them, but
+any agent can remove them (`docker rm -f`).
 
 The volumes carry the compose project's name; `docker volume ls` shows them.
 
@@ -379,7 +419,10 @@ The volumes carry the compose project's name; `docker volume ls` shows them.
 | `User … is not allowed for a container that mounts the repositories` | Leave `--user` out, or give a number other than 0. |
 | A command hangs | It waits for your answer in the inbox. |
 | `not approved in time` | Answer within `DOCKER_GATE_WAIT` seconds, or raise it in `.env` and run `make up`. |
-| `… outside the allowed roots` | The path is not in the repositories or a folder of `agent-mounts.yaml`, or a symlink leads out of them. |
+| `… outside the allowed roots` | The path is not in the repositories or a folder of `agent-mounts.yaml`. |
+| `… is a symlink, and bind sources may not pass through one` | Mount the folder the link leads to, by its real path (`realpath`). |
+| `No such container: … only containers you created are yours to use` | Another agent made the container. Each agent works with its own. |
+| A start or restart asks again although you approved the container | It was started more than 5 times in a minute. |
 | `docker-gate only serves the numbered agents` | The request came from somewhere other than a `claude-N` on `docker-net`. |
 | Pulls fail with certificate errors | Mount your CA at `/stack-ca.d/`, see above. |
 | `make up` stops at `dind` with `…/docker@sha256:… not found` | Your `DOCKER_REGISTRY` cache has no `docker` image: pull `dind` from Docker Hub in `compose.override.yaml`, see above. |
@@ -389,11 +432,11 @@ The volumes carry the compose project's name; `docker volume ls` shows them.
 The logs: `docker compose logs docker-gate` (every question, answer and refusal) and
 `docker compose logs dind`.
 
-[^compose-docker]: `compose.docker.yaml`: the `dind` and `docker-gate` services, `dind`'s TLS-only API, `docker-net`, `dind-egress`, the volumes and the BuildKit entitlement.
+[^compose-docker]: `compose.docker.yaml`: the `dind-certs`, `dind` and `docker-gate` services, `dind`'s TLS-only API on `dind-api`, `docker-net`, `dind-egress`, the certificate volumes and the BuildKit entitlement.
 [^gate-route]: `docker-gate/route.go`: which requests pass, ask or are refused.
 [^gate-policy]: `docker-gate/policy.go`: the refuse list, the bind checks and the root rule.
 [^gate-inspect]: `docker-gate/inspect.go`: the start check and what makes a container a repository container.
-[^gate-ask]: `docker-gate/gate.go`: asking, the timeout, the 10 s BuildKit grace and the refusals.
+[^gate-ask]: `docker-gate/gate.go`: asking, the timeout, the BuildKit grants, the start limit and the refusals; `docker-gate/owner.go`: which containers, execs and networks are an agent's own.
 [^gate-main]: `docker-gate/main.go`: `DOCKER_GATE_WAIT` (default 600) and `DOCKER_GATE_LIVE_LISTEN` (default `:2380`).
 [^gate-agent]: `docker-gate/agent.go`: which agent a request comes from, by its compose service name.
 [^gate-live]: `docker-gate/live.go`: the `marathon.agent` label and the live view's port: the containers and their logs.

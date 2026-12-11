@@ -129,9 +129,10 @@ func testConfig(t *testing.T) (*config, string) {
 	if real, err := filepath.EvalSymlinks(root); err == nil {
 		root = real
 	}
-	for _, f := range []string{"stick.raw", "live.iso", "ssd.qcow2", "vars.template"} {
+	for _, f := range []string{"stick.raw", "live.iso", "vars.template"} {
 		os.WriteFile(filepath.Join(root, f), []byte("x"), 0o644)
 	}
+	os.WriteFile(filepath.Join(root, "ssd.qcow2"), qcow2Image(3, "", "", ""), 0o644)
 	state, err := os.MkdirTemp("", "qm") // short: unix socket paths are limited
 	if err != nil {
 		t.Fatal(err)
@@ -517,7 +518,7 @@ func TestDisks(t *testing.T) {
 			t.Errorf("accepted %+v", in)
 		}
 	}
-	if _, out, err = g.toolDiskInfo(ctx, nil, DiskPathIn{Path: filepath.Join(root, "ssd.qcow2")}); err != nil || out.Result != "info -U --output=json "+root+"/ssd.qcow2" {
+	if _, out, err = g.toolDiskInfo(ctx, nil, DiskPathIn{Path: filepath.Join(root, "ssd.qcow2")}); err != nil || out.Result != "info -U -f qcow2 --output=json "+root+"/ssd.qcow2" {
 		t.Fatalf("info: %q %v", out.Result, err)
 	}
 	if _, _, err = g.toolDiskConvert(ctx, nil, DiskConvertIn{From: filepath.Join(root, "ssd.qcow2"), To: filepath.Join(root, "ssd.raw")}); err != nil {

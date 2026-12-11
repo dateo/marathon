@@ -844,40 +844,72 @@ class DockerSwitchTests(unittest.TestCase):
         self.assertIn('--registry-mirror=https://mirror.example:5000', dind['command'])
         # The mirror comes on top of dind's own flags, not instead of them.
         args = ' '.join(dind['entrypoint'] + dind['command'])
-        self.assertIn('--host=tcp://0.0.0.0:2376', args)
+        self.assertIn('--host="tcp://$$api_ip:2376"', args)
         dind = generated_stack(self.ON + 'DOCKER_REGISTRY=docker.io\n')[0]['services']['dind']
         self.assertNotIn('command', dind)
 
     def test_dind_listens_on_tcp_with_tls_only(self):
         dind = generated_stack(self.ON + 'DOCKER_REGISTRY=mirror.example:5000\n')[0]['services']['dind']
         args = ' '.join(dind['entrypoint'] + dind.get('command', []))
-        self.assertIn('--host=tcp://0.0.0.0:2376', args)
+        # Only on its address on dind-api, which no agent shares.
+        self.assertIn('--host="tcp://$$api_ip:2376"', args)
+        self.assertIn('getent hosts dind-api', args)
+        self.assertNotIn('0.0.0.0', args)
         self.assertIn('--tlsverify', args)
         self.assertNotIn('unix://', args)
         # "dockerd" first: dockerd-entrypoint.sh's defaults would add a unix socket.
         self.assertRegex(args, r'exec dockerd-entrypoint\.sh dockerd ')
-        self.assertEqual(dind['environment']['DOCKER_TLS_CERTDIR'], '/certs')
+        # Empty, so that the image's entrypoint makes no certificates in dind.
+        self.assertEqual(dind['environment']['DOCKER_TLS_CERTDIR'], '')
+        self.assertNotIn('_tls_generate_certs', args)
 
     def test_dind_certificate_covers_the_name_the_gate_dials(self):
         services = generated_stack(self.ON)[0]['services']
         self.assertEqual(services['dind']['hostname'], 'dind')
-        self.assertIn('DNS:dind', services['dind']['environment']['DOCKER_TLS_SAN'])
-        self.assertEqual(services['docker-gate']['environment']['DIND_URL'], 'https://dind:2376')
+        self.assertIn('DNS:dind-api', services['dind-certs']['environment']['DOCKER_TLS_SAN'])
+        self.assertEqual(services['dind']['networks']['dind-api']['aliases'], ['dind-api'])
+        self.assertEqual(services['docker-gate']['environment']['DIND_URL'], 'https://dind-api:2376')
+
+    def test_client_key_never_in_dind(self):
+        # A bind source raced into a symlink mounts whatever dind's filesystem
+        # holds: the client key and the CA key must not be there, and only the
+        # gate shares the network dind's API listens on.
+        compose = self.mounted_stack()[0]
+        services = compose['services']
+
+        def volume_sources(svc):
+            out = set()
+            for m in svc.get('volumes') or []:
+                out.add(m.get('source') if isinstance(m, dict) else m.split(':', 1)[0])
+            return out
+        mounting = {key: sorted(n for n, svc in services.items() if key in volume_sources(svc))
+                    for key in ('dind_ca', 'dind_server_certs', 'docker_gate_certs')}
+        self.assertEqual(mounting, {'dind_ca': ['dind-certs'], 'dind_server_certs': ['dind', 'dind-certs'],
+                                    'docker_gate_certs': ['dind-certs', 'docker-gate']})
+        server = [m for m in services['dind']['volumes'] if isinstance(m, dict) and m.get('source') == 'dind_server_certs']
+        self.assertEqual((server[0]['target'], server[0]['read_only']), ('/certs/server', True))
+        self.assertEqual(services['dind']['depends_on']['dind-certs']['condition'], 'service_completed_successfully')
+        self.assertEqual(services['dind-certs']['network_mode'], 'none')
+        self.assertFalse(services['dind-certs'].get('privileged'))
+        on_api = sorted(n for n, svc in services.items() if 'dind-api' in (svc.get('networks') or []))
+        self.assertEqual(on_api, ['dind', 'docker-gate'])
+        self.assertIs(compose['networks']['dind-api']['internal'], True)
+        # The healthcheck needs no client key either.
+        self.assertNotIn('/certs/client', json.dumps(services['dind']))
 
     def test_dind_and_gate(self):
         compose = generated_stack(self.ON)[0]
         dind, gate = compose['services']['dind'], compose['services']['docker-gate']
         self.assertRegex(dind['image'], r'^\$\{DOCKER_REGISTRY:-docker\.io\}/docker:28-dind@sha256:[0-9a-f]{64}$')
         self.assertIn('dind_data:/var/lib/docker', dind['volumes'])
-        self.assertIn('dind_certs:/certs', dind['volumes'])
-        self.assertEqual(sorted(dind['networks']), ['dind-egress', 'docker-net'])
+        self.assertEqual(sorted(dind['networks']), ['dind-api', 'dind-egress', 'docker-net'])
         self.assertIs(compose['networks']['docker-net']['internal'], True)
         self.assertNotIn('internal', compose['networks']['dind-egress'] or {})
         self.assertEqual(gate['image'], 'local/docker-gate:latest')
         self.assertEqual(gate['build']['dockerfile'], 'docker-gate/Dockerfile')
         self.assertIs(gate['read_only'], True)
         self.assertIn('no-new-privileges:true', gate['security_opt'])
-        self.assertEqual(sorted(gate['networks']), ['docker-net', 'mcp-net'])
+        self.assertEqual(sorted(gate['networks']), ['dind-api', 'docker-net', 'mcp-net'])
         self.assertEqual(sorted(gate['depends_on']), ['dind', 'session-broker'])
         env = gate['environment']
         self.assertEqual(env['DOCKER_GATE_USER'], '${HOST_UID:-1000}:${HOST_GID:-1000}')
@@ -885,12 +917,12 @@ class DockerSwitchTests(unittest.TestCase):
         self.assertEqual(env['BROKER_URL'], 'http://session-broker:8790')
         self.assertEqual(env['DOCKER_CERT_PATH'], '/certs/client')
         self.assertEqual(env['DOCKER_GATE_WAIT'], '${DOCKER_GATE_WAIT:-600}')
-        certs = [m for m in gate['volumes'] if isinstance(m, dict) and m.get('source') == 'dind_certs']
+        certs = [m for m in gate['volumes'] if isinstance(m, dict) and m.get('source') == 'docker_gate_certs']
         self.assertEqual(len(certs), 1)
-        self.assertEqual((certs[0]['target'], certs[0]['read_only'], certs[0]['volume']['subpath']),
-                         ('/certs/client', True, 'client'))
-        self.assertEqual(sorted(compose['volumes']).count('dind_certs'), 1)
-        self.assertIn('dind_data', compose['volumes'])
+        self.assertEqual((certs[0]['target'], certs[0]['read_only']), ('/certs/client', True))
+        self.assertNotIn('dind_certs', compose['volumes'])
+        for v in ('dind_data', 'dind_ca', 'dind_server_certs', 'docker_gate_certs'):
+            self.assertIn(v, compose['volumes'])
 
     def test_docker_compose_never_mounts_the_socket(self):
         compose = self.mounted_stack()[0]

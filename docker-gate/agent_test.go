@@ -24,53 +24,20 @@ func TestAgentFrom(t *testing.T) {
 	}
 }
 
-func TestApprovalsMatchIDPrefixAndName(t *testing.T) {
+func TestApprovalsAreByAgentAndFullID(t *testing.T) {
 	id := "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 	a := newApprovals()
-	a.add(id, "web")
-	for _, ref := range []string{id, id[:12], "web", "/web"} {
-		if !a.has(ref) {
-			t.Errorf("has(%q) = false, want true", ref)
+	a.add("claude-1", id)
+	if !a.has("claude-1", id) {
+		t.Error("the approved container is not approved")
+	}
+	for _, c := range [][2]string{{"claude-2", id}, {"claude-1", id[:12]}, {"claude-1", "web"}, {"", id}} {
+		if a.has(c[0], c[1]) {
+			t.Errorf("has(%q, %q) = true, want false", c[0], c[1])
 		}
 	}
-	for _, ref := range []string{id[:11], "other", ""} {
-		if a.has(ref) {
-			t.Errorf("has(%q) = true, want false", ref)
-		}
-	}
-}
-
-func TestApprovalsFollowRenameAndRemove(t *testing.T) {
-	id := "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
-	a := newApprovals()
-	a.add(id, "/web")
-	if !a.hasID(id) || a.hasID(id[:12]) {
-		t.Error("hasID must match the full ID only")
-	}
-
-	a.rename("web", "api")
-	if a.has("web") {
-		t.Error("the old name is still approved after a rename")
-	}
-	if !a.has("api") || !a.has(id) {
-		t.Error("the renamed container lost its approval")
-	}
-
-	a.rename(id[:12], "/db")
-	if a.has("api") || !a.has("db") {
-		t.Error("a rename by short ID did not move the name")
-	}
-
-	a.remove("db")
-	for _, ref := range []string{"db", id, id[:12]} {
-		if a.has(ref) {
-			t.Errorf("has(%q) after remove = true", ref)
-		}
-	}
-
-	a.add(id, "web")
 	a.remove(id)
-	if a.has("web") {
-		t.Error("removing by ID kept the name")
+	if a.has("claude-1", id) {
+		t.Error("a removed container is still approved")
 	}
 }

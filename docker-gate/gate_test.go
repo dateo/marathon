@@ -29,21 +29,26 @@ type fakeDaemon struct {
 	seen       []string
 	bodies     map[string]string
 	containers map[string]*fakeContainer // by ID
+	execs      map[string]string         // exec ID -> container ID
+	networks   map[string]string         // name -> owner label
 	n          int
 }
 
 type fakeContainer struct {
 	id, name    string
 	user        string
+	labels      map[string]string
 	binds       []string
 	mounts      []mount
 	volumesFrom []string
 	securityOpt []string
+	pidMode     string
 }
 
 func newDaemon(t *testing.T) (*fakeDaemon, *httptest.Server) {
 	t.Helper()
-	d := &fakeDaemon{bodies: map[string]string{}, containers: map[string]*fakeContainer{}}
+	d := &fakeDaemon{bodies: map[string]string{}, containers: map[string]*fakeContainer{},
+		execs: map[string]string{}, networks: map[string]string{"bridge": ""}}
 	srv := httptest.NewServer(d)
 	t.Cleanup(srv.Close)
 	return d, srv
@@ -63,13 +68,14 @@ func (d *fakeDaemon) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.Method == http.MethodPost && p == "/containers/create":
 		var c struct {
 			User       string
+			Labels     map[string]string
 			HostConfig *hostConfig
 		}
 		_ = json.Unmarshal(body, &c)
 		fc := d.addLocked(r.URL.Query().Get("name"))
-		fc.user = c.User
+		fc.user, fc.labels = c.User, c.Labels
 		if h := c.HostConfig; h != nil {
-			fc.binds, fc.mounts, fc.volumesFrom, fc.securityOpt = h.Binds, h.Mounts, h.VolumesFrom, h.SecurityOpt
+			fc.binds, fc.mounts, fc.volumesFrom, fc.securityOpt, fc.pidMode = h.Binds, h.Mounts, h.VolumesFrom, h.SecurityOpt, h.PidMode
 		}
 		w.WriteHeader(http.StatusCreated)
 		fmt.Fprintf(w, `{"Id":%q,"Warnings":[]}`, fc.id)
@@ -81,10 +87,44 @@ func (d *fakeDaemon) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{
-			"Id": c.id, "Name": "/" + c.name, "Config": map[string]any{"Image": "a", "User": c.user},
+			"Id": c.id, "Name": "/" + c.name, "Config": map[string]any{"Image": "a", "User": c.user, "Labels": c.labels},
 			"HostConfig": map[string]any{"Binds": c.binds, "Mounts": c.mounts,
-				"VolumesFrom": c.volumesFrom, "SecurityOpt": c.securityOpt},
+				"VolumesFrom": c.volumesFrom, "SecurityOpt": c.securityOpt, "PidMode": c.pidMode},
 		})
+	case r.Method == http.MethodPost && len(segs) == 3 && segs[0] == "containers" && segs[2] == "exec":
+		c := d.findLocked(segs[1])
+		if c == nil {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		sum := sha256.Sum256([]byte("exec-" + c.id + fmt.Sprint(len(d.execs))))
+		id := hex.EncodeToString(sum[:])
+		d.execs[id] = c.id
+		w.WriteHeader(http.StatusCreated)
+		fmt.Fprintf(w, `{"Id":%q}`, id)
+	case r.Method == http.MethodGet && len(segs) == 3 && segs[0] == "exec" && segs[2] == "json":
+		cid, found := d.execs[segs[1]]
+		if !found {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		fmt.Fprintf(w, `{"ID":%q,"ContainerID":%q}`, segs[1], cid)
+	case r.Method == http.MethodPost && p == "/networks/create":
+		var n struct {
+			Name   string
+			Labels map[string]string
+		}
+		_ = json.Unmarshal(body, &n)
+		d.networks[n.Name] = n.Labels[agentLabel]
+		w.WriteHeader(http.StatusCreated)
+		io.WriteString(w, `{"Id":"n"}`)
+	case r.Method == http.MethodGet && len(segs) == 2 && segs[0] == "networks":
+		owner, found := d.networks[segs[1]]
+		if !found {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"Name": segs[1], "Labels": map[string]string{agentLabel: owner}})
 	case r.Method == http.MethodDelete && len(segs) == 2 && segs[0] == "containers":
 		if c := d.findLocked(segs[1]); c != nil {
 			delete(d.containers, c.id)
@@ -100,17 +140,28 @@ func (d *fakeDaemon) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// add creates a container behind the gate's back, as if made outside it.
+// add creates a container of the test agent, claude-2, behind the gate's
+// back, as if the gate had forgotten approving it (a gate restart).
 func (d *fakeDaemon) add(name string) string {
+	return d.addFor(name, "claude-2")
+}
+
+// addFor creates a container labelled as agent's ("" for no label).
+func (d *fakeDaemon) addFor(name, agent string) string {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	return d.addLocked(name).id
+	c := d.addLocked(name)
+	c.labels = map[string]string{agentLabel: agent}
+	if agent == "" {
+		c.labels = nil
+	}
+	return c.id
 }
 
 func (d *fakeDaemon) addLocked(name string) *fakeContainer {
 	d.n++
 	sum := sha256.Sum256([]byte(fmt.Sprintf("%s-%d", name, d.n)))
-	c := &fakeContainer{id: hex.EncodeToString(sum[:]), name: name}
+	c := &fakeContainer{id: hex.EncodeToString(sum[:]), name: name, labels: map[string]string{agentLabel: "claude-2"}}
 	d.containers[c.id] = c
 	return c
 }
@@ -627,7 +678,7 @@ func TestSymlinkSwappedBeforeStartRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 	code, resp := send(t, gate, "POST", "/containers/web/start", "", "")
-	if code != http.StatusForbidden || !strings.Contains(resp, "outside") {
+	if code != http.StatusForbidden || !strings.Contains(resp, "symlink") {
 		t.Errorf("start got %d %s", code, resp)
 	}
 	if d.saw("POST /containers/web/start") {
@@ -997,7 +1048,7 @@ func TestNetworkCreateOnlyBridge(t *testing.T) {
 	d.mu.Lock()
 	got := d.bodies["POST /v1.47/networks/create"]
 	d.mu.Unlock()
-	if got != `{"Name":"n","Driver":""}` {
+	if got != `{"Driver":"","Labels":{"marathon.agent":"claude-2"},"Name":"n"}` {
 		t.Errorf("forwarded body %q", got)
 	}
 	if asker.count() != 0 {

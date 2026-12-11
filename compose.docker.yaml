@@ -10,19 +10,51 @@
 # See notes/superpowers/specs/2026-12-02-docker-in-docker-design.md.
 
 services:
+  # Makes dind's TLS certificates before dind and the gate start, so that
+  # neither the client key nor the CA key is ever in dind's filesystem: a
+  # container the gate let through can still race a symlink into a bind
+  # source (runc resolves it after the gate looked) and mount what dind has,
+  # and with the client key an agent would talk to dind directly. The CA stays
+  # in dind_ca (only here), the server certificate goes to dind_server_certs
+  # (dind, read-only), the client certificate to docker_gate_certs (the gate,
+  # read-only). Runs on every up: it keeps the keys and renews the
+  # certificates, as the image's entrypoint does.
+  dind-certs:
+    image: ${DOCKER_REGISTRY:-docker.io}/docker:28-dind@sha256:2a232a42256f70d78e3cc5d2b5d6b3276710a0de0596c145f627ecfae90282ac
+    restart: "no"
+    network_mode: none
+    environment:
+      DOCKER_TLS_SAN: DNS:dind-api
+      GATE_UID: ${HOST_UID:-1000}
+    entrypoint:
+      - /bin/sh
+      - -euc
+      - |
+        eval "$$(sed -n '/^_tls_ensure_private()/,/^}/p; /^_tls_san()/,/^}/p; /^_tls_generate_certs()/,/^}/p' /usr/local/bin/dockerd-entrypoint.sh)"
+        _tls_generate_certs /certs
+        chmod 0600 /certs/ca/key.pem /certs/server/key.pem
+        chown "$$GATE_UID" /certs/client/key.pem
+        chmod 0400 /certs/client/key.pem
+    volumes:
+      - dind_ca:/certs/ca
+      - dind_server_certs:/certs/server
+      - docker_gate_certs:/certs/client
+
   # The only privileged service of the stack. Its API listens on TCP with TLS
   # only (no unix socket: a symlink in a repository cannot bind-mount it into a
-  # container) and requires the client certificate that only docker-gate has.
+  # container), requires the client certificate that only docker-gate has,
+  # and listens only on dind-api, the network it shares with the gate alone.
   # Agents reach the ports of its containers as dind:<port>, on docker-net.
   dind:
     image: ${DOCKER_REGISTRY:-docker.io}/docker:28-dind@sha256:2a232a42256f70d78e3cc5d2b5d6b3276710a0de0596c145f627ecfae90282ac
     restart: unless-stopped
     privileged: true
-    # The server certificate names $(hostname) and DOCKER_TLS_SAN: the gate dials https://dind:2376.
     hostname: dind
     environment:
-      DOCKER_TLS_CERTDIR: /certs
-      DOCKER_TLS_SAN: DNS:dind
+      # Empty: the image's entrypoint must not make certificates (and a client
+      # key) here. dind-certs made them; the server certificate names
+      # dind-api, which the gate dials.
+      DOCKER_TLS_CERTDIR: ""
     # A private CA, mounted at /stack-ca.d/ in compose.override.yaml, is trusted
     # for pulls. Then the image's own certificate generation, and dockerd through
     # the image's entrypoint with "dockerd" first, so that it adds none of its
@@ -55,31 +87,56 @@ services:
           echo "dind: cannot switch off BuildKit's network-host entitlement in $$daemon_json: add $$entitlement there" >&2
           exit 1
         fi
-        eval "$$(sed -n '/^_tls_ensure_private()/,/^}/p; /^_tls_san()/,/^}/p; /^_tls_generate_certs()/,/^}/p' /usr/local/bin/dockerd-entrypoint.sh)"
-        _tls_generate_certs "$$DOCKER_TLS_CERTDIR"
-        exec dockerd-entrypoint.sh dockerd --host=tcp://0.0.0.0:2376 --tlsverify --tlscacert "$$DOCKER_TLS_CERTDIR/server/ca.pem" --tlscert "$$DOCKER_TLS_CERTDIR/server/cert.pem" --tlskey "$$DOCKER_TLS_CERTDIR/server/key.pem" "$$@"
+        # The API listens on dind's address on dind-api only: the agents share
+        # docker-net with dind (for the ports of its containers), not this.
+        api_ip=
+        for _ in 1 2 3 4 5 6 7 8 9 10; do
+          api_ip="$$(getent hosts dind-api | awk '$$1 ~ /^[0-9.]+$$/ { print $$1; exit }')" || true
+          if [ -n "$$api_ip" ]; then break; fi
+          sleep 1
+        done
+        if [ -z "$$api_ip" ]; then
+          echo "dind: cannot find its address on the dind-api network" >&2
+          exit 1
+        fi
+        exec dockerd-entrypoint.sh dockerd --host="tcp://$$api_ip:2376" --tlsverify --tlscacert /certs/server/ca.pem --tlscert /certs/server/cert.pem --tlskey /certs/server/key.pem "$$@"
       - dind
     volumes:
       # Pulled images and build cache survive a restart.
       - dind_data:/var/lib/docker
-      - dind_certs:/certs
+      # Only the server side: no client key and no CA key in dind.
+      - type: volume
+        source: dind_server_certs
+        target: /certs/server
+        read_only: true
       # The shared repositories at the agents' path: docker run -v $PWD:/src works.
       - type: bind
         source: ${SHARED_REPOS_DIR:?Set SHARED_REPOS_DIR in .env to an absolute host path}
         target: ${REPOS_TARGET:-/home/${USER_NAME:-developer}/src/repos}
         bind:
           create_host_path: false
+    # dind has no client certificate to call its own API with: the check is
+    # that the API answers TLS on dind-api with the certificate the gate
+    # trusts (the daemon then refuses the session for want of a client
+    # certificate, after the handshake).
     healthcheck:
-      test: ["CMD", "docker", "--host=tcp://localhost:2376", "--tlsverify", "--tlscacert=/certs/client/ca.pem",
-             "--tlscert=/certs/client/cert.pem", "--tlskey=/certs/client/key.pem", "version"]
+      test: ["CMD-SHELL", "openssl s_client -connect dind-api:2376 -CAfile /certs/server/ca.pem -verify_hostname dind-api -verify_return_error </dev/null 2>&1 | grep -Eq 'Verification: OK|Verify return code: 0 '"]
       interval: 30s
       timeout: 10s
       start_period: 60s
       start_interval: 2s
-    networks: [docker-net, dind-egress]
+    depends_on:
+      dind-certs:
+        condition: service_completed_successfully
+    networks:
+      docker-net:
+      dind-egress:
+      dind-api:
+        aliases: [dind-api]
 
-  # Plain TCP 2375 for the agents, on docker-net; forwards to dind with the
-  # client certificate and asks the broker (mcp-net) before downloads and starts.
+  # Plain TCP 2375 for the agents, on docker-net; forwards to dind (on
+  # dind-api) with the client certificate and asks the broker (mcp-net) before
+  # downloads and starts.
   docker-gate:
     build:
       context: .
@@ -91,7 +148,7 @@ services:
     # The user's ids: it reads the repositories (below) to resolve symlinks.
     user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
     environment:
-      DIND_URL: https://dind:2376
+      DIND_URL: https://dind-api:2376
       DOCKER_CERT_PATH: /certs/client
       BROKER_URL: http://session-broker:8790
       DOCKER_GATE_TOKEN: ${DOCKER_GATE_TOKEN:?Set DOCKER_GATE_TOKEN (scripts/agents-config.py writes it)}
@@ -100,11 +157,9 @@ services:
       DOCKER_GATE_USER: ${HOST_UID:-1000}:${HOST_GID:-1000}
     volumes:
       - type: volume
-        source: dind_certs
+        source: docker_gate_certs
         target: /certs/client
         read_only: true
-        volume:
-          subpath: client
       # The bind roots at the agents' paths, read-only: the gate resolves the
       # symlinks in a bind source before it lets it through.
       - type: bind
@@ -122,14 +177,19 @@ services:
         condition: service_healthy
       session-broker:
         condition: service_started
-    networks: [docker-net, mcp-net]
+    networks: [dind-api, docker-net, mcp-net]
     read_only: true
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
 
 networks:
-  # The agents, the gate and dind: no route out of Docker (internal).
+  # The agents, the gate and dind: no route out of Docker (internal). dind's
+  # API does not listen here.
   docker-net:
+    driver: bridge
+    internal: true
+  # The gate and dind only: dind's API.
+  dind-api:
     driver: bridge
     internal: true
   # dind's way out, for pulls.
@@ -138,5 +198,9 @@ networks:
 
 volumes:
   dind_data:
-
-  dind_certs:
+  # dind's CA, key included: only dind-certs mounts it.
+  dind_ca:
+  # dind's server certificate and key, and the CA certificate.
+  dind_server_certs:
+  # The gate's client certificate and key, and the CA certificate.
+  docker_gate_certs:
