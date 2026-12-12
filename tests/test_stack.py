@@ -1268,7 +1268,10 @@ class DevToolingTests(unittest.TestCase):
         settings = json.loads((ROOT / 'agents/managed-settings.json').read_text())
         allow = settings['permissions']['allow']
         self.assertEqual(allow, ['mcp__marathon__report_turn', 'mcp__marathon__list_library_artifacts',
-                                 'mcp__marathon__read_library_artifact', 'Read(~/chat-uploads/**)', 'Bash(docker:*)',
+                                 'mcp__marathon__read_library_artifact',
+                                 # Repository briefs (#111): only marathon's own brief store.
+                                 'mcp__marathon__read_repo_brief', 'mcp__marathon__write_repo_brief',
+                                 'Read(~/chat-uploads/**)', 'Bash(docker:*)',
                                  # A leader's team_spawn: phei asks the human first (spawn mode
                                  # ask) and limits the places, so auto mode's classifier need not.
                                  'mcp__phei__team_spawn'])

@@ -110,6 +110,22 @@ func TestHookSpawn(t *testing.T) {
 	h.post(context.Background(), h.hook.URL, "/relay/done", "hook", map[string]any{"id": d.ID, "ok": true, "pane": "%8"}, nil)
 	<-done
 
+	// #111: the first prompt names the repository's brief, before the Done-when line.
+	h.b.flows = newTeamFlows("")
+	h.b.briefs = newBriefStore("")
+	_ = h.b.briefs.put("/home/dev/src/shop", repoBrief{Commit: strings.Repeat("ab", 20), Agent: "claude-1", Written: time.Now(), Text: "# shop"})
+	go func() {
+		resp, _ := spawn("spawn", body(map[string]any{"prompt": "Fix the tests\nDone when: go test passes"}))
+		done <- resp.StatusCode
+	}()
+	d = next()
+	if !strings.HasPrefix(d.Text, "Fix the tests\n\nBefore you explore this repository, read its brief with read_repo_brief") ||
+		!strings.Contains(d.Text, "at commit abababab") || !strings.HasSuffix(d.Text, "\nDone when: go test passes") {
+		t.Fatalf("spawned with %q", d.Text)
+	}
+	h.post(context.Background(), h.hook.URL, "/relay/done", "hook", map[string]any{"id": d.ID, "ok": true, "pane": "%9"}, nil)
+	<-done
+
 	// #109: a tier starts the session with its model and effort; an unknown tier is refused.
 	if resp, _ := spawn("spawn", body(map[string]any{"tier": "huge"})); resp.StatusCode != http.StatusBadRequest {
 		t.Fatalf("unknown tier: %d", resp.StatusCode)

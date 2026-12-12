@@ -28,6 +28,8 @@ sources:
   - {id: budget, resource: ../../broker/budget.go, title: "Token budgets: what a task used, and stopping its sessions"}
   - {id: spawnhold, resource: ../../broker/spawnhold.go, title: "Spawns wait while an agent's 5-hour window is nearly spent"}
   - {id: spawntier, resource: ../../broker/spawntier.go, title: "The tier table and how a tier becomes the session's --model and --effort"}
+  - {id: briefs, resource: ../../broker/briefs.go, title: "Repository briefs: kept per repository and commit, and the line in a spawned session's first prompt"}
+  - {id: turnmcp, resource: ../../agents/turn-mcp.py, title: "read_repo_brief and write_repo_brief in the marathon MCP server"}
   - {id: comparisons, resource: ../../broker/webui/src/components/comparisons.jsx, title: "A/B comparisons: a comparison's tasks side by side, per variant"}
 ---
 
@@ -255,6 +257,24 @@ Local-model agents cannot be spawned onto: they do not see the shared repositori
 team session from the web UI instead, see
 [How do I run agents on our own model server?](run-local-model-agents.md).
 
+# How do spawned sessions learn a repository quickly?
+
+Each spawned session would otherwise explore the same repository again before its task: the
+layout, how to build and test, the conventions. A **repository brief** is that knowledge written
+down once. The `marathon` MCP server has two tools for it, in every agent but a fenced-in local
+agent, allowed without a prompt:[^turnmcp]
+
+- `read_repo_brief` returns the newest brief of a commit the session's HEAD contains, how many
+  commits it is behind, and which files changed since. A git worktree counts as its main
+  repository, so a spawned session in `<repo>.worktrees/<task>` reads the brief of `<repo>`.
+- `write_repo_brief` keeps a brief (Markdown, at most 64 KiB) for the repository's current HEAD.
+
+The broker keeps the briefs of the 5 newest commits per repository in its state folder. A spawned
+session's first prompt says, before the `Done when` line, either to read the brief first (naming
+the agent and commit that wrote it), or that there is none yet and it should write one once it
+knows its way around.[^briefs] Any session can use the tools: ask one to "write the repository
+brief" after it explored a repository.
+
 # Which settings does this need?
 
 phei itself (`PHEI_SRC` in `.env`; without it the stack runs a placeholder) and the tokens that
@@ -292,6 +312,8 @@ broker.
 [^budget]: `broker/budget.go`: what a task used, reported to phei, and stopping its sessions at the budget.
 [^spawnhold]: `broker/spawnhold.go`: the 5-hour window check and the agents with room.
 [^spawntier]: `broker/spawntier.go`: the tier table and how a tier becomes the session's `--model` and `--effort`.
+[^briefs]: `broker/briefs.go`: repository briefs, kept per repository and commit, and the line in a spawned session's first prompt.
+[^turnmcp]: `agents/turn-mcp.py`: `read_repo_brief` and `write_repo_brief` in the `marathon` MCP server.
 [^comparisons]: `broker/webui/src/lib/taskcost.js` and `broker/webui/src/components/comparisons.jsx`: a comparison's tasks side by side, per variant.
 [^phei]: `broker/phei.go`: the proxy to phei's team API, `pheiTeamsOf` and the errors when phei is not configured.
 [^new-session]: `broker/a2ui.go`: the Team choice of the New session form, shown only when there are teams.

@@ -34,6 +34,6 @@ describe("MCPPage", () => {
     expect(within(row).getByText("claude-1")).toBeTruthy();
     expect(within(row).queryByText("claude-local-1")).toBeNull();
     expect(within(row).getByText(/12 tools · ≈4[,.\s]?100 tokens/)).toBeTruthy();
-    expect(screen.getByText(/prompt cache starts over/)).toBeTruthy();
+    expect(screen.getByText(/does not reset running sessions' prompt cache/)).toBeTruthy();
   });
 });
