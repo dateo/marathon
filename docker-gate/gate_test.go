@@ -28,10 +28,18 @@ type fakeDaemon struct {
 	mu         sync.Mutex
 	seen       []string
 	bodies     map[string]string
-	containers map[string]*fakeContainer // by ID
-	execs      map[string]string         // exec ID -> container ID
-	networks   map[string]string         // name -> owner label
+	containers map[string]*fakeContainer    // by ID
+	execs      map[string]string            // exec ID -> container ID
+	networks   map[string]string            // name -> owner label
+	volumes    map[string]map[string]string // name -> labels
+	images     map[string]*fakeImage        // by ID
+	grpcTag    string                       // a /grpc request makes an image with this tag
 	n          int
+}
+
+type fakeImage struct {
+	tags    []string
+	digests []string
 }
 
 type fakeContainer struct {
@@ -48,7 +56,8 @@ type fakeContainer struct {
 func newDaemon(t *testing.T) (*fakeDaemon, *httptest.Server) {
 	t.Helper()
 	d := &fakeDaemon{bodies: map[string]string{}, containers: map[string]*fakeContainer{},
-		execs: map[string]string{}, networks: map[string]string{"bridge": ""}}
+		execs: map[string]string{}, networks: map[string]string{"bridge": ""},
+		volumes: map[string]map[string]string{}, images: map[string]*fakeImage{}}
 	srv := httptest.NewServer(d)
 	t.Cleanup(srv.Close)
 	return d, srv
@@ -125,6 +134,82 @@ func (d *fakeDaemon) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"Name": segs[1], "Labels": map[string]string{agentLabel: owner}})
+	case r.Method == http.MethodPost && p == "/volumes/create":
+		var v struct {
+			Name   string
+			Labels map[string]string
+		}
+		_ = json.Unmarshal(body, &v)
+		if v.Name == "" {
+			d.n++
+			v.Name = fmt.Sprintf("anon%d", d.n)
+		}
+		if _, found := d.volumes[v.Name]; !found {
+			d.volumes[v.Name] = v.Labels
+		}
+		w.WriteHeader(http.StatusCreated)
+		_ = json.NewEncoder(w).Encode(map[string]any{"Name": v.Name, "Labels": d.volumes[v.Name]})
+	case len(segs) == 2 && segs[0] == "volumes" && (r.Method == http.MethodGet || r.Method == http.MethodDelete):
+		labels, found := d.volumes[segs[1]]
+		switch {
+		case !found:
+			w.WriteHeader(http.StatusNotFound)
+		case r.Method == http.MethodDelete:
+			delete(d.volumes, segs[1])
+			w.WriteHeader(http.StatusNoContent)
+		default:
+			_ = json.NewEncoder(w).Encode(map[string]any{"Name": segs[1], "Labels": labels})
+		}
+	case r.Method == http.MethodGet && p == "/images/json":
+		list := []map[string]any{}
+		for id, img := range d.images {
+			list = append(list, map[string]any{"Id": id, "RepoTags": img.tags})
+		}
+		_ = json.NewEncoder(w).Encode(list)
+	case r.Method == http.MethodGet && len(segs) >= 3 && segs[0] == "images" && segs[len(segs)-1] == "json":
+		id, img := d.findImageLocked(strings.Join(segs[1:len(segs)-1], "/"))
+		if img == nil {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"Id": id, "RepoTags": img.tags, "RepoDigests": img.digests})
+	case r.Method == http.MethodPost && p == "/images/create":
+		q := r.URL.Query()
+		if src := q.Get("fromSrc"); src != "" {
+			d.addImageLocked(q.Get("repo"))
+		} else {
+			tag := q.Get("tag")
+			if tag == "" {
+				tag = "latest"
+			}
+			_, img := d.addImageLocked(q.Get("fromImage") + ":" + tag)
+			img.digests = []string{q.Get("fromImage") + "@sha256:0"}
+		}
+		io.WriteString(w, `{"status":"done"}`)
+	case r.Method == http.MethodPost && p == "/build":
+		d.addImageLocked(r.URL.Query()["t"]...)
+		io.WriteString(w, `{"stream":"built"}`)
+	case r.Method == http.MethodPost && p == "/grpc":
+		if d.grpcTag != "" {
+			d.addImageLocked(d.grpcTag)
+		}
+		io.WriteString(w, `{}`)
+	case r.Method == http.MethodPost && len(segs) >= 3 && segs[0] == "images" && segs[len(segs)-1] == "tag":
+		_, img := d.findImageLocked(strings.Join(segs[1:len(segs)-1], "/"))
+		if img == nil {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		tag := r.URL.Query().Get("repo") + ":" + r.URL.Query().Get("tag")
+		d.untagLocked(tag)
+		img.tags = append(img.tags, tag)
+		w.WriteHeader(http.StatusCreated)
+	case r.Method == http.MethodDelete && len(segs) >= 2 && segs[0] == "images":
+		ref := strings.Join(segs[1:], "/")
+		if id, img := d.findImageLocked(ref); img != nil {
+			delete(d.images, id)
+		}
+		io.WriteString(w, `[]`)
 	case r.Method == http.MethodDelete && len(segs) == 2 && segs[0] == "containers":
 		if c := d.findLocked(segs[1]); c != nil {
 			delete(d.containers, c.id)
@@ -173,6 +258,56 @@ func (d *fakeDaemon) findLocked(ref string) *fakeContainer {
 		}
 	}
 	return nil
+}
+
+// addImage makes an image with tags behind the gate's back (before the gate
+// started, or by a build the gate cannot see into) and returns its ID.
+func (d *fakeDaemon) addImage(tags ...string) string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	id, _ := d.addImageLocked(tags...)
+	return id
+}
+
+func (d *fakeDaemon) addImageLocked(tags ...string) (string, *fakeImage) {
+	d.n++
+	sum := sha256.Sum256([]byte(fmt.Sprintf("image-%d", d.n)))
+	img := &fakeImage{}
+	for _, t := range tags {
+		if !strings.Contains(t[strings.LastIndex(t, "/")+1:], ":") {
+			t += ":latest"
+		}
+		d.untagLocked(t)
+		img.tags = append(img.tags, t)
+	}
+	id := "sha256:" + hex.EncodeToString(sum[:])
+	d.images[id] = img
+	return id, img
+}
+
+func (d *fakeDaemon) untagLocked(tag string) {
+	for _, img := range d.images {
+		for i, t := range img.tags {
+			if t == tag {
+				img.tags = append(img.tags[:i], img.tags[i+1:]...)
+				break
+			}
+		}
+	}
+}
+
+func (d *fakeDaemon) findImageLocked(ref string) (string, *fakeImage) {
+	for id, img := range d.images {
+		if id == ref || id == "sha256:"+ref {
+			return id, img
+		}
+		for _, t := range img.tags {
+			if t == ref || t == ref+":latest" {
+				return id, img
+			}
+		}
+	}
+	return "", nil
 }
 
 // saw reports whether the daemon received a request whose "METHOD URI"
@@ -632,8 +767,8 @@ func TestVolumeCreateRefusesBindOptions(t *testing.T) {
 	d.mu.Lock()
 	got := d.bodies["POST /volumes/create"]
 	d.mu.Unlock()
-	if got != plain {
-		t.Errorf("forwarded body %q, want %q", got, plain)
+	if want := `{"Driver":"local","DriverOpts":{"o":"size=10m","type":"tmpfs"},"Labels":{"marathon.agent":"claude-2"},"Name":"v"}`; got != want {
+		t.Errorf("forwarded body %q, want %q", got, want)
 	}
 	if asker.count() != 0 {
 		t.Error("a volume create asked")

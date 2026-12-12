@@ -63,6 +63,7 @@ type Gate struct {
 	approved *approvals
 	builds   *buildGrants
 	starts   *startLimit
+	origins  *imageOrigins
 }
 
 // afterKey is the context key of a func(*http.Response) the proxy runs on
@@ -72,6 +73,7 @@ type afterKey struct{}
 func (g *Gate) init() {
 	g.once.Do(func() {
 		g.approved = newApprovals()
+		g.origins = newImageOrigins()
 		grace := g.BuildGrace
 		if grace <= 0 {
 			grace = defaultBuildGrace
@@ -138,8 +140,9 @@ func (g *Gate) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// checkOwner refuses a request about a container, an exec instance or a
-// network connection that is not the agent's own. A container path goes on
+// checkOwner refuses a request about a container, an exec instance, a
+// network connection, a volume or an image deletion that is not the agent's
+// own. A container path goes on
 // to the full ID that was checked. On false it has answered the client.
 func (g *Gate) checkOwner(w http.ResponseWriter, r *http.Request, agent string, route Route) (*http.Request, Route, bool) {
 	ctx := r.Context()
@@ -153,6 +156,21 @@ func (g *Gate) checkOwner(w http.ResponseWriter, r *http.Request, agent string, 
 		}
 		route.ID = c.Id
 		r = withRefID(r, c.Id)
+	case segs[0] == "volumes" && len(segs) == 2 && segs[1] != "create" && segs[1] != "prune":
+		if code, err := g.volumeUsable(ctx, agent, segs[1], r.Method == http.MethodDelete); err != nil {
+			g.fail(w, r, agent, code, err.Error())
+			return r, route, false
+		}
+	case segs[0] == "images" && r.Method == http.MethodDelete && len(segs) >= 2:
+		img, code, err := g.checkImageChange(ctx, agent, strings.Join(segs[1:], "/"), "delete")
+		if err != nil {
+			g.fail(w, r, agent, code, err.Error())
+			return r, route, false
+		}
+		// Nobody knows who built it: the user decides.
+		if img.unknown() {
+			route = Route{Verdict: Ask, Kind: "rmi"}
+		}
 	case segs[0] == "exec" && len(segs) >= 2:
 		if code, err := g.ownedExec(ctx, agent, segs[1]); err != nil {
 			g.fail(w, r, agent, code, err.Error())
@@ -203,8 +221,9 @@ func (g *Gate) agent(r *http.Request) string {
 }
 
 // pass forwards a request that needs no question. A volume create is checked
-// for disguised binds, a network create for its driver and labelled as the
-// agent's; a prune is narrowed to the agent's own containers and networks; a
+// for disguised binds and a taken name, a network create for its driver, and
+// both are labelled as the agent's; a prune (but the build cache's) and the
+// volume list are narrowed to the agent's own label; a
 // restart starts the container again and gets the start's checks (and may
 // ask); a removal drops the container's approval.
 func (g *Gate) pass(w http.ResponseWriter, r *http.Request, agent string, route Route) {
@@ -212,16 +231,13 @@ func (g *Gate) pass(w http.ResponseWriter, r *http.Request, agent string, route 
 	switch {
 	case r.Method == http.MethodPost && apiPath(r) == "/volumes/create":
 		body, err := readBody(r)
-		if err == nil && len(body) > 0 {
-			var v struct{ DriverOpts map[string]string }
-			if err = json.Unmarshal(body, &v); err != nil {
-				err = fmt.Errorf("unreadable volume create body: %v", err)
-			} else if bindLikeOptions(v.DriverOpts) {
-				err = errors.New("volume DriverOpts with device or bind options are not allowed")
-			}
-		}
 		if err != nil {
 			g.refuse(w, r, agent, err.Error())
+			return
+		}
+		body, code, err := g.volumeCreate(r.Context(), agent, body)
+		if err != nil {
+			g.fail(w, r, agent, code, err.Error())
 			return
 		}
 		setBody(r, body)
@@ -247,7 +263,8 @@ func (g *Gate) pass(w http.ResponseWriter, r *http.Request, agent string, route 
 			return
 		}
 		setBody(r, body)
-	case r.Method == http.MethodPost && (apiPath(r) == "/containers/prune" || apiPath(r) == "/networks/prune"):
+	case r.Method == http.MethodPost && labelPrunes[apiPath(r)],
+		(r.Method == http.MethodGet || r.Method == http.MethodHead) && apiPath(r) == "/volumes":
 		q := r.URL.Query()
 		filters, err := agentFilters(q.Get("filters"), agent)
 		if err != nil {
@@ -270,6 +287,14 @@ func (g *Gate) pass(w http.ResponseWriter, r *http.Request, agent string, route 
 		})
 	}
 	g.proxy.ServeHTTP(w, r)
+}
+
+// labelPrunes are the prunes narrowed to the agent's label. The build cache
+// has no owner and is pruned as a whole. Image labels can be inherited from
+// a base image, so an image prune can reach an image another agent built
+// from the caller's; it never reaches one that has no such label.
+var labelPrunes = map[string]bool{
+	"/containers/prune": true, "/networks/prune": true, "/volumes/prune": true, "/images/prune": true,
 }
 
 // startChecked runs the start check on a start or restart, rewrites r to
@@ -346,6 +371,9 @@ func (l *startLimit) reset(key string) {
 func (g *Gate) ask(w http.ResponseWriter, r *http.Request, agent string, route Route) {
 	q := Request{Agent: agent, Action: route.Kind}
 	query := r.URL.Query()
+	ctx := r.Context()
+	// approved runs after the user allowed the request, before it goes on.
+	var approved func() (int, error)
 
 	switch route.Kind {
 	case "pull":
@@ -355,6 +383,7 @@ func (g *Gate) ask(w http.ResponseWriter, r *http.Request, agent string, route R
 	case "buildkit":
 		if release, ok := g.builds.join(agent); ok {
 			defer release()
+			defer g.produce(ctx, agent, false)()
 			log.Printf("%s: buildkit connection joins the approved build", agent)
 			g.proxy.ServeHTTP(w, r)
 			return
@@ -371,6 +400,21 @@ func (g *Gate) ask(w http.ResponseWriter, r *http.Request, agent string, route R
 			g.refuse(w, r, agent, err.Error())
 			return
 		}
+		// A tag the build gives must not take the name of another
+		// agent's image.
+		for _, t := range query["t"] {
+			if _, code, err := g.checkImageChange(ctx, agent, t, "replace"); err != nil {
+				g.fail(w, r, agent, code, err.Error())
+				return
+			}
+		}
+		labels, err := buildLabels(query.Get("labels"), agent)
+		if err != nil {
+			g.refuse(w, r, agent, err.Error())
+			return
+		}
+		query.Set("labels", labels)
+		r = withQuery(r, query)
 	case "create":
 		body, err := readBody(r)
 		if err != nil {
@@ -388,12 +432,49 @@ func (g *Gate) ask(w http.ResponseWriter, r *http.Request, agent string, route R
 			g.refuse(w, r, agent, err.Error())
 			return
 		}
-		if code, err := g.checkCreateRefs(r.Context(), agent, out); err != nil {
+		if code, err := g.checkCreateRefs(ctx, agent, out); err != nil {
 			g.fail(w, r, agent, code, err.Error())
 			return
 		}
+		var c createRequest
+		_ = json.Unmarshal(out, &c) // checked by Policy.Create
+		vols, code, err := g.createVolumes(ctx, agent, c.HostConfig)
+		if err != nil {
+			g.fail(w, r, agent, code, err.Error())
+			return
+		}
+		var img imageInfo
+		if c.Image != "" {
+			if img, code, err = g.image(ctx, c.Image); err != nil {
+				g.fail(w, r, agent, code, err.Error())
+				return
+			}
+		}
+		var lines []string
+		if img.id != "" {
+			lines = append(lines, img.line(agent))
+			if img.builtByOther(agent) || img.unknown() {
+				summary += " (image " + img.describe(agent) + ")"
+			}
+		}
+		for _, v := range vols {
+			lines = append(lines, "new volume "+shown(v.Name))
+		}
 		setBody(r, out)
-		q.Summary, q.Detail = summary, detail
+		q.Summary, q.Detail = summary, strings.Join(append(lines, detail), "\n")
+		approved = func() (int, error) {
+			// The name may point at another image by now.
+			if c.Image != "" {
+				again, code, err := g.image(ctx, c.Image)
+				if err != nil {
+					return code, err
+				}
+				if again.id != img.id {
+					return http.StatusForbidden, fmt.Errorf("image %s changed while waiting for the answer", shown(c.Image))
+				}
+			}
+			return g.makeVolumes(ctx, agent, vols)
+		}
 		r = withAfter(r, func(resp *http.Response) error { return g.recordCreate(resp, agent) })
 	case "start":
 		// The start goes to the ID that was checked (and asked about), so a
@@ -404,11 +485,38 @@ func (g *Gate) ask(w http.ResponseWriter, r *http.Request, agent string, route R
 		return
 	case "tag":
 		segs := strings.Split(strings.Trim(apiPath(r), "/"), "/")
+		source := strings.Join(segs[1:len(segs)-1], "/")
 		target := query.Get("repo")
 		if tag := query.Get("tag"); tag != "" {
 			target += ":" + tag
 		}
-		q.Summary = fmt.Sprintf("tag image %s as %s", shown(strings.Join(segs[1:len(segs)-1], "/")), shown(target))
+		src, code, err := g.checkImageChange(ctx, agent, source, "tag")
+		if err != nil {
+			g.fail(w, r, agent, code, err.Error())
+			return
+		}
+		old, code, err := g.checkImageChange(ctx, agent, target, "replace")
+		if err != nil {
+			g.fail(w, r, agent, code, err.Error())
+			return
+		}
+		q.Summary = fmt.Sprintf("tag image %s as %s", shown(source), shown(target))
+		var lines []string
+		if src.id != "" {
+			lines = append(lines, src.line(agent))
+		}
+		if old.id != "" && old.id != src.id {
+			lines = append(lines, "replaces "+old.line(agent))
+		}
+		q.Detail = strings.Join(lines, "\n")
+	case "rmi":
+		segs := strings.Split(strings.Trim(apiPath(r), "/"), "/")
+		img, code, err := g.image(ctx, strings.Join(segs[1:], "/"))
+		if err != nil {
+			g.fail(w, r, agent, code, err.Error())
+			return
+		}
+		q.Summary, q.Detail = "delete image "+shown(img.ref), img.line(agent)
 	case "exec":
 		body, err := readBody(r)
 		if err != nil {
@@ -469,8 +577,21 @@ func (g *Gate) ask(w http.ResponseWriter, r *http.Request, agent string, route R
 	if !g.decide(w, r, q) {
 		return
 	}
-	if route.Kind == "buildkit" {
+	if approved != nil {
+		if code, err := approved(); err != nil {
+			g.fail(w, r, agent, code, err.Error())
+			return
+		}
+	}
+	switch route.Kind {
+	case "buildkit":
 		defer g.builds.grant(agent)()
+		defer g.produce(ctx, agent, false)()
+	case "build", "load":
+		defer g.produce(ctx, agent, false)()
+	case "pull":
+		// An import (fromSrc) brings the agent's own content, not a pull.
+		defer g.produce(ctx, agent, query.Get("fromSrc") == "")()
 	}
 	g.proxy.ServeHTTP(w, r)
 }

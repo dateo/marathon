@@ -4,7 +4,7 @@ title: "Security model"
 description: "Who can reach what in the stack: the two broker listeners and their tokens, the web access list, browser protections, secrets in .env, the local-model agent's boundary, and the limits of agent isolation."
 tags: [architecture, security, tokens, access, csp]
 status: stable
-generated: {by: claude-code/opus-5-5, at: "2026-12-11T18:25:00Z"}
+generated: {by: claude-code/opus-5-5, at: "2026-12-11T19:30:00Z"}
 sources:
   - {id: compose, resource: ../../compose.yaml, title: "Published ports, networks, environment per service, no-new-privileges"}
   - {id: broker-main, resource: ../../broker/main.go, title: "The two listeners and bearerOnly for /host/*"}
@@ -282,9 +282,16 @@ See [Run local-model agents](../how-to/run-local-model-agents.md).
   certificates, so neither the client key nor the CA key is in `dind`'s filesystem. The gate asks
   you before every pull, build, `docker tag` and new container, refuses privileged options, bind
   mounts outside the repositories and bind sources that pass through a symlink, and lets each
-  agent act only on its own containers, execs and networks ("No such container" for the
-  others').[^compose-docker][^gate-policy] A symlink race between its check and the mount is the
-  risk left, see [Let the agents use Docker](../how-to/let-agents-use-docker.md).
+  agent act only on its own containers, execs, networks and named volumes ("No such container"
+  or "no such volume" for the others').[^compose-docker][^gate-policy] Images are judged by the
+  gate's own record of which agent's build or pull made them (labels on images are set by
+  Dockerfiles and prove nothing): an agent may delete or tag only its own builds and pulled
+  images, and the create question names who built the image. The record is in memory; after a
+  gate restart a removal of an image of unknown origin asks you. A BuildKit build's `-t` can
+  still move another agent's image name, and one approved BuildKit connection held open can
+  carry several solves: the gate counts connections, not the gRPC calls inside them. A symlink
+  race between its check and the mount is the risk left, see
+  [Let the agents use Docker](../how-to/let-agents-use-docker.md#images-and-volumes-between-agents).
 - All containers but `dind` run with `no-new-privileges`; Claude Code runs as a non-root user.
 - The browser containers run Chromium with `--no-sandbox`; never publish their ports.
 - Shared skills are instructions to the model, not a sandbox: review them before use.
@@ -312,7 +319,7 @@ See [Run local-model agents](../how-to/run-local-model-agents.md).
 [^llm]: `broker/llm.go`: the `/llm` gateway, its per-agent tokens (Bearer or `X-Api-Key`, constant-time) and the vLLM key.
 [^spawn]: `broker/spawn.go`: `/hook/spawn` and `PHEI_SPAWN_TOKEN`.
 [^docker-hook]: `broker/docker.go`: `/hook/docker` and `DOCKER_GATE_TOKEN`.
-[^gate-policy]: `docker-gate/policy.go`: the refuse list and bind checks; `docker-gate/owner.go`: which containers, execs and networks belong to which agent.
+[^gate-policy]: `docker-gate/policy.go`: the refuse list and bind checks; `docker-gate/owner.go`: which containers, execs and networks belong to which agent; `docker-gate/volumes.go`: volumes; `docker-gate/images.go`: the record of who built an image.
 [^compose-docker]: `compose.docker.yaml`: `dind-certs`, `dind` with its TLS-only API on `dind-api`, and the client certificate in a volume only `docker-gate` mounts.
 [^inbox-relay]: `agents/inbox-relay.py`: `make_worktree`, the repository roots, the git safety options and the 20-second timeout.
 [^dialog]: `broker/dialog.go`: `trustDefaultAfter`, the folder-trust answer after 30 seconds.

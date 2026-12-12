@@ -116,7 +116,9 @@ type mount struct {
 	Target        string
 	ReadOnly      bool
 	VolumeOptions *struct {
+		Labels       map[string]string
 		DriverConfig *struct {
+			Name    string
 			Options map[string]string
 		}
 	}
