@@ -168,7 +168,9 @@ type Broker struct {
 	cfg        Config
 	store      *Store
 	activity   activityStore
-	events     eventHub // live updates for the web UI (events.go)
+	owners     sessionOwners // which agent each Claude session belongs to (sessionowner.go)
+	mcpOwners  sessionOwners // which agent each session of the stack's MCP server belongs to
+	events     eventHub      // live updates for the web UI (events.go)
 	usage      usageStore
 	host       hostStore
 	asks       askStore
@@ -241,7 +243,7 @@ func (b *Broker) hookMux() http.Handler {
 	mux.HandleFunc("/llm/", func(w http.ResponseWriter, _ *http.Request) { fail(w, http.StatusNotFound, "not a gateway path") })
 	// The stack's MCP server for the agents (ask_user, notify_*), see mcp.go.
 	mcpH := b.mcpHandler()
-	mux.Handle("/mcp", auth(mcpH.ServeHTTP))
+	mux.Handle("/mcp", auth(b.ownMCPSession(mcpH)))
 	// The browser MCP servers, through the broker for the live view (live.go).
 	mux.HandleFunc("/browser/{name}/mcp", auth(b.notFenced(b.handleBrowserMCP)))
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
@@ -276,6 +278,11 @@ func (b *Broker) handleHook(w http.ResponseWriter, r *http.Request) {
 	}
 	base := Item{ID: newID(), Agent: agent, SessionID: str(p, "session_id"), Cwd: str(p, "cwd"),
 		Pane: pane, Proc: proc, Created: time.Now(), Status: "pending"}
+	if !b.owners.claim(base.SessionID, agent) {
+		log.Printf("%s: hook names session %s of another agent; refused", agent, base.SessionID)
+		fail(w, http.StatusForbidden, "session of another agent")
+		return
+	}
 
 	switch ev := str(p, "hook_event_name"); ev {
 	case "PermissionRequest":
@@ -293,7 +300,7 @@ func (b *Broker) handleHook(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			it.Summary = it.Questions[0].Question
-			b.store.RemoveSession(it.SessionID, "question") // never the same question twice
+			b.store.RemoveSession(agent, it.SessionID, "question") // never the same question twice
 			log.Printf("%s: question (%d) via permission request", agent, len(it.Questions))
 			b.block(w, r, &entry{Item: it, reply: make(chan any, 1)}, 0)
 			return
@@ -342,17 +349,17 @@ func (b *Broker) handleHook(w http.ResponseWriter, r *http.Request) {
 		tool := str(p, "tool_name")
 		input, _ := p["tool_input"].(map[string]any)
 		want, _ := json.Marshal(input)
-		b.store.Release(base.SessionID, func(it *Item) bool {
+		b.store.Release(agent, base.SessionID, func(it *Item) bool {
 			got, _ := json.Marshal(it.Input)
 			return it.Kind == "permission" && it.Tool == tool && string(got) == string(want)
 		})
 		// A tool ran, so the session works again (for example after its background
 		// shells finished): an earlier "waiting for your prompt" is out of date.
-		b.store.RemoveSession(base.SessionID, "idle")
-		b.store.SettleInterrupted(base.SessionID)
+		b.store.RemoveSession(agent, base.SessionID, "idle")
+		b.store.SettleInterrupted(agent, base.SessionID)
 		if tool == reportTurnTool {
 			if rep, ok := parseTurnReport(input); ok {
-				b.turns.set(base.SessionID, rep)
+				b.turns.set(agent, base.SessionID, rep)
 			} else {
 				log.Printf("%s: report_turn with arguments the inbox cannot show; the reply is parsed instead", agent)
 			}
@@ -362,12 +369,12 @@ func (b *Broker) handleHook(w http.ResponseWriter, r *http.Request) {
 	case "Stop", "StopFailure":
 		// The turn is over, also when an API error ended it (StopFailure):
 		// nothing can still be waiting for a decision.
-		b.store.Release(base.SessionID, nil)
+		b.store.Release(agent, base.SessionID, nil)
 		// One idle item per session: the newest answer replaces the old one.
-		b.store.RemoveSession(base.SessionID, "idle")
-		b.store.SettleInterrupted(base.SessionID)
+		b.store.RemoveSession(agent, base.SessionID, "idle")
+		b.store.SettleInterrupted(agent, base.SessionID)
 		bg, _ := strconv.Atoi(r.Header.Get("X-Background-Shells"))
-		rep := b.turns.take(base.SessionID)
+		rep := b.turns.take(agent, base.SessionID)
 		if task := r.Header.Get("X-Phei-Task"); task != "" {
 			// Spawned by a team leader for a task: its turns and open points are
 			// the leader's business, not the user's inbox.
@@ -384,16 +391,16 @@ func (b *Broker) handleHook(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{})
 
 	case "UserPromptSubmit":
-		b.turns.drop(base.SessionID) // a report from before belongs to the previous turn
-		b.store.Release(base.SessionID, nil)
-		b.store.RemoveSession(base.SessionID, "idle")
-		b.store.SettleInterrupted(base.SessionID)
+		b.turns.drop(agent, base.SessionID) // a report from before belongs to the previous turn
+		b.store.Release(agent, base.SessionID, nil)
+		b.store.RemoveSession(agent, base.SessionID, "idle")
+		b.store.SettleInterrupted(agent, base.SessionID)
 		writeJSON(w, http.StatusOK, map[string]any{})
 
 	case "SessionEnd":
-		b.turns.drop(base.SessionID)
-		b.store.Release(base.SessionID, nil)
-		b.store.RemoveSession(base.SessionID)
+		b.turns.drop(agent, base.SessionID)
+		b.store.Release(agent, base.SessionID, nil)
+		b.store.RemoveSession(agent, base.SessionID)
 		writeJSON(w, http.StatusOK, map[string]any{})
 
 	default:
@@ -594,6 +601,10 @@ func (b *Broker) handleRelayDone(w http.ResponseWriter, r *http.Request) {
 
 // ---- UI listener ------------------------------------------------------------------
 
+// teamChangeRoutes change phei's teams through the broker: admins only.
+var teamChangeRoutes = []string{"POST /api/phei/teams", "PATCH /api/phei/teams/{team}", "DELETE /api/phei/teams/{team}",
+	"POST /api/phei/teams/{team}/members", "DELETE /api/phei/teams/{team}/members/{session}", "POST /api/phei/teams/{team}/leader"}
+
 func (b *Broker) uiMux() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/inbox", b.authUI(b.handleInbox))
@@ -603,16 +614,17 @@ func (b *Broker) uiMux() http.Handler {
 	mux.HandleFunc("POST /api/phei/conversation", b.authUI(b.handleConversationSend))
 	mux.HandleFunc("POST /api/restarted/resume", b.authUI(b.handleRestarted))
 	mux.HandleFunc("POST /api/restarted/dismiss", b.authUI(b.handleRestarted))
-	for _, route := range []string{"GET /api/phei/teams", "POST /api/phei/teams", "PATCH /api/phei/teams/{team}", "DELETE /api/phei/teams/{team}",
-		"POST /api/phei/teams/{team}/members", "DELETE /api/phei/teams/{team}/members/{session}", "POST /api/phei/teams/{team}/leader"} {
-		mux.HandleFunc(route, b.authUI(b.handlePheiTeams))
+	// Everyone signed in sees the teams; only an admin changes them.
+	mux.HandleFunc("GET /api/phei/teams", b.authUI(b.handlePheiTeams))
+	for _, route := range teamChangeRoutes {
+		mux.HandleFunc(route, b.adminUI(b.handlePheiTeams))
 	}
 	mux.HandleFunc("GET /api/session", b.authUI(b.handleSession))
 	mux.HandleFunc("GET /api/new-session", b.authUI(b.handleNewSessionSurface))
 	mux.HandleFunc("GET /api/activity", b.authUI(b.handleActivity))
 	mux.HandleFunc("PUT /api/agents/look", b.adminUI(b.handleAgentLook))
 	mux.HandleFunc("GET /api/teamflows", b.authUI(b.handleTeamFlows))
-	mux.HandleFunc("PUT /api/teamflows/{team}", b.authUI(b.handleTeamFlows))
+	mux.HandleFunc("PUT /api/teamflows/{team}", b.adminUI(b.handleTeamFlows))
 	mux.HandleFunc("GET /api/live/browser", b.authUI(b.handleLiveBrowser))
 	mux.HandleFunc("GET /api/live/vm/{what}", b.authUI(b.handleLiveVM))
 	mux.HandleFunc("GET /api/live/docker/{what}", b.authUI(b.handleLiveDocker))

@@ -28,6 +28,8 @@ sources:
   - {id: phei-config, resource: ../../scripts/phei-config.py, title: "phei's tokens and which may change teams"}
   - {id: agents-config, resource: ../../scripts/agents-config.py, title: "Each local agent's own gateway token and each agent's hook token"}
   - {id: hookauth, resource: ../../broker/hookauth.go, title: "Per-agent hook tokens and the agent taken from the token"}
+  - {id: sessionowner, resource: ../../broker/sessionowner.go, title: "Each session belongs to the agent that named it first"}
+  - {id: phei, resource: ../../broker/phei.go, title: "The Teams page's proxy to phei"}
   - {id: live, resource: ../../broker/live.go, title: "The browser MCP traffic through the hook port"}
   - {id: ports, resource: ../../broker/ports.go, title: "The agent ports' access check and cookie stripping"}
   - {id: files, resource: ../../broker/files.go, title: "The file grants, the size limit and the sandbox header"}
@@ -97,6 +99,15 @@ those, and reports activity, usage and MCP status only as itself. The secret is 
 `MCP_GATEWAY_KEY` on purpose: the Claude agents hold that key for the bridges, and could make any
 agent's token from it. Fenced-in local agents get a 403 on `/browser/*/mcp`, which would give them
 a browser with internet access.
+
+The token proves the agent, not that a session id it sends is its own, and agents can learn each
+other's session ids (phei's `team_status` shows them). So each session belongs to the agent that
+names it first: a hook event (a prompt, a finished turn, `SessionEnd`) naming another agent's
+session is refused (403), an activity report keeps only the agent's own sessions, and the stack's
+MCP server refuses another agent's `Mcp-Session-Id`, which would end its runs. The inbox's own
+session operations touch only the calling agent's items as well, so a session claimed by the wrong
+agent after a broker restart (the owners live in memory) at worst blocks that session's hooks; it
+cannot release its prompts or take its finished turn out of the inbox.[^sessionowner]
 
 `/hook/spawn` has its own token so that an agent cannot start sessions past phei: phei asks you
 first (or not, as the team says) and keeps the team's limit, and only then calls the broker. With
@@ -231,6 +242,15 @@ one `PHEI_TOKEN_<n>` per agent plus `PHEI_TOKEN_LOCAL_1` (they may read teams), 
 are in `phei/phei.env`, which only the phei container reads. `phei/phei.yaml`,
 `phei/channels.yaml` and `phei/phei.env` are ignored by Git.
 
+The broker reaches phei's team API (`/api/phei/teams…`) with `PHEI_BROKER_TOKEN`. Every
+signed-in web UI user may read the teams through it, but only an admin may make, change and
+delete teams, their members and leaders, and set a team's pstack and Goal switches
+(`PUT /api/teamflows/{team}`); anyone else gets a 403 and nothing reaches phei. None of them
+reaches the rest of phei's admin API. The broker lists each
+route with its method and builds phei's path from the checked team id (`t_<16 hex>`) and
+session id; it never copies the request's path, in which an escaped slash or dot segment
+(`%2F`, `%2e%2e`) would pass the router as part of one segment.[^phei]
+
 The model servers' keys go to the broker only: `VLLM_API_KEY` from `.env`, and the keys of servers added in the web UI, which the broker keeps in its state volume (`llm.json`, mode 0600) and never returns to the page; changing a server's URL needs its key again, so a saved key never goes to a new address. Each local agent has its
 own gateway token, `LLM_TOKEN_LOCAL_<n>` (written by `scripts/agents-config.py`), that is
 good for `/llm` and nothing else.[^agents-config]
@@ -331,6 +351,8 @@ See [Run local-model agents](../how-to/run-local-model-agents.md).
 [^phei-config]: `scripts/phei-config.py`: phei's tokens and which may change teams.
 [^agents-config]: `scripts/agents-config.py`: each local agent's own gateway token, `LLM_TOKEN_LOCAL_<n>`, `BROKER_HOOK_SECRET` and each agent's `BROKER_HOOK_TOKEN`.
 [^hookauth]: `broker/hookauth.go`: the per-agent hook tokens, the agent taken from the token, and the browser refused to fenced-in local agents.
+[^sessionowner]: `broker/sessionowner.go`: the owner of each Claude Code and MCP session.
+[^phei]: `broker/phei.go`: the Teams page's calls to phei, with the path built from checked parts.
 [^live]: `broker/live.go`: the browser MCP traffic through the hook port, without the `X-Phei-*` headers.
 [^ports]: `broker/ports.go`: the agent ports' access check and cookie stripping.
 [^files]: `broker/files.go`: the file grants (one hour, 5 MB) and the sandbox header.

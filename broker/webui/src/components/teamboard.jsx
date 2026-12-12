@@ -113,8 +113,9 @@ function Line({ m, names, focus }) {
 
 // TeamFlow: how the team's sessions start (broker teamflow.go): in pstack's
 // poteto-mode, and as a /goal that a check after each turn keeps going until
-// the task's "Done when:" line (or a default) is met.
-export function TeamFlow({ team, onSignedOut }) {
+// the task's "Done when:" line (or a default) is met. Only an admin changes
+// it: for everyone else the switches show the setting, disabled.
+export function TeamFlow({ team, admin = false, onSignedOut }) {
   const [flow, setFlow] = useState(null);
   const [error, setError] = useState("");
   useEffect(() => {
@@ -132,7 +133,7 @@ export function TeamFlow({ team, onSignedOut }) {
   if (!flow) return error ? <ErrorLine>{error}</ErrorLine> : null;
   const box = (key, label, hint) => (
     <label className="flex items-center gap-2 text-caption text-muted" title={hint}>
-      <input type="checkbox" checked={!!flow[key]} onChange={(e) => set(key, e.target.checked)} className="size-4 pointer-coarse:size-5" />
+      <input type="checkbox" checked={!!flow[key]} disabled={!admin} onChange={(e) => set(key, e.target.checked)} className="size-4 pointer-coarse:size-5" />
       {label}
     </label>
   );
@@ -145,7 +146,8 @@ export function TeamFlow({ team, onSignedOut }) {
   );
 }
 
-export function TeamBoard({ view, activity, conversation, onReload, onEdit, onDelete, onLead, onSignedOut }) {
+// admin: only an admin edits, deletes, picks the leader and sets the flow.
+export function TeamBoard({ view, activity, conversation, onReload, admin = false, onEdit, onDelete, onLead, onSignedOut }) {
   const t = view.team;
   const standing = (t.agents || []).length > 0;
   // A team its agents formed has no agents to start sessions on; once a
@@ -203,21 +205,21 @@ export function TeamBoard({ view, activity, conversation, onReload, onEdit, onDe
           <Button asChild size="sm" variant="primary">
             <a href={`#/teams/new?agent=${encodeURIComponent(t.leaderAgent || t.agents[0])}&team=${encodeURIComponent(t.id)}`}><Plus />Start session</a>
           </Button>
-          <Button size="sm" onClick={onEdit}><Pencil />Edit</Button>
+          {admin && <Button size="sm" onClick={onEdit}><Pencil />Edit</Button>}
         </>}
-        {led && <Button size="sm" onClick={onEdit}><Pencil />Add agents</Button>}
+        {admin && led && <Button size="sm" onClick={onEdit}><Pencil />Add agents</Button>}
         {/* Any team can go, also one its agents formed and left behind. */}
-        <Button size="sm" variant="ghost" onClick={onDelete}><Trash2 />Delete</Button>
+        {admin && <Button size="sm" variant="ghost" onClick={onDelete}><Trash2 />Delete</Button>}
       </CardHeader>
       <div className="grid gap-4 p-4 lg:grid-cols-[minmax(280px,380px)_minmax(0,1fr)]">
         <section aria-label="Sessions" className="flex min-w-0 flex-col gap-3">
           <h3 className="m-0 text-label">Sessions</h3>
           {standing && <p className="m-0 flex flex-wrap items-center gap-2 text-caption text-muted">Agents: {t.agents.map((a) => <AgentChip key={a} agent={a} />)}</p>}
-          {standing && <TeamFlow team={t.id} onSignedOut={onSignedOut} />}
+          {standing && <TeamFlow team={t.id} admin={admin} onSignedOut={onSignedOut} />}
           {roster.length === 0
             ? <p className="m-0 text-table text-muted">No session in the team. Start one with Start session.</p>
             : <ul className="m-0 flex list-none flex-col gap-2 p-0">
-              {roster.map((r) => <SessionRow key={r.sid} r={r} selected={filter?.session === r.sid} onLead={onLead}
+              {roster.map((r) => <SessionRow key={r.sid} r={r} selected={filter?.session === r.sid} onLead={admin ? onLead : undefined}
                 onSelect={() => setFilter(filter?.session === r.sid ? null : { session: r.sid })} />)}
             </ul>}
           {open.length > 0 && <>

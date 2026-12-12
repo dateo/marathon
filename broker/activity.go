@@ -113,6 +113,7 @@ func (b *Broker) handleRelayActivity(w http.ResponseWriter, r *http.Request) {
 	if act.Agent, ok = claimedAgent(w, r, act.Agent); !ok {
 		return
 	}
+	b.ownSessions(act.Agent, &act)
 	if b.activity.put(&act) {
 		b.events.publish("activity", act.Agent)
 	}

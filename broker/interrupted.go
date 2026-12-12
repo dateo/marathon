@@ -108,11 +108,12 @@ func (s *Store) takeAutoContinue(sessionID string) bool {
 
 // SettleInterrupted ends a session's interrupted item because the session moved
 // on (a prompt, a tool call, a finished turn): its stopped set is dealt with.
-func (s *Store) SettleInterrupted(sessionID string) {
+// Only agent's items.
+func (s *Store) SettleInterrupted(agent, sessionID string) {
 	s.mu.Lock()
 	var keys []string
 	for id, e := range s.items {
-		if e.SessionID == sessionID && e.Kind == "interrupted" {
+		if e.SessionID == sessionID && e.Agent == agent && e.Kind == "interrupted" {
 			keys = append(keys, stoppedKey(e.SessionID, e.Stopped))
 			delete(s.items, id)
 		}
