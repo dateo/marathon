@@ -482,6 +482,7 @@ services:
       SPAWN_TIER_DEFAULT: ${SPAWN_TIER_DEFAULT:-}
       SPAWN_TIER_LARGE: ${SPAWN_TIER_LARGE:-}
       SPAWN_WINDOW_MAX: ${SPAWN_WINDOW_MAX:-}
+      WEEKLY_SUMMARY: ${WEEKLY_SUMMARY:-}
       # The local agents' model gateway (broker/llm.go): the vLLM key is the
       # broker's alone; each local agent has its own token, LLM_TOKEN_LOCAL_<n>,
       # which compose.agents.yaml adds here.
