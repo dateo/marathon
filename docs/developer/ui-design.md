@@ -169,7 +169,12 @@ a sign-in link and a QR code). Source in `broker/webui/` (React, built by `make 
   dataviz rules (24 px columns, 2 px surface gap, hairline `chart-grid`, legend, one direct label,
   hover and arrow-key readout, View as table); models as ranked bar rows in `chart-8`; accounts
   with plan limits as meters (brand, warning from 75 %, danger from 90 %, the share always
-  printed); sessions as a DataTable. The cost is labelled an estimate at API list prices.
+  printed); team tasks (shown once a session in the range worked on a phei task) with a
+  definition list of cost per done task, the same with the failed tasks' cost, the cost of failed
+  tasks and the share of finished tasks that were done, above a DataTable of tasks with their
+  state as a StatusBadge (Done success, Failed danger, Working and Starting info, Needs approval
+  warning, Open, Cancelled and Unknown neutral); sessions as a DataTable. The cost is labelled an
+  estimate at API list prices.
   The dark `chart-1`…`chart-5` steps are lighter than the dataviz lightness band (L up to 0.78
   against 0.70); they still pass the separation and contrast checks and stay as the agents'
   identity colours.

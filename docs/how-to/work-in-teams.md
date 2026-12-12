@@ -53,6 +53,10 @@ is a board, reloaded every 10 seconds (the conversation every 5):[^teams-page]
 | **Who talks to whom** | Every pair that wrote to each other (you included), newest first, with how many of which kind and when last. |
 | **Conversation** | The team's messages, oldest first; each names the sender and the receiver with their session's title, its kind and whether it was delivered. |
 
+What a team's tasks cost is on the **Usage** page under **Team tasks**: each task with the
+sessions that worked on it, its state, tokens and cost at API list prices, and above them the
+cost per done task, what failed tasks cost and how many finished tasks were done.
+
 # How do I follow what the agents tell each other?
 
 On a team's board, **Conversation** shows the messages the agents send each other through phei,

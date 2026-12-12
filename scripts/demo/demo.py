@@ -516,6 +516,8 @@ def usage(agent):
             cw = int(rnd.randint(8_000, 60_000) * weight)
             rows.append([hour, model, s["id"], rnd.randint(200, 3_000), out, cw, 0, cr, n])
             meta[s["id"]] = {"title": s["title"], "cwd": s["cwd"]}
+            if demo_task(s["id"]):
+                meta[s["id"]]["task"] = demo_task(s["id"])
     resets5 = iso(NOW + 2 * 3600 + 900)
     resets7 = iso(NOW + 3 * 86400 + 5 * 3600)
     limits = {
@@ -855,15 +857,27 @@ TEAMS = [{
               {"sessionId": cc(33), "info": {"state": "working"}}],
     "tasks": [{"id": "k_0c0ffee000000001", "title": "Cache the cart totals per session", "status": "assigned",
                "assignee": cc(33), "spawnAgent": "claude-3"},
-              {"id": "k_0c0ffee000000002", "title": "Load test the checkout after the retries land", "status": "open"}],
+              {"id": "k_0c0ffee000000002", "title": "Load test the checkout after the retries land", "status": "open"},
+              {"id": "k_0c0ffee000000003", "title": "Retry failed card payments once", "status": "done", "attempts": 1},
+              {"id": "k_0c0ffee000000004", "title": "Move the coupon rules to the pricing service", "status": "failed", "attempts": 2}],
 }, {
     "team": {"id": "t_5a1e0d0c0ffee002", "name": "release 3.2", "agents": [],
              "members": [{"sessionId": cc(22), "agent": "claude-2", "role": "leader"},
                          {"sessionId": cc(42), "agent": "claude-4", "role": "member"}]},
     "peers": [{"sessionId": cc(22), "info": {"state": "idle"}, "run": {"title": "Release notes 3.2"}},
               {"sessionId": cc(42), "info": {"state": "working"}, "run": {"title": "Checkout accessibility audit"}}],
-    "tasks": [],
+    "tasks": [{"id": "k_0c0ffee000000005", "title": "Write the 3.2 release notes", "status": "done", "attempts": 1},
+              {"id": "k_0c0ffee000000006", "title": "Fix the focus order in the checkout", "status": "done", "attempts": 3}],
 }]
+
+# The team task each demo session worked on (the relay reports it with the usage):
+# most sessions worked on one, some on none.
+DEMO_TASKS = ["k_0c0ffee000000001", "k_0c0ffee000000003", "k_0c0ffee000000004",
+              "k_0c0ffee000000005", "k_0c0ffee000000006", "", ""]
+
+
+def demo_task(sid):
+    return DEMO_TASKS[sum(map(ord, sid)) % len(DEMO_TASKS)]
 
 
 def conversation_messages():
