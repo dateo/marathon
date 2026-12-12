@@ -25,6 +25,20 @@ describe("taskCosts", () => {
     expect(v.tasks[0].status).toBe("unknown");
   });
 
+  it("splits by model tier and counts escalations", () => {
+    const v = taskCosts([s("c", "a", "k_a", 1), s("c", "b", "k_b", 4), s("c", "c", "k_c", 2), s("c", "d", "k_d", 9)], {
+      k_a: { status: "failed", tier: "small" },
+      k_b: { status: "done", tier: "default", escalatedFrom: "k_a" },
+      k_c: { status: "done", tier: "small" },
+      k_d: { status: "done" },
+    });
+    expect(v.byTier).toEqual([
+      { tier: "small", tasks: 2, done: 1, failed: 1, perDone: 2, doneRate: 0.5 },
+      { tier: "default", tasks: 2, done: 2, failed: 0, perDone: 6.5, doneRate: 1 },
+    ]);
+    expect(v).toMatchObject({ escalated: 1, escalationRate: 0.25 });
+  });
+
   it("words statuses", () => {
     expect(taskStatus("done")).toEqual({ word: "Done", tone: "success" });
     expect(taskStatus("assigned")).toEqual({ word: "Working", tone: "info" });

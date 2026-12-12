@@ -858,22 +858,24 @@ TEAMS = [{
     "tasks": [{"id": "k_0c0ffee000000001", "title": "Cache the cart totals per session", "status": "assigned",
                "assignee": cc(33), "spawnAgent": "claude-3"},
               {"id": "k_0c0ffee000000002", "title": "Load test the checkout after the retries land", "status": "open"},
-              {"id": "k_0c0ffee000000003", "title": "Retry failed card payments once", "status": "done", "attempts": 1},
-              {"id": "k_0c0ffee000000004", "title": "Move the coupon rules to the pricing service", "status": "failed", "attempts": 2}],
+              {"id": "k_0c0ffee000000003", "title": "Retry failed card payments once", "status": "done", "attempts": 1, "tier": "small"},
+              {"id": "k_0c0ffee000000004", "title": "Move the coupon rules to the pricing service", "status": "failed", "attempts": 2, "tier": "small"},
+              {"id": "k_0c0ffee000000007", "title": "Move the coupon rules to the pricing service", "status": "done", "attempts": 1,
+               "escalatedFrom": "k_0c0ffee000000004"}],
 }, {
     "team": {"id": "t_5a1e0d0c0ffee002", "name": "release 3.2", "agents": [],
              "members": [{"sessionId": cc(22), "agent": "claude-2", "role": "leader"},
                          {"sessionId": cc(42), "agent": "claude-4", "role": "member"}]},
     "peers": [{"sessionId": cc(22), "info": {"state": "idle"}, "run": {"title": "Release notes 3.2"}},
               {"sessionId": cc(42), "info": {"state": "working"}, "run": {"title": "Checkout accessibility audit"}}],
-    "tasks": [{"id": "k_0c0ffee000000005", "title": "Write the 3.2 release notes", "status": "done", "attempts": 1},
-              {"id": "k_0c0ffee000000006", "title": "Fix the focus order in the checkout", "status": "done", "attempts": 3}],
+    "tasks": [{"id": "k_0c0ffee000000005", "title": "Write the 3.2 release notes", "status": "done", "attempts": 1, "tier": "small"},
+              {"id": "k_0c0ffee000000006", "title": "Fix the focus order in the checkout", "status": "done", "attempts": 3, "tier": "large"}],
 }]
 
 # The team task each demo session worked on (the relay reports it with the usage):
 # most sessions worked on one, some on none.
 DEMO_TASKS = ["k_0c0ffee000000001", "k_0c0ffee000000003", "k_0c0ffee000000004",
-              "k_0c0ffee000000005", "k_0c0ffee000000006", "", ""]
+              "k_0c0ffee000000005", "k_0c0ffee000000006", "k_0c0ffee000000007", ""]
 
 
 def demo_task(sid):

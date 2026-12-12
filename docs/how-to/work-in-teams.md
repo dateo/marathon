@@ -25,6 +25,7 @@ sources:
   - {id: compose, resource: ../../compose.yaml, title: "phei's and the agents' settings for teams"}
   - {id: teamflow, resource: ../../broker/teamflow.go, title: "pstack and Goal per team: the first prompt of the team's sessions"}
   - {id: spawnend, resource: ../../broker/spawnend.go, title: "Spawned sessions end 15 minutes after their task is finished"}
+  - {id: spawntier, resource: ../../broker/spawntier.go, title: "The tier table and how a tier becomes the session's --model and --effort"}
 ---
 
 # How do agents work in teams?
@@ -156,16 +157,25 @@ sequenceDiagram
   participant P as phei
   participant B as session-broker
   participant R as Relay in the target agent
-  L->>P: team_spawn (agent, task, prompt, repository)
+  L->>P: team_spawn (agent, task, prompt, tier)
   P->>P: ask you first or not, check the limit
   P->>B: POST /hook/spawn with PHEI_SPAWN_TOKEN
   B->>P: does the team list this agent?
-  B->>R: start delivery (team, task, worktree)
+  B->>R: start delivery (team, task, worktree, model and effort of the tier)
   R->>R: git worktree add <repo>.worktrees/<task> on spawn/<team>/<task>
   R->>R: new tmux window with PHEI_TEAM and PHEI_TASK
   R-->>B: pane
 ```
 
+- **Which models:** the leader names a tier in `team_spawn`: `small` for mechanical work
+  (renames, lint and format fixes, docs, sweeps), `default`, or `large` for architecture,
+  reviews and risky changes. The broker starts the session with the tier's model and effort
+  from `.env`: `SPAWN_TIER_SMALL` (default `sonnet:low`), `SPAWN_TIER_DEFAULT` (default `agent`,
+  the agent's own settings) and `SPAWN_TIER_LARGE` (default `opus:high`), each `model[:effort]`,
+  `:effort` or `agent`. A setting that does not parse keeps its default and is logged. When a
+  spawned task failed, the leader can try it again one tier up (`escalated_from`); the **Usage**
+  page shows per tier how many finished tasks were done and what a done task cost, and how often
+  tasks were tried again.[^spawntier]
 - **Where it works:** in a new git worktree next to the repository, `<repo>.worktrees/<task>`,
   on the new branch `spawn/<team>/<task>`. The team's name is made safe for a branch name first.[^spawn]
 - **Trust:** Claude Code asks whether to trust a repository before it works in a worktree of it, and a
@@ -235,6 +245,7 @@ broker.
 [^teams-lib]: `broker/webui/src/lib/teams.js`: teams in the session rail and phei's session names.
 [^switcher]: `broker/webui/src/components/switcher.jsx`: the session rail with **leave** and **Add to team…**.
 [^spawn]: `broker/spawn.go`: `POST /hook/spawn`, its checks and the branch name.
+[^spawntier]: `broker/spawntier.go`: the tier table and how a tier becomes the session's `--model` and `--effort`.
 [^phei]: `broker/phei.go`: the proxy to phei's team API, `pheiTeamsOf` and the errors when phei is not configured.
 [^new-session]: `broker/a2ui.go`: the Team choice of the New session form, shown only when there are teams.
 [^broker-main]: `broker/main.go`: the New session handler and "cannot start team sessions yet".

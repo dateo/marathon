@@ -88,7 +88,7 @@ func TestHookSpawn(t *testing.T) {
 		go func() { resp, out := spawn("spawn", body(nil)); done <- result{resp.StatusCode, out} }()
 		d := next()
 		if d.Kind != "start" || d.Team != shop || d.Task != task || d.Text != "Fix the tests" || d.Title != "Flaky login test" || d.Worktree == nil ||
-			d.Worktree.Root != "/home/dev/src/shop" || d.Worktree.Branch != "spawn/shop/"+task {
+			d.Worktree.Root != "/home/dev/src/shop" || d.Worktree.Branch != "spawn/shop/"+task || d.Options != nil {
 			t.Fatalf("delivery %+v %+v", d, d.Worktree)
 		}
 		h.post(context.Background(), h.hook.URL, "/relay/done", "hook", map[string]any{"id": d.ID, "ok": c.ok, "error": c.err, "pane": "%7"}, nil)
@@ -109,6 +109,45 @@ func TestHookSpawn(t *testing.T) {
 	}
 	h.post(context.Background(), h.hook.URL, "/relay/done", "hook", map[string]any{"id": d.ID, "ok": true, "pane": "%8"}, nil)
 	<-done
+
+	// #109: a tier starts the session with its model and effort; an unknown tier is refused.
+	if resp, _ := spawn("spawn", body(map[string]any{"tier": "huge"})); resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("unknown tier: %d", resp.StatusCode)
+	}
+	h.b.spawnTiers = map[string]StartOptions{"small": {Model: "haiku"}, "large": {Model: "opus", Effort: "max"}}
+	answer := make(chan map[string]any)
+	go func() { _, out := spawn("spawn", body(map[string]any{"tier": "large"})); answer <- out }()
+	d = next()
+	if d.Options == nil || d.Options.Model != "opus" || d.Options.Effort != "max" {
+		t.Fatalf("large tier options: %+v", d.Options)
+	}
+	h.post(context.Background(), h.hook.URL, "/relay/done", "hook", map[string]any{"id": d.ID, "ok": true, "pane": "%9"}, nil)
+	if out := <-answer; out["model"] != "opus" || out["effort"] != "max" {
+		t.Fatalf("spawn answer: %v", out)
+	}
+}
+
+func TestSpawnTiers(t *testing.T) {
+	env := map[string]string{"SPAWN_TIER_SMALL": "haiku", "SPAWN_TIER_LARGE": "opus[1m]:xhigh"}
+	tiers, errs := spawnTiersFromEnv(func(k string) string { return env[k] })
+	if len(errs) != 0 || tiers["small"].Model != "haiku" || tiers["small"].Effort != "" ||
+		tiers["default"].Model != "" || tiers["large"].Model != "opus[1m]" || tiers["large"].Effort != "xhigh" {
+		t.Fatalf("tiers %+v %v", tiers, errs)
+	}
+	// Defaults, and a bad setting keeps its default and is reported.
+	env = map[string]string{"SPAWN_TIER_LARGE": "Opus;rm:high"}
+	tiers, errs = spawnTiersFromEnv(func(k string) string { return env[k] })
+	if len(errs) != 1 || tiers["small"].Model != "sonnet" || tiers["small"].Effort != "low" || tiers["large"].Model != "opus" || tiers["large"].Effort != "high" {
+		t.Fatalf("defaults %+v %v", tiers, errs)
+	}
+	for _, bad := range []string{"opus:fast", "a b", "-x"} {
+		if _, err := parseTier(bad); err == nil {
+			t.Errorf("parseTier(%q) should fail", bad)
+		}
+	}
+	if o, err := parseTier(":medium"); err != nil || o.Model != "" || o.Effort != "medium" {
+		t.Errorf("effort only: %+v %v", o, err)
+	}
 }
 
 // Review Focus 5: Resume of a spawned session passes its task again.

@@ -17,6 +17,8 @@ export const TASK_STATUS = {
 };
 export const taskStatus = (s) => TASK_STATUS[s] || TASK_STATUS.unknown;
 
+export const TIERS = ["small", "default", "large"];
+
 export function taskCosts(sessions, infos = {}) {
   const byTask = new Map();
   for (const s of sessions) {
@@ -25,7 +27,7 @@ export function taskCosts(sessions, infos = {}) {
     if (!t) {
       const info = infos[s.task] || { status: "unknown" };
       t = { id: s.task, title: info.title || "", team: info.team || "", status: info.status || "unknown",
-        attempts: info.attempts || 0, sessions: 0, agents: new Set(), last: 0,
+        attempts: info.attempts || 0, tier: info.tier || "default", escalatedFrom: info.escalatedFrom || "", sessions: 0, agents: new Set(), last: 0,
         t: { cost: 0, out: 0, input: 0, cr: 0, n: 0 } };
       byTask.set(s.task, t);
     }
@@ -39,8 +41,21 @@ export function taskCosts(sessions, infos = {}) {
   const failed = tasks.filter((t) => t.status === "failed");
   const sum = (list) => list.reduce((s, t) => s + t.t.cost, 0);
   const finished = done.length + failed.length;
+  // Per model tier (#109): how many tasks ran on it, how many finished ones were
+  // done, and what a done task cost there.
+  const byTier = TIERS.map((tier) => {
+    const on = tasks.filter((t) => t.tier === tier);
+    const d = on.filter((t) => t.status === "done"), f = on.filter((t) => t.status === "failed");
+    return { tier, tasks: on.length, done: d.length, failed: f.length,
+      perDone: d.length ? sum(d) / d.length : null, doneRate: d.length + f.length ? d.length / (d.length + f.length) : null };
+  }).filter((r) => r.tasks > 0);
+  const escalated = tasks.filter((t) => t.escalatedFrom).length;
   return {
     tasks,
+    byTier,
+    escalated,
+    // Of the tasks in the range, the share that tried a failed one again a tier up.
+    escalationRate: tasks.length ? escalated / tasks.length : null,
     done: done.length,
     failed: failed.length,
     open: tasks.filter((t) => !["done", "failed", "cancelled", "unknown"].includes(t.status)).length,
