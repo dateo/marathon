@@ -23,6 +23,11 @@ type taskInfo struct {
 	// EscalatedFrom the failed task it tried again (spawntier.go).
 	Tier          string `json:"tier,omitempty"`
 	EscalatedFrom string `json:"escalatedFrom,omitempty"`
+	// Budget is its token budget (0: none), BudgetUsed what phei last heard
+	// it used, BudgetState "", warned or stopped (budget.go).
+	Budget      int64  `json:"budget,omitempty"`
+	BudgetUsed  int64  `json:"budgetUsed,omitempty"`
+	BudgetState string `json:"budgetState,omitempty"`
 }
 
 // taskInfoTTL: the usage page refreshes every minute; phei is asked at most this often.
@@ -55,6 +60,9 @@ func (b *Broker) teamTasks(ctx context.Context) (map[string]taskInfo, error) {
 			Updated  time.Time `json:"updated,omitzero"`
 			Tier     string    `json:"tier"`
 			Escal    string    `json:"escalatedFrom"`
+			Budget   int64     `json:"budget"`
+			Used     int64     `json:"budgetUsed"`
+			State    string    `json:"budgetState"`
 		} `json:"tasks"`
 	}
 	if err := b.phei.do(ctx, "GET", "/api/teams", nil, nil, &views); err != nil {
@@ -68,7 +76,7 @@ func (b *Broker) teamTasks(ctx context.Context) (map[string]taskInfo, error) {
 		}
 		for _, t := range v.Tasks {
 			tasks[t.ID] = taskInfo{Title: t.Title, Team: team, Status: t.Status, Attempts: t.Attempts, Updated: t.Updated,
-				Tier: t.Tier, EscalatedFrom: t.Escal}
+				Tier: t.Tier, EscalatedFrom: t.Escal, Budget: t.Budget, BudgetUsed: t.Used, BudgetState: t.State}
 		}
 	}
 	c.tasks, c.at = tasks, time.Now()

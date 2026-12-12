@@ -1,5 +1,6 @@
 import { Badge } from "@/components/ui/badge";
 import { AgentChip } from "@/components/common";
+import { BUDGET_TONE, budgetWords } from "@/lib/budget";
 
 // A team task's handoff on the team board (#110): what it asks for (phei's
 // spec: goal, scope, constraints, done when, inputs) and what its worker
@@ -71,6 +72,9 @@ export function TaskItem({ k, names }) {
           <span className="min-w-0 flex-1 truncate" title={k.title}>{k.title}</span>
           {k.spec && <span className="text-caption text-faint" title="Has a structured spec">spec</span>}
           {k.report && <span className="text-caption text-faint" title="Has a structured report">report</span>}
+          {k.budget > 0 && (BUDGET_TONE[k.budgetState]
+            ? <Badge tone={BUDGET_TONE[k.budgetState]}>{k.budgetState === "stopped" ? "over budget" : "budget 80 %"}</Badge>
+            : <span className="text-caption text-faint">{budgetWords(k)}</span>)}
           {agent && <AgentChip agent={agent} />}
         </summary>
         <div className="flex flex-col gap-3 border-t border-line p-2">
@@ -82,7 +86,10 @@ export function TaskItem({ k, names }) {
             <h4 className="m-0 text-caption font-medium text-muted">Reported</h4>
             {k.report ? <Report report={k.report} /> : <Text>{k.result}</Text>}
           </section>}
-          {!hasAsk && !hasResult && <p className="m-0 text-caption text-muted">No details.</p>}
+          {k.budget > 0 && <p className={`m-0 text-caption ${k.budgetState ? "text-warning" : "text-muted"}`}>
+            Token {budgetWords(k)}.{k.budgetState === "stopped" ? " Its session was stopped; the leader or you raise the budget to let it go on." : ""}
+          </p>}
+          {!hasAsk && !hasResult && !(k.budget > 0) && <p className="m-0 text-caption text-muted">No details.</p>}
         </div>
       </details>
     </li>

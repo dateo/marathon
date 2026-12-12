@@ -27,7 +27,8 @@ export function taskCosts(sessions, infos = {}) {
     if (!t) {
       const info = infos[s.task] || { status: "unknown" };
       t = { id: s.task, title: info.title || "", team: info.team || "", status: info.status || "unknown",
-        attempts: info.attempts || 0, tier: info.tier || "default", escalatedFrom: info.escalatedFrom || "", sessions: 0, agents: new Set(), last: 0,
+        attempts: info.attempts || 0, tier: info.tier || "default", escalatedFrom: info.escalatedFrom || "",
+        budget: info.budget || 0, budgetUsed: info.budgetUsed || 0, budgetState: info.budgetState || "", sessions: 0, agents: new Set(), last: 0,
         t: { cost: 0, out: 0, input: 0, cr: 0, n: 0 } };
       byTask.set(s.task, t);
     }
