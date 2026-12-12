@@ -215,6 +215,12 @@ services:
     image: docker.io/library/docker:28-dind@sha256:<the digest from compose.docker.yaml>
 ```
 
+A Harbor registry usually still has the image, in its Docker Hub proxy project rather than at
+the top: `<registry>/<proxy project>/library/docker:28-dind@sha256:…`, for example
+`registry.example.com/dockerhub/library/docker`. Harbor reads the first part of the path as the
+project, so `<registry>/docker` asks for a project named `docker`. Use that path in both entries
+to keep pulling through your cache.
+
 The containers the agents start still pull through `DOCKER_REGISTRY` as a mirror; when the
 cache lacks an image, `dind` falls back to Docker Hub by itself.
 
