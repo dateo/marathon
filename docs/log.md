@@ -2,6 +2,7 @@
 
 ## 2026-12-12
 
+* **New**: Weekly token summary ([Work in teams](how-to/work-in-teams.md#how-do-i-keep-an-eye-on-what-team-work-costs)): every Monday from 09:00 UTC phei sends last week's figures (cost per done task, done rate, escalations, budget and breaker stops, total and cache share) compared with the week before; needs phei with `POST /api/reports`. `WEEKLY_SUMMARY=off` switches it off; `GET /api/usage/weekly` shows it. The page also describes reference tasks to compare before changing a default.
 * **New**: Repository briefs ([Work in teams](how-to/work-in-teams.md#how-do-spawned-sessions-learn-a-repository-quickly)): the `marathon` MCP server's `read_repo_brief` and `write_repo_brief` keep a summary of a repository per commit (`GET`/`POST /relay/briefs` in the [broker API](developer/broker-api.md)), and a spawned session's first prompt says to read it before exploring, or to write one.
 * **Fix**: [Use the web UI](how-to/use-the-web-ui-from-your-phone.md): the MCP page no longer says that a change to the stack list resets running sessions' prompt cache. Claude Code loads tool definitions on demand (tool search) and keeps a session's first tool list, so changes reach new sessions; **Tools** is what a server weighs when its definitions are loaded whole (`ENABLE_TOOL_SEARCH=false`, `alwaysLoad`).
 * **Update**: [Let agents use Docker](how-to/let-agents-use-docker.md): cites its sources for the gate's record of who built an image and for which volumes are an agent's own.

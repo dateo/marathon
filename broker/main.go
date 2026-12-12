@@ -139,6 +139,7 @@ func main() {
 	b.phei = newPheiSource(os.Getenv("PHEI_URL"), os.Getenv("PHEI_TOKEN"))
 	go b.runPhei()
 	go b.runSpawnEnder()
+	go b.runWeeklySummary(stateDir)
 	go b.dialogDefaults()
 	if b.ports, err = parsePortMap(os.Getenv("AGENT_PORT_MAP"), addrPort(cfg.UIAddr), addrPort(cfg.HookAddr)); err != nil {
 		log.Printf("AGENT_PORT_MAP: %v; no agent ports are forwarded", err)
@@ -652,6 +653,7 @@ func (b *Broker) uiMux() http.Handler {
 	mux.HandleFunc("POST /api/mcp/check", b.authUI(b.handleMCPCheck))
 	mux.HandleFunc("POST /api/mcp/remove", b.authUI(b.handleMCPRemove))
 	mux.HandleFunc("GET /api/usage", b.authUI(b.handleUsage))
+	mux.HandleFunc("GET /api/usage/weekly", b.authUI(b.handleWeekly))
 	mux.HandleFunc("POST /api/push/register", b.authUI(b.handlePushRegister))
 	mux.HandleFunc("POST /api/push/unregister", b.authUI(b.handlePushUnregister))
 	mux.HandleFunc("GET /api/push/status", b.authUI(b.handlePushStatus))

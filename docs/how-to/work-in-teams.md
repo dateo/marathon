@@ -30,6 +30,7 @@ sources:
   - {id: spawntier, resource: ../../broker/spawntier.go, title: "The tier table and how a tier becomes the session's --model and --effort"}
   - {id: briefs, resource: ../../broker/briefs.go, title: "Repository briefs: kept per repository and commit, and the line in a spawned session's first prompt"}
   - {id: turnmcp, resource: ../../agents/turn-mcp.py, title: "read_repo_brief and write_repo_brief in the marathon MCP server"}
+  - {id: weekly, resource: ../../broker/weekly.go, title: "The weekly token summary: last week's figures, sent through phei on Mondays"}
   - {id: comparisons, resource: ../../broker/webui/src/components/comparisons.jsx, title: "A/B comparisons: a comparison's tasks side by side, per variant"}
 ---
 
@@ -275,6 +276,30 @@ the agent and commit that wrote it), or that there is none yet and it should wri
 knows its way around.[^briefs] Any session can use the tools: ask one to "write the repository
 brief" after it explored a repository.
 
+# How do I keep an eye on what team work costs?
+
+**Every Monday from 09:00 UTC**, phei sends you last week's token summary, compared with the week
+before: the total at API prices and the share of input read from the cache, and for team tasks
+how many were done and failed, the done rate, what a done task cost, what the failed ones cost,
+and how many were escalated a tier up, stopped by their budget or by a circuit breaker. A task
+counts in the week its sessions spent tokens in. A week without usage sends nothing, a new
+install starts with the coming week, and `WEEKLY_SUMMARY=off` in `.env` switches it off. The
+web UI's `GET /api/usage/weekly` shows the text as it would be sent now.[^weekly]
+
+**Before you change a default** (a tier's model or effort, the MCP servers, the instructions),
+compare on tasks you know. Keep a few typical tasks of a repository in a file of it, for example
+`docs/reference-tasks.md`, each with a goal and a `Done when` line:
+
+```markdown
+## Fix a failing unit test
+Goal: make `go test ./internal/store/...` pass after reverting commit abc1234 in a worktree.
+Done when: go test ./internal/store/... passes
+```
+
+Then ask the leader to "compare small and default on the reference tasks": it spawns each with
+`compare_tiers`, and the **Usage** page's **A/B comparisons** card sets the variants side by
+side. Run them again when you change a default, and compare with the runs before.[^comparisons]
+
 # Which settings does this need?
 
 phei itself (`PHEI_SRC` in `.env`; without it the stack runs a placeholder) and the tokens that
@@ -314,6 +339,7 @@ broker.
 [^spawntier]: `broker/spawntier.go`: the tier table and how a tier becomes the session's `--model` and `--effort`.
 [^briefs]: `broker/briefs.go`: repository briefs, kept per repository and commit, and the line in a spawned session's first prompt.
 [^turnmcp]: `agents/turn-mcp.py`: `read_repo_brief` and `write_repo_brief` in the `marathon` MCP server.
+[^weekly]: `broker/weekly.go`: the weekly token summary, last week's figures sent through phei on Mondays.
 [^comparisons]: `broker/webui/src/lib/taskcost.js` and `broker/webui/src/components/comparisons.jsx`: a comparison's tasks side by side, per variant.
 [^phei]: `broker/phei.go`: the proxy to phei's team API, `pheiTeamsOf` and the errors when phei is not configured.
 [^new-session]: `broker/a2ui.go`: the Team choice of the New session form, shown only when there are teams.
