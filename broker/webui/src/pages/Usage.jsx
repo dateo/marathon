@@ -320,6 +320,29 @@ export function UsagePage({ range: rangeIn, metric: metricIn, onSignedOut }) {
                   <div><dt className="text-caption text-muted">Done of finished</dt>
                     <dd className="m-0 text-table font-medium tabular-nums">{v.tasks.doneRate == null ? "—" : pct(v.tasks.doneRate)} <span className="text-caption font-normal text-faint">{v.tasks.done} of {v.tasks.done + v.tasks.failed}{v.tasks.open > 0 ? `, ${v.tasks.open} still open` : ""}</span></dd></div>
                 </dl>
+                {(v.tasks.byTier.some((r) => r.tier !== "default") || v.tasks.escalated > 0) && (
+                  <div className="flex flex-col gap-1">
+                    <span className="text-caption text-muted">
+                      By model tier · {plural(v.tasks.escalated, "task")} tried again a tier up{v.tasks.escalationRate != null && ` (${pct(v.tasks.escalationRate)} of the tasks)`}
+                    </span>
+                    <Table aria-label="Team tasks by model tier">
+                      <thead><tr>
+                        <TableHead>Tier</TableHead><TableHead className="text-right">Tasks</TableHead>
+                        <TableHead className="text-right">Done of finished</TableHead><TableHead className="text-right">Cost per done task</TableHead>
+                      </tr></thead>
+                      <tbody>
+                        {v.tasks.byTier.map((r) => (
+                          <TableRow key={r.tier} className="cursor-default">
+                            <TableCell className="capitalize">{r.tier}</TableCell>
+                            <TableCell className="text-right tabular-nums">{r.tasks}</TableCell>
+                            <TableCell className="text-right tabular-nums">{r.doneRate == null ? "—" : `${pct(r.doneRate)} (${r.done} of ${r.done + r.failed})`}</TableCell>
+                            <TableCell className="text-right tabular-nums">{r.perDone == null ? "—" : usd(r.perDone)}</TableCell>
+                          </TableRow>
+                        ))}
+                      </tbody>
+                    </Table>
+                  </div>
+                )}
                 {data.tasksError && <p className="m-0 text-caption text-warning">Task titles and states are missing: {data.tasksError}.</p>}
               </CardContent>
               {v.tasks.tasks.length > 0 && (
@@ -337,7 +360,7 @@ export function UsagePage({ range: rangeIn, metric: metricIn, onSignedOut }) {
                           <TableRow key={t.id} className="cursor-default">
                             <TableCell className="max-w-[360px]">
                               <span className="block truncate" title={t.title || t.id}>{t.title || "Task phei no longer has"}</span>
-                              <span className="block text-data text-faint" translate="no">{t.team ? `${t.team} · ` : ""}{t.id}{t.attempts > 1 ? ` · ${t.attempts} attempts` : ""}</span>
+                              <span className="block text-data text-faint" translate="no">{t.team ? `${t.team} · ` : ""}{t.id}{t.tier !== "default" ? ` · ${t.tier} tier` : ""}{t.escalatedFrom ? ` · retry of ${t.escalatedFrom}` : ""}{t.attempts > 1 ? ` · ${t.attempts} attempts` : ""}</span>
                             </TableCell>
                             <TableCell><Badge tone={st.tone}>{st.word}</Badge></TableCell>
                             <TableCell><span className="flex flex-wrap gap-1">{t.agents.map((a) => <AgentChip key={a} agent={a} />)}</span></TableCell>

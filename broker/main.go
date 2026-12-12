@@ -74,6 +74,11 @@ func main() {
 		log.Print("WARNING: BROKER_UI_TOKEN is empty; the inbox API is disabled")
 	}
 	b := &Broker{cfg: cfg, store: NewStore()}
+	tiers, tierErrs := spawnTiersFromEnv(nil)
+	for _, err := range tierErrs {
+		log.Printf("spawn tiers: %v", err)
+	}
+	b.spawnTiers = tiers
 	b.host.hub = &b.events
 	b.oidc = newOIDCAuth(oidcConfigFromEnv())
 	if b.oidc != nil {
@@ -178,6 +183,7 @@ type Broker struct {
 	spare      spareSlots               // which agent port each spare host port serves (portlink.go)
 	spawnEnd   spawnEnder               // finished spawned sessions asked to end (spawnend.go)
 	taskInfo   taskInfoCache            // phei's team tasks for the usage page (taskcost.go)
+	spawnTiers map[string]StartOptions  // model and effort per spawn tier (spawntier.go); nil: the defaults
 }
 
 func bearer(r *http.Request, token string) bool {

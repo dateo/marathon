@@ -45,7 +45,7 @@ func (b *Broker) handleSpawn(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusUnauthorized, "bad token")
 		return
 	}
-	var in struct{ Agent, Team, Task, Prompt, Root, Title string }
+	var in struct{ Agent, Team, Task, Prompt, Root, Title, Tier string }
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 256<<10)).Decode(&in); err != nil {
 		fail(w, http.StatusBadRequest, "send {agent, team, task, prompt, root}")
 		return
@@ -53,6 +53,11 @@ func (b *Broker) handleSpawn(w http.ResponseWriter, r *http.Request) {
 	if !agentRe.MatchString(in.Agent) || !teamIDRe.MatchString(in.Team) || !taskIDRe.MatchString(in.Task) ||
 		!safePathRe.MatchString(in.Root) || slices.Contains(strings.Split(in.Root, "/"), "..") {
 		fail(w, http.StatusBadRequest, "agent, team, task or root is invalid")
+		return
+	}
+	opts, err := b.spawnOptions(in.Agent, in.Tier)
+	if err != nil {
+		fail(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	teams, err := b.pheiTeamsOf(r.Context(), in.Agent)
@@ -75,8 +80,13 @@ func (b *Broker) handleSpawn(w http.ResponseWriter, r *http.Request) {
 	}
 	d := &Delivery{Kind: "start", Agent: in.Agent, Team: in.Team, Task: in.Task, Text: flowPrompt(b.flows.get(in.Team), in.Prompt, true),
 		Title:    strings.TrimSpace(in.Title),
-		Worktree: &Worktree{Root: in.Root, Branch: spawnBranch(teams[i].Name, in.Task)}}
+		Worktree: &Worktree{Root: in.Root, Branch: spawnBranch(teams[i].Name, in.Task)},
+		Options:  opts}
 	if res, ok := b.relayCall(w, r, d, 40*time.Second); ok {
-		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "agent": in.Agent, "pane": res.Pane})
+		out := map[string]any{"ok": true, "agent": in.Agent, "pane": res.Pane}
+		if opts != nil {
+			out["model"], out["effort"] = opts.Model, opts.Effort
+		}
+		writeJSON(w, http.StatusOK, out)
 	}
 }

@@ -19,6 +19,10 @@ type taskInfo struct {
 	Status   string    `json:"status"`
 	Attempts int       `json:"attempts,omitempty"`
 	Updated  time.Time `json:"updated,omitzero"`
+	// Tier is the model tier a spawned task ran on ("" the agent's default),
+	// EscalatedFrom the failed task it tried again (spawntier.go).
+	Tier          string `json:"tier,omitempty"`
+	EscalatedFrom string `json:"escalatedFrom,omitempty"`
 }
 
 // taskInfoTTL: the usage page refreshes every minute; phei is asked at most this often.
@@ -49,6 +53,8 @@ func (b *Broker) teamTasks(ctx context.Context) (map[string]taskInfo, error) {
 			Status   string    `json:"status"`
 			Attempts int       `json:"attempts"`
 			Updated  time.Time `json:"updated,omitzero"`
+			Tier     string    `json:"tier"`
+			Escal    string    `json:"escalatedFrom"`
 		} `json:"tasks"`
 	}
 	if err := b.phei.do(ctx, "GET", "/api/teams", nil, nil, &views); err != nil {
@@ -61,7 +67,8 @@ func (b *Broker) teamTasks(ctx context.Context) (map[string]taskInfo, error) {
 			team = v.Team.ID
 		}
 		for _, t := range v.Tasks {
-			tasks[t.ID] = taskInfo{Title: t.Title, Team: team, Status: t.Status, Attempts: t.Attempts, Updated: t.Updated}
+			tasks[t.ID] = taskInfo{Title: t.Title, Team: team, Status: t.Status, Attempts: t.Attempts, Updated: t.Updated,
+				Tier: t.Tier, EscalatedFrom: t.Escal}
 		}
 	}
 	c.tasks, c.at = tasks, time.Now()

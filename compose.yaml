@@ -467,6 +467,11 @@ services:
       PHEI_SPAWN_TOKEN: ${PHEI_SPAWN_TOKEN:-}
       # docker-gate's token for /hook/docker (asking before Docker pulls and starts); empty: off.
       DOCKER_GATE_TOKEN: ${DOCKER_GATE_TOKEN:-}
+      # Model and effort per tier of a spawned session (broker/spawntier.go):
+      # model[:effort], :effort or "agent" (the agent's own settings); empty: the defaults.
+      SPAWN_TIER_SMALL: ${SPAWN_TIER_SMALL:-}
+      SPAWN_TIER_DEFAULT: ${SPAWN_TIER_DEFAULT:-}
+      SPAWN_TIER_LARGE: ${SPAWN_TIER_LARGE:-}
       # The local agents' model gateway (broker/llm.go): the vLLM key is the
       # broker's alone; each local agent has its own token, LLM_TOKEN_LOCAL_<n>,
       # which compose.agents.yaml adds here.
