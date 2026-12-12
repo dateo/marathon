@@ -57,7 +57,12 @@ mouse go to tmux except `F12` (back to stackctl; tmux keeps running, like `Ctrl-
   clipboard, as OSC 52 and through `wl-copy`, `xclip` or `xsel` on the host. What Claude Code
   copies itself goes through a tmux buffer and reaches the clipboard the same way. The web
   terminal gets these copies too.
-- `Ctrl-Shift-V` pastes; Shift and drag uses your terminal's own selection.
+- A copy counts only within 2 seconds of your own key or click in the pane. A clipboard write
+  without one comes from the agent alone: stackctl holds it and says "the agent wanted to set
+  the clipboard"; `F2` copies it then. Otherwise `F2` goes to tmux as usual.
+- `Ctrl-Shift-V` pastes; Shift and drag uses your terminal's own selection. Control characters
+  (escape sequences included) are dropped from a paste, so it cannot end the bracketed paste
+  early and type the rest.
 - The Claude login (`l`, `C`) runs full screen so the login URL can be copied in one piece.
 - `STACKCTL_TERMLOG=<file>` records the raw tmux output when debugging rendering problems.
 

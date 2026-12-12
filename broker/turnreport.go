@@ -27,16 +27,20 @@ type turnReport struct {
 	Points  []OpenPoint
 }
 
-// turnReports holds each session's report until its turn ends.
+// turnReports holds each session's report until its turn ends, keyed by
+// agent and session: another agent naming the session reaches none of it.
 type turnReports struct {
 	mu sync.Mutex
 	m  map[string]turnReport
 }
 
-func (t *turnReports) set(session string, r turnReport) {
+func turnKey(agent, session string) string { return agent + "\x00" + session }
+
+func (t *turnReports) set(agent, session string, r turnReport) {
 	if session == "" {
 		return
 	}
+	session = turnKey(agent, session)
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.m == nil {
@@ -46,7 +50,8 @@ func (t *turnReports) set(session string, r turnReport) {
 }
 
 // take returns and forgets the session's report.
-func (t *turnReports) take(session string) *turnReport {
+func (t *turnReports) take(agent, session string) *turnReport {
+	session = turnKey(agent, session)
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	r, ok := t.m[session]
@@ -57,7 +62,8 @@ func (t *turnReports) take(session string) *turnReport {
 	return &r
 }
 
-func (t *turnReports) drop(session string) {
+func (t *turnReports) drop(agent, session string) {
+	session = turnKey(agent, session)
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	delete(t.m, session)

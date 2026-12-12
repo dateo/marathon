@@ -128,6 +128,9 @@ func (c *config) check(s Spec) (*plan, error) {
 		default:
 			return nil, invalid("drive %d: format %q: raw or qcow2", i+1, d.Format)
 		}
+		if err := c.checkImage(p, d.Format); err != nil {
+			return nil, fmt.Errorf("drive %d: %w", i+1, err)
+		}
 		if d.As == "cdrom" {
 			d.ReadOnly = true
 		}

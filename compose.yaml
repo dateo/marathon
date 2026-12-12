@@ -22,6 +22,9 @@ x-agent-env: &agent-env
   STACK_PLUGINS: ${STACK_PLUGINS-pstack gopls-lsp typescript-lsp frontend-design anthropic-skills}
   PSTACK_SESSION_HOOK: ${PSTACK_SESSION_HOOK:-off}
   GOMODCACHE: /home/${USER_NAME:-developer}/go/pkg/mod
+  # The build cache lives in the agent's own home volume, never the host's:
+  # an agent that could write the host GOCACHE could plant objects the host's
+  # `go build` (make, stackctl) links.
   GOCACHE: /home/${USER_NAME:-developer}/.cache/go-build
   GIT_CONFIG_GLOBAL: /etc/claude-shared/gitconfig
 
@@ -30,7 +33,6 @@ x-agent-volumes:
   ssh: &ssh "${HOST_SSH_PATH:?Set HOST_SSH_PATH in .env (run ./scripts/setup.sh)}:/home/${USER_NAME:-developer}/.ssh:ro"
   kube: &kube "${HOST_KUBE_PATH:?Set HOST_KUBE_PATH in .env (run ./scripts/setup.sh)}:/home/${USER_NAME:-developer}/.kube:ro"
   go-path: &go-path "${HOST_GOPATH:?Set HOST_GOPATH in .env (run ./scripts/setup.sh)}:/home/${USER_NAME:-developer}/go:ro"
-  go-cache: &go-cache "${HOST_GOCACHE:?Set HOST_GOCACHE in .env (run ./scripts/setup.sh)}:/home/${USER_NAME:-developer}/.cache/go-build:rw"
   git-config: &git-config "${HOST_GIT_CONFIG:?Set HOST_GIT_CONFIG in .env (run ./scripts/setup.sh)}:/etc/claude-shared/gitconfig:ro"
 
   # The stack MCP list (config/mcp-servers.json), applied by each agent's relay.
@@ -66,7 +68,6 @@ x-shared-mounts: &shared-mounts
   - *kube
   - *go-sdk
   - *go-path
-  - *go-cache
   - *git-config
   - *shared-skills
   - *stack-config
@@ -141,8 +142,8 @@ services:
     environment: &local-env
       HOME: /home/${USER_NAME:-developer}
       AGENT_DISPLAY_MODE: ${AGENT_DISPLAY_MODE:-email}
-      # The broker's hooks and relay (not a model credential).
-      MCP_GATEWAY_KEY: ${MCP_GATEWAY_KEY:?Set MCP_GATEWAY_KEY in .env}
+      # No MCP_GATEWAY_KEY: no MCP bridges here. The broker's hooks and relay take
+      # the agent's own BROKER_HOOK_TOKEN (compose.agents.yaml).
       GOROOT: /opt/host-go
       GIT_CONFIG_GLOBAL: /etc/claude-shared/gitconfig
       ANTHROPIC_BASE_URL: http://session-broker:8790/llm
@@ -193,7 +194,6 @@ services:
       - *kube
       - *go-sdk
       - *go-path
-      - *go-cache
       - *git-config
       - *shared-skills
       - *stack-config
@@ -283,7 +283,10 @@ services:
     security_opt: [no-new-privileges:true]
 
   sonarqube-mcp:
-    image: ${DOCKER_REGISTRY:-docker.io}/mcp/sonarqube:latest
+    # mcp/sonarqube publishes only "latest": pinned to the image that was
+    # latest on 2026-12-11 (built 2026-07-08 from SonarSource/sonarqube-mcp-server
+    # 9721d04). Multi-arch index digest.
+    image: ${DOCKER_REGISTRY:-docker.io}/mcp/sonarqube@sha256:925c88bc7cab2a1e1025b0bd43f0af504cd8ce1b99e9663ececaca914fb632e7
     restart: unless-stopped
     init: true
     environment:
@@ -296,7 +299,9 @@ services:
     security_opt: [no-new-privileges:true]
 
   playwright-mcp:
-    image: mcr.microsoft.com/playwright/mcp:latest
+    # Multi-arch index digest of v0.0.86 (2026-11-18): the newest release at
+    # least two weeks old on 2026-12-11 (v0.0.87 is from 2026-12-10).
+    image: mcr.microsoft.com/playwright/mcp:v0.0.86@sha256:2dfc17e08e8db54678ec965ce9ffb4100be0aa68135774d761bac9035ceb6668
     restart: unless-stopped
     init: true
     entrypoint: ["node"]
@@ -421,7 +426,11 @@ services:
     restart: unless-stopped
     init: true
     environment:
-      BROKER_HOOK_TOKEN: ${MCP_GATEWAY_KEY:?Set MCP_GATEWAY_KEY}
+      # Each agent's token for the hook port is derived from this secret
+      # (broker/hookauth.go); no agent holds it. scripts/agents-config.py writes it.
+      BROKER_HOOK_SECRET: ${BROKER_HOOK_SECRET:?Set BROKER_HOOK_SECRET (run make up or scripts/agents-config.py)}
+      # The broker's key for the MCP bridges (live views); not a hook credential.
+      MCP_GATEWAY_KEY: ${MCP_GATEWAY_KEY:?Set MCP_GATEWAY_KEY}
       BROKER_UI_TOKEN: ${BROKER_TOKEN:-}
       BROKER_QUESTION_WAIT: ${BROKER_QUESTION_WAIT:-300}
       # Dictation in the iPhone app (on the phone itself); off hides its microphone.
@@ -509,6 +518,9 @@ services:
     environment:
       # Sent to the broker's /hook/spawn (spawner.token_env in phei.yaml).
       PHEI_SPAWN_TOKEN: ${PHEI_SPAWN_TOKEN:-}
+      # Signs answer links (secret_env in phei.yaml, scripts/phei-config.py),
+      # so it need not be in the world-readable config file.
+      PHEI_SECRET: ${PHEI_SECRET:-}
     volumes:
       - phei_state:/var/lib/phei
       - type: bind

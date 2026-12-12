@@ -4,7 +4,7 @@ title: "UI design: stackctl and the web UI"
 description: "How stackctl and the web UI apply the dateo Design System: the marathon mark and its rules, tokens, components, wording and accessibility rules."
 tags: [design, dateo, stackctl, web-ui]
 status: stable
-generated: {by: claude-code/opus-5-5, at: "2026-12-05T11:20:00Z"}
+generated: {by: claude-code/opus-5-5, at: "2026-12-11T17:55:00Z"}
 ---
 
 # Design: stackctl (TUI) and the web inbox
@@ -254,8 +254,11 @@ a sign-in link and a QR code). Source in `broker/webui/` (React, built by `make 
 - **Terminal** (`#/terminal/<agent>?pane=%N&back=…`): an agent's tmux inside the page, beside
   the navigation, which lists each agent's tmux under **Sessions**. The terminal itself is
   `/terminal.html` in a same-origin frame (`components/terminalframe.jsx`): xterm.js on `nav-bg`,
-  the session's title in the header, a key bar on touch, links clickable (http and https only),
-  tmux copies to the clipboard with a "Copied" badge, the session rail below 640 px; each view is
+  the session's title in the header, a key bar on touch, links clickable (http and https only;
+  an OSC 8 link confirms its target first), tmux copies to the clipboard with a "Copied" badge
+  when they follow a key, click or touch within 2 seconds (otherwise **Show the agent's text**),
+  every paste stripped of control characters and confirmed when it has several lines
+  (`lib/termpaste.js`), the session rail below 640 px; each view is
   its own grouped tmux session. The frame reports the tmux window it shows and the address follows
   without reconnecting; a new address from the navigation goes to the frame as a message.
 - **Settings**: the `.env` keys in groups (Speech to text and Docker for agents have their own),
@@ -263,6 +266,8 @@ a sign-in link and a QR code). Source in `broker/webui/` (React, built by `make 
   a Switch (radix-ui) for on/off keys, a native drop-down for a fixed set of values (with a short
   label, and a value outside the set kept and named), a number field with its range, a URL field,
   else text; secrets a write-only password field. A key missing from `.env` shows its default.
+  A key the web UI may not change (`locked` from `/api/env`) shows its value as text with
+  "Decides what the host mounts or runs: change it in stackctl on the host", and is never sent.
 - **Side panel width**: `clamp(560px, 40vw, 960px)` above 900 px, full screen below. Dragging its left edge (or the arrow keys on it) resizes it, as it does the pane beside a conversation (`min(46vw, 780px)` from 1024 px); each width is remembered in the browser, keeps 360 px for the pane and the page, and a double-click restores the default (`components/resize.jsx`).
 - **Feedback**: a danger toast once the broker has not answered for 10 s (a single failed
   request, such as a phone waking up, retries at once and says nothing), toasts bottom right (left

@@ -20,8 +20,8 @@ type artRig struct {
 
 func newArtRig(t *testing.T, stateDir string) *artRig {
 	t.Helper()
-	b := &Broker{cfg: Config{UIToken: "ui", HookToken: "hook"}, store: NewStore(), arts: newArtifactStore(stateDir)}
-	r := &artRig{b: b, hook: httptest.NewServer(b.hookMux()), ui: httptest.NewServer(b.uiMux())}
+	b := &Broker{cfg: Config{UIToken: "ui", HookSecret: testHookSecret}, store: NewStore(), arts: newArtifactStore(stateDir)}
+	r := &artRig{b: b, hook: httptest.NewServer(legacyHook(b, b.hookMux())), ui: httptest.NewServer(b.uiMux())}
 	t.Cleanup(r.hook.Close)
 	t.Cleanup(r.ui.Close)
 	return r

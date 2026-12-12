@@ -5,7 +5,7 @@ description: "Let several agents work together through phei: the Teams page with
 tags: [howto, teams, phei, spawn, worktree, web-ui]
 aliases: [team, team leader, spawn, team_spawn, standing team, conversation, team_message]
 status: stable
-generated: {by: claude-code/opus-5-5, at: "2026-12-06T21:10:00Z"}
+generated: {by: claude-code/opus-5-5, at: "2026-12-11T18:30:00Z"}
 sources:
   - {id: teams-page, resource: ../../broker/webui/src/pages/Teams.jsx, title: "The Teams page, its reload intervals and the team form"}
   - {id: teamboard, resource: ../../broker/webui/src/components/teamboard.jsx, title: "A team's board: the session tree, who talks to whom and the conversation"}
@@ -113,6 +113,11 @@ phei keeps the messages in memory for a day: a phei restart empties the conversa
 
 # How do I make a team?
 
+Everyone signed in sees the teams, but only an admin changes them: makes, edits and deletes a
+team, adds or takes out a session, picks its leader and sets its pstack and Goal switches.
+Anyone else sees "Only an admin can change teams." on the Teams page and none of these
+controls; **Start session** stays.[^teams-page]
+
 **New team** asks for a name, the agents that belong to it and, optionally, a leader. Without a
 leader phei picks one. **Create team** saves it in phei.
 
@@ -139,7 +144,7 @@ within a few seconds.
 
 # How do a team's sessions work with pstack and a goal?
 
-Two switches under a standing team's agents set how its sessions start, for every session started
+Two switches under a standing team's agents (admins change them) set how its sessions start, for every session started
 for the team: New session with the team, **Start session**, and a leader's `team_spawn`. They are
 kept by the broker, not by phei, and apply to sessions started after the change.[^teamflow]
 
@@ -164,8 +169,8 @@ are told to end every task they hand on with such a line.[^managed-claude]
 
 # How do I add a running session to a team, or take it out?
 
-Open the session rail beside a conversation or terminal and expand it (**»**, or hover). A
-session in a team shows "team shop" and a **leave** link. Any other session has an **Add to
+Open the session rail beside a conversation or terminal and expand it (**»**, or hover). It
+offers these controls to admins only. A session in a team shows "team shop" and a **leave** link. Any other session has an **Add to
 team…** choice with the standing teams of its agent and the teams a leader formed itself (a lead
 session that set up its own team); a team agents formed without a leader is not offered.[^switcher] In phei a session is named
 `cc-<the session's id>`.[^teams-lib]

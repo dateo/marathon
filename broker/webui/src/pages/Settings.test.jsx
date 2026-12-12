@@ -52,6 +52,20 @@ describe("helpers", () => {
 });
 
 describe("EnvCard", () => {
+  it("shows a locked key read-only and never sends it", async () => {
+    const locked = [
+      { key: "HOST_SSH_PATH", value: "/home/u/.ssh", set: true, locked: true },
+      { key: "BROKER_BIND", value: "127.0.0.1", set: true },
+    ];
+    expect(changes(locked, { HOST_SSH_PATH: "/", BROKER_BIND: "0.0.0.0" })).toEqual({ BROKER_BIND: "0.0.0.0" });
+    env = { env: { path: ".env", rows: locked }, hostWorker: true, workerOutdated: false };
+    render(<EnvCard onSignedOut={() => {}} />);
+    await openGroup("Host and folders");
+    expect(await screen.findByText("/home/u/.ssh")).toBeTruthy();
+    expect(screen.getByText(/change it in stackctl on the host/)).toBeTruthy();
+    expect(screen.queryByRole("textbox", { name: "HOST_SSH_PATH" })).toBeNull();
+  });
+
   it("never shows a secret, saves the changes, then offers Apply", async () => {
     env = { env: { path: ".env", rows }, hostWorker: true, workerOutdated: false };
     job = { id: "j1", state: "done" };

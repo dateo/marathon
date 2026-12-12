@@ -10,6 +10,14 @@ expects. The user's channels come from phei/channels.yaml next to the config
 (drivers:, addresses:, routes:); their secrets go in phei/phei.env. Safe to
 rerun: nothing changes when nothing is missing.
 
+PHEI_SECRET stays out of the file when phei can read it from its environment
+(secret_env; compose passes PHEI_SECRET to the phei container only). phei/phei.yaml
+must be readable by phei's uid 65532, so it is world-readable; with an inline
+secret anyone on the host could forge answer links. PHEI_SECRET_ENV in .env:
+on, off, or auto (default: on when PHEI_SRC is a local checkout whose config
+knows secret_env, else off, because an older phei ignores secret_env and would
+sign with a new random secret on every start).
+
 usage: phei-config.py [.env] [phei/phei.yaml]
 """
 import getpass
@@ -75,6 +83,29 @@ def indented(lines, by):
     return ''.join(' ' * by + line + '\n' for line in lines)
 
 
+def setting(values, key):
+    """A setting as scripts/common.sh reads it: the environment first, then .env."""
+    value = os.environ[key] if key in os.environ else values.get(key, '')
+    return value.strip().strip('"\'').replace('${HOME}', os.path.expanduser('~'))
+
+
+def phei_reads_secret_env(values, base):
+    """Whether the phei that PHEI_SRC builds takes its secret from secret_env."""
+    mode = setting(values, 'PHEI_SECRET_ENV').lower() or 'auto'
+    if mode in ('on', 'off'):
+        return mode == 'on'
+    if mode != 'auto':
+        sys.exit(f'PHEI_SECRET_ENV={mode}: choose on, off or auto')
+    src = setting(values, 'PHEI_SRC')
+    if not src or re.match(r'^(https?|ssh|git)://|^git@', src):
+        return False
+    config = (base / src).resolve() / 'internal' / 'config' / 'config.go'
+    try:
+        return 'yaml:"secret_env"' in config.read_text()
+    except OSError:
+        return False
+
+
 def main(env_path, out_path):
     data = env_path.read_text() if env_path.exists() else ''
     values = dict(re.findall(r'(?m)^([A-Za-z_][A-Za-z0-9_]*)=(.*)$', data))
@@ -98,10 +129,14 @@ def main(env_path, out_path):
     agent_keys = sorted((k for k in values if AGENT_TOKEN_RE.match(k) and values[k]),
                         key=lambda k: (k.startswith('PHEI_TOKEN_LOCAL_'), int(k.rsplit('_', 1)[1])))
     hashes = ''.join(f'      - {sha(key)}\n' for key in agent_keys)
+    if phei_reads_secret_env(values, env_path.resolve().parent):
+        secret = '# From phei\'s environment (compose.yaml), not from this world-readable file.\nsecret_env: PHEI_SECRET'
+    else:
+        secret = 'secret: "%s"' % values['PHEI_SECRET']
     config = f'''# Written by scripts/phei-config.py from .env; rerun it after changing tokens.
 listen: 0.0.0.0:7777
 public_url: {values.get('PHEI_PUBLIC_URL') or 'http://phei:7777'}
-secret: "{values['PHEI_SECRET']}"
+{secret}
 plugin_dir: /usr/lib/phei/plugins
 state_file: /var/lib/phei/phei.db
 

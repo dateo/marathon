@@ -72,8 +72,8 @@ func TestUsageReportAndAggregate(t *testing.T) {
 	if resp, _ := h.post(context.Background(), h.hook.URL, "/relay/usage", "ui", report, nil); resp.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("UI token on the hook listener: %d", resp.StatusCode)
 	}
-	if resp, _ := h.post(context.Background(), h.hook.URL, "/relay/usage", "hook", map[string]any{"agent": "../x"}, nil); resp.StatusCode != http.StatusBadRequest {
-		t.Fatalf("bad agent: %d", resp.StatusCode)
+	if resp, _ := h.post(context.Background(), h.hook.URL, "/relay/usage", "hook", map[string]any{"agent": "claude-9"}, hdr); resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("another agent's report: %d", resp.StatusCode)
 	}
 	if resp, _ := h.post(context.Background(), h.hook.URL, "/relay/usage", "hook", report, nil); resp.StatusCode != http.StatusNoContent {
 		t.Fatalf("report: %d", resp.StatusCode)

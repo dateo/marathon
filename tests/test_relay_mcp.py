@@ -16,7 +16,7 @@ def dump(path, obj):
 
 
 def load_relay(home):
-    os.environ.update({"HOME": home, "STACK_AGENT_NAME": "claude-7", "MCP_GATEWAY_KEY": "test"})
+    os.environ.update({"HOME": home, "STACK_AGENT_NAME": "claude-7", "BROKER_HOOK_TOKEN": "claude-7.test"})
     spec = importlib.util.spec_from_file_location("relay", ROOT / "agents" / "inbox-relay.py")
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)

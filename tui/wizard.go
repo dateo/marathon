@@ -16,15 +16,15 @@ import (
 )
 
 type wizardValues struct {
-	Instances, UserName, DisplayMode, Registry    string
-	ReposDir, SkillsDir                           string
-	GitlabURL, GitlabToken                        string
-	SentryURL, SentryToken, SentryOrg             string
-	SonarURL, SonarToken                          string
-	GoRoot, GoPath, GoCache, SSH, Kube, GitConfig string
-	BrokerBind, BrokerPort, BrokerAllow           string
-	OIDC                                          oidcValues
-	Write                                         bool
+	Instances, UserName, DisplayMode, Registry string
+	ReposDir, SkillsDir                        string
+	GitlabURL, GitlabToken                     string
+	SentryURL, SentryToken, SentryOrg          string
+	SonarURL, SonarToken                       string
+	GoRoot, GoPath, SSH, Kube, GitConfig       string
+	BrokerBind, BrokerPort, BrokerAllow        string
+	OIDC                                       oidcValues
+	Write                                      bool
 }
 
 type wizard struct {
@@ -32,16 +32,16 @@ type wizard struct {
 	v    *wizardValues
 }
 
-func goEnv() (goroot, gopath, gocache string) {
+func goEnv() (goroot, gopath string) {
 	home, _ := os.UserHomeDir()
-	goroot, gopath, gocache = "/usr/local/go", filepath.Join(home, "go"), filepath.Join(home, ".cache/go-build")
-	out, err := exec.Command("go", "env", "GOROOT", "GOPATH", "GOCACHE").Output()
+	goroot, gopath = "/usr/local/go", filepath.Join(home, "go")
+	out, err := exec.Command("go", "env", "GOROOT", "GOPATH").Output()
 	if err != nil {
 		return
 	}
 	f := strings.Split(strings.TrimSpace(string(out)), "\n")
-	if len(f) == 3 {
-		goroot, gopath, gocache = f[0], f[1], f[2]
+	if len(f) == 2 {
+		goroot, gopath = f[0], f[1]
 	}
 	return
 }
@@ -52,7 +52,7 @@ var registryRe = regexp.MustCompile(`^[a-z0-9.-]+(:\d+)?(/[a-z0-9._/-]+)?$`)
 // from host detection, so re-running it is a guided review, not a reset.
 func newWizard(root string, env *EnvFile, width int) *wizard {
 	home, _ := os.UserHomeDir()
-	goroot, gopath, gocache := goEnv()
+	goroot, gopath := goEnv()
 	get := func(key, def string) string {
 		if env != nil {
 			if v, ok := env.Get(key); ok && v != "" && !isPlaceholder(v) {
@@ -81,7 +81,6 @@ func newWizard(root string, env *EnvFile, width int) *wizard {
 		SonarToken:  get("SONARQUBE_TOKEN", ""),
 		GoRoot:      get("HOST_GOROOT", goroot),
 		GoPath:      expandPath(root, get("HOST_GOPATH", gopath)),
-		GoCache:     expandPath(root, get("HOST_GOCACHE", gocache)),
 		SSH:         expandPath(root, get("HOST_SSH_PATH", filepath.Join(home, ".ssh"))),
 		Kube:        expandPath(root, get("HOST_KUBE_PATH", filepath.Join(home, ".kube"))),
 		GitConfig:   expandPath(root, get("HOST_GIT_CONFIG", filepath.Join(home, ".gitconfig"))),
@@ -241,7 +240,6 @@ func newWizard(root string, env *EnvFile, width int) *wizard {
 				Description("Bind-mounted into every agent. Detected from `go env` and your home."),
 			huh.NewInput().Title("Go SDK (GOROOT)").Value(&v.GoRoot).Validate(exists),
 			huh.NewInput().Title("GOPATH").Value(&v.GoPath).Validate(exists),
-			huh.NewInput().Title("Go build cache").Value(&v.GoCache).Validate(exists),
 			huh.NewInput().Title("SSH directory").Value(&v.SSH).Validate(exists),
 			huh.NewInput().Title("Kube config directory").Value(&v.Kube).Validate(exists),
 			huh.NewInput().Title("Git config file").Value(&v.GitConfig).Validate(exists),
@@ -290,7 +288,6 @@ func mountChecks(root string, v *wizardValues) string {
 		{"shared skills", expandPath(root, v.SkillsDir)},
 		{"Go SDK", filepath.Join(expandPath(root, v.GoRoot), "bin/go")},
 		{"GOPATH", expandPath(root, v.GoPath)},
-		{"Go cache", expandPath(root, v.GoCache)},
 		{"ssh", expandPath(root, v.SSH)},
 		{"kube", kube},
 		{"git config", expandPath(root, v.GitConfig)},
@@ -343,7 +340,6 @@ func (w *wizard) apply(root string) error {
 		"SONARQUBE_TOKEN":              v.SonarToken,
 		"HOST_GOROOT":                  v.GoRoot,
 		"HOST_GOPATH":                  v.GoPath,
-		"HOST_GOCACHE":                 v.GoCache,
 		"HOST_SSH_PATH":                v.SSH,
 		"HOST_KUBE_PATH":               v.Kube,
 		"HOST_GIT_CONFIG":              v.GitConfig,

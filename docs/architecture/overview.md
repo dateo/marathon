@@ -4,7 +4,7 @@ title: "Architecture overview"
 description: "The services of the stack, how they connect, and which part does what: agents, the local-model agent, session-broker, phei, MCP services, MegaLinter and the stackctl host tool."
 tags: [architecture, compose, overview]
 status: stable
-generated: {by: claude-code/opus-5-5, at: "2026-12-07T12:00:00Z"}
+generated: {by: claude-code/opus-5-5, at: "2026-12-11T18:25:00Z"}
 sources:
   - {id: compose, resource: ../../compose.yaml, title: "Services, networks, volumes and the published broker port"}
   - {id: agents-config, resource: ../../scripts/agents-config.py, title: "The agent services, their count and the forwarded ports"}
@@ -93,12 +93,12 @@ only those two; the broker talks to vLLM over `mcp-net`.[^llm]
 | `claude-local-1` | `local/claude-tmux` | Claude Code on your vLLM through the broker's `/llm` gateway; no Claude login. Only on `local-net`; works in `LOCAL_REPOS_DIR`. `LOCAL_AGENT_COUNT` says how many run (template `local-agent-base`). See [Run local-model agents](../how-to/run-local-model-agents.md). |
 | `session-broker` | `local/session-broker` (built from `broker/Dockerfile`) | Inbox for permission prompts, questions and finished turns; the stack MCP server; the web UI and its API; the `/llm` gateway to vLLM for the local agents. |
 | `phei` | `local/phei` (built from `PHEI_SRC`, or a placeholder) | Notifies and asks you through its channels, and runs the agents' teams. Config from `phei/phei.yaml`, written by `scripts/phei-config.py`. See [Work in teams](../how-to/work-in-teams.md) and [Set up phei's channels](../how-to/set-up-phei-channels.md). |
-| `gitlab-mcp` | `@zereight/mcp-gitlab`, bridged from stdio to HTTP | GitLab tools for the agents. |
+| `gitlab-mcp` | `@zereight/mcp-gitlab` (pinned 3.1.0), bridged from stdio to HTTP | GitLab tools for the agents. |
 | `github-mcp` | GitHub's `github-mcp-server` (pinned v2.3.0), bridged from stdio to HTTP | GitHub tools; the token stays in this container. |
-| `sentry-mcp` | `srcgrp/sentry-mcp-server`, bridged to HTTP | Tools for a self-hosted Sentry. |
-| `sonarqube-mcp` | `mcp/sonarqube` | SonarQube tools. |
-| `playwright-mcp` | Microsoft Playwright MCP, headless Chromium | Browser automation; the agents reach it through the broker, which shows each session's browser live in the web UI.[^live] |
-| `chrome-devtools-mcp` | Google Chrome DevTools MCP, headless Chromium | Browser debugging, through the broker like Playwright. |
+| `sentry-mcp` | `srcgrp/sentry-mcp-server` (pinned to a commit), bridged to HTTP | Tools for a self-hosted Sentry. |
+| `sonarqube-mcp` | `mcp/sonarqube` (pinned by digest) | SonarQube tools. |
+| `playwright-mcp` | Microsoft Playwright MCP (pinned v0.0.86), headless Chromium | Browser automation; the agents reach it through the broker, which shows each session's browser live in the web UI.[^live] |
+| `chrome-devtools-mcp` | Google Chrome DevTools MCP (the version the agent image pins), headless Chromium | Browser debugging, through the broker like Playwright. |
 | `megalinter` | MegaLinter v10 with a small HTTP wrapper | Linting of the shared repositories, started by `megalint` in an agent. |
 | `qemu-mcp` | QEMU, qemu-img and OVMF with a small Go MCP server (`qemu-mcp/`) | VMs for testing Linux images, with `/dev/kvm` when the host has it. See [Test images in VMs](../how-to/test-images-in-vms.md). |
 
@@ -107,7 +107,8 @@ others by service name. `claude-local-1` is only on `local-net`, an internal net
 shares with the session-broker and phei. Only the session-broker publishes ports to the host:
 its web UI listener, on `BROKER_BIND:BROKER_PORT` (loopback by default), and the agents'
 forwarded ports from `AGENT_PORT_BASE` (`AGENT_PORTS`), on the same interface. Optional
-Compose files add services: `compose.docker.yaml` adds `docker-gate` and `dind` (see
+Compose files add services: `compose.docker.yaml` adds `docker-gate`, `dind` and the one-shot
+`dind-certs` that makes their certificates (see
 [Let agents use Docker](../how-to/let-agents-use-docker.md)),[^overlays] and `compose.speech.yaml`
 adds `whisper` (see [Dictate in the chat](../how-to/dictate-in-the-chat.md)). `compose.ios.yaml` adds
 `xtools-mcp`, the iPhone attached to the host as MCP tools (see
@@ -126,11 +127,11 @@ stack's own scripts:[^dockerfile]
 | `/opt/claude-stack/bootstrap.mjs` | `agents/bootstrap.mjs` | Without the stack MCP list: registers the built-in MCP servers in the agent's own `~/.claude.json`. With it, the relay does that. In a local-model agent (`STACK_LOCAL_MODEL=1`) it registers only `phei` and `marathon` and removes the others, unless `LOCAL_AGENT_ACCESS=shared`.[^bootstrap] |
 | `/etc/claude-stack/mcp-servers.json` | `config/mcp-servers.json` (folder mounted read-only) | The stack MCP list; the relay applies it, see [Manage MCP servers](../how-to/manage-mcp-servers.md). |
 | `/usr/local/bin/stack-inbox-hook` | `agents/inbox-hook.py` | Claude Code hook: hands events to the broker. |
-| `/usr/local/bin/stack-turn-mcp` | `agents/turn-mcp.py` | The built-in `marathon` MCP server (stdio): `report_turn`, the structured end of a turn for the inbox, and, for agents with the gateway key, `list_library_artifacts` and `read_library_artifact` ([the artifact library](../how-to/share-artifacts-between-accounts.md)). |
+| `/usr/local/bin/stack-turn-mcp` | `agents/turn-mcp.py` | The built-in `marathon` MCP server (stdio): `report_turn`, the structured end of a turn for the inbox, and, for agents with a hook token (not fenced-in local agents), `list_library_artifacts` and `read_library_artifact` ([the artifact library](../how-to/share-artifacts-between-accounts.md)). |
 | `/usr/local/bin/stack-inbox-relay` | `agents/inbox-relay.py` | Long-running relay: types replies into tmux, reports activity, usage and MCP status, applies the stack MCP list. |
 | `/etc/claude-code/managed-settings.json` | `agents/managed-settings.json` | Wires the hook into every session and allows `report_turn`, the artifact library tools and reading `~/chat-uploads` (files sent with chat messages) without a prompt. |
 | `/etc/claude-code/CLAUDE.md` | `agents/managed-CLAUDE.md` | Stack-wide instructions: ending a turn with `report_turn` and the `Still open:` list, formatting for the inbox and the phone, asking through phei, keeping a to-do list for the current step, and how to work with local-model agents. |
-| `/usr/local/bin/stack-osc52` | `agents/osc52.sh` | tmux's copy command: sends copied text to the attached terminals as OSC 52, so it reaches the browser's clipboard. |
+| `/usr/local/bin/stack-osc52` | `agents/osc52.sh` | tmux's copy command: sends copied text to the attached terminals as OSC 52, so it reaches the browser's clipboard; the web terminal writes it only within 2 seconds of a key, click or touch there. |
 | `/usr/local/bin/sync-claude-skills` | `agents/sync-skills.sh` | Links shared skills into the agent's own skills folder. |
 | `/usr/local/bin/megalint` | `agents/megalint.sh` | Asks the megalinter service for a scan. |
 
@@ -181,7 +182,7 @@ A few parts are shared by every page:
 
 [^compose]: `compose.yaml`: services, profiles, networks (`local-net` is `internal`), volumes and the published broker port.
 [^agents-config]: `scripts/agents-config.py`: the agent services from `AGENT_COUNT` and `LOCAL_AGENT_COUNT` in `compose.agents.yaml`, and the forwarded ports the broker publishes on `BROKER_BIND`.
-[^overlays]: `compose.docker.yaml`: the optional `docker-gate` and `dind` services; `compose.speech.yaml` beside it adds `whisper`, `compose.ios.yaml` adds `xtools-mcp`.
+[^overlays]: `compose.docker.yaml`: the optional `dind-certs`, `dind` and `docker-gate` services; `compose.speech.yaml` beside it adds `whisper`, `compose.ios.yaml` adds `xtools-mcp`.
 [^dockerfile]: `agents/Dockerfile`: agent image contents and installed paths.
 [^entrypoint]: `agents/agent-entrypoint.sh`: skill links, the relay loop, the shell prompt, removing the old `shared-browser-tools` plugin and the bootstrap.
 [^bootstrap]: `agents/bootstrap.mjs`: a fenced local agent registers only `phei` and `marathon`.

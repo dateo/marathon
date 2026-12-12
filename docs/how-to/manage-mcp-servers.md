@@ -30,7 +30,7 @@ The local-model agent `claude-local-1` is the exception: by default it never get
 
 Every agent, including local-model agents, also has the built-in server `marathon`
 (`stack-turn-mcp`, stdio inside the agent): its tool `report_turn` reports the end of a turn to
-the inbox, and in every agent with the gateway key (not a fenced-in local agent)
+the inbox, and in every agent but a fenced-in local agent
 `list_library_artifacts` and `read_library_artifact` read the
 [artifact library](share-artifacts-between-accounts.md). It is not in the list and cannot be removed from inside an agent; an entry named
 `marathon` in the list replaces it, and `"enabled": false` there switches it off.[^relay]

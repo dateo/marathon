@@ -209,6 +209,34 @@ class ComposeTests(unittest.TestCase):
         self.assertFalse([n for n in compose['services'] if re.fullmatch(r'claude-(local-)?\d+', n)],
                          'the agents are generated, not listed in compose.yaml')
 
+    def test_web_editable_env_keys_match_in_broker_and_worker(self):
+        # The broker and the host worker each refuse a web change to a key that
+        # decides what the host mounts or runs: both must hold the same list.
+        def keys(path):
+            text = (ROOT / path).read_text()
+            block = re.search(r'var webEditableKeys = map\[string\]bool\{(.*?)\n\}', text, re.S).group(1)
+            pattern = re.search(r'var webEditablePattern = regexp\.MustCompile\(`([^`]*)`\)', text).group(1)
+            return sorted(re.findall(r'"([A-Z0-9_]+)": true', block)), pattern
+        broker, worker = keys('broker/envadmin.go'), keys('tui/envreport.go')
+        self.assertTrue(broker[0])
+        self.assertEqual(broker, worker)
+
+    def test_agents_do_not_share_the_host_go_build_cache(self):
+        # The host's `go build` (make, stackctl) links objects from its GOCACHE:
+        # an agent must never be able to write there.
+        text = (ROOT / 'compose.yaml').read_text()
+        self.assertNotIn('HOST_GOCACHE', text)
+        self.assertNotIn('HOST_GOCACHE', (ROOT / '.env.example').read_text())
+        try:
+            import yaml
+        except ImportError:
+            self.skipTest('PyYAML not installed')
+        compose = yaml.safe_load(text)
+        for name, service in compose['services'].items():
+            for m in service.get('volumes') or []:
+                target = m.get('target', '') if isinstance(m, dict) else str(m)
+                self.assertNotIn('.cache/go-build', target, name)
+
     def test_any_number_of_agents(self):
         try:
             import yaml  # noqa: F401
@@ -433,7 +461,8 @@ class LocalAgentComposeTests(unittest.TestCase):
         for key in ('VLLM_API_KEY', 'GITLAB_PERSONAL_ACCESS_TOKEN', 'GITLAB_TOKEN', 'SONARQUBE_TOKEN',
                     'SENTRY_AUTH_TOKEN', 'GITHUB_PERSONAL_ACCESS_TOKEN'):
             self.assertNotIn(key, env)
-        self.assertIn('MCP_GATEWAY_KEY', env)  # the broker's hooks and relay
+        # No bridges to reach: the broker's hooks and relay take the agent's own token.
+        self.assertNotIn('MCP_GATEWAY_KEY', env)
 
     def test_only_the_broker_holds_the_vllm_key(self):
         holders = [n for n, s in self.compose()['services'].items()
@@ -520,7 +549,8 @@ class LocalAgentComposeTests(unittest.TestCase):
             cfg = servers[name]['config']
             self.assertEqual(cfg['url'], f'http://session-broker:8790/browser/{name}/mcp')
             self.assertEqual(cfg['headersHelper'], 'exec phei mcp-headers')  # names the Claude process
-            self.assertEqual(cfg['headers']['Authorization'], 'Bearer ${MCP_GATEWAY_KEY}')
+            # The agent's own hook token: the broker takes no shared key.
+            self.assertEqual(cfg['headers']['Authorization'], 'Bearer ${BROKER_HOOK_TOKEN}')
 
     def test_setup_and_up_prepare_the_agents(self):
         # Without LOCAL_REPOS_DIR the bind mount fails, and without compose.agents.yaml
@@ -543,7 +573,7 @@ class LocalAgentComposeTests(unittest.TestCase):
         self.assertLess(reload_at, next(i for i, l in enumerate(lines) if l.startswith('docker compose up')))
         start = up.index('generated_keys=(')
         keys = up[start:up.index(')', start)]
-        for key in ('COMPOSE_FILE', 'COMPOSE_PROFILES', 'AGENT_COUNT', 'LOCAL_AGENT_COUNT', 'DOCKER_GATE_TOKEN'):
+        for key in ('COMPOSE_FILE', 'COMPOSE_PROFILES', 'AGENT_COUNT', 'LOCAL_AGENT_COUNT', 'DOCKER_GATE_TOKEN', 'BROKER_HOOK_SECRET'):
             self.assertIn(key, keys)
         # The same steps, run: the value from .env is read again, the shell's kept.
         with tempfile.TemporaryDirectory() as tmp:
@@ -578,6 +608,28 @@ class LocalAgentComposeTests(unittest.TestCase):
             self.assertEqual(env.stat().st_mode & 0o777, 0o600)
             self.assertTrue(repos.is_dir())
 
+    def test_agents_config_gives_each_agent_its_own_hook_token(self):
+        import hashlib
+        import hmac
+        with tempfile.TemporaryDirectory() as tmp:
+            env = Path(tmp) / '.env'
+            env.write_text(f'USER_NAME=dev\nAGENT_COUNT=2\nLOCAL_AGENT_COUNT=1\nLOCAL_REPOS_DIR={tmp}\nMCP_GATEWAY_KEY={"g" * 64}\n')
+            for _ in range(2):
+                subprocess.run(['python3', str(ROOT / 'scripts/agents-config.py'), str(env)], check=True, capture_output=True)
+            text = env.read_text()
+            secrets_ = re.findall(r'(?m)^BROKER_HOOK_SECRET=([0-9a-f]{64})$', text)
+            self.assertEqual(len(secrets_), 1)  # written once, kept
+            agents = (Path(tmp) / 'compose.agents.yaml')
+            self.assertEqual(agents.stat().st_mode & 0o777, 0o600)  # it holds the tokens
+            tokens = dict(re.findall(r'(?m)^  (claude-[\w-]+):\n(?:    .*\n)*?      BROKER_HOOK_TOKEN: (\S+)$', agents.read_text()))
+            self.assertEqual(sorted(tokens), ['claude-1', 'claude-2', 'claude-local-1'])
+            for agent, token in tokens.items():
+                # The broker's derivation (broker/hookauth.go): the name and its HMAC; neither key is in it.
+                mac = hmac.new(secrets_[0].encode(), ('marathon-hook:' + agent).encode(), hashlib.sha256).hexdigest()
+                self.assertEqual(token, f'{agent}.{mac}')
+                self.assertNotIn(secrets_[0], token)
+                self.assertNotIn('g' * 64, token)
+
     def test_agents_config_moves_unchanged_browser_mcps_to_the_broker(self):
         with tempfile.TemporaryDirectory() as tmp:
             (Path(tmp) / 'config').mkdir()
@@ -597,8 +649,37 @@ class LocalAgentComposeTests(unittest.TestCase):
             # Changed by the user: left alone.
             self.assertEqual(servers['chrome-devtools']['config']['url'], 'http://chrome-devtools-mcp:8000/mcp')
             self.assertEqual(servers['gitlab']['config']['url'], 'http://gitlab-mcp:8000/mcp')
+            self.assertEqual(servers['playwright']['config']['headers'], {'Authorization': 'Bearer ${BROKER_HOOK_TOKEN}'})
             again = subprocess.run(['python3', str(ROOT / 'scripts/agents-config.py'), str(env)], capture_output=True, text=True, check=True)
             self.assertNotIn('Moved', again.stdout)
+
+    def test_only_the_broker_holds_the_hook_secret(self):
+        # Read as text (PyYAML may be missing): the secret is named once, in
+        # session-broker's environment, and no service gets the old shared hook token.
+        text = (ROOT / 'compose.yaml').read_text()
+        uses = [m.start() for m in re.finditer(r'(?m)^\s+BROKER_HOOK_SECRET:', text)]
+        self.assertEqual(len(uses), 1)
+        self.assertGreater(uses[0], text.index('\n  session-broker:'))
+        self.assertLess(uses[0], text.index('\n  phei:'))
+        self.assertNotRegex(text, r'(?m)^\s+BROKER_HOOK_TOKEN:')
+
+    def test_agents_config_gives_broker_entries_the_hook_token(self):
+        # The broker no longer takes the gateway key: an install's entries for it
+        # that send the key get the agent's hook token, whatever else they say.
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / 'config').mkdir()
+            lst = Path(tmp) / 'config' / 'mcp-servers.json'
+            gw = {'Authorization': 'Bearer ${MCP_GATEWAY_KEY}'}
+            lst.write_text(json.dumps({'servers': [
+                {'name': 'playwright', 'enabled': True, 'config': {'type': 'http', 'url': 'http://session-broker:8790/browser/playwright/mcp',
+                                                                    'headers': dict(gw, **{'X-Mine': '1'}), 'headersHelper': 'exec phei mcp-headers'}},
+                {'name': 'qemu', 'enabled': True, 'config': {'type': 'http', 'url': 'http://qemu-mcp:8000/mcp', 'headers': dict(gw)}}]}))
+            env = Path(tmp) / '.env'
+            env.write_text('USER_NAME=dev\nAGENT_COUNT=1\nLOCAL_AGENT_COUNT=0\n')
+            subprocess.run(['python3', str(ROOT / 'scripts/agents-config.py'), str(env)], capture_output=True, text=True, check=True)
+            servers = {s['name']: s for s in json.loads(lst.read_text())['servers']}
+            self.assertEqual(servers['playwright']['config']['headers'], {'Authorization': 'Bearer ${BROKER_HOOK_TOKEN}', 'X-Mine': '1'})
+            self.assertEqual(servers['qemu']['config']['headers'], gw)  # a bridge: still the gateway key
 
     def test_agents_config_local_access(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -743,7 +824,8 @@ class DockerSwitchTests(unittest.TestCase):
         out = []
         for extra in ('', 'DOCKER_FOR_AGENTS=off\n'):
             with tempfile.TemporaryDirectory() as tmp:
-                out.append(self.configure(tmp, 'USER_NAME=dev\nAGENT_COUNT=2\n' + extra))
+                # The same hook secret in both, or each run makes its own.
+                out.append(self.configure(tmp, 'USER_NAME=dev\nAGENT_COUNT=2\nBROKER_HOOK_SECRET=' + '0' * 64 + '\n' + extra))
         (text_a, env_a), (text_b, env_b) = out
         self.assertEqual(text_a, text_b)
         self.assertEqual(self.compose_file(env_a), self.compose_file(env_b))
@@ -845,40 +927,72 @@ class DockerSwitchTests(unittest.TestCase):
         self.assertIn('--registry-mirror=https://mirror.example:5000', dind['command'])
         # The mirror comes on top of dind's own flags, not instead of them.
         args = ' '.join(dind['entrypoint'] + dind['command'])
-        self.assertIn('--host=tcp://0.0.0.0:2376', args)
+        self.assertIn('--host="tcp://$$api_ip:2376"', args)
         dind = generated_stack(self.ON + 'DOCKER_REGISTRY=docker.io\n')[0]['services']['dind']
         self.assertNotIn('command', dind)
 
     def test_dind_listens_on_tcp_with_tls_only(self):
         dind = generated_stack(self.ON + 'DOCKER_REGISTRY=mirror.example:5000\n')[0]['services']['dind']
         args = ' '.join(dind['entrypoint'] + dind.get('command', []))
-        self.assertIn('--host=tcp://0.0.0.0:2376', args)
+        # Only on its address on dind-api, which no agent shares.
+        self.assertIn('--host="tcp://$$api_ip:2376"', args)
+        self.assertIn('getent hosts dind-api', args)
+        self.assertNotIn('0.0.0.0', args)
         self.assertIn('--tlsverify', args)
         self.assertNotIn('unix://', args)
         # "dockerd" first: dockerd-entrypoint.sh's defaults would add a unix socket.
         self.assertRegex(args, r'exec dockerd-entrypoint\.sh dockerd ')
-        self.assertEqual(dind['environment']['DOCKER_TLS_CERTDIR'], '/certs')
+        # Empty, so that the image's entrypoint makes no certificates in dind.
+        self.assertEqual(dind['environment']['DOCKER_TLS_CERTDIR'], '')
+        self.assertNotIn('_tls_generate_certs', args)
 
     def test_dind_certificate_covers_the_name_the_gate_dials(self):
         services = generated_stack(self.ON)[0]['services']
         self.assertEqual(services['dind']['hostname'], 'dind')
-        self.assertIn('DNS:dind', services['dind']['environment']['DOCKER_TLS_SAN'])
-        self.assertEqual(services['docker-gate']['environment']['DIND_URL'], 'https://dind:2376')
+        self.assertIn('DNS:dind-api', services['dind-certs']['environment']['DOCKER_TLS_SAN'])
+        self.assertEqual(services['dind']['networks']['dind-api']['aliases'], ['dind-api'])
+        self.assertEqual(services['docker-gate']['environment']['DIND_URL'], 'https://dind-api:2376')
+
+    def test_client_key_never_in_dind(self):
+        # A bind source raced into a symlink mounts whatever dind's filesystem
+        # holds: the client key and the CA key must not be there, and only the
+        # gate shares the network dind's API listens on.
+        compose = self.mounted_stack()[0]
+        services = compose['services']
+
+        def volume_sources(svc):
+            out = set()
+            for m in svc.get('volumes') or []:
+                out.add(m.get('source') if isinstance(m, dict) else m.split(':', 1)[0])
+            return out
+        mounting = {key: sorted(n for n, svc in services.items() if key in volume_sources(svc))
+                    for key in ('dind_ca', 'dind_server_certs', 'docker_gate_certs')}
+        self.assertEqual(mounting, {'dind_ca': ['dind-certs'], 'dind_server_certs': ['dind', 'dind-certs'],
+                                    'docker_gate_certs': ['dind-certs', 'docker-gate']})
+        server = [m for m in services['dind']['volumes'] if isinstance(m, dict) and m.get('source') == 'dind_server_certs']
+        self.assertEqual((server[0]['target'], server[0]['read_only']), ('/certs/server', True))
+        self.assertEqual(services['dind']['depends_on']['dind-certs']['condition'], 'service_completed_successfully')
+        self.assertEqual(services['dind-certs']['network_mode'], 'none')
+        self.assertFalse(services['dind-certs'].get('privileged'))
+        on_api = sorted(n for n, svc in services.items() if 'dind-api' in (svc.get('networks') or []))
+        self.assertEqual(on_api, ['dind', 'docker-gate'])
+        self.assertIs(compose['networks']['dind-api']['internal'], True)
+        # The healthcheck needs no client key either.
+        self.assertNotIn('/certs/client', json.dumps(services['dind']))
 
     def test_dind_and_gate(self):
         compose = generated_stack(self.ON)[0]
         dind, gate = compose['services']['dind'], compose['services']['docker-gate']
         self.assertRegex(dind['image'], r'^\$\{DOCKER_REGISTRY:-docker\.io\}/docker:28-dind@sha256:[0-9a-f]{64}$')
         self.assertIn('dind_data:/var/lib/docker', dind['volumes'])
-        self.assertIn('dind_certs:/certs', dind['volumes'])
-        self.assertEqual(sorted(dind['networks']), ['dind-egress', 'docker-net'])
+        self.assertEqual(sorted(dind['networks']), ['dind-api', 'dind-egress', 'docker-net'])
         self.assertIs(compose['networks']['docker-net']['internal'], True)
         self.assertNotIn('internal', compose['networks']['dind-egress'] or {})
         self.assertEqual(gate['image'], 'local/docker-gate:latest')
         self.assertEqual(gate['build']['dockerfile'], 'docker-gate/Dockerfile')
         self.assertIs(gate['read_only'], True)
         self.assertIn('no-new-privileges:true', gate['security_opt'])
-        self.assertEqual(sorted(gate['networks']), ['docker-net', 'mcp-net'])
+        self.assertEqual(sorted(gate['networks']), ['dind-api', 'docker-net', 'mcp-net'])
         self.assertEqual(sorted(gate['depends_on']), ['dind', 'session-broker'])
         env = gate['environment']
         self.assertEqual(env['DOCKER_GATE_USER'], '${HOST_UID:-1000}:${HOST_GID:-1000}')
@@ -886,12 +1000,12 @@ class DockerSwitchTests(unittest.TestCase):
         self.assertEqual(env['BROKER_URL'], 'http://session-broker:8790')
         self.assertEqual(env['DOCKER_CERT_PATH'], '/certs/client')
         self.assertEqual(env['DOCKER_GATE_WAIT'], '${DOCKER_GATE_WAIT:-600}')
-        certs = [m for m in gate['volumes'] if isinstance(m, dict) and m.get('source') == 'dind_certs']
+        certs = [m for m in gate['volumes'] if isinstance(m, dict) and m.get('source') == 'docker_gate_certs']
         self.assertEqual(len(certs), 1)
-        self.assertEqual((certs[0]['target'], certs[0]['read_only'], certs[0]['volume']['subpath']),
-                         ('/certs/client', True, 'client'))
-        self.assertEqual(sorted(compose['volumes']).count('dind_certs'), 1)
-        self.assertIn('dind_data', compose['volumes'])
+        self.assertEqual((certs[0]['target'], certs[0]['read_only']), ('/certs/client', True))
+        self.assertNotIn('dind_certs', compose['volumes'])
+        for v in ('dind_data', 'dind_ca', 'dind_server_certs', 'docker_gate_certs'):
+            self.assertIn(v, compose['volumes'])
 
     def test_docker_compose_never_mounts_the_socket(self):
         compose = self.mounted_stack()[0]
@@ -1124,6 +1238,14 @@ class DevToolingTests(unittest.TestCase):
         self.assertIn('signed-by=/etc/apt/keyrings/google-chrome.asc', dockerfile)
         self.assertIn('chrome-devtools-mcp@${CHROME_DEVTOOLS_MCP_VERSION}', dockerfile)
 
+    def test_chrome_devtools_sidecar_pins_the_agents_version(self):
+        def pin(path):
+            m = re.search(r'(?m)^ARG CHROME_DEVTOOLS_MCP_VERSION=(\S+)$', (ROOT / path).read_text())
+            self.assertIsNotNone(m, path)
+            return m.group(1)
+        self.assertEqual(pin('chrome-devtools/Dockerfile'), pin('agents/Dockerfile'))
+        self.assertIn('chrome-devtools-mcp@${CHROME_DEVTOOLS_MCP_VERSION}', (ROOT / 'chrome-devtools/Dockerfile').read_text())
+
     def test_github_cli_is_pinned_and_verified(self):
         dockerfile = (ROOT / 'agents/Dockerfile').read_text()
         self.assertRegex(dockerfile, r'(?m)^ARG GH_VERSION=\d+\.\d+\.\d+$')
@@ -1274,6 +1396,62 @@ class DevToolingTests(unittest.TestCase):
             self.skipTest('PyYAML not installed')
         compose = yaml.safe_load((ROOT / 'compose.yaml').read_text())
         self.assertIn('shm_size', compose['services']['agent-base'])
+
+class SupplyChainTests(unittest.TestCase):
+    """What the stack pulls or installs at build time is pinned: no image by
+    :latest from a registry, no global npm package without an exact version."""
+
+    # Built here, never pulled: their :latest is the local build.
+    LOCAL_IMAGE = re.compile(r'^local/')
+    # Resolved to the concrete npm version before every build (common.sh
+    # export_claude_version), so the image layer follows Claude Code releases.
+    NPM_FOLLOWS_RELEASES = {'@anthropic-ai/claude-code'}
+
+    def compose_files(self):
+        return sorted(ROOT.glob('compose*.yaml')) + sorted(ROOT.glob('scripts/**/compose*.yaml'))
+
+    def dockerfiles(self):
+        return [p for p in ROOT.rglob('Dockerfile*')
+                if 'node_modules' not in p.parts and '.git' not in p.parts]
+
+    def test_no_pulled_image_floats(self):
+        for path in self.compose_files():
+            for n, line in enumerate(path.read_text().splitlines(), 1):
+                m = re.match(r'\s*image:\s*(\S+)', line)
+                if not m or self.LOCAL_IMAGE.match(m.group(1)):
+                    continue
+                image = m.group(1)
+                where = f'{path.relative_to(ROOT)}:{n}: {image}'
+                self.assertNotRegex(image, r':latest(@|$)', where)
+                self.assertTrue('@sha256:' in image or re.search(r':[^/:]*\d[^/:]*$', image), where)
+
+    def test_global_npm_installs_are_exact(self):
+        for path in self.dockerfiles():
+            text = path.read_text()
+            args = dict(re.findall(r'(?m)^ARG (\w+)=(\S+)$', text))
+            for cmd in re.findall(r'npm install -g((?:[^\n]*\\\n)*[^\n]*)', text):
+                for word in shlex.split(cmd.replace('\\\n', ' ')):
+                    if word in ('&&', ';', '||'):
+                        break
+                    if word.startswith('-'):
+                        continue
+                    # The version follows the last @ that is not a scope's.
+                    name, _, version = word[1:].partition('@')
+                    name = word[0] + name
+                    where = f'{path.relative_to(ROOT)}: {word}'
+                    self.assertTrue(version, f'{where}: no version')
+                    if name in self.NPM_FOLLOWS_RELEASES:
+                        continue
+                    var = re.fullmatch(r'\$\{(\w+)\}', version)
+                    if var:
+                        version = args.get(var.group(1), '')
+                    self.assertRegex(version, r'^\d+\.\d+\.\d+(-[\w.]+)?$', where)
+
+    def test_git_sources_are_commits(self):
+        bridge = (ROOT / 'mcp-bridge/Dockerfile').read_text()
+        self.assertRegex(bridge, r'(?m)^ARG SENTRY_GIT_REF=[0-9a-f]{40}$')
+        self.assertIn('test "$(git rev-parse HEAD)" = "$SENTRY_GIT_REF"', bridge)
+
 
 class DockerWrapperTests(unittest.TestCase):
     """Bash(docker:*) auto-allows the docker command, so /usr/local/bin/docker is
@@ -2120,7 +2298,7 @@ class DindEntitlementTests(unittest.TestCase):
         compose = yaml.safe_load((ROOT / 'compose.docker.yaml').read_text())
         script = compose['services']['dind']['entrypoint'][2].replace('$$', '$')
         start = script.index('daemon_json=/etc/docker/daemon.json')
-        end = script.index('eval "$(sed')
+        end = script.index('# The API listens')
         self.block = script[start:end]
 
     def run_block(self, content=None):
@@ -2493,8 +2671,9 @@ class PheiTests(unittest.TestCase):
             # Three agents; PHEI_TOKEN_9 is of an agent removed since: still accepted.
             env.write_text('USER_NAME=dev\nAGENT_COUNT=3\nPHEI_TOKEN_2=phei_kept\nPHEI_TOKEN_9=phei_old\n')
             out = Path(tmp) / 'phei' / 'phei.yaml'
+            clean = {k: v for k, v in os.environ.items() if k not in ('PHEI_SRC', 'PHEI_SECRET_ENV')}
             run = lambda: subprocess.run(['python3', str(ROOT / 'scripts/phei-config.py'), str(env), str(out)],
-                                         capture_output=True, text=True, check=True)
+                                         capture_output=True, text=True, check=True, env=clean)
             run()
             values = dict(l.split('=', 1) for l in env.read_text().splitlines() if '=' in l)
             # Missing tokens and the secret are made; an existing token is kept.
@@ -2517,6 +2696,50 @@ class PheiTests(unittest.TestCase):
             run()
             self.assertEqual(before, (env.read_text(), out.read_text()))
 
+
+    def test_secret_stays_out_of_the_file_when_phei_reads_it_from_env(self):
+        try:
+            import yaml
+        except ImportError:
+            self.skipTest('PyYAML not installed')
+        clean = {k: v for k, v in os.environ.items() if k not in ('PHEI_SRC', 'PHEI_SECRET_ENV')}
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            src = tmp / 'phei-src' / 'internal' / 'config'
+            src.mkdir(parents=True)
+            # phei main: secret only (client_secret_env is the OIDC one).
+            (src / 'config.go').write_text('\tSecret string `yaml:"secret"`\n\tX string `yaml:"client_secret_env"`\n')
+            env = tmp / '.env'
+            out = tmp / 'phei' / 'phei.yaml'
+
+            def config(env_text):
+                env.write_text('USER_NAME=dev\nPHEI_SECRET=s3cr3t-value\n' + env_text)
+                subprocess.run(['python3', str(ROOT / 'scripts/phei-config.py'), str(env), str(out)],
+                               capture_output=True, text=True, check=True, env=clean)
+                return out.read_text()
+
+            # A phei without secret_env, a git URL (unknown) or no phei: inline, as before.
+            for env_text in ('PHEI_SRC=./phei-src\n', 'PHEI_SRC=https://github.com/dateo/phei.git\n', ''):
+                text = config(env_text)
+                self.assertEqual(yaml.safe_load(text)['secret'], 's3cr3t-value', env_text)
+                self.assertNotIn('secret_env', text)
+            # A phei that knows secret_env: the value never reaches the 0644 file.
+            (src / 'config.go').write_text('\tSecretEnv string `yaml:"secret_env"`\n')
+            for env_text in ('PHEI_SRC=./phei-src\n', 'PHEI_SRC=https://x/phei.git\nPHEI_SECRET_ENV=on\n'):
+                text = config(env_text)
+                self.assertNotIn('s3cr3t-value', text, env_text)
+                parsed = yaml.safe_load(text)
+                self.assertEqual(parsed['secret_env'], 'PHEI_SECRET')
+                self.assertNotIn('secret', parsed)
+            # off wins over detection.
+            self.assertIn('s3cr3t-value', config('PHEI_SRC=./phei-src\nPHEI_SECRET_ENV=off\n'))
+
+    def test_only_phei_gets_its_secret(self):
+        services = self.compose()['services']
+        self.assertEqual(services['phei']['environment']['PHEI_SECRET'], '${PHEI_SECRET:-}')
+        for name, service in services.items():
+            if name != 'phei':
+                self.assertNotIn('PHEI_SECRET', service.get('environment') or {}, name)
 
 class PheiChannelsTests(unittest.TestCase):
     """phei/channels.yaml (the user's channels) is merged into phei/phei.yaml by
@@ -2763,6 +2986,15 @@ class PheiAgentTests(unittest.TestCase):
         self.assertIn('phei', mcps)
         edited = dict(old, url='http://elsewhere:1/mcp')
         self.assertEqual(self.bootstrap({'mcpServers': {'stack': edited}})['stack'], edited)
+
+    def test_bootstrap_sends_the_hook_token_to_the_broker(self):
+        gw = {'Authorization': 'Bearer ${MCP_GATEWAY_KEY}'}
+        earlier = {'type': 'http', 'url': 'http://session-broker:8790/browser/playwright/mcp', 'headers': gw,
+                   'headersHelper': 'exec phei mcp-headers'}
+        mcps = self.bootstrap({'mcpServers': {'playwright': earlier}})
+        for name in ('playwright', 'chrome-devtools'):
+            self.assertEqual(mcps[name]['headers'], {'Authorization': 'Bearer ${BROKER_HOOK_TOKEN}'}, name)
+        self.assertEqual(mcps['gitlab']['headers'], gw)  # a bridge: still the gateway key
 
     def hooks(self):
         return json.loads((ROOT / 'agents/managed-settings.json').read_text())['hooks']

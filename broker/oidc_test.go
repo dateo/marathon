@@ -85,7 +85,7 @@ type oidcHarness struct {
 
 func newOIDCHarness(t *testing.T, mutate func(*oidcConfig)) *oidcHarness {
 	p := newFakeProvider(t)
-	b := &Broker{cfg: Config{HookToken: "hook", UIToken: "ui", QuestionWait: 5 * time.Second}, store: NewStore()}
+	b := &Broker{cfg: Config{HookSecret: testHookSecret, UIToken: "ui", QuestionWait: 5 * time.Second}, store: NewStore()}
 	ui := httptest.NewUnstartedServer(nil)
 	ui.Start()
 	cfg := &oidcConfig{Issuer: p.srv.URL, ClientID: "marathon", ClientSecret: "s3cret",

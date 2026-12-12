@@ -5,7 +5,7 @@ description: "Set up local-model agents that run Claude Code on your own model s
 tags: [howto, local-model, vllm, agents, security]
 aliases: [local agent, claude-local-1, vLLM, local model, on-premises model]
 status: stable
-generated: {by: claude-code/opus-5-5, at: "2026-12-04T08:00:00Z"}
+generated: {by: claude-code/opus-5-5, at: "2026-12-11T18:10:00Z"}
 sources:
   - {id: compose, resource: ../../compose.yaml, title: "The local-agent templates, local-net, the context limits and the broker's VLLM_*"}
   - {id: llm, resource: ../../broker/llm.go, title: "The /llm gateway, servers, model choices and their state file"}
@@ -15,6 +15,7 @@ sources:
   - {id: activity, resource: ../../broker/activity.go, title: "The local and model fields for the Agents page"}
   - {id: term, resource: ../../broker/term.go, title: "No web terminal for a local agent"}
   - {id: agents-config, resource: ../../scripts/agents-config.py, title: "The local agents' services, tokens and work folder"}
+  - {id: hookauth, resource: ../../broker/hookauth.go, title: "Each agent's own hook token, and what a fenced local agent may not reach"}
   - {id: phei-config, resource: ../../scripts/phei-config.py, title: "phei's PHEI_TOKEN_LOCAL_<n> tokens"}
   - {id: up, resource: ../../scripts/up.sh, title: "make up runs agents-config.py and phei-config.py"}
   - {id: env-example, resource: ../../.env.example, title: "LOCAL_AGENT_COUNT, LOCAL_REPOS_DIR and LOCAL_AGENT_ACCESS"}
@@ -82,7 +83,8 @@ stack-wide instructions, `agents/managed-CLAUDE.md`).[^managed-claude]
 The vLLM from `.env` is the first server. Admins add more on the **Containers** page, **Local
 models** card, **Add a model server**: a name, the type, the URL and, if the server wants one, an
 API key. The key is write-only: the page shows only that one is set, and only the broker holds
-it. The broker must reach the URL; the agents never do. Add only servers in your own
+it. Changing a server's URL needs its key again: the saved key goes only to the address it was
+entered for. The broker must reach the URL; the agents never do. Add only servers in your own
 infrastructure: everything a local agent works on goes to its server, and local agents are for
 data that must not leave it.[^llmapi]
 
@@ -155,8 +157,10 @@ The table is the default, `LOCAL_AGENT_ACCESS=isolated`. With `shared` a local a
 | MCP servers | the stack list, see [Manage MCP servers](manage-mcp-servers.md) | `phei` only[^bootstrap] |
 | Context window | the model's | 32,768 tokens, at most 4,096 output tokens |
 
-- It holds no vLLM key, no GitLab, Sonar or GitHub token, and does not mount `~/.ssh` or
-  `~/.kube`. No `npm install`, `go get` or `git push` either: there is no internet.
+- It holds no vLLM key, no GitLab, Sonar or GitHub token, no `MCP_GATEWAY_KEY`, and does not
+  mount `~/.ssh` or `~/.kube`. For its hooks and relay it has its own hook token
+  (`BROKER_HOOK_TOKEN`), which reads only its own deliveries; the broker refuses it the browser
+  MCP servers (`/browser/*/mcp`) and the artifact library (403).[^hookauth] No `npm install`, `go get` or `git push` either: there is no internet.
 - A team leader cannot start sessions on it with `team_spawn`: it does not see the shared
   repositories, so a spawned worktree cannot be made there. Start its team session yourself in
   the web UI (**New session**, **Team**). See [Work in teams](work-in-teams.md).
@@ -207,7 +211,8 @@ Look at the broker's log first: `docker compose logs session-broker | grep llm:`
 [^llmstats]: `broker/llmstats.go`: the last 50 requests per agent and their medians.
 [^activity]: `broker/activity.go`: the `local` and `model` fields for the Agents page.
 [^term]: `broker/term.go`: `/api/term` refused for a local agent.
-[^agents-config]: `scripts/agents-config.py`: the local agents' services, their tokens and the work folder.
+[^agents-config]: `scripts/agents-config.py`: the local agents' services, their tokens (with `BROKER_HOOK_SECRET` and each agent's `BROKER_HOOK_TOKEN`) and the work folder.
+[^hookauth]: `broker/hookauth.go`: the agent taken from its hook token, and `notFenced`, the 403 on the browsers and the artifact library for a local agent without `LOCAL_AGENT_ACCESS=shared`.
 [^phei-config]: `scripts/phei-config.py`: `PHEI_TOKEN_LOCAL_<n>`, added when missing.
 [^up]: `scripts/up.sh`: runs `agents-config.py` and `phei-config.py` on every `make up`.
 [^env-example]: `.env.example`: `LOCAL_AGENT_COUNT`, `LOCAL_REPOS_DIR` and `LOCAL_AGENT_ACCESS`.

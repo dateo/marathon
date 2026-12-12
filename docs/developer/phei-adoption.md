@@ -4,7 +4,7 @@ title: "What to adopt from phei"
 description: "What the session-broker took from phei, what to take next and what to leave out, ranked by value."
 tags: [phei, mcp, session-broker]
 status: stable
-generated: {by: claude-code/opus-5-5, at: "2026-12-04T15:10:00Z"}
+generated: {by: claude-code/opus-5-5, at: "2026-12-11T18:10:00Z"}
 ---
 
 # What to adopt from phei
@@ -43,7 +43,7 @@ below and the result differ, the plan carries an *Implemented:* note.
 | MCP sessions revived after a restart (`revive.go`) | `broker/mcprevive.go` | A redeploy no longer breaks the agents' `stack` tools: a forgotten session is initialized again under its id. Without a state file the initialize params come from the request (protocol version header, `X-Agent`). |
 | Back-channel "stop" | Stop button (web: Agents, Chat) → `POST /api/chat/interrupt` → relay sends Esc to the pane | The stack can push into tmux, so no `check_messages`; offered only for relays that announce `features: ["interrupt"]`. |
 
-Differences on purpose: the boundary is the **agent** (`X-Agent`, behind the gateway token), not
+Differences on purpose: the boundary is the **agent** (named by its own hook token, `BROKER_HOOK_TOKEN`), not
 a user, because the stack has one person and several agents; questions do not take an
 agent-made A2UI `surface` yet (see below).
 

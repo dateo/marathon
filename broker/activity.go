@@ -105,10 +105,15 @@ func (a *activityStore) put(act *Activity) bool {
 
 func (b *Broker) handleRelayActivity(w http.ResponseWriter, r *http.Request) {
 	var act Activity
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<20)).Decode(&act); err != nil || !agentRe.MatchString(act.Agent) {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<20)).Decode(&act); err != nil {
 		fail(w, http.StatusBadRequest, "bad activity report")
 		return
 	}
+	var ok bool
+	if act.Agent, ok = claimedAgent(w, r, act.Agent); !ok {
+		return
+	}
+	b.ownSessions(act.Agent, &act)
 	if b.activity.put(&act) {
 		b.events.publish("activity", act.Agent)
 	}

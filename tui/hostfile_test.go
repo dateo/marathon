@@ -156,6 +156,39 @@ func TestHostDir(t *testing.T) {
 	}
 }
 
+// A folder swapped after the check (for a symlink out of the mount, or for
+// another folder) is refused right before the opener runs.
+func TestRecheckHostDir(t *testing.T) {
+	repos, _ := fileTree(t)
+	dir, pin, err := pinHostDir(repos, "a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pin.Close()
+	if err := recheckHostDir(repos, "a", dir, pin); err != nil {
+		t.Fatalf("unchanged folder refused: %v", err)
+	}
+	a := filepath.Join(repos, "a")
+	if err := os.Rename(a, a+".old"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(filepath.Dir(repos), "outside"), a); err != nil {
+		t.Fatal(err)
+	}
+	if err := recheckHostDir(repos, "a", dir, pin); err == nil {
+		t.Error("a symlink out of the mount passed the recheck")
+	}
+	if err := os.Remove(a); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(a, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := recheckHostDir(repos, "a", dir, pin); err == nil {
+		t.Error("another folder at the same path passed the recheck")
+	}
+}
+
 // An opener that fails says why; one that keeps running has opened the folder.
 func TestRunOpener(t *testing.T) {
 	if status, body := runOpener(exec.Command("sh", "-c", "echo noise; echo 'xdg-open: no method available' >&2; exit 3"), time.Second); status != "error" || !strings.HasPrefix(string(body), "xdg-open: no method available") {

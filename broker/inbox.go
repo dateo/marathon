@@ -272,13 +272,16 @@ func (s *Store) Update(id string, f func(*Item)) {
 	s.mu.Unlock()
 }
 
-// RemoveSession drops items of a session; kinds limits which (nil = all).
-func (s *Store) RemoveSession(sessionID string, kinds ...string) {
+// RemoveSession drops agent's items of a session; kinds limits which (nil = all).
+func (s *Store) RemoveSession(agent, sessionID string, kinds ...string) {
+	if sessionID == "" { // names no session
+		return
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	changed := false
 	for id, e := range s.items {
-		if e.SessionID != sessionID {
+		if e.SessionID != sessionID || e.Agent != agent {
 			continue
 		}
 		if len(kinds) > 0 && !contains(kinds, e.Kind) {
@@ -307,12 +310,16 @@ func contains(list []string, v string) bool {
 // Release settles blocking requests that are no longer pending in the session
 // (answered in the terminal, tool already ran, turn over): their hook gets an
 // empty reply ("no decision", which Claude ignores at that point) and exits.
-func (s *Store) Release(sessionID string, match func(*Item) bool) int {
+// Only agent's own requests: another agent naming the session releases nothing.
+func (s *Store) Release(agent, sessionID string, match func(*Item) bool) int {
+	if sessionID == "" { // no session: docker-gate's questions have none, and must stay
+		return 0
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	n := 0
 	for id, e := range s.items {
-		if e.SessionID != sessionID || e.reply == nil || (match != nil && !match(&e.Item)) {
+		if e.SessionID != sessionID || e.Agent != agent || e.reply == nil || (match != nil && !match(&e.Item)) {
 			continue
 		}
 		select {
@@ -440,14 +447,17 @@ func (s *Store) Next(agent string, wait time.Duration, done <-chan struct{}) *De
 	}
 }
 
-func (s *Store) Done(id string, res DeliveryResult) {
+// Done settles delivery id with the relay's answer. Only agent's own relay
+// settles its deliveries: another agent's id changes nothing.
+func (s *Store) Done(agent, id string, res DeliveryResult) {
 	s.mu.Lock()
 	d := s.inflight[id]
-	delete(s.inflight, id)
-	s.mu.Unlock()
-	if d == nil {
+	if d == nil || d.Agent != agent {
+		s.mu.Unlock()
 		return
 	}
+	delete(s.inflight, id)
+	s.mu.Unlock()
 	d.finish(res)
 	ok, errMsg := res.OK, res.Error
 	if d.Kind == "start" {

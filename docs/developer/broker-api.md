@@ -4,9 +4,11 @@ title: "session-broker HTTP API"
 description: "Every endpoint of the session-broker's two listeners: hook and relay endpoints for the agents, the web and stackctl API, and the host worker endpoints, with authentication and purpose."
 tags: [developer, api, session-broker, reference]
 status: stable
-generated: {by: claude-code/opus-5-5, at: "2026-12-06T20:30:00Z"}
+generated: {by: claude-code/opus-5-5, at: "2026-12-11T18:30:00Z"}
 sources:
   - {id: main, resource: ../../broker/main.go, title: "The listeners and every registered route"}
+  - {id: hookauth, resource: ../../broker/hookauth.go, title: "Per-agent hook tokens and the agent taken from the token"}
+  - {id: sessionowner, resource: ../../broker/sessionowner.go, title: "Each session belongs to the agent that named it first"}
   - {id: relay, resource: ../../agents/inbox-relay.py, title: "The relay's polls and report intervals"}
   - {id: docker, resource: ../../broker/docker.go, title: "POST /hook/docker for docker-gate"}
   - {id: spawn, resource: ../../broker/spawn.go, title: "POST /hook/spawn and its checks"}
@@ -43,21 +45,34 @@ agent, see [Open what an agent shows me](../how-to/open-agent-links-and-ports.md
 
 # Which endpoints serve the agents?
 
-All need `Authorization: Bearer <BROKER_HOOK_TOKEN>` (in compose: `MCP_GATEWAY_KEY`), except
+All need the calling agent's own `Authorization: Bearer <BROKER_HOOK_TOKEN>`
+(`<agent>.<hex HMAC-SHA256(BROKER_HOOK_SECRET, "marathon-hook:<agent>")>`, written by
+`scripts/agents-config.py`), except
 `/hook/spawn` (phei's `PHEI_SPAWN_TOKEN`), `/hook/docker` (docker-gate's `DOCKER_GATE_TOKEN`) and `/llm/…` (each local agent's own
-`LLM_TOKEN_LOCAL_<n>`, as Bearer or `X-Api-Key`).
+`LLM_TOKEN_LOCAL_<n>`, as Bearer or `X-Api-Key`). The agent is the one the token names: an
+`X-Agent` header, `?agent=` or an `agent` field in a report that names another agent gets a 403,
+and `/relay/done` settles only the agent's own deliveries. Fenced-in local agents get a 403 on
+`/browser/*/mcp` and `GET /relay/artifacts…`.[^hookauth]
+
+A session belongs to the agent that names it first (a hook's `session_id`, a session in an
+activity report, an `Mcp-Session-Id` on `/mcp`). A hook naming another agent's session gets a 403
+and changes nothing; an activity report leaves out sessions of other agents; a request on `/mcp`
+with another agent's `Mcp-Session-Id` gets a 403. The inbox's session operations (release a
+waiting prompt, drop a finished turn, settle an interrupted task, the turn report) touch only the
+calling agent's items in any case. The broker keeps the owners in memory: after a restart the
+relays claim their sessions again with their next report.[^sessionowner]
 
 | Method and path | Caller | Does |
 |---|---|---|
-| `POST /hook` | `stack-inbox-hook` | A Claude Code hook payload. Headers `X-Agent`, `X-Tmux-Pane`, `X-Claude-Proc` (`pid:starttime`), `X-Background-Shells`. Blocking events wait for the decision. |
-| `GET /relay/next?agent=&alive=` | relay | Long poll (25 s) for the next delivery; `alive` lists the agent's running Claude processes.[^relay] |
-| `POST /relay/done` | relay | Result of a delivery: `{id, ok, error, pane, data}`. |
+| `POST /hook` | `stack-inbox-hook` | A Claude Code hook payload. Headers `X-Agent` (optional, must match the token), `X-Tmux-Pane`, `X-Claude-Proc` (`pid:starttime`), `X-Background-Shells`. Blocking events wait for the decision. |
+| `GET /relay/next?alive=` | relay | Long poll (25 s) for the next delivery; `alive` lists the agent's running Claude processes.[^relay] |
+| `POST /relay/done` | relay | Result of a delivery: `{id, ok, error, pane, data}`, at most 64 MiB. Another agent's delivery id changes nothing. |
 | `POST /relay/activity` | relay | Activity report, every 4 s.[^activity] |
 | `POST /relay/usage` | relay | Usage report, every minute. |
 | `POST /relay/mcp` | relay | MCP status report: every server with status, detail and source. |
 | `POST /relay/artifacts` | relay | `{agent, account, events}`: the claude-artifacts tool calls the relay found in the transcripts since its last report, each `{id, tool, session, ts, input, result, error, files}` (`files`: `publish_files`' files as base64). Calls already seen (by id) are skipped; at most 64 MiB. 204.[^artifacts] |
 | `GET /relay/artifacts?q=`, `GET /relay/artifacts/{slug}?path=&offset=&limit=` | `stack-turn-mcp` | The artifact library for the agents' `list_library_artifacts` and `read_library_artifact`: the artifacts `{artifacts: [{slug, title, url, account, agent, updated, version, local_version, stale, outdated, files}]}`, or lines of one file `{slug, title, url, account, path, version, stale, total_lines, offset, next_offset, text}` (default 400 lines, at most 5,000; `binary` and `bytes` instead of text for other files). |
-| `/mcp` | Claude Code | The stack MCP server (streamable HTTP), with `X-Agent`. |
+| `/mcp` | Claude Code | The stack MCP server (streamable HTTP); the agent comes from the token. |
 | `POST /hook/docker` | docker-gate | A Docker request of an agent: `{agent, action, summary, detail}`. Puts a `permission` item with tool `Docker` in the inbox and blocks until it is answered, like `/hook`; the gate closes the request after `DOCKER_GATE_WAIT`, which removes the item. 404 without `DOCKER_GATE_TOKEN`. See [Let the agents use Docker](../how-to/let-agents-use-docker.md).[^docker] |
 | `POST /hook/spawn` | phei | A team leader's spawned session: `{agent, team, task, prompt, root}`. Checks the IDs and the folder, that the team lists the agent (asking phei) and that the agent's relay announces `spawn`, then starts the session in a new worktree and waits up to 40 s; answers `{ok, agent, pane}`. 503 without `PHEI_SPAWN_TOKEN`, 409 for an older relay. See [teams](../how-to/work-in-teams.md).[^spawn] |
 | `POST /llm/v1/messages`, `POST /llm/v1/messages/count_tokens` | local agents | The local model gateway: the request goes to `VLLM_URL` with `VLLM_API_KEY`, the chosen model and system-role messages moved into `system`; streamed answers are passed on event by event. 503 without vLLM settings, 502 when vLLM does not answer. Any other `/llm/` path is 404.[^llm] |
@@ -85,7 +100,7 @@ sign-in is never an admin's (`broker/admin.go`).[^admin]
 | `GET /api/me` | `{user, admin}`: who is signed in (`""` for the token) and whether they are an admin. |
 | `GET /api/phone` | Admins: the phone sign-in code as stackctl shows it: `{address, loopback, allow, link, qr}`, `link` being `<address>#token=<BROKER_TOKEN>` and `qr` an SVG of it. The address is the host worker's (`BROKER_BIND`, or the first VPN or LAN address for all interfaces), else the one the page was opened on. `{oidcOnly: true}` with `BROKER_OIDC_ONLY`. |
 | `GET /api/env` | Admins: `.env` as the host worker last reported it: `{env: {path, error, rows: [{key, value, secret, set, missing, problem, description, group, default, input}]}, hostWorker, workerOutdated}`. A secret's value is never reported, only `set`. `input` is the field the Settings page draws (`tui/envinput.go`): `{type: "switch"\|"choice", choices: [{value, label}]}`, `{type: "number", min, max}` or `{type: "url"}`; none means text. |
-| `POST /api/env/save` | Admins: `{set: {KEY: value}}`. Only reported keys, no line breaks or `$`, at most 4,096 characters; an empty secret keeps it, unchanged values are dropped (422 "Nothing changed" if nothing is left). The host worker checks the values as stackctl's Env tab does and writes `.env` (job `env_save`; the broker hands the values over once and keeps none). Containers pick the change up with `apply`. |
+| `POST /api/env/save` | Admins: `{set: {KEY: value}}`. Only reported keys the web UI may change (`webEditable` in `broker/envadmin.go`; `GET /api/env` marks the others `locked`, and saving one answers 422 "… change it in stackctl on the host"), no line breaks or `$`, at most 4,096 characters; an empty secret keeps it, unchanged values are dropped (422 "Nothing changed" if nothing is left). The host worker checks the values as stackctl's Env tab does and writes `.env` (job `env_save`; the broker hands the values over once and keeps none). Containers pick the change up with `apply`. |
 | `GET /api/node` | Public: which stack this is (shown on the sign-in page): `node`, `address`, `client`, and the sign-in methods `sso`, `ssoApp` (the iOS app's SSO sign-in is available) and `tokenSignIn`. |
 | `GET /api/session` | 204 if signed in. |
 | `GET /api/inbox?since=&wait=` | Items and a version; with `since` equal to the current version, waits up to `wait` seconds (at most 60) for a change. Each item has `sessionTitle`: its session's title or first prompt (first line, at most 120 characters) from the relay while it runs, else from the host's session list; empty when neither knows the session. |
@@ -94,13 +109,13 @@ sign-in is never an admin's (`broker/admin.go`).[^admin]
 | `GET /api/events` | Live updates as Server-Sent Events: `activity` (data: the agent whose sessions changed; only when its report differs), `host` (the host's report or an operation changed), `sessions` (a new session list from the host), `artifacts` (the artifact library changed). The web UI fetches on an event and still polls, more slowly, as a fallback. A `: ping` comment every 20 s. |
 | `GET /api/activity` | Every agent's sessions with the inbox state merged in (status, `waitingFor`, `step`), runs, identity, relay `features`, the sessions a restart stopped (`restarted`), `local` plus the local `model` for local-model agents, and `look` (`name`, `icon`, `from`: `set` on the Agents page, `env` from `AGENT_N_LABEL`, or empty). |
 | `PUT /api/agents/look` | Admins. `{agent, name, icon}`: the agent's name in the web UI (up to 40 characters) and icon (`""`, `claude`, `anthropic`, `nvidia`, `amd`, `ai`), kept in `agent-looks.json`; an empty name goes back to `AGENT_N_LABEL` or the id. |
-| `GET /api/teamflows`, `PUT /api/teamflows/{team}` | How each team's sessions start: `{team: {pstack, goal}}`; a PUT sets `{pstack, goal}` for one team (both false removes it). New session with the team and `/hook/spawn` turn the first prompt into `/pstack:poteto-mode …` or a `/goal` (`broker/teamflow.go`). |
+| `GET /api/teamflows`, `PUT /api/teamflows/{team}` | How each team's sessions start: `{team: {pstack, goal}}`; a PUT (admins) sets `{pstack, goal}` for one team (both false removes it). New session with the team and `/hook/spawn` turn the first prompt into `/pstack:poteto-mode …` or a `/goal` (`broker/teamflow.go`). |
 | `POST /api/restarted/resume`, `POST /api/restarted/dismiss` | `{agent, session}`: resume a session a container restart stopped (in its folder, with its team and task; an interrupted task then continues by itself), or take it off the list. 404 if the session is no longer listed. |
 | `POST /api/session/rename` | `{agent, session, name}`: renames the session through the relay; an empty name goes back to Claude Code's title. 409 for a relay without `rename`.[^chat] |
 | `GET /api/phei/conversation` | The agents' messages through phei, the last day as phei keeps it: `{messages, sessions}`. `messages` oldest first (at most 300), each `{id, kind, text, fromSession, fromAgent, toSession, toAgent, taskId, created, delivered}`; no `fromSession` is the user's own. `sessions` are the open phei sessions `{id, agent}`. 503 without phei settings, 502 if phei does not answer.[^phei] |
 | `POST /api/phei/conversation` | `{session, text}`: the user's message to a phei session, sent to phei as kind `prompt`. 204; 400 without session or text. |
 | `GET /api/phei/channels` | phei's running channels and its question mode `{channels, questionMode}`. 503 without phei settings. |
-| `GET`, `POST /api/phei/teams`; `PATCH`, `DELETE /api/phei/teams/{team}`; `POST /api/phei/teams/{team}/members`; `DELETE /api/phei/teams/{team}/members/{session}`; `POST /api/phei/teams/{team}/leader` (`{session_id, pin}`) | Passed to phei's `/api/teams…` with the broker's phei token, phei's status and body unchanged. phei's 401 becomes 502 "phei: it does not accept the broker's token; …". |
+| `GET`, `POST /api/phei/teams`; `PATCH`, `DELETE /api/phei/teams/{team}`; `POST /api/phei/teams/{team}/members`; `DELETE /api/phei/teams/{team}/members/{session}`; `POST /api/phei/teams/{team}/leader` (`{session_id, pin}`) | `GET` for everyone signed in; the others (they change teams) for admins. Passed to phei's `/api/teams…` with the broker's phei token, phei's status and body unchanged. phei's path is built from the route, with `{team}` checked as `t_<16 hex>` and `{session}` as one plain segment: an escaped slash or dot segment (`%2F`, `%2e%2e`) gets a 400 and does not reach phei. phei's 401 becomes 502 "phei: it does not accept the broker's token; …". |
 | `GET /api/llm` | The local models: `{configured, servers: [{id, name, type, url, hasKey, fromEnv, models: [{id, maxModelLen}], error}], default, agents: [{agent, choice, server, model, stale, error}]}`; `default` and each agent have `choice` (null: none, the agent follows the default) and the route in use. Keys are never returned; a server that does not answer is reported in its `error`. `stats`: per local agent the medians of its last 50 requests since the broker started, `[{agent, requests, failed, firstMs, totalMs, input, cachedShare (-1: not reported), outputPerSec, promptPerSec, last, since}]`. |
 | `GET /api/llm/models` | The default route's server: `{configured, models, model, stale, error}` (from before servers). |
 | `PUT /api/llm/model` | `{agent?, server?, model}`: the model for one local agent, or the default (no agent); `{agent}` alone: the agent follows the default again. The model must be one the server lists; no server: the first one. Kept in `BROKER_STATE_DIR/llm.json`. 204, 400 for an unlisted model or an agent that is not local, 503 without any server. |
@@ -250,6 +265,8 @@ curl -s -H "Authorization: Bearer $BROKER_TOKEN" http://127.0.0.1:8791/api/inbox
 Use a test broker and test tokens for experiments, see [Run a test broker](test-broker.md).
 
 [^main]: `broker/main.go`: the listeners and every route (`hookMux`, `uiMux`).
+[^hookauth]: `broker/hookauth.go`: the per-agent hook tokens and the agent taken from the token.
+[^sessionowner]: `broker/sessionowner.go`: the owner of each Claude Code and MCP session, and the activity reports cut to the agent's own sessions.
 [^relay]: `agents/inbox-relay.py`: the relay's long poll, activity every 4 s and usage every minute.
 [^docker]: `broker/docker.go`: `POST /hook/docker`, 404 without `DOCKER_GATE_TOKEN`.
 [^spawn]: `broker/spawn.go`: `POST /hook/spawn`, its checks and answers.

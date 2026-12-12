@@ -17,6 +17,8 @@ import { TeamBoard } from "@/components/teamboard";
 // Each team is a tab with its board (components/teamboard.jsx): its sessions
 // as a tree with what each does now, who talks to whom, and its conversation.
 // All messages lists the whole conversation (components/conversation.jsx).
+// Everyone signed in sees the teams; only an admin changes them (admin, from
+// App.jsx; the broker refuses the changes to anyone else).
 
 function TeamForm({ team, agents, onClose, onSaved, onSignedOut }) {
   const [name, setName] = useState(team?.name || "");
@@ -115,7 +117,7 @@ function useConversation(on, onSignedOut) {
   return [data, load];
 }
 
-export function TeamsPage({ activity, onSignedOut }) {
+export function TeamsPage({ activity, admin, onSignedOut }) {
   const [views, setViews] = useState(null);
   // The team shown, kept in the page's address (#/teams?team=…).
   const [tab, setTab] = useState(() => new URLSearchParams(location.hash.split("?")[1] || "").get("team") || "");
@@ -155,13 +157,13 @@ export function TeamsPage({ activity, onSignedOut }) {
       <header className="flex flex-wrap items-end gap-x-6 gap-y-3">
         <div className="min-w-[min(100%,22rem)] flex-1">
           <h1 className="m-0 text-page-title">Teams</h1>
-          <p className="m-0 text-table text-muted">Agents that work together through phei: they see each other, hand tasks on, and ask the leader first.</p>
+          <p className="m-0 text-table text-muted">Agents that work together through phei: they see each other, hand tasks on, and ask the leader first.{admin ? "" : " Only an admin can change teams."}</p>
         </div>
-        <Button variant="primary" onClick={() => setForm({})}><Plus />New team</Button>
+        {admin && <Button variant="primary" onClick={() => setForm({})}><Plus />New team</Button>}
       </header>
       {error && <ErrorLine>{error}</ErrorLine>}
       {!views && !error && <p className="m-0 text-table text-muted" role="status">Asking phei for the teams…</p>}
-      {views && views.length === 0 && <EmptyState icon={Users} title="No teams">Make one from your agents with New team.</EmptyState>}
+      {views && views.length === 0 && <EmptyState icon={Users} title="No teams">{admin ? "Make one from your agents with New team." : "An admin makes them from the agents."}</EmptyState>}
       {views && views.length > 0 && (
         <div role="tablist" aria-label="Teams" className="flex flex-wrap gap-1 border-b border-line">
           {views.map((v) => <TeamTab key={v.team.id} v={v} on={shownView?.team.id === v.team.id} onClick={() => pick(v.team.id)} />)}
@@ -169,9 +171,9 @@ export function TeamsPage({ activity, onSignedOut }) {
         </div>
       )}
       {shownView && <TeamBoard key={shownView.team.id} view={shownView} activity={activity} conversation={conversation}
-        onReload={loadConversation} onEdit={() => setForm({ team: shownView.team })} onDelete={() => setDoomed(shownView.team)} onLead={lead} onSignedOut={onSignedOut} />}
+        onReload={loadConversation} admin={admin} onEdit={() => setForm({ team: shownView.team })} onDelete={() => setDoomed(shownView.team)} onLead={lead} onSignedOut={onSignedOut} />}
       {!error && views && tab === ALL && <ConversationCard views={views} onSignedOut={onSignedOut} />}
-      {form && <TeamForm team={form.team} agents={agents} onClose={() => setForm(null)} onSaved={() => { setForm(null); load(); }} onSignedOut={onSignedOut} />}
+      {admin && form && <TeamForm team={form.team} agents={agents} onClose={() => setForm(null)} onSaved={() => { setForm(null); load(); }} onSignedOut={onSignedOut} />}
       <ConfirmDialog open={!!doomed} title={`Delete team ${doomed?.name || ""}?`} action="Delete team" tone="danger" onConfirm={remove} onCancel={() => setDoomed(null)}>
         Its sessions leave the team and are told; its open tasks are dropped. The agents keep working on their own.
       </ConfirmDialog>

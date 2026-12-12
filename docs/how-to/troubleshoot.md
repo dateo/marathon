@@ -5,7 +5,7 @@ description: "Symptom, cause and fix for the problems seen most: the web UI not 
 tags: [troubleshooting, logs, inbox, web-ui, mcp, teams, local-model]
 aliases: [fehlersuche, debugging, problems]
 status: stable
-generated: {by: claude-code/opus-5-5, at: "2026-12-06T21:00:00Z"}
+generated: {by: claude-code/opus-5-5, at: "2026-12-11T18:25:00Z"}
 sources:
   - {id: smoke, resource: ../../scripts/smoke.sh, title: "make check: containers, MCP registrations, accounts and skills"}
   - {id: relay, resource: ../../agents/inbox-relay.py, title: "The relay's delivery errors and spawned-session checks"}
@@ -16,11 +16,16 @@ sources:
   - {id: inbox, resource: ../../broker/inbox.go, title: "The headings that start a list of open points"}
   - {id: chat, resource: ../../broker/chat.go, title: "Renaming a session through the relay"}
   - {id: clipboard, resource: ../../broker/webui/src/lib/clipboard.js, title: "Copying text outside a secure context"}
+  - {id: termpaste, resource: ../../broker/webui/src/lib/termpaste.js, title: "Pastes without control characters, clipboard writes only after a user action"}
   - {id: phei, resource: ../../broker/phei.go, title: "The broker's phei settings and their errors"}
   - {id: spawn, resource: ../../broker/spawn.go, title: "Starting team and spawned sessions"}
   - {id: llm, resource: ../../broker/llm.go, title: "The local agents' model gateway and its errors"}
+  - {id: hookauth, resource: ../../broker/hookauth.go, title: "Each agent's own hook token and its errors"}
   - {id: compose, resource: ../../compose.yaml, title: "BROKER_BIND and the Playwright MCP flags"}
   - {id: files, resource: ../../broker/files.go, title: "The file viewer and its 15-second wait for the host worker"}
+  - {id: envadmin, resource: ../../broker/envadmin.go, title: "The .env keys the web UI may change"}
+  - {id: hostfile, resource: ../../tui/hostfile.go, title: "Opening a mapped folder on the host"}
+  - {id: term, resource: ../../tui/term.go, title: "stackctl's terminal: held clipboard writes"}
 ---
 
 # Troubleshoot the stack
@@ -54,6 +59,9 @@ account labels and skills.[^smoke] The tables below go from what you see to what
 |---|---|---|
 | "Not delivered: that session is no longer running in pane %N" | The agent process (Claude Code) the request belongs to has ended or was restarted | Resume the session and answer again, or answer in the terminal[^relay] |
 | "Not delivered: pane %N no longer runs the agent (now: …)" | Another program runs in the pane | Answer in the terminal |
+| Nothing from an agent reaches the inbox; its relay log or the broker log shows 401 "bad token" on `/hook` or `/relay/next` | The agent still sends the old shared `MCP_GATEWAY_KEY`, or its `BROKER_HOOK_TOKEN` was made from another `BROKER_HOOK_SECRET` | `make up`: it writes the secret and every agent's token and recreates the broker and the agents. See [Update the stack](update-and-rebuild.md#why-must-i-run-make-up-after-an-update-that-changes-the-agents-tokens)[^hookauth] |
+| `docker compose up` stops with "Set BROKER_HOOK_SECRET" | The secret is made by `scripts/agents-config.py`, which plain `docker compose up` does not run | `make up` (or `./scripts/up.sh`) |
+| 403 "X-Agent does not match the token" or "agent does not match the token" | A script or an older hook names another agent than the one its token belongs to | Use that agent's own token; the broker takes the agent from it[^hookauth] |
 | "no stack-inbox-relay is running in claude-N" | The relay is not running, or the agent image predates it | Check the relay log; rebuild the agent image[^broker-main] |
 | The terminal also showed the dialog and I answered there | Both work; the first answer wins | Nothing to do: the inbox item disappears |
 
@@ -76,6 +84,8 @@ account labels and skills.[^smoke] The tables below go from what you see to what
 | Renaming says "The relay in claude-N cannot rename sessions yet" | The agent's relay predates renaming | Rebuild the agent image once (Containers, **Update**)[^chat] |
 | The terminal page shows the web UI's error page instead of tmux, or stays blank | The browser cached a broker from before the terminal was framed in the page (`frame-ancestors 'none'` on `/terminal.html`) | Reload the page once; update the broker if it is older than this change |
 | A copy in the web terminal does not reach the clipboard | Over plain HTTP the browser has no clipboard API; the page falls back to a copy that only works right after you clicked or typed | Copy again with a mouse drag or the keyboard in the terminal; on HTTPS or `localhost` the clipboard API is used[^clipboard] |
+| The web terminal says "The agent wanted to set the clipboard" and nothing was copied | The agent sent text to the clipboard (OSC 52) more than 2 seconds after your last key, click or touch in the terminal; only copies that follow your own action are written | **Show the agent's text** opens it in the Copy sheet; copy it from there if you expect it, or copy again in tmux right after a key or a drag[^termpaste] |
+| A paste in the web terminal asks "Paste N lines?", or arrives without some characters | Every paste drops control characters (escape sequences included; tab and line breaks stay), and a paste of several lines waits for **Paste** so no line runs unseen | Check the text in the dialog and choose **Paste**; send escape sequences with the key bar or the keyboard instead[^termpaste] |
 | **Log in** on the Agents page opens nothing, or the terminal says no host worker is connected | The web login runs `claude auth login` through the host worker | [Run the host worker](run-the-host-worker.md), or log in from stackctl (Accounts, `l`) |
 
 # Why do teams or spawned sessions fail?
@@ -94,6 +104,8 @@ See [Work in teams](work-in-teams.md).
 
 | What you see | Cause | Fix |
 |---|---|---|
+| 403 "not for local-model agents" on the browser MCP servers or the artifact library | Local agents without `LOCAL_AGENT_ACCESS=shared` get neither: a browser would give them internet access | Expected; use a Claude agent for browser work, or `LOCAL_AGENT_ACCESS=shared` when the data may leave your infrastructure[^hookauth] |
+| Saving a model server says "enter the key again for the new URL" | Its URL changed; the saved key goes only to the address it was entered for | Enter the key again with the new URL[^llm] |
 | "no local model configured (VLLM_URL, VLLM_API_KEY)" | The broker has no model server address or key | Set both in `.env`, then `make up`[^llm] |
 | "the local model server did not answer" or "no model from the local model server" | vLLM is down or unreachable from the broker | Check vLLM; the broker log shows its errors. A failure is remembered for 15 seconds |
 | "bad token", or the local agent shows **Not logged in** | `LLM_TOKEN_LOCAL_1` was empty when the broker or the agent started | `make up` (it adds the token and recreates the broker and the local agent) |
@@ -130,7 +142,17 @@ See [Run local-model agents](run-local-model-agents.md).
 | The file viewer says no host worker answered | Neither stackctl nor `stackctl serve` runs, or it did not answer within 15 s[^files] | [Run the host worker](run-the-host-worker.md) |
 | The file viewer says the host worker is older than the broker and cannot read files | The running stackctl (TUI or `stackctl serve`) was built before the file viewer | `make tui-build`, then `systemctl --user restart stackctl-serve`, or quit and start stackctl again |
 
+| Opening a folder in the host's file manager says "the folder changed while it was checked" | The path in the agent changed (a symlink or another folder) between the worker's check and the opener | Try again; if it repeats, look at what in the agent replaces that folder[^hostfile] |
+
 More in [Open what an agent shows me](open-agent-links-and-ports.md#troubleshooting).
+
+# Why can't I change a setting, or why was a copy held back?
+
+| What you see | Cause | Fix |
+|---|---|---|
+| A key on the web UI's **Settings** page has no field and says "Decides what the host mounts or runs: change it in stackctl on the host" | Host paths and folders, `COMPOSE_*`, the registry and image versions, `DOCKER_FOR_AGENTS`, `IOS_DEVICE`, the local agents' access, CA certificates, phei's source and the stack's own secrets change only on the host | Change it in stackctl's Env tab or in `.env`, then `make up`[^envadmin] |
+| Saving on the Settings page answers "… decides what the host mounts or runs" | A script or an older page sent one of those keys; the broker and the host worker refuse it | As above |
+| stackctl says "the agent wanted to set the clipboard … F2 copies it" | An agent sent a clipboard write (OSC 52) without a key or click of yours in the pane within 2 seconds | Press `F2` if you expect that text; otherwise ignore it[^term] |
 
 # Why does the Containers page show nothing?
 
@@ -144,6 +166,7 @@ reach the broker. See [Run the host worker](run-the-host-worker.md).
 | `Set … in .env` | A required setting is empty | Fill it in, or run `./scripts/setup.sh` |
 | `bind source path does not exist` | A host path from `compose.yaml` is missing | Create it, see [Set up the stack](get-started.md) |
 | HTTP 429 while pulling | Docker Hub rate limit | Set `DOCKER_REGISTRY` to a pull-through cache |
+| `dind` stays unhealthy, or `docker-gate` cannot reach it, after an update | The certificates now come from the one-shot `dind-certs` service; `dind` and `docker-gate` must start after it with its volumes | `docker compose up -d --force-recreate dind-certs dind docker-gate`, then remove the old volume: `docker volume rm marathon_dind_certs`; see [Let the agents use Docker](let-agents-use-docker.md#updating-from-a-version-with-dind_certs) |
 | TLS errors to internal services | The company CA is not trusted | Mount the CA certificate into the affected services; `NODE_EXTRA_CA_CERTS` covers Node processes only, not Java (SonarQube) or Chromium |
 
 [^smoke]: `scripts/smoke.sh`: `make check`, with container status, MCP registrations, account display and mounted skills per agent.
@@ -155,8 +178,13 @@ reach the broker. See [Run the host worker](run-the-host-worker.md).
 [^inbox]: `broker/inbox.go`: `openHeading`, the headings that start a list of open points.
 [^chat]: `broker/chat.go`: renaming a session, refused by a relay that predates it.
 [^clipboard]: `broker/webui/src/lib/clipboard.js`: the clipboard API in a secure context, `execCommand("copy")` otherwise.
+[^termpaste]: `broker/webui/src/lib/termpaste.js`: `sanitizePaste`, `pasteLines` and the 2-second `gestureGate` the terminal page uses for pastes and OSC 52 writes.
 [^phei]: `broker/phei.go`: phei beside the broker, `PHEI_URL`, `PHEI_TOKEN` and the errors when they are missing or refused.
 [^spawn]: `broker/spawn.go`: starting sessions for teams, `PHEI_SPAWN_TOKEN` and the relay check.
-[^llm]: `broker/llm.go`: the local agents' model gateway, its errors and the 15-second memory of a failure.
+[^llm]: `broker/llm.go`: the local agents' model gateway, its errors and the 15-second memory of a failure; a changed server URL needs its key again.
+[^hookauth]: `broker/hookauth.go`: 401 "bad token", the 403 when a request names another agent, and the 403 for fenced local agents.
 [^compose]: `compose.yaml`: `BROKER_BIND` (default loopback) and `playwright-mcp` with `--isolated` and `--allowed-hosts`.
 [^files]: `broker/files.go`: the file viewer and its 15-second wait for the host worker.
+[^envadmin]: `broker/envadmin.go`: `webEditable` and the 422 for any other key; `tui/envreport.go` checks the same list.
+[^hostfile]: `tui/hostfile.go`: `recheckHostDir` and its error.
+[^term]: `tui/term.go`: the 2-second window and the held write; `tui/model.go` binds `F2` while one waits.

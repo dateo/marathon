@@ -87,6 +87,7 @@ type browserLive struct {
 	backends map[string]*browserBackend
 	client   *http.Client
 	proxies  map[string]*httputil.ReverseProxy
+	key      string // MCP_GATEWAY_KEY, for chrome-devtools
 }
 
 func newBrowserLive() *browserLive {
@@ -101,8 +102,11 @@ func newBrowserLive() *browserLive {
 				pr.Out.URL.RawPath = ""
 				pr.Out.Header.Del("X-Phei-Proc")
 				pr.Out.Header.Del("X-Phei-Agent")
-				if be.Name == "playwright" {
-					pr.Out.Header.Del("Authorization") // the broker's key; Playwright wants none
+				// The agent's hook token stays here: chrome-devtools gets the
+				// gateway key, Playwright wants none.
+				pr.Out.Header.Del("Authorization")
+				if key := l.key; be.Name != "playwright" && key != "" {
+					pr.Out.Header.Set("Authorization", "Bearer "+key)
 				}
 			},
 			FlushInterval: -1, // MCP's SSE: every event as it comes
@@ -119,7 +123,8 @@ func newBrowserLive() *browserLive {
 
 var pheiProcRe = regexp.MustCompile(`^([a-zA-Z0-9][a-zA-Z0-9_.-]{0,62}):(\d{1,10})$`)
 
-// handleBrowserMCP (hook port, the agents' key): /browser/<name>/mcp.
+// handleBrowserMCP (hook port, the agent's hook token, not for fenced local
+// agents): /browser/<name>/mcp.
 func (b *Broker) handleBrowserMCP(w http.ResponseWriter, r *http.Request) {
 	l := b.browsers
 	name := r.PathValue("name")
@@ -139,9 +144,9 @@ func (b *Broker) handleBrowserMCP(w http.ResponseWriter, r *http.Request) {
 		r.Body = io.NopCloser(bytes.NewReader(raw))
 		r.ContentLength = int64(len(raw))
 	}
-	agent, pid := "", ""
-	if m := pheiProcRe.FindStringSubmatch(r.Header.Get("X-Phei-Proc")); m != nil {
-		agent, pid = m[1], m[2]
+	agent, pid := hookAgent(r), ""
+	if m := pheiProcRe.FindStringSubmatch(r.Header.Get("X-Phei-Proc")); m != nil && m[1] == agent {
+		pid = m[2]
 	}
 	version := r.Header.Get("Mcp-Protocol-Version")
 	id := r.Header.Get("Mcp-Session-Id")
@@ -388,7 +393,7 @@ func (b *Broker) handleLiveBrowser(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancel()
-	img, mime, err := b.browsers.screenshot(ctx, s, b.cfg.HookToken)
+	img, mime, err := b.browsers.screenshot(ctx, s, b.cfg.GatewayKey)
 	if err != nil {
 		fail(w, http.StatusBadGateway, err.Error())
 		return
@@ -422,7 +427,7 @@ func (b *Broker) handleLiveVM(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 	defer cancel()
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(base, "/")+"/live/"+what+"?"+q.Encode(), nil)
-	req.Header.Set("Authorization", "Bearer "+b.cfg.HookToken)
+	req.Header.Set("Authorization", "Bearer "+b.cfg.GatewayKey)
 	resp, err := b.browsers.client.Do(req)
 	if err != nil {
 		fail(w, http.StatusBadGateway, "qemu-mcp did not answer: "+err.Error())

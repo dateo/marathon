@@ -37,10 +37,13 @@ type termPane struct {
 	mu         sync.Mutex
 	done       bool
 	err        error
-	Prefix     bool   // Ctrl-b was the last key: tmux waits for a command key
-	copied     string // text tmux copied, not yet reported to the UI
-	carry      []byte // incomplete OSC 52 sequence from the previous read
-	lastCopy   string // reader goroutine only
+	Prefix     bool      // Ctrl-b was the last key: tmux waits for a command key
+	copied     string    // text tmux copied, not yet reported to the UI
+	lastInput  time.Time // the user's last key or mouse event sent to this pane
+	held       string    // a clipboard write without a user action; F2 copies it
+	heldNew    bool      // held is not yet reported to the UI
+	carry      []byte    // incomplete OSC 52 sequence from the previous read
+	lastCopy   string    // reader goroutine only
 	lastCopyAt time.Time
 }
 
@@ -130,9 +133,16 @@ func (p *termPane) Send(k tea.KeyMsg) {
 	}
 	p.mu.Lock()
 	p.Prefix = len(b) == 1 && b[0] == 0x02 && !p.Prefix
+	p.lastInput = time.Now()
 	p.mu.Unlock()
 	_, _ = p.pty.Write(b)
 }
+
+// copyGestureWindow: how long after the user's key or mouse event in the pane a
+// clipboard write (OSC 52) still counts as theirs. tmux's copy mode and Claude
+// Code's copy follow a key or a drag; a write without one comes from the agent
+// alone (paste-jacking) and is held until the user copies it with F2.
+const copyGestureWindow = 2 * time.Second
 
 var osc52 = []byte("\x1b]52;")
 
@@ -184,18 +194,63 @@ func (p *termPane) handleOSC52(payload []byte) {
 	if string(text) == p.lastCopy && time.Since(p.lastCopyAt) < 2*time.Second {
 		return
 	}
+	p.mu.Lock()
+	if time.Since(p.lastInput) > copyGestureWindow {
+		p.held, p.heldNew = string(text), true
+		p.mu.Unlock()
+		return
+	}
+	p.mu.Unlock()
 	p.lastCopy, p.lastCopyAt = string(text), time.Now()
+	p.forwardCopy(string(text))
+}
+
+// forwardCopy writes text to the user's clipboard.
+func (p *termPane) forwardCopy(text string) {
 	// Both routes: OSC 52 for terminals that support it (also over SSH), the
 	// host clipboard (wl-copy/xclip/xsel) for those that do not, e.g. VTE.
 	if copyToTerminal != nil {
-		copyToTerminal(string(data))
+		copyToTerminal(base64.StdEncoding.EncodeToString([]byte(text)))
 	}
 	if copyToHost != nil {
-		go copyToHost(string(text))
+		go copyToHost(text)
 	}
 	p.mu.Lock()
-	p.copied = string(text)
+	p.copied = text
 	p.mu.Unlock()
+}
+
+// TakeHeld reports a clipboard write held since the last call (its length in
+// characters, 0 for none).
+func (p *termPane) TakeHeld() int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if !p.heldNew {
+		return 0
+	}
+	p.heldNew = false
+	return len([]rune(p.held))
+}
+
+// HasHeld: whether a held clipboard write waits for the user's F2.
+func (p *termPane) HasHeld() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.held != ""
+}
+
+// CopyHeld copies the held clipboard write, on the user's explicit request.
+func (p *termPane) CopyHeld() int {
+	p.mu.Lock()
+	text := p.held
+	p.held, p.heldNew = "", false
+	p.mu.Unlock()
+	if text == "" {
+		return 0
+	}
+	p.forwardCopy(text)
+	p.TakeCopied()
+	return len([]rune(text))
 }
 
 // Clipboard sinks; tests replace them.
@@ -253,6 +308,9 @@ func (p *termPane) SendMouse(e tea.MouseEvent, x, y int) {
 	if e.Action == tea.MouseActionRelease {
 		final = 'm'
 	}
+	p.mu.Lock()
+	p.lastInput = time.Now()
+	p.mu.Unlock()
 	_, _ = fmt.Fprintf(p.pty, "\x1b[<%d;%d;%d%c", b, x+1, y+1, final)
 }
 
@@ -385,7 +443,7 @@ func keyBytes(k tea.KeyMsg) []byte {
 	case tea.KeyRunes:
 		s = string(k.Runes)
 		if k.Paste {
-			s = "\x1b[200~" + s + "\x1b[201~"
+			s = "\x1b[200~" + sanitizePaste(s) + "\x1b[201~"
 		}
 	case tea.KeySpace:
 		s = " "
@@ -462,4 +520,16 @@ func keyBytes(k tea.KeyMsg) []byte {
 		s = "\x1b" + s
 	}
 	return []byte(s)
+}
+
+// sanitizePaste drops C0 controls but tab, newline and carriage return, DEL
+// and C1 controls: every ESC, so nothing in a paste (the clipboard may hold an
+// agent's text) can end the bracket early and type the rest.
+func sanitizePaste(s string) string {
+	return strings.Map(func(r rune) rune {
+		if (r < 0x20 && r != '\t' && r != '\n' && r != '\r') || (r >= 0x7f && r <= 0x9f) {
+			return -1
+		}
+		return r
+	}, s)
 }

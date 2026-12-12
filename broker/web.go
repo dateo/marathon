@@ -209,8 +209,18 @@ func (b *Broker) handleLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	exp := time.Now().Add(cookieTTL)
 	http.SetCookie(w, &http.Cookie{Name: cookieName, Value: b.sessionValue(exp), Path: "/", Expires: exp,
-		HttpOnly: true, SameSite: http.SameSiteStrictMode, Secure: r.TLS != nil})
+		HttpOnly: true, SameSite: http.SameSiteStrictMode, Secure: b.secureCookies(r)})
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// secureCookies: the session cookie gets the Secure flag over TLS, also when
+// TLS ends at a reverse proxy in front of the broker (an https
+// BROKER_PUBLIC_URL or OIDC redirect URL says so).
+func (b *Broker) secureCookies(r *http.Request) bool {
+	if b.oidc != nil && b.oidc.cfg.secureCookies(r) {
+		return true
+	}
+	return r.TLS != nil || strings.HasPrefix(strings.TrimSpace(env("BROKER_PUBLIC_URL", "")), "https://")
 }
 
 func (b *Broker) handleLogout(w http.ResponseWriter, r *http.Request) {

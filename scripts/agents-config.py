@@ -15,7 +15,11 @@ It also keeps .env in step, without touching anything else in it:
 - COMPOSE_FILE names compose.agents.yaml (and compose.override.yaml when there
   is one), so that every `docker compose` in this folder reads the agents;
 - LLM_TOKEN_LOCAL_<n>, each local agent's token for the /llm gateway, when
-  missing or empty (an empty KEY= line is filled in where it is).
+  missing or empty (an empty KEY= line is filled in where it is);
+- BROKER_HOOK_SECRET, when missing or empty: the broker's alone. Each agent
+  gets its own token for the broker's hook listener, derived from it
+  (hook_token, broker/hookauth.go), as BROKER_HOOK_TOKEN in compose.agents.yaml,
+  which is therefore readable by its owner only.
 It creates LOCAL_REPOS_DIR, the local agents' only workspace, when there is
 one. phei's tokens are scripts/phei-config.py's.
 
@@ -59,6 +63,8 @@ Idempotent: nothing is written when nothing changes.
 
 usage: agents-config.py [path/to/.env]
 """
+import hashlib
+import hmac
 import json
 import os
 import re
@@ -369,12 +375,22 @@ def port_urls(ports, public_url):
     return {agent: ' '.join(urls) for agent, urls in out.items()}
 
 
+def hook_token(secret, agent):
+    """agent's token for the broker's hook listener (broker/hookauth.go): its
+    name and the proof, so no agent can make another agent's token."""
+    mac = hmac.new(secret.encode(), ('marathon-hook:' + agent).encode(), hashlib.sha256).hexdigest()
+    return f'{agent}.{mac}'
+
+
 def compose_text(agents, local, mounts, qemu=(), docker=(), roots='', access='isolated', ports=(), public_url='', ios=(),
-                 spares=()):
+                 spares=(), hook_secret=''):
     out = ['# Written by scripts/agents-config.py from AGENT_COUNT and LOCAL_AGENT_COUNT in .env.',
            '# Do not edit: change the numbers (stackctl, the web UI or .env) and run make up.',
            'services:']
     urls = port_urls(ports, public_url)
+
+    def hook_env(agent):
+        return [f'      BROKER_HOOK_TOKEN: {hook_token(hook_secret, agent)}'] if hook_secret else []
 
     def port_env(agent):
         if not ports:
@@ -396,6 +412,7 @@ def compose_text(agents, local, mounts, qemu=(), docker=(), roots='', access='is
                 f'      AGENT_FALLBACK_LABEL: ${{AGENT_{i}_LABEL:-claude-{i}}}',
                 f'      PHEI_AGENT: claude-{i}',
                 f'      PHEI_TOKEN: ${{PHEI_TOKEN_{i}:-}}']
+        out += hook_env(f'claude-{i}')
         out += port_env(f'claude-{i}')
         if docker:
             out += [f'      {k}: {v}' for k, v in DOCKER_AGENT_ENV]
@@ -418,6 +435,7 @@ def compose_text(agents, local, mounts, qemu=(), docker=(), roots='', access='is
                 f'      ANTHROPIC_AUTH_TOKEN: ${{LLM_TOKEN_LOCAL_{i}:-}}',
                 f'      PHEI_AGENT: claude-local-{i}',
                 f'      PHEI_TOKEN: ${{PHEI_TOKEN_LOCAL_{i}:-}}']
+        out += hook_env(f'claude-local-{i}')
         out += port_env(f'claude-local-{i}')
         out += ['    volumes:',
                 f'      - claude_local_{i}_home:{HOME}',
@@ -428,6 +446,9 @@ def compose_text(agents, local, mounts, qemu=(), docker=(), roots='', access='is
         out += ['  session-broker:', '    environment:']
         # The broker checks each local agent's gateway token (broker/llm.go).
         out += [f'      LLM_TOKEN_LOCAL_{i}: ${{LLM_TOKEN_LOCAL_{i}:-}}' for i in range(1, local + 1)]
+        if local and access == 'shared':
+            # The local agents may use the browsers through the broker too.
+            out.append('      LOCAL_AGENT_ACCESS: shared')
         if ports:
             # What the broker proxies, and the same range published on the web UI's interface.
             out.append('      AGENT_PORT_MAP: ' + ','.join([f'{a}:{c}={h}' for a, c, h in ports]
@@ -536,6 +557,11 @@ def override_problems(root, agents, local):
 # The browser MCP servers go through the broker, which shows a session's browser
 # live in the web UI (broker/live.go). An install's own MCP list from before has
 # them straight to their containers: entries left as marathon shipped them move.
+# The broker takes each agent's own hook token (BROKER_HOOK_TOKEN), not the
+# gateway key: entries for the broker that send the key get the token.
+GATEWAY_AUTH = 'Bearer ${MCP_GATEWAY_KEY}'
+HOOK_AUTH = 'Bearer ${BROKER_HOOK_TOKEN}'
+BROKER_HOOK_URL = 'http://session-broker:8790/'
 BROWSER_MCPS = {
     'playwright': ('http://playwright-mcp:8931/mcp', 'http://session-broker:8790/browser/playwright/mcp'),
     'chrome-devtools': ('http://chrome-devtools-mcp:8000/mcp', 'http://session-broker:8790/browser/chrome-devtools/mcp'),
@@ -554,12 +580,16 @@ def move_browser_mcps(root):
     for s in data.get('servers') or []:
         old_new = BROWSER_MCPS.get(s.get('name'))
         cfg = s.get('config') or {}
+        headers = cfg.get('headers') or {}
+        if str(cfg.get('url', '')).startswith(BROKER_HOOK_URL) and headers.get('Authorization') == GATEWAY_AUTH:
+            headers['Authorization'] = HOOK_AUTH
+            moved.append(s['name'])
+            continue
         if not old_new or cfg.get('url') != old_new[0] or set(cfg) - {'type', 'url', 'headers'}:
             continue
-        headers = cfg.get('headers') or {}
-        if set(headers) - {'Authorization'} or headers.get('Authorization', 'Bearer ${MCP_GATEWAY_KEY}') != 'Bearer ${MCP_GATEWAY_KEY}':
+        if set(headers) - {'Authorization'} or headers.get('Authorization', GATEWAY_AUTH) != GATEWAY_AUTH:
             continue
-        s['config'] = {'headers': {'Authorization': 'Bearer ${MCP_GATEWAY_KEY}'}, 'headersHelper': 'exec phei mcp-headers',
+        s['config'] = {'headers': {'Authorization': HOOK_AUTH}, 'headersHelper': 'exec phei mcp-headers',
                        'type': 'http', 'url': old_new[1]}
         moved.append(s['name'])
     if moved:
@@ -657,6 +687,14 @@ def main(env_path):
             data = set_key(data, 'DOCKER_GATE_TOKEN', token, ['docker-gate (DOCKER_FOR_AGENTS, scripts/agents-config.py): its token for the broker'])
         added.append('DOCKER_GATE_TOKEN')
 
+    if not env_values(data).get('BROKER_HOOK_SECRET'):
+        # The broker's alone: each agent's hook token is derived from it.
+        token = secrets.token_hex(32)
+        data, n = re.subn(r'(?m)^BROKER_HOOK_SECRET=[ \t]*$', f'BROKER_HOOK_SECRET={token}', data, count=1)
+        if not n:
+            data = set_key(data, 'BROKER_HOOK_SECRET', token, ['The broker\'s secret for the agents\' hook tokens (scripts/agents-config.py)'])
+        added.append('BROKER_HOOK_SECRET')
+
     if data != before:
         env_path.write_text(data)
         changed = [k for k in ('AGENT_COUNT', 'LOCAL_AGENT_COUNT', 'COMPOSE_PROFILES', 'COMPOSE_FILE')
@@ -671,16 +709,20 @@ def main(env_path):
     ports = port_map(agents, local, port_count, port_base)
     ios_lines = ios_text(mounts, env_values(data)) if ios else []
     text = compose_text(agents, local, mounts, qemu_text(mounts, env_values(data), kvm_group()), docker_lines, roots, access,
-                        ports, public_url, ios_lines, spare_slots(agents, local, port_count, port_base))
+                        ports, public_url, ios_lines, spare_slots(agents, local, port_count, port_base),
+                        env_values(data)['BROKER_HOOK_SECRET'])
     out = root / AGENTS_FILE
+    if out.exists():
+        out.chmod(0o600)  # the agents' hook tokens
     if not out.exists() or out.read_text() != text:
+        out.touch(0o600)
         out.write_text(text)
         print(f'Wrote {AGENTS_FILE}: {agents} agent(s), {local} local-model agent(s)'
               + (', local agents with the shared folders' if local and access == 'shared' else ''))
 
     moved = move_browser_mcps(root)
     if moved:
-        print('Moved ' + ', '.join(moved) + ' in config/mcp-servers.json to the broker (live view in the web UI)')
+        print('Moved ' + ', '.join(moved) + ' in config/mcp-servers.json to the broker with the agents\' hook token')
     switched = switch_ios_mcp(root, ios)
     if switched == 'written':
         print('Wrote config/mcp-servers.json from the default list, with xtools on (IOS_DEVICE=on)')

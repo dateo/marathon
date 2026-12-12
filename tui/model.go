@@ -333,6 +333,9 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if c := m.term.TakeCopied(); c != "" {
 				m.setFlash(fmt.Sprintf("copied %d characters to the clipboard", len([]rune(c))), false)
 			}
+			if n := m.term.TakeHeld(); n > 0 {
+				m.setFlash(fmt.Sprintf("the agent wanted to set the clipboard (%d characters) without a key or click of yours: F2 copies it", n), true)
+			}
 			return m, m.term.wait()
 		}
 		return m, nil
@@ -558,6 +561,13 @@ func (m *model) handleKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 		case "f1":
 			m.hideLegend = !m.hideLegend
 			m.term.Resize(m.termSize())
+		case "f2":
+			// Reserved only while a held clipboard write waits.
+			if n := m.term.CopyHeld(); n > 0 {
+				m.setFlash(fmt.Sprintf("copied %d characters to the clipboard", n), false)
+			} else {
+				m.term.Send(k)
+			}
 		default:
 			m.term.Send(k)
 		}

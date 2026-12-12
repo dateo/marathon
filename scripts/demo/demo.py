@@ -19,6 +19,8 @@ real stack: it uses the test broker's tokens and ports (see start.sh).
 import argparse
 import base64
 import datetime
+import hashlib
+import hmac
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import random
@@ -38,7 +40,7 @@ import struct
 P = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
 P.add_argument("--hook", default="http://127.0.0.1:18790", help="hook listener of the test broker")
 P.add_argument("--ui", default="http://127.0.0.1:18791", help="UI listener of the test broker")
-P.add_argument("--hook-token", default="hooktest")
+P.add_argument("--hook-secret", default="hooktest", help="the test broker's BROKER_HOOK_SECRET (each agent's token comes from it)")
 P.add_argument("--ui-token", default="uitest-0123456789abcdef")
 P.add_argument("--fake", default="127.0.0.1:18792", help="address to answer on as phei and as vLLM")
 ARGS = P.parse_args()
@@ -74,8 +76,15 @@ def http(method, url, token, body=None, headers=None, timeout=30):
         return status, raw, hdrs
 
 
-def hook_post(path, body, headers=None, timeout=30):
-    return http("POST", ARGS.hook + path, ARGS.hook_token, body, headers, timeout)
+def hook_token(agent):
+    """agent's token for the hook listener, as scripts/agents-config.py makes it."""
+    mac = hmac.new(ARGS.hook_secret.encode(), ("marathon-hook:" + agent).encode(), hashlib.sha256).hexdigest()
+    return "%s.%s" % (agent, mac)
+
+
+def hook_post(path, body, headers=None, timeout=30, agent=None):
+    agent = agent or (headers or {}).get("X-Agent") or (body or {}).get("agent") or "claude-1"
+    return http("POST", ARGS.hook + path, hook_token(agent), body, headers, timeout)
 
 
 def ts(seconds_ago):
@@ -708,7 +717,7 @@ def relay_loop(agent):
     """Answer deliveries like agents/inbox-relay.py: transcripts with data, the rest with ok."""
     while True:
         try:
-            st, d, _ = hook_post_get("/relay/next?agent=" + agent)
+            st, d, _ = hook_post_get("/relay/next", agent)
             if st != 200 or not isinstance(d, dict):
                 continue
             data = None
@@ -717,7 +726,7 @@ def relay_loop(agent):
             elif d.get("kind") == "image":
                 data = demo_image(d.get("text", ""))
                 if data is None:
-                    hook_post("/relay/done", {"id": d.get("id"), "ok": False, "error": "no image there", "pane": "", "data": None})
+                    hook_post("/relay/done", {"id": d.get("id"), "ok": False, "error": "no image there", "pane": "", "data": None}, agent=agent)
                     continue
             elif d.get("kind") == "upload":  # saves nothing: answers where the relay would have
                 name = re.sub(r"[^\w.+-]+", "_", (d.get("text") or "file").split("/")[-1]).strip("._") or "file"
@@ -726,14 +735,14 @@ def relay_loop(agent):
             elif d.get("kind") == "mcp_check":
                 STATE["checked"][agent] = int(time.time())
                 hook_post("/relay/mcp", mcp_report(agent))
-            hook_post("/relay/done", {"id": d.get("id"), "ok": True, "error": "", "pane": d.get("pane") or "", "data": data})
+            hook_post("/relay/done", {"id": d.get("id"), "ok": True, "error": "", "pane": d.get("pane") or "", "data": data}, agent=agent)
         except (urllib.error.URLError, OSError, ValueError) as e:
             log("relay %s: %s" % (agent, e))
             time.sleep(3)
 
 
-def hook_post_get(path):
-    return http("GET", ARGS.hook + path, ARGS.hook_token, timeout=40)
+def hook_post_get(path, agent):
+    return http("GET", ARGS.hook + path, hook_token(agent), timeout=40)
 
 
 # ---- hooks: blocking requests ------------------------------------------------------------------
@@ -1001,7 +1010,7 @@ def start_fake():
 def wait_for_broker():
     for _ in range(100):
         try:
-            st, _, _ = http("GET", ARGS.hook + "/healthz", ARGS.hook_token, timeout=2)
+            st, _, _ = http("GET", ARGS.hook + "/healthz", "", timeout=2)
             if st == 200:
                 return
         except (urllib.error.URLError, OSError):

@@ -9,7 +9,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/url"
+	"os"
 	"path"
 	"path/filepath"
 	"regexp"
@@ -32,9 +34,15 @@ import (
 // no-new-privileges.
 //
 // Resolve turns a bind source into the real path it names; nil means
-// filepath.EvalSymlinks. The gate has the roots mounted read-only at the same
-// paths as dind, so a symlink inside a repo resolves for the gate the way it
-// will for the daemon, and a missing path fails to resolve.
+// resolveNoLinks, which refuses a source with a symlink in any component
+// below its root. The gate has the roots mounted read-only at the same paths
+// as dind, so it sees the links the daemon would follow, and a missing path
+// fails to resolve. This only narrows a race: runc resolves the source again
+// when it mounts, after the gate looked, so an agent that can write the
+// repository can still swap a directory for a link in between. What keeps
+// such a swap harmless is that nothing worth mounting lives in dind's own
+// filesystem: the TLS client key and the CA key are not there
+// (compose.docker.yaml).
 type Policy struct {
 	Roots   []string
 	User    string
@@ -65,11 +73,15 @@ func (s *strSlice) UnmarshalJSON(b []byte) error {
 // names match case-insensitively and the last of duplicated keys wins, and
 // the gate sees the same values the daemon will act on.
 type createRequest struct {
-	Image      string
-	Cmd        strSlice
-	Entrypoint strSlice
-	User       string
-	HostConfig *hostConfig
+	Image            string
+	Cmd              strSlice
+	Entrypoint       strSlice
+	User             string
+	Env              []string
+	HostConfig       *hostConfig
+	NetworkingConfig *struct {
+		EndpointsConfig map[string]json.RawMessage
+	}
 }
 
 type hostConfig struct {
@@ -80,6 +92,8 @@ type hostConfig struct {
 	UTSMode           string
 	UsernsMode        string
 	CgroupnsMode      string
+	CgroupParent      string
+	Sysctls           map[string]string
 	CapAdd            strSlice
 	Devices           []json.RawMessage
 	DeviceRequests    []json.RawMessage
@@ -102,7 +116,9 @@ type mount struct {
 	Target        string
 	ReadOnly      bool
 	VolumeOptions *struct {
+		Labels       map[string]string
 		DriverConfig *struct {
+			Name    string
 			Options map[string]string
 		}
 	}
@@ -114,7 +130,9 @@ type portBinding struct {
 }
 
 // hostModes are the HostConfig namespace modes that leave dind when set to
-// "host". Values like "container:<id>" stay inside dind and are allowed.
+// "host". Values like "container:<id>" stay inside dind and are allowed, but
+// a PID or IPC namespace shared with another container counts as reaching
+// the repositories (sharesProcesses), and the prompt shows every mode.
 var hostModes = []struct {
 	name string
 	get  func(*hostConfig) string
@@ -170,7 +188,40 @@ func (p Policy) Create(body []byte, name string) (out []byte, summary, detail st
 // named containers, and a container created later under the same name could
 // bring other mounts by the time this one starts.
 func (p Policy) reachesRepo(h *hostConfig) bool {
-	return h != nil && (p.bindsRepo(h) || len(h.VolumesFrom) > 0)
+	return h != nil && (p.bindsRepo(h) || len(h.VolumesFrom) > 0 || sharesProcesses(h))
+}
+
+// sharesProcesses reports whether a container joins the PID or IPC namespace
+// of another container. Root in a shared PID namespace reaches the other
+// container's files through /proc/<pid>/root, its bind-mounted repositories
+// included, and shared memory of a shared IPC namespace can steer the other
+// container's processes. Like VolumesFrom, it counts whatever it names: the
+// container holding the name when this one starts may not be the one the gate
+// saw. A shared network namespace gives no access to files and is allowed
+// as it is.
+func sharesProcesses(h *hostConfig) bool {
+	return isContainerMode(h.PidMode) || isContainerMode(h.IpcMode)
+}
+
+// isContainerMode reports whether a namespace mode names another container.
+func isContainerMode(mode string) bool {
+	return strings.HasPrefix(strings.ToLower(strings.TrimSpace(mode)), "container:")
+}
+
+// containerModeTargets returns the containers named by the namespace modes
+// of h ("container:<ref>"), so that the gate can check they belong to the
+// agent.
+func containerModeTargets(h *hostConfig) []string {
+	if h == nil {
+		return nil
+	}
+	var refs []string
+	for _, m := range []string{h.NetworkMode, h.PidMode, h.IpcMode} {
+		if isContainerMode(m) {
+			refs = append(refs, strings.TrimSpace(strings.TrimSpace(m)[len("container:"):]))
+		}
+	}
+	return refs
 }
 
 // repoUser refuses a User for a container that reaches the repositories
@@ -308,15 +359,16 @@ func (p Policy) CheckBinds(binds []string, mounts []mount) error {
 }
 
 // checkBindSource refuses a bind source outside the roots, one that does not
-// resolve (a missing path included) and one whose resolved path leaves the
-// roots. The error text continues "... bind source ".
+// resolve (a missing path included), one that passes through a symlink and
+// one whose resolved path leaves the roots. The error text continues
+// "... bind source ".
 func (p Policy) checkBindSource(src string) error {
 	if !underRoots(src, p.Roots) {
 		return fmt.Errorf("%s is outside the allowed roots", shown(src))
 	}
 	resolve := p.Resolve
 	if resolve == nil {
-		resolve = filepath.EvalSymlinks
+		resolve = func(src string) (string, error) { return resolveNoLinks(src, p.Roots) }
 	}
 	resolved, err := resolve(src)
 	if err != nil {
@@ -326,6 +378,47 @@ func (p Policy) checkBindSource(src string) error {
 		return fmt.Errorf("%s resolves to %s, outside the allowed roots", shown(src), shown(resolved))
 	}
 	return nil
+}
+
+// resolveNoLinks returns src cleaned when no component of it below the
+// deepest root that contains it is a symlink, and every component exists.
+// Links are refused even when they point inside a root: the target is read
+// again by runc at mount time, so a link is a second chance for the race the
+// start check tries to close. The roots themselves are mount points and are
+// not checked.
+func resolveNoLinks(src string, roots []string) (string, error) {
+	src = path.Clean(src)
+	root := ""
+	for _, r := range roots {
+		r = path.Clean(r)
+		if (src == r || r == "/" || strings.HasPrefix(src, r+"/")) && len(r) > len(root) {
+			root = r
+		}
+	}
+	if root == "" {
+		return "", errors.New("not under a root")
+	}
+	if _, err := os.Stat(root); err != nil {
+		return "", err
+	}
+	cur := root
+	for _, part := range strings.Split(strings.TrimPrefix(strings.TrimPrefix(src, root), "/"), "/") {
+		if part == "" {
+			continue
+		}
+		cur = path.Join(cur, part)
+		fi, err := os.Lstat(cur)
+		if err != nil {
+			return "", err
+		}
+		if fi.Mode()&fs.ModeSymlink != 0 {
+			return "", fmt.Errorf("%s is a symlink, and bind sources may not pass through one", shown(cur))
+		}
+	}
+	// No component is a link, so this is src; it is what the caller checks
+	// against the roots, and a root that is itself reached through a link
+	// shows up here.
+	return filepath.EvalSymlinks(src)
 }
 
 // allowedSecurityOpt reports whether a SecurityOpt entry keeps the default
@@ -526,6 +619,15 @@ func describeCreate(c createRequest, name string) (summary, detail string) {
 		if h.ReadonlyRootfs {
 			lines = append(lines, "read-only root filesystem")
 		}
+		for _, m := range hostModes {
+			if v := m.get(h); v != "" {
+				lines = append(lines, strings.ToLower(strings.TrimSuffix(m.name, "Mode"))+" namespace "+shown(v))
+			}
+		}
+		if h.CgroupParent != "" {
+			lines = append(lines, "cgroup parent "+shown(h.CgroupParent))
+		}
+		lines = append(lines, sortedPairs("sysctl ", h.Sysctls)...)
 		for _, opt := range h.SecurityOpt {
 			lines = append(lines, "security-opt "+shown(opt))
 		}
@@ -544,12 +646,47 @@ func describeCreate(c createRequest, name string) (summary, detail string) {
 			}
 		}
 	}
+	if c.NetworkingConfig != nil {
+		nets := make([]string, 0, len(c.NetworkingConfig.EndpointsConfig))
+		for n := range c.NetworkingConfig.EndpointsConfig {
+			nets = append(nets, n)
+		}
+		sort.Strings(nets)
+		for _, n := range nets {
+			lines = append(lines, "network "+shown(n))
+		}
+	}
+	// Only the names: values are often secrets, and the inbox is no place
+	// for them. A name the user does not expect (LD_PRELOAD) is the signal.
+	if len(c.Env) > 0 {
+		keys := make([]string, 0, len(c.Env))
+		for _, e := range c.Env {
+			k, _, _ := strings.Cut(e, "=")
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		lines = append(lines, "env "+shownJoin(keys, " "))
+	}
 	user := shown(c.User)
 	if user == "" {
 		user = "(image default)"
 	}
 	lines = append(lines, "user "+user)
 	return summary, strings.Join(lines, "\n")
+}
+
+// sortedPairs renders a map as prefix+"key=value" lines, sorted by key.
+func sortedPairs(prefix string, m map[string]string) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	lines := make([]string, 0, len(keys))
+	for _, k := range keys {
+		lines = append(lines, prefix+shown(k)+"="+shown(m[k]))
+	}
+	return lines
 }
 
 // execRequest is the part of an exec create body the policy reads.
@@ -634,6 +771,29 @@ func (p Policy) Build(q url.Values, buildContext []byte) (summary, detail string
 	if target := q.Get("target"); target != "" {
 		lines = append(lines, "target "+shown(target))
 	}
+	// A remote context replaces the uploaded one, so the Dockerfile below
+	// is not what is built; build args can change any FROM that uses them.
+	if remote := q.Get("remote"); remote != "" {
+		lines = append(lines, "remote context "+shown(remote))
+	}
+	if nm := q.Get("networkmode"); nm != "" {
+		lines = append(lines, "network "+shown(nm))
+	}
+	if raw := q.Get("buildargs"); raw != "" {
+		var args map[string]*string
+		if err := json.Unmarshal([]byte(raw), &args); err != nil {
+			return "", "", fmt.Errorf("unreadable buildargs: %v", err)
+		}
+		plain := map[string]string{}
+		for k, v := range args {
+			if v == nil {
+				plain[k] = "(from the environment)"
+			} else {
+				plain[k] = *v
+			}
+		}
+		lines = append(lines, sortedPairs("build arg ", plain)...)
+	}
 	if buildContext == nil {
 		lines = append(lines, "(context too large to read the Dockerfile)")
 	} else {
@@ -682,16 +842,29 @@ func fromLines(buildContext []byte, dockerfile string) []string {
 // too. Plain values stay as they are.
 func shown(s string) string {
 	if !utf8.ValidString(s) {
-		return strconv.Quote(s)
+		return collapseSpaces(strconv.Quote(s))
 	}
 	for _, r := range s {
 		if unicode.IsControl(r) || r == '\u2028' || r == '\u2029' ||
 			r >= '\u202a' && r <= '\u202e' || r >= '\u2066' && r <= '\u2069' ||
-			r == '\u200e' || r == '\u200f' || r == '\u061c' {
-			return strconv.Quote(s)
+			r == '\u200e' || r == '\u200f' || r == '\u061c' ||
+			r > unicode.MaxASCII && (unicode.IsSpace(r) || unicode.Is(unicode.Cf, r)) {
+			return collapseSpaces(strconv.Quote(s))
 		}
 	}
-	return s
+	return collapseSpaces(s)
+}
+
+// longSpaces matches a run of spaces long enough to push the rest of a value
+// out of sight in the prompt.
+var longSpaces = regexp.MustCompile(` {4,}`)
+
+// collapseSpaces replaces long runs of spaces with a visible count, so that
+// "alpine" followed by a screen of spaces and "--privileged" shows both.
+func collapseSpaces(s string) string {
+	return longSpaces.ReplaceAllStringFunc(s, func(run string) string {
+		return fmt.Sprintf(" [%d spaces] ", len(run))
+	})
 }
 
 // shownJoin joins values with sep after rendering each with shown.

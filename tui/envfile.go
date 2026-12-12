@@ -213,7 +213,7 @@ func isPlaceholder(v string) bool {
 // pathKeys are bind-mount sources that must exist on the host.
 var pathKeys = map[string]bool{
 	"SHARED_REPOS_DIR": true, "SHARED_SKILLS_DIR": true,
-	"HOST_GOROOT": true, "HOST_GOPATH": true, "HOST_GOCACHE": true,
+	"HOST_GOROOT": true, "HOST_GOPATH": true,
 	"HOST_SSH_PATH": true, "HOST_KUBE_PATH": true, "HOST_GIT_CONFIG": true,
 }
 

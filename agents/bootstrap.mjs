@@ -76,13 +76,16 @@ if (JSON.stringify(mcps.stack) === JSON.stringify(oldStack)) delete mcps.stack;
 const { headersHelper: _, ...earlierPhei } = managed.phei;
 if (JSON.stringify(mcps.phei) === JSON.stringify(earlierPhei)) mcps.phei = managed.phei;
 // Through the broker, which shows the session's browser live in the web UI
-// (broker/live.go); phei mcp-headers names the Claude process for it.
+// (broker/live.go); phei mcp-headers names the Claude process for it. The
+// broker takes this agent's own hook token (BROKER_HOOK_TOKEN), not the
+// gateway key, which earlier entries sent.
+const withHookAuth = { Authorization: 'Bearer ${BROKER_HOOK_TOKEN}' };
 const fallbackBrowsers = {
   playwright: {
-    type: 'http', url: 'http://session-broker:8790/browser/playwright/mcp', headers: withBridgeAuth, headersHelper: 'exec phei mcp-headers',
+    type: 'http', url: 'http://session-broker:8790/browser/playwright/mcp', headers: withHookAuth, headersHelper: 'exec phei mcp-headers',
   },
   'chrome-devtools': {
-    type: 'http', url: 'http://session-broker:8790/browser/chrome-devtools/mcp', headers: withBridgeAuth, headersHelper: 'exec phei mcp-headers',
+    type: 'http', url: 'http://session-broker:8790/browser/chrome-devtools/mcp', headers: withHookAuth, headersHelper: 'exec phei mcp-headers',
   },
 };
 // A local-model agent (claude-local-N) needs no login or onboarding. Fenced in
@@ -112,6 +115,14 @@ const olderBrowsers = {
 if (!fenced) {
   for (const [name, value] of Object.entries(fallbackBrowsers)) {
     if (!Object.hasOwn(mcps, name) || JSON.stringify(mcps[name]) === JSON.stringify(olderBrowsers[name])) mcps[name] = value;
+  }
+}
+// The broker's hook listener no longer takes the gateway key: entries for it
+// that send it get this agent's hook token instead, whatever else they say.
+for (const value of Object.values(mcps)) {
+  if (value && typeof value.url === 'string' && value.url.startsWith('http://session-broker:8790/')
+      && value.headers?.Authorization === withBridgeAuth.Authorization) {
+    value.headers = { ...value.headers, ...withHookAuth };
   }
 }
 // Entries from before exec named an sh instead of the Claude process: update

@@ -109,6 +109,9 @@ func TestAdminListsChangeEndSessions(t *testing.T) {
 
 const envReportJSON = `{"path":".env","rows":[
  {"key":"DOCKER_REGISTRY","value":"docker.io","set":true},
+ {"key":"SONARQUBE_TOOLSETS","value":"analysis","set":true},
+ {"key":"COMPOSE_FILE","value":"compose.yaml","set":true},
+ {"key":"HOST_SSH_PATH","value":"/home/u/.ssh","set":true},
  {"key":"BROKER_TOKEN","secret":true,"set":true},
  {"key":"AGENT_DISPLAY_MODE","set":false,"missing":true,"default":"email"}]}`
 
@@ -121,16 +124,30 @@ func TestEnvEditor(t *testing.T) {
 
 	_, out := h.call(t, http.MethodGet, "/api/env", "")
 	rows := out["env"].(map[string]any)["rows"].([]any)
-	if len(rows) != 3 || out["hostWorker"] != true || out["workerOutdated"] != false {
+	if len(rows) != 6 || out["hostWorker"] != true || out["workerOutdated"] != false {
 		t.Fatalf("env %v", out)
 	}
+	locked := map[string]bool{}
+	for _, row := range rows {
+		m := row.(map[string]any)
+		locked[m["key"].(string)] = m["locked"] == true
+	}
+	if !locked["DOCKER_REGISTRY"] || !locked["COMPOSE_FILE"] || !locked["HOST_SSH_PATH"] ||
+		locked["SONARQUBE_TOOLSETS"] || locked["BROKER_TOKEN"] || locked["AGENT_DISPLAY_MODE"] {
+		t.Fatalf("locked %v", locked)
+	}
 	for body, want := range map[string]string{
-		`{"set":{"NOPE":"1"}}`:                                                     "not a setting",
-		`{"set":{"DOCKER_REGISTRY":"a$b"}}`:                                        "$",
-		`{"set":{"DOCKER_REGISTRY":"docker.io"}}`:                                  "Nothing changed",
-		`{"set":{"BROKER_TOKEN":""}}`:                                              "Nothing changed", // empty keeps the secret
-		`{"set":{"DOCKER_REGISTRY":"a\nEVIL=1"}}`:                                  "line breaks",
-		`{"set":{"DOCKER_REGISTRY":"` + strings.Repeat("x", maxEnvValue+1) + `"}}`: "longer",
+		`{"set":{"NOPE":"1"}}`:                                                        "not a setting",
+		`{"set":{"SONARQUBE_TOOLSETS":"a$b"}}`:                                        "$",
+		`{"set":{"SONARQUBE_TOOLSETS":"analysis"}}`:                                   "Nothing changed",
+		`{"set":{"BROKER_TOKEN":""}}`:                                                 "Nothing changed", // empty keeps the secret
+		`{"set":{"SONARQUBE_TOOLSETS":"a\nEVIL=1"}}`:                                  "line breaks",
+		`{"set":{"SONARQUBE_TOOLSETS":"` + strings.Repeat("x", maxEnvValue+1) + `"}}`: "longer",
+		// What the host mounts or runs stays with stackctl.
+		`{"set":{"DOCKER_REGISTRY":"evil.example"}}`:             "stackctl",
+		`{"set":{"COMPOSE_FILE":"compose.yaml:/tmp/evil.yaml"}}`: "stackctl",
+		`{"set":{"HOST_SSH_PATH":"/"}}`:                          "stackctl",
+		`{"set":{"SONARQUBE_TOOLSETS":"x","HOST_SSH_PATH":"/"}}`: "stackctl",
 	} {
 		if code, out := h.call(t, http.MethodPost, "/api/env/save", body); code != http.StatusUnprocessableEntity ||
 			!strings.Contains(out["error"].(string), want) {
@@ -138,7 +155,7 @@ func TestEnvEditor(t *testing.T) {
 		}
 	}
 	code, job := h.call(t, http.MethodPost, "/api/env/save",
-		`{"set":{"DOCKER_REGISTRY":"registry.example","BROKER_TOKEN":"n3w","AGENT_DISPLAY_MODE":"email"}}`)
+		`{"set":{"SONARQUBE_TOOLSETS":"issues","BROKER_TOKEN":"n3w","AGENT_DISPLAY_MODE":"email"}}`)
 	if code != http.StatusAccepted || job["action"] != "env_save" {
 		t.Fatalf("save %d %v", code, job)
 	}
@@ -200,5 +217,23 @@ func TestPhoneWithoutWorkerAndOIDCOnly(t *testing.T) {
 	if _, p := h.call(t, http.MethodGet, "/api/phone", ""); p["oidcOnly"] != true || p["link"] != nil || p["qr"] != nil ||
 		p["sso"] != true || !strings.HasPrefix(p["addressQr"].(string), "<svg") {
 		t.Fatalf("OIDC only: %v", p)
+	}
+}
+
+func TestWebEditable(t *testing.T) {
+	for _, k := range []string{"AGENT_COUNT", "AGENT_7_LABEL", "BROKER_OIDC_ISSUER", "GITLAB_PERSONAL_ACCESS_TOKEN", "VLLM_URL"} {
+		if !webEditable(k) {
+			t.Errorf("%s should be editable from the web", k)
+		}
+	}
+	for _, k := range []string{"COMPOSE_FILE", "COMPOSE_PROFILES", "COMPOSE_PROJECT_NAME", "SHARED_REPOS_DIR",
+		"SHARED_SKILLS_DIR", "LOCAL_REPOS_DIR", "REPOS_TARGET", "HOST_GOROOT", "HOST_GOPATH", "HOST_GOCACHE",
+		"HOST_SSH_PATH", "HOST_KUBE_PATH", "HOST_GIT_CONFIG", "HOST_UID", "HOST_GID", "USER_NAME",
+		"DOCKER_REGISTRY", "DOCKER_FOR_AGENTS", "DOCKER_GATE_TOKEN", "DOCKER_HOST", "IOS_DEVICE",
+		"CLAUDE_CODE_VERSION", "NODE_EXTRA_CA_CERTS", "PHEI_SRC", "PHEI_TOKEN_1", "BROKER_APNS_KEY_FILE",
+		"MCP_GATEWAY_KEY", "LLM_TOKEN_LOCAL_1", "LOCAL_AGENT_ACCESS", "SOMETHING_NEW", "AGENT_X_LABEL"} {
+		if webEditable(k) {
+			t.Errorf("%s must stay TUI-only", k)
+		}
 	}
 }

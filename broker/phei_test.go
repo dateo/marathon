@@ -366,6 +366,24 @@ func TestPheiTeamsForwarded(t *testing.T) {
 			t.Fatalf("phei's message lost: %s", body)
 		}
 	}
+	// Escaped dot segments and slashes match a wildcard as they are: they must
+	// not reach phei, which the broker calls with its admin token.
+	n := len(got)
+	for _, c := range []struct{ method, path string }{
+		{http.MethodDelete, "/api/phei/teams/%2e%2e"},
+		{http.MethodPatch, "/api/phei/teams/t_0123456789abcdef%2F..%2F..%2Ftokens"},
+		{http.MethodPost, "/api/phei/teams/.%2e/members"},
+		{http.MethodPost, "/api/phei/teams/workers%2Fx%2Fnext/leader"},
+		{http.MethodDelete, "/api/phei/teams/t_0123456789abcdef/members/%2e%2e"},
+		{http.MethodDelete, "/api/phei/teams/t_0123456789abcdef/members/..%2F..%2Fworkers%2Fx"},
+	} {
+		if code, body := do(c.method, c.path, ""); code != http.StatusBadRequest {
+			t.Fatalf("%s %s: %d %s", c.method, c.path, code, body)
+		}
+	}
+	if len(got) != n {
+		t.Fatalf("forwarded to phei: %+v", got[n:])
+	}
 	fake.Close()
 	if code, _ := do(http.MethodGet, "/api/phei/teams", ""); code != http.StatusBadGateway {
 		t.Fatalf("phei away: %d", code)
@@ -390,5 +408,79 @@ func TestPheiTeams401IsNotASignOut(t *testing.T) {
 	raw, _ := io.ReadAll(resp.Body)
 	if resp.StatusCode != http.StatusBadGateway || !strings.Contains(string(raw), "phei-config") {
 		t.Fatalf("phei 401: %d %s", resp.StatusCode, raw)
+	}
+}
+
+// TestTeamChangesNeedAnAdmin: a signed-in user who is not an admin sees the
+// teams but cannot change them; nothing reaches phei, which the broker calls
+// with its admin token. The team flow (PUT /api/teamflows) is a team change too.
+func TestTeamChangesNeedAnAdmin(t *testing.T) {
+	h := newOIDCHarness(t, nil)
+	var got []string
+	fake := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = append(got, r.Method+" "+r.URL.Path)
+		writeJSON(w, http.StatusOK, []any{})
+	}))
+	t.Cleanup(fake.Close)
+	h.b.phei = newPheiSource(fake.URL, "phei-admin")
+	h.b.flows = newTeamFlows("")
+	user := h.b.userSessionValue(time.Now().Add(time.Hour), "grace@example.org", false)
+	do := func(auth, method, path, body string) int {
+		req, _ := http.NewRequest(method, h.ui.URL+path, strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+auth)
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		return resp.StatusCode
+	}
+	changes := []struct{ method, path, body string }{
+		{http.MethodPost, "/api/phei/teams", `{"name":"shop","agents":["claude-2"]}`},
+		{http.MethodPatch, "/api/phei/teams/t_0123456789abcdef", `{"name":"shop"}`},
+		{http.MethodDelete, "/api/phei/teams/t_0123456789abcdef", ""},
+		{http.MethodPost, "/api/phei/teams/t_0123456789abcdef/members", `{"session_id":"cc-x"}`},
+		{http.MethodDelete, "/api/phei/teams/t_0123456789abcdef/members/cc-x", ""},
+		{http.MethodPost, "/api/phei/teams/t_0123456789abcdef/leader", `{"session_id":"cc-x","pin":true}`},
+	}
+	if len(changes) != len(teamChangeRoutes) {
+		t.Fatalf("test %d of %d team change routes", len(changes), len(teamChangeRoutes))
+	}
+	for _, c := range changes {
+		if code := do(user, c.method, c.path, c.body); code != http.StatusForbidden {
+			t.Fatalf("user %s %s: %d", c.method, c.path, code)
+		}
+	}
+	if code := do(user, http.MethodPut, "/api/teamflows/t_0123456789abcdef", `{"pstack":true,"goal":true}`); code != http.StatusForbidden {
+		t.Fatalf("user PUT teamflows: %d", code)
+	}
+	if len(got) != 0 {
+		t.Fatalf("forwarded to phei: %v", got)
+	}
+	if f := h.b.flows.get("t_0123456789abcdef"); f != (teamFlow{}) {
+		t.Fatalf("team flow changed: %+v", f)
+	}
+
+	// Seeing the teams stays open to everyone signed in.
+	if code := do(user, http.MethodGet, "/api/phei/teams", ""); code != http.StatusOK {
+		t.Fatalf("user GET teams: %d", code)
+	}
+	if code := do(user, http.MethodGet, "/api/teamflows", ""); code != http.StatusOK {
+		t.Fatalf("user GET teamflows: %d", code)
+	}
+
+	// An admin still changes them.
+	got = nil
+	for _, c := range changes {
+		if code := do("ui", c.method, c.path, c.body); code != http.StatusOK {
+			t.Fatalf("admin %s %s: %d", c.method, c.path, code)
+		}
+	}
+	if len(got) != len(changes) {
+		t.Fatalf("admin changes forwarded: %v", got)
+	}
+	if code := do("ui", http.MethodPut, "/api/teamflows/t_0123456789abcdef", `{"pstack":true,"goal":true}`); code != http.StatusOK {
+		t.Fatalf("admin PUT teamflows: %d", code)
 	}
 }

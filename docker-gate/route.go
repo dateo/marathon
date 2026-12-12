@@ -20,11 +20,14 @@ const (
 
 // Route is the classification of one Docker Engine API request. Kind names
 // the operation for the approval prompt and the policy; Ref is the container
-// reference taken from the path, empty when the path has none.
+// reference taken from the path, empty when the path has none. ID is the
+// full ID of that container once the gate checked that it belongs to the
+// calling agent; the request then goes to the ID, and Ref is only shown.
 type Route struct {
 	Verdict Verdict
 	Kind    string
 	Ref     string
+	ID      string
 }
 
 // apiVersion matches the optional /v1.47 prefix clients put in front of every
@@ -34,6 +37,8 @@ var apiVersion = regexp.MustCompile(`^/v\d+\.\d+`)
 
 // passContainerActions are the container operations that only act on a
 // container which already exists and so cannot introduce new code.
+// restart starts the container again, so the gate checks it like a start
+// (Gate.restart) before it passes.
 var passContainerActions = map[string]bool{
 	"stop": true, "kill": true, "restart": true, "wait": true, "attach": true,
 	"resize": true, "pause": true, "unpause": true, "rename": true,
@@ -95,7 +100,9 @@ func classify(method, path string) Route {
 		case len(segs) == 3 && segs[0] == "networks" && (segs[2] == "connect" || segs[2] == "disconnect"):
 			route.Verdict = Pass
 		case len(segs) >= 3 && segs[0] == "images" && segs[len(segs)-1] == "tag":
-			route.Verdict = Pass
+			// A tag can give an agent's own image the name of one the user
+			// knows (alpine), which a later create prompt then shows.
+			return Route{Verdict: Ask, Kind: "tag"}
 		case len(segs) == 3 && segs[0] == "exec" && (segs[2] == "start" || segs[2] == "resize"):
 			route.Verdict = Pass
 		}

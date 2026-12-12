@@ -125,11 +125,12 @@ export function rowStatus(row) {
   return { tone: "success", text: "OK" };
 }
 
-// changes keeps what differs from the report: a secret only when typed.
+// changes keeps what differs from the report: a secret only when typed, never
+// a locked key (one only stackctl may change: broker/envadmin.go, webEditable).
 export function changes(rows, edits) {
   const out = {};
   for (const r of rows) {
-    if (!(r.key in edits)) continue;
+    if (!(r.key in edits) || r.locked) continue;
     const v = edits[r.key].trim();
     if (r.secret ? v !== "" : r.missing || v !== (r.value || "")) out[r.key] = v;
   }
@@ -270,6 +271,14 @@ export function EnvCard({ onSignedOut }) {
                                 <Badge tone={changed ? "info" : st.tone}>{changed ? "Changed" : st.text}</Badge>
                                 {elsewhere && <span className="text-caption text-faint">{elsewhere}</span>}
                               </div>
+                              {r.locked ? (
+                                <>
+                                  <span id={id} className="break-all font-mono text-[12.5px] text-muted" translate="no">
+                                    {r.secret ? (r.set ? "•••••••• (set)" : "not set") : r.value || (r.missing && r.default) || "(empty)"}
+                                  </span>
+                                  <p className="m-0 text-caption text-faint">Decides what the host mounts or runs: change it in stackctl on the host.</p>
+                                </>
+                              ) : (
                               <div className="flex items-center gap-2">
                                 <EnvField row={r} id={id} value={value} invalid={!!r.problem && !changed}
                                   onChange={(v) => setEdits((x) => ({ ...x, [r.key]: v }))} />
@@ -278,6 +287,7 @@ export function EnvCard({ onSignedOut }) {
                                     onClick={() => setEdits((x) => { const y = { ...x }; delete y[r.key]; return y; })}><Undo2 /></Button>
                                 )}
                               </div>
+                              )}
                               {r.description && <p className="m-0 text-caption text-faint">{r.description}</p>}
                             </li>
                           );
