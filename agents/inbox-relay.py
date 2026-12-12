@@ -1104,6 +1104,7 @@ def restart_report(sessions):
             restart_save(RESTART_FILE, state)
         stopped = [dict(e, sessionId=sid) for sid, e in sorted(state["stopped"].items())]
     spawn_cleanup_later(ended)
+    note_session_tasks(live)
     return stopped
 
 
@@ -1600,6 +1601,72 @@ def save_kept(kept):
         print("usage: cannot keep the usage of deleted sessions: %s" % e, file=sys.stderr, flush=True)
 
 
+# Which phei team task each session worked on, so the broker can sum the usage
+# of a task (the usage page's Team tasks). A session's $PHEI_TASK is only
+# readable while it runs, so the relay notes it then and keeps it as long as the
+# session has usage in the window.
+SESSION_TASKS = os.path.join(os.path.expanduser("~"), ".claude", "stack-session-tasks.json")
+SPAWN_WORKTREE = re.compile(r"\.worktrees/(k_[0-9a-f]{16})(?:/|$)")
+_session_tasks = {"map": None, "lock": threading.Lock()}
+
+
+def _session_tasks_map():
+    if _session_tasks["map"] is None:
+        try:
+            with open(SESSION_TASKS) as fh:
+                d = json.load(fh)
+            _session_tasks["map"] = {k: v for k, v in d.items() if isinstance(v, str) and TASK_ID.match(v)}
+        except (OSError, ValueError, AttributeError):
+            _session_tasks["map"] = {}
+    return _session_tasks["map"]
+
+
+def _save_session_tasks(m):
+    try:
+        tmp = SESSION_TASKS + ".tmp"
+        with open(tmp, "w") as fh:
+            json.dump(m, fh, separators=(",", ":"))
+        os.replace(tmp, SESSION_TASKS)
+    except OSError as e:
+        print("usage: cannot keep the sessions' tasks: %s" % e, file=sys.stderr, flush=True)
+
+
+def note_session_tasks(live):
+    """Notes the task of every live session that has one (live: sid -> {"task": ...})."""
+    with _session_tasks["lock"]:
+        m, changed = _session_tasks_map(), False
+        for sid, e in live.items():
+            task = e.get("task") or ""
+            if TASK_ID.match(task) and m.get(sid) != task:
+                m[sid], changed = task, True
+        if changed:
+            _save_session_tasks(m)
+
+
+def session_task(sid, cwd=""):
+    """The task session sid worked on: noted while it ran, else the one its
+    spawned worktree is named after, or ""."""
+    with _session_tasks["lock"]:
+        task = _session_tasks_map().get(sid, "")
+    if not task and cwd:
+        m = SPAWN_WORKTREE.search(cwd)
+        task = m.group(1) if m else ""
+    return task
+
+
+def prune_session_tasks(keep):
+    """Forgets the tasks of sessions that are neither in keep nor live any more."""
+    with _restart["lock"]:
+        live = set((_restart["state"].get("live") or {}).keys())
+    with _session_tasks["lock"]:
+        m = _session_tasks_map()
+        gone = [sid for sid in m if sid not in keep and sid not in live]
+        for sid in gone:
+            del m[sid]
+        if gone:
+            _save_session_tasks(m)
+
+
 def keep_gone(gone, cutoff):
     """Moves the messages of transcripts that are gone into the kept usage, with their
     sessions' titles and folders, and drops kept messages older than the window."""
@@ -1658,10 +1725,17 @@ def collect_usage():
                 r[i] += v
             r[5] += 1
     sids = {k[2] for k in rows}
+    prune_session_tasks(sids)
+    sessions = {}
+    for sid in sids:
+        cwd = _cwds.get(sid) or _kept["cwds"].get(sid, "")
+        sessions[sid] = {"title": _titles.get(sid) or _kept["titles"].get(sid, ""), "cwd": cwd}
+        task = session_task(sid, cwd)
+        if task:
+            sessions[sid]["task"] = task
     report = {"agent": AGENT, "identity": identity(), "generated": int(now),
               "rows": [[h, m, sid, *n] for (h, m, sid), n in sorted(rows.items())],
-              "sessions": {sid: {"title": _titles.get(sid) or _kept["titles"].get(sid, ""),
-                                 "cwd": _cwds.get(sid) or _kept["cwds"].get(sid, "")} for sid in sids}}
+              "sessions": sessions}
     report.update(plan_limits())
     return report
 

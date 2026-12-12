@@ -177,6 +177,7 @@ type Broker struct {
 	portTarget func(portForward) string // test hook: where a forward goes; nil: the agent in Compose DNS
 	spare      spareSlots               // which agent port each spare host port serves (portlink.go)
 	spawnEnd   spawnEnder               // finished spawned sessions asked to end (spawnend.go)
+	taskInfo   taskInfoCache            // phei's team tasks for the usage page (taskcost.go)
 }
 
 func bearer(r *http.Request, token string) bool {

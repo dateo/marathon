@@ -10,6 +10,7 @@ import os
 import re
 import sys
 import shlex
+import shutil
 from pathlib import Path
 import subprocess
 import tempfile
@@ -3401,6 +3402,47 @@ class RelaySpawnCleanupTests(unittest.TestCase):
         self.r.restart_report([])
         self.assertEqual([e['cwd'] for e in cleaned], [self.path, str(self.root)])
 
+
+
+class RelaySessionTaskTests(unittest.TestCase):
+    """The relay notes each session's team task while it runs and reports it with
+    the usage after the session ended, until the session leaves the window."""
+    TASK = 'k_0123456789abcdef'
+
+    def setUp(self):
+        spec = importlib.util.spec_from_file_location('inbox_relay_tasks', ROOT / 'agents/inbox-relay.py')
+        self.r = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.r)
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.r.SESSION_TASKS = str(Path(self.tmp) / 'stack-session-tasks.json')
+        self.r.RESTART_FILE = str(Path(self.tmp) / 'stack-live.json')
+        self.r.spawn_cleanup_later = lambda entries: None
+
+    def fresh(self):
+        """The relay restarted: it reads the noted tasks from its file."""
+        self.r._session_tasks['map'] = None
+
+    def test_noted_while_running_kept_after_the_end(self):
+        self.r.process_var = lambda pid, key, pattern: self.TASK if key == 'PHEI_TASK' else ''
+        self.r.restart_report([{'sessionId': 's1', 'pid': 1, 'cwd': '/w/app'}])
+        self.r.process_var = lambda pid, key, pattern: ''
+        self.r.restart_report([])
+        self.fresh()
+        self.assertEqual(self.r.session_task('s1', '/w/app'), self.TASK)
+        self.assertEqual(self.r.session_task('s2', '/w/app'), '')
+
+    def test_a_spawned_worktree_names_the_task(self):
+        self.assertEqual(self.r.session_task('s9', '/w/app.worktrees/%s/sub' % self.TASK), self.TASK)
+        self.assertEqual(self.r.session_task('s9', '/w/app.worktrees/nope'), '')
+
+    def test_forgotten_with_the_usage(self):
+        self.r.note_session_tasks({'s1': {'task': self.TASK}, 's2': {'task': self.TASK}, 's3': {'task': 'bad'}})
+        self.fresh()
+        self.assertEqual(self.r.session_task('s3'), '')
+        self.r.prune_session_tasks({'s1'})
+        self.fresh()
+        self.assertEqual((self.r.session_task('s1'), self.r.session_task('s2')), (self.TASK, ''))
 
 class RelayProcessTests(unittest.TestCase):
     """The relay counts interactive Claude sessions only, in their real window."""

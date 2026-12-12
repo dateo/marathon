@@ -1,5 +1,9 @@
 # Documentation update log
 
+## 2026-12-12
+
+* **New**: The **Usage** page shows **Team tasks**: the sessions that worked on each phei team task summed per task, with its state, tokens, cache share and cost, and above them the cost per done task (also counting the failed ones), what failed tasks cost and the share of finished tasks that were done. The relay reports the task of each session with its usage, also after the session ended ([agent relay](architecture/agent-relay.md), [Use the web UI](how-to/use-the-web-ui-from-your-phone.md), [Work in teams](how-to/work-in-teams.md), [UI design](developer/ui-design.md)). The demo data has done and failed tasks.
+
 ## 2026-12-11
 
 * **Update**: Versions follow the dependency update: Go 1.27.4 for every module (README, [developer guide](developer/developer-guide.md)), `gh` 2.107.0 in the agent image ([Manage agents](how-to/manage-agents-and-accounts.md)), whisper.cpp v1.9.6 ([Dictate a message](how-to/dictate-in-the-chat.md)) and `github-mcp-server` v2.3.0 ([Manage MCP servers](how-to/manage-mcp-servers.md), [architecture overview](architecture/overview.md)).

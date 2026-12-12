@@ -173,6 +173,7 @@ type UsageReport struct {
 type sessionMeta struct {
 	Title string `json:"title"`
 	Cwd   string `json:"cwd"`
+	Task  string `json:"task,omitempty"` // the phei team task it worked on (taskcost.go)
 }
 
 type usageStore struct {
@@ -322,6 +323,7 @@ func (b *Broker) handleUsage(w http.ResponseWriter, r *http.Request) {
 	}
 
 	sessOut := make([]map[string]any, 0, len(sessions))
+	taskIDs := map[string]bool{}
 	for k, s := range sessions {
 		var meta sessionMeta
 		if rep := b.usage.agents[k.agent]; rep != nil {
@@ -344,12 +346,24 @@ func (b *Broker) handleUsage(w http.ResponseWriter, r *http.Request) {
 			c := s.days[d]
 			perDay = append(perDay, []any{d, round6(c.Cost), c.Out, c.In + c.CW5 + c.CW1 + c.CR, c.CR, c.N})
 		}
-		sessOut = append(sessOut, map[string]any{"agent": k.agent, "id": k.id, "title": meta.Title, "cwd": meta.Cwd,
-			"model": model, "first": s.first, "last": s.last + 3599, "days": perDay})
+		sess := map[string]any{"agent": k.agent, "id": k.id, "title": meta.Title, "cwd": meta.Cwd,
+			"model": model, "first": s.first, "last": s.last + 3599, "days": perDay}
+		if meta.Task == "" { // a relay from before tasks were reported: a spawned session's worktree
+			if m := spawnWorktreeRe.FindStringSubmatch(meta.Cwd); m != nil {
+				meta.Task = m[1]
+			}
+		}
+		if taskIDRe.MatchString(meta.Task) {
+			sess["task"] = meta.Task
+			taskIDs[meta.Task] = true
+		}
+		sessOut = append(sessOut, sess)
 	}
 	b.usage.mu.Unlock()
 	sort.Slice(agents, func(i, j int) bool { return agents[i]["agent"].(string) < agents[j]["agent"].(string) })
 	sort.Slice(sessOut, func(i, j int) bool { return sessOut[i]["last"].(int64) > sessOut[j]["last"].(int64) })
+
+	tasks, tasksErr := b.usageTasks(taskIDs)
 
 	un := make([]string, 0, len(unpriced))
 	for m := range unpriced {
@@ -359,6 +373,7 @@ func (b *Broker) handleUsage(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"now": now, "tz": tz, "days": days, "hours": hours, "pricesAsOf": PricesAsOf,
 		"agents": agents, "daily": dailyOut, "hourly": hourlyOut, "sessions": sessOut, "unpriced": un,
+		"tasks": tasks, "tasksError": tasksErr,
 	})
 }
 

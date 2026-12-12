@@ -7,6 +7,7 @@ import { Table, TableHead, TableRow, TableCell } from "@/components/ui/table";
 import { AgentChip, EmptyState, useTick } from "@/components/common";
 import { StackedColumns, ChartTable, Legend, Meter, BarRows } from "@/components/charts";
 import { api, SignedOut } from "@/lib/api";
+import { taskCosts, taskStatus } from "@/lib/taskcost";
 import { agentNumber, compact, rel, absFmt, timeFmt, shortPath, plural, usd, usdExact, usdAxis, pct, untilLong } from "@/lib/format";
 
 // Usage: tokens and their cost at API list prices, per agent, model and session.
@@ -98,6 +99,7 @@ export function UsagePage({ range: rangeIn, metric: metricIn, onSignedOut }) {
   const { data, error, loading } = useUsage(onSignedOut);
   const [asTable, setAsTable] = useState(false);
   const [allSessions, setAllSessions] = useState(false);
+  const [allTasks, setAllTasks] = useState(false);
   const href = (r, m) => `#/usage?range=${r}&metric=${m}`;
 
   const v = useMemo(() => {
@@ -159,7 +161,9 @@ export function UsagePage({ range: rangeIn, metric: metricIn, onSignedOut }) {
       if (l && (!busiest || l.utilization > busiest.l.utilization)) busiest = { agent: a.agent, l };
     }
     const latest = data.agents.reduce((m, a) => (new Date(a.updated) > m ? new Date(a.updated) : m), new Date(0));
-    return { agents, total, prev, byAgent, models, buckets, sessions, busiest, latest, span };
+    const tasks = taskCosts(sessions, data.tasks || {});
+    tasks.tasks.sort((a, b) => pick(b.t) - pick(a.t) || b.last - a.last);
+    return { agents, total, prev, byAgent, models, buckets, sessions, tasks, busiest, latest, span };
   }, [data, range, metric]);
 
   const fmt = metric === "cost" ? usd : compact;
@@ -298,6 +302,67 @@ export function UsagePage({ range: rangeIn, metric: metricIn, onSignedOut }) {
             </Table>
           </Card>
 
+          {/* Team tasks: the sessions of each phei task together, and what a done task costs. */}
+          {(v.tasks.tasks.length > 0 || data.tasksError) && (
+            <Card className="col-span-12 min-w-0">
+              <CardHeader>
+                <CardTitle>Team tasks</CardTitle>
+                <span className="text-caption text-faint">{plural(v.tasks.tasks.length, "task")} with API calls {DURING[range]}</span>
+              </CardHeader>
+              <CardContent className="flex flex-col gap-3">
+                <dl className="m-0 grid grid-cols-2 gap-3 sm:grid-cols-4">
+                  <div><dt className="text-caption text-muted">Cost per done task</dt>
+                    <dd className="m-0 text-table font-medium tabular-nums">{v.tasks.perDone == null ? "—" : usd(v.tasks.perDone)}</dd></div>
+                  <div title="Done and failed tasks together, divided by the done ones"><dt className="text-caption text-muted">With the failed ones</dt>
+                    <dd className="m-0 text-table font-medium tabular-nums">{v.tasks.perDoneAll == null ? "—" : usd(v.tasks.perDoneAll)}</dd></div>
+                  <div><dt className="text-caption text-muted">Spent on failed tasks</dt>
+                    <dd className="m-0 text-table font-medium tabular-nums">{usd(v.tasks.failedCost)} <span className="text-caption font-normal text-faint">{plural(v.tasks.failed, "task")}</span></dd></div>
+                  <div><dt className="text-caption text-muted">Done of finished</dt>
+                    <dd className="m-0 text-table font-medium tabular-nums">{v.tasks.doneRate == null ? "—" : pct(v.tasks.doneRate)} <span className="text-caption font-normal text-faint">{v.tasks.done} of {v.tasks.done + v.tasks.failed}{v.tasks.open > 0 ? `, ${v.tasks.open} still open` : ""}</span></dd></div>
+                </dl>
+                {data.tasksError && <p className="m-0 text-caption text-warning">Task titles and states are missing: {data.tasksError}.</p>}
+              </CardContent>
+              {v.tasks.tasks.length > 0 && (
+                <>
+                  <Table>
+                    <thead><tr>
+                      <TableHead>Task</TableHead><TableHead>State</TableHead><TableHead>Agents</TableHead>
+                      <TableHead className="text-right">Sessions</TableHead><TableHead className="text-right">Calls</TableHead>
+                      <TableHead className="text-right">Output</TableHead><TableHead className="text-right">Cache</TableHead><TableHead className="text-right">Cost</TableHead>
+                    </tr></thead>
+                    <tbody>
+                      {(allTasks ? v.tasks.tasks : v.tasks.tasks.slice(0, 10)).map((t) => {
+                        const st = taskStatus(t.status);
+                        return (
+                          <TableRow key={t.id} className="cursor-default">
+                            <TableCell className="max-w-[360px]">
+                              <span className="block truncate" title={t.title || t.id}>{t.title || "Task phei no longer has"}</span>
+                              <span className="block text-data text-faint" translate="no">{t.team ? `${t.team} · ` : ""}{t.id}{t.attempts > 1 ? ` · ${t.attempts} attempts` : ""}</span>
+                            </TableCell>
+                            <TableCell><Badge tone={st.tone}>{st.word}</Badge></TableCell>
+                            <TableCell><span className="flex flex-wrap gap-1">{t.agents.map((a) => <AgentChip key={a} agent={a} />)}</span></TableCell>
+                            <TableCell className="text-right tabular-nums">{t.sessions}</TableCell>
+                            <TableCell className="text-right tabular-nums">{t.t.n.toLocaleString()}</TableCell>
+                            <TableCell className="text-right tabular-nums" title={t.t.out.toLocaleString()}>{compact(t.t.out)}</TableCell>
+                            <TableCell className="text-right tabular-nums">{pct(t.t.input ? t.t.cr / t.t.input : 0)}</TableCell>
+                            <TableCell className="text-right font-medium tabular-nums" title={usdExact(t.t.cost)}>{usd(t.t.cost)}</TableCell>
+                          </TableRow>
+                        );
+                      })}
+                    </tbody>
+                  </Table>
+                  {v.tasks.tasks.length > 10 && (
+                    <div className="px-4 py-3">
+                      <Button variant="ghost" size="sm" onClick={() => setAllTasks((x) => !x)}>
+                        {allTasks ? "Show the top 10" : `Show all ${v.tasks.tasks.length}`}
+                      </Button>
+                    </div>
+                  )}
+                </>
+              )}
+            </Card>
+          )}
+
           <Card className="col-span-12 min-w-0">
             <CardHeader>
               <CardTitle>Sessions by {metric === "cost" ? "cost" : "output"}</CardTitle>
@@ -346,6 +411,7 @@ export function UsagePage({ range: rangeIn, metric: metricIn, onSignedOut }) {
             <span>
               Cost is what the same tokens would cost through the Claude API at the list prices of {data.pricesAsOf}, with cache writes and reads at their own rates and fast mode at its premium.
               Subscription plans are billed at a flat rate; this is not an invoice. Tokens come from the Claude Code transcripts in each agent, for the last {data.days.length} days.
+              A team task's cost is that of the sessions that worked on it in the range; its state comes from phei.
               {data.unpriced?.length > 0 && <> No price is known for {data.unpriced.join(", ")}: its tokens count, its cost does not.</>}
             </span>
           </p>
