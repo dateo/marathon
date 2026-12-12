@@ -11,6 +11,7 @@ import { taskCosts, taskStatus } from "@/lib/taskcost";
 import { agentNumber, compact, rel, absFmt, timeFmt, shortPath, plural, usd, usdExact, usdAxis, pct, untilLong } from "@/lib/format";
 import { budgetWords } from "@/lib/budget";
 import { cacheShare, lowCache } from "@/lib/cacheshare";
+import { Comparisons } from "@/components/comparisons";
 
 // Usage: tokens and their cost at API list prices, per agent, model and session.
 // The range and the metric live in the URL (#/usage?range=7d&metric=cost).
@@ -305,6 +306,8 @@ export function UsagePage({ range: rangeIn, metric: metricIn, onSignedOut }) {
               </tbody>
             </Table>
           </Card>
+
+          <Comparisons list={v.tasks.comparisons} during={DURING[range]} />
 
           {/* Team tasks: the sessions of each phei task together, and what a done task costs. */}
           {(v.tasks.tasks.length > 0 || data.tasksError) && (

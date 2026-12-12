@@ -22,7 +22,8 @@ func TestUsageTasks(t *testing.T) {
 			"team": map[string]any{"id": "t_0123456789abcdef", "name": "shop"},
 			"tasks": []any{
 				map[string]any{"id": "k_00000000000000aa", "title": "Fix the login", "status": "done", "attempts": 2},
-				map[string]any{"id": "k_00000000000000bb", "title": "Port the API", "status": "failed", "tier": "large", "escalatedFrom": "k_00000000000000dd"},
+				map[string]any{"id": "k_00000000000000bb", "title": "Port the API", "status": "failed", "tier": "large", "escalatedFrom": "k_00000000000000dd",
+					"compare": "c_1", "created": "2026-12-12T10:00:00Z", "compactions": 2},
 			},
 		}})
 	}))
@@ -79,7 +80,8 @@ func TestUsageTasks(t *testing.T) {
 	if a := out.Tasks["k_00000000000000aa"]; a.Title != "Fix the login" || a.Team != "shop" || a.Status != "done" || a.Attempts != 2 {
 		t.Errorf("task aa %+v", a)
 	}
-	if b := out.Tasks["k_00000000000000bb"]; b.Status != "failed" || b.Tier != "large" || b.EscalatedFrom != "k_00000000000000dd" {
+	if b := out.Tasks["k_00000000000000bb"]; b.Status != "failed" || b.Tier != "large" || b.EscalatedFrom != "k_00000000000000dd" ||
+		b.Compare != "c_1" || b.Compactions != 2 || !b.Created.Equal(time.Date(2026, 12, 12, 10, 0, 0, 0, time.UTC)) {
 		t.Errorf("task bb %+v", b)
 	}
 	if c := out.Tasks["k_00000000000000cc"]; c.Status != "unknown" || len(out.Tasks) != 3 || out.TasksErr != "" {
