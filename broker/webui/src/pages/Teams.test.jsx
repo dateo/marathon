@@ -151,6 +151,17 @@ describe("TeamsPage", () => {
     expect(within(item).getByText(/stopped at its budget of 10k/)).toBeTruthy();
   });
 
+  it("says why a circuit breaker stopped a task (#108)", async () => {
+    teams = [{ ...shop, peers: [], tasks: [
+      { id: "k_4", title: "Fix CI", status: "assigned", breaker: "`go test ./...` failed 4 times" },
+    ] }];
+    render(<TeamsPage activity={activity} onSignedOut={() => {}} />);
+    await screen.findAllByRole("tab");
+    const item = within(document.querySelector("[data-team]")).getByRole("heading", { name: "Open tasks" }).nextElementSibling.children[0];
+    expect(within(item).getByText("stopped")).toBeTruthy();
+    expect(within(item).getByText(/failed 4 times\. Split it/)).toBeTruthy();
+  });
+
   it("sets how the leader may start sessions", async () => {
     teams = [{ team: { ...shop.team, spawn: { mode: "ask", max: 3 } } }];
     render(<TeamsPage activity={activity} onSignedOut={() => {}} />);

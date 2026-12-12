@@ -19,6 +19,7 @@ func TestTaskBudget(t *testing.T) {
 	const task, sid = "k_00000000000000aa", "0b9c1f6e-1111-4222-8333-444455556666"
 	var mu sync.Mutex
 	var reported []int64
+	var signs []taskSigns // what phei heard about the task without a budget
 	fake := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/api/teams":
@@ -34,6 +35,13 @@ func TestTaskBudget(t *testing.T) {
 			reported = append(reported, in.Used)
 			mu.Unlock()
 			writeJSON(w, http.StatusOK, map[string]any{"stop": in.Used >= 10000})
+		case "/api/teams/tasks/k_00000000000000bb/usage":
+			var in taskSigns
+			_ = json.NewDecoder(r.Body).Decode(&in)
+			mu.Lock()
+			signs = append(signs, in)
+			mu.Unlock()
+			writeJSON(w, http.StatusOK, map[string]any{"stop": false})
 		default:
 			t.Errorf("unexpected phei call %s %s", r.Method, r.URL.Path)
 			http.NotFound(w, r)
@@ -59,7 +67,8 @@ func TestTaskBudget(t *testing.T) {
 				{hour, "claude-opus-5-5", "other", 0, 50000, 0, 0, 0, 1},
 			},
 			"sessions": map[string]any{sid: map[string]string{"cwd": "/w/app", "task": task},
-				"other": map[string]string{"cwd": "/w/app", "task": "k_00000000000000bb"}}}
+				"other":  map[string]any{"cwd": "/w/app", "task": "k_00000000000000bb", "compactions": 2, "failing": map[string]any{"command": "go test ./...", "count": 3}},
+				"other2": map[string]any{"cwd": "/w/app", "task": "k_00000000000000bb", "compactions": 1, "failing": map[string]any{"command": "make", "count": 1}}}}
 		if resp, _ := h.post(ctx, h.hook.URL, "/relay/usage", "hook", report, nil); resp.StatusCode != http.StatusNoContent {
 			t.Fatalf("report: %d", resp.StatusCode)
 		}
@@ -91,6 +100,22 @@ func TestTaskBudget(t *testing.T) {
 	// 1000 input + 7000 output + 3000 cache reads at a tenth: 8300, 83 %.
 	usage(7000, 3000)
 	last(8300)
+	// A task without a budget is reported too, for phei's circuit breakers:
+	// its sessions' compactions summed, the most often failed command of any.
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+		mu.Lock()
+		n := len(signs)
+		mu.Unlock()
+		if n > 0 {
+			break
+		}
+	}
+	mu.Lock()
+	if len(signs) != 1 || signs[0].Used != 50000 || signs[0].Compactions != 3 || signs[0].Failing == nil ||
+		*signs[0].Failing != (failing{Command: "go test ./...", Count: 3}) {
+		t.Fatalf("breaker signs %+v", signs)
+	}
+	mu.Unlock()
 	if queued() != 0 {
 		t.Fatal("interrupted at 83 %")
 	}
