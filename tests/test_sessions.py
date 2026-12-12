@@ -104,6 +104,17 @@ class DeleteTest(unittest.TestCase):
         self.assertFalse(out.parent.exists())
         self.assertTrue(other.exists())
 
+    def test_delete_removes_read_only_trees(self):
+        pad, _ = self.temp(SID)
+        ro = pad / "gomod" / "mod@v1"
+        ro.mkdir(parents=True)
+        (ro / "a.go").write_text("package a")
+        os.chmod(ro, 0o555)
+        os.chmod(ro.parent, 0o555)
+        res = self.delete()
+        self.assertTrue(res["ok"], res)
+        self.assertFalse(pad.parent.exists())
+
     def test_delete_keeps_a_scratchpad_with_unsaved_work(self):
         pad, out = self.temp(SID)
         subprocess.run(["git", "init", "-q", str(pad / "clone")], check=True)

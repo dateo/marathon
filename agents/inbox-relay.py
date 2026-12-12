@@ -584,6 +584,20 @@ def unsaved_work(path, depth=4):
     return ""
 
 
+def rmtree(path):
+    """shutil.rmtree that also removes read-only trees (Go's module cache makes
+    its folders 0555, so plain rmtree fails on a scratchpad with GOMODCACHE)."""
+    def writable(func, p, _exc):
+        try:
+            os.chmod(os.path.dirname(p), 0o755)
+            if os.path.isdir(p) and not os.path.islink(p):
+                os.chmod(p, 0o755)
+            func(p)
+        except OSError:
+            pass
+    shutil.rmtree(path, onerror=writable)
+
+
 def remove_temp_dir(path, proc="/proc"):
     """Removes one temporary folder unless a process works in it or it holds
     unsaved git work. Returns what happened, for the log."""
@@ -592,7 +606,9 @@ def remove_temp_dir(path, proc="/proc"):
     work = unsaved_work(path)
     if work:
         return "kept %s: unsaved git work in %s" % (path, work)
-    shutil.rmtree(path, ignore_errors=True)
+    rmtree(path)
+    if os.path.lexists(path):
+        return "could not remove all of %s" % path
     return "removed %s" % path
 
 

@@ -3469,6 +3469,19 @@ class RelayTempCleanupTests(unittest.TestCase):
         self.assertTrue(pad.is_dir())
         self.assertTrue(any('unsaved git work' in line for line in out), out)
 
+    def test_read_only_trees_are_removed(self):
+        pad, _ = self.dirs(self.GONE)
+        ro = pad / 'scratchpad' / 'gomod' / 'mod@v1'
+        ro.mkdir(parents=True)
+        (ro / 'a.go').write_text('package a')
+        os.chmod(ro, 0o555)
+        os.chmod(ro.parent, 0o555)
+        old = time.time() - 7200
+        for f in (ro.parent, ro.parent.parent, pad):
+            os.utime(f, (old, old))
+        out = self.sweep([])
+        self.assertFalse(pad.exists(), out)
+
     def test_a_folder_a_process_works_in_is_kept(self):
         pad, _ = self.dirs(self.GONE)
         (self.proc / '7').mkdir()

@@ -397,6 +397,20 @@ def unsaved_work(path, depth=4):
     return ""
 
 
+def rmtree(path):
+    """shutil.rmtree that also removes read-only trees (Go's module cache makes
+    its folders 0555, so plain rmtree fails on a scratchpad with GOMODCACHE)."""
+    def writable(func, p, _exc):
+        try:
+            os.chmod(os.path.dirname(p), 0o755)
+            if os.path.isdir(p) and not os.path.islink(p):
+                os.chmod(p, 0o755)
+            func(p)
+        except OSError:
+            pass
+    shutil.rmtree(path, onerror=writable)
+
+
 def cmd_delete(sid, end=False):
     if not UUID.match(sid):
         return {"ok": False, "error": "invalid session id"}
@@ -422,7 +436,7 @@ def cmd_delete(sid, end=False):
             targets.append(p)
     for p in targets:
         if os.path.isdir(p) and not os.path.islink(p):
-            shutil.rmtree(p)
+            rmtree(p)
         elif os.path.lexists(p):
             os.remove(p)
         else:
