@@ -37,5 +37,21 @@ class SkillsTest(unittest.TestCase):
         self.assertEqual(info["skills"], {"pstack:tdd": 1, "dataviz": 2})
 
 
+class CompactionsTest(unittest.TestCase):
+    """#110: compactions of the main thread are counted, a subagent's are not."""
+    def test_main_thread_compactions(self):
+        lines = [
+            rec(type="user", message={"role": "user", "content": "Do it"}),
+            rec(type="system", subtype="compact_boundary", compactMetadata={"trigger": "auto", "preTokens": 300000}),
+            rec(type="system", subtype="compact_boundary", isSidechain=True),
+            rec(type="system", subtype="compact_boundary", compactMetadata={"trigger": "manual"}),
+            rec(type="system", subtype="other"),
+        ]
+        with tempfile.NamedTemporaryFile("w", suffix=".jsonl") as f:
+            f.write("\n".join(lines) + "\n")
+            f.flush()
+            self.assertEqual(sessions.scan(f.name)["compactions"], 2)
+
+
 if __name__ == "__main__":
     unittest.main()

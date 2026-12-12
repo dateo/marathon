@@ -159,7 +159,7 @@ def ts(value):
 # Parsed transcripts are cached by (size, mtime) in the container's /tmp, so a
 # refresh only re-reads sessions that changed. Nothing is written under ~/.claude.
 CACHE = os.path.join("/tmp", "stackctl-sessions-%d.json" % os.getuid())
-CACHE_VERSION = 3
+CACHE_VERSION = 4  # 4: compactions
 
 
 def load_cache():
@@ -192,7 +192,7 @@ def scan(path):
             "size": st.st_size, "lastActivity": int(st.st_mtime), "cwd": "", "gitBranch": "",
             "title": "", "firstPrompt": "", "started": None, "prompts": 0, "model": "",
             "usage": {"input": 0, "output": 0, "cacheWrite": 0, "cacheRead": 0, "messages": 0},
-            "context": 0, "models": {}, "skills": {}}
+            "context": 0, "models": {}, "skills": {}, "compactions": 0}
     custom = ai = summary = None
     command = ""  # the last /command typed: a skill when Claude Code loads one right after it
     seen = set()
@@ -205,7 +205,8 @@ def scan(path):
             has_usage = '"usage"' in line and '"type":"assistant"' in line
             # A skill the agent loaded with its Skill tool, or one loaded after a /command.
             skill = '"Skill"' in line or SKILL_LOADED in line
-            if not (need or marker or is_user or has_usage or skill):
+            compact = '"compact_boundary"' in line
+            if not (need or marker or is_user or has_usage or skill or compact):
                 continue
             try:
                 d = json.loads(line)
@@ -226,6 +227,9 @@ def scan(path):
                 info["gitBranch"] = d["gitBranch"]
             if info["started"] is None and d.get("timestamp"):
                 info["started"] = ts(d["timestamp"])
+            # Claude Code compacted the main thread's context (auto or /compact).
+            if t == "system" and d.get("subtype") == "compact_boundary" and not d.get("isSidechain"):
+                info["compactions"] += 1
             msg = d.get("message")
             if t == "assistant" and isinstance(msg, dict) and isinstance(msg.get("usage"), dict):
                 key = (msg.get("id"), d.get("requestId"))
