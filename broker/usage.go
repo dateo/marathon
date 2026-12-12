@@ -176,6 +176,21 @@ type sessionMeta struct {
 	Task  string `json:"task,omitempty"` // the phei team task it worked on (taskcost.go)
 }
 
+// task is the phei task the session worked on, or "". A relay from before
+// tasks were reported leaves it out: a spawned session's worktree names it.
+func (m sessionMeta) task() string {
+	t := m.Task
+	if t == "" {
+		if s := spawnWorktreeRe.FindStringSubmatch(m.Cwd); s != nil {
+			t = s[1]
+		}
+	}
+	if !taskIDRe.MatchString(t) {
+		return ""
+	}
+	return t
+}
+
 type usageStore struct {
 	mu     sync.Mutex
 	agents map[string]*UsageReport
@@ -194,6 +209,7 @@ func (b *Broker) handleRelayUsage(w http.ResponseWriter, r *http.Request) {
 	}
 	b.usage.agents[rep.Agent] = &rep
 	b.usage.mu.Unlock()
+	go b.checkBudgets()
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -348,14 +364,9 @@ func (b *Broker) handleUsage(w http.ResponseWriter, r *http.Request) {
 		}
 		sess := map[string]any{"agent": k.agent, "id": k.id, "title": meta.Title, "cwd": meta.Cwd,
 			"model": model, "first": s.first, "last": s.last + 3599, "days": perDay}
-		if meta.Task == "" { // a relay from before tasks were reported: a spawned session's worktree
-			if m := spawnWorktreeRe.FindStringSubmatch(meta.Cwd); m != nil {
-				meta.Task = m[1]
-			}
-		}
-		if taskIDRe.MatchString(meta.Task) {
-			sess["task"] = meta.Task
-			taskIDs[meta.Task] = true
+		if task := meta.task(); task != "" {
+			sess["task"] = task
+			taskIDs[task] = true
 		}
 		sessOut = append(sessOut, sess)
 	}

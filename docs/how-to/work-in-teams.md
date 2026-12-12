@@ -25,6 +25,7 @@ sources:
   - {id: compose, resource: ../../compose.yaml, title: "phei's and the agents' settings for teams"}
   - {id: teamflow, resource: ../../broker/teamflow.go, title: "pstack and Goal per team: the first prompt of the team's sessions"}
   - {id: spawnend, resource: ../../broker/spawnend.go, title: "Spawned sessions end 15 minutes after their task is finished"}
+  - {id: budget, resource: ../../broker/budget.go, title: "Token budgets: what a task used, and stopping its sessions"}
   - {id: spawntier, resource: ../../broker/spawntier.go, title: "The tier table and how a tier becomes the session's --model and --effort"}
 ---
 
@@ -61,6 +62,14 @@ and the worker answers with a `report` (`summary`, `branch`, `commit`, `changed`
 `evidence`, `open_questions`). A task with a spec counts as done only with the check that was run.
 The leader reads the report and never needs the worker's transcript. See phei's
 [Agent teams](https://github.com/dateo/phei/blob/main/docs/agent-teams.md).
+
+A leader can give a task a token budget (`budget` on `team_task delegate` or
+`team_spawn`). After every usage report the broker adds up what the task's sessions
+used, counting cache reads at a tenth as they are priced, and tells phei. At 80 % the
+leader gets a note; at 100 % the broker stops the task's running session as **Stop**
+does, the leader is told, and your inbox asks whether to raise the budget by half,
+cancel the task or leave it to the leader. The team board marks such a task
+**over budget**; the leader raises the budget with `team_task budget`.[^budget]
 
 What a team's tasks cost is on the **Usage** page under **Team tasks**: each task with the
 sessions that worked on it, its state, tokens and cost at API list prices, and above them the
@@ -253,6 +262,7 @@ broker.
 [^teams-lib]: `broker/webui/src/lib/teams.js`: teams in the session rail and phei's session names.
 [^switcher]: `broker/webui/src/components/switcher.jsx`: the session rail with **leave** and **Add to team…**.
 [^spawn]: `broker/spawn.go`: `POST /hook/spawn`, its checks and the branch name.
+[^budget]: `broker/budget.go`: what a task used, reported to phei, and stopping its sessions at the budget.
 [^spawntier]: `broker/spawntier.go`: the tier table and how a tier becomes the session's `--model` and `--effort`.
 [^phei]: `broker/phei.go`: the proxy to phei's team API, `pheiTeamsOf` and the errors when phei is not configured.
 [^new-session]: `broker/a2ui.go`: the Team choice of the New session form, shown only when there are teams.

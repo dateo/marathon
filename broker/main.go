@@ -183,6 +183,7 @@ type Broker struct {
 	spare      spareSlots               // which agent port each spare host port serves (portlink.go)
 	spawnEnd   spawnEnder               // finished spawned sessions asked to end (spawnend.go)
 	taskInfo   taskInfoCache            // phei's team tasks for the usage page (taskcost.go)
+	budgets    budgetWatch              // token budgets of team tasks (budget.go)
 	spawnTiers map[string]StartOptions  // model and effort per spawn tier (spawntier.go); nil: the defaults
 }
 

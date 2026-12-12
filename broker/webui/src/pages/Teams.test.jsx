@@ -139,6 +139,18 @@ describe("TeamsPage", () => {
     expect(within(items[1]).getByText("Could not")).toBeTruthy();
   });
 
+  it("marks a task stopped at its token budget (#108)", async () => {
+    teams = [{ ...shop, peers: [], tasks: [
+      { id: "k_3", title: "Port the API", status: "assigned", budget: 10000, budgetUsed: 10400, budgetState: "stopped" },
+    ] }];
+    render(<TeamsPage activity={activity} onSignedOut={() => {}} />);
+    await screen.findAllByRole("tab");
+    const card = document.querySelector("[data-team]");
+    const item = within(card).getByRole("heading", { name: "Open tasks" }).nextElementSibling.children[0];
+    expect(within(item).getByText("over budget")).toBeTruthy();
+    expect(within(item).getByText(/stopped at its budget of 10k/)).toBeTruthy();
+  });
+
   it("sets how the leader may start sessions", async () => {
     teams = [{ team: { ...shop.team, spawn: { mode: "ask", max: 3 } } }];
     render(<TeamsPage activity={activity} onSignedOut={() => {}} />);

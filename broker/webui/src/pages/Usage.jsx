@@ -9,6 +9,7 @@ import { StackedColumns, ChartTable, Legend, Meter, BarRows } from "@/components
 import { api, SignedOut } from "@/lib/api";
 import { taskCosts, taskStatus } from "@/lib/taskcost";
 import { agentNumber, compact, rel, absFmt, timeFmt, shortPath, plural, usd, usdExact, usdAxis, pct, untilLong } from "@/lib/format";
+import { budgetWords } from "@/lib/budget";
 
 // Usage: tokens and their cost at API list prices, per agent, model and session.
 // The range and the metric live in the URL (#/usage?range=7d&metric=cost).
@@ -360,7 +361,7 @@ export function UsagePage({ range: rangeIn, metric: metricIn, onSignedOut }) {
                           <TableRow key={t.id} className="cursor-default">
                             <TableCell className="max-w-[360px]">
                               <span className="block truncate" title={t.title || t.id}>{t.title || "Task phei no longer has"}</span>
-                              <span className="block text-data text-faint" translate="no">{t.team ? `${t.team} · ` : ""}{t.id}{t.tier !== "default" ? ` · ${t.tier} tier` : ""}{t.escalatedFrom ? ` · retry of ${t.escalatedFrom}` : ""}{t.attempts > 1 ? ` · ${t.attempts} attempts` : ""}</span>
+                              <span className="block text-data text-faint" translate="no">{t.team ? `${t.team} · ` : ""}{t.id}{t.tier !== "default" ? ` · ${t.tier} tier` : ""}{t.escalatedFrom ? ` · retry of ${t.escalatedFrom}` : ""}{t.attempts > 1 ? ` · ${t.attempts} attempts` : ""}{t.budget > 0 ? ` · ${budgetWords(t)}` : ""}</span>
                             </TableCell>
                             <TableCell><Badge tone={st.tone}>{st.word}</Badge></TableCell>
                             <TableCell><span className="flex flex-wrap gap-1">{t.agents.map((a) => <AgentChip key={a} agent={a} />)}</span></TableCell>
