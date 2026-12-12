@@ -10,6 +10,7 @@ import { api, SignedOut } from "@/lib/api";
 import { taskCosts, taskStatus } from "@/lib/taskcost";
 import { agentNumber, compact, rel, absFmt, timeFmt, shortPath, plural, usd, usdExact, usdAxis, pct, untilLong } from "@/lib/format";
 import { budgetWords } from "@/lib/budget";
+import { cacheShare, lowCache } from "@/lib/cacheshare";
 
 // Usage: tokens and their cost at API list prices, per agent, model and session.
 // The range and the metric live in the URL (#/usage?range=7d&metric=cost).
@@ -273,7 +274,8 @@ export function UsagePage({ range: rangeIn, metric: metricIn, onSignedOut }) {
               <thead><tr>
                 <TableHead>Agent</TableHead><TableHead>Account</TableHead>
                 <TableHead className="text-right">Sessions</TableHead><TableHead className="text-right">Output</TableHead>
-                <TableHead className="text-right">Input</TableHead><TableHead className="text-right">Cost</TableHead>
+                <TableHead className="text-right">Input</TableHead>
+                <TableHead className="text-right" title="Share of the input read from the prompt cache">Cache</TableHead><TableHead className="text-right">Cost</TableHead>
               </tr></thead>
               <tbody>
                 {v.agents.map((name) => {
@@ -295,6 +297,7 @@ export function UsagePage({ range: rangeIn, metric: metricIn, onSignedOut }) {
                       <TableCell className="text-right tabular-nums">{(t.sessions || 0).toLocaleString()}</TableCell>
                       <TableCell className="text-right tabular-nums" title={t.out.toLocaleString()}>{compact(t.out)}</TableCell>
                       <TableCell className="text-right tabular-nums" title={t.input.toLocaleString()}>{compact(t.input)}</TableCell>
+                      <TableCell className="text-right tabular-nums">{cacheShare(t) == null ? "—" : pct(cacheShare(t))}</TableCell>
                       <TableCell className="text-right font-medium tabular-nums" title={usdExact(t.cost)}>{usd(t.cost)}</TableCell>
                     </TableRow>
                   );
@@ -413,7 +416,11 @@ export function UsagePage({ range: rangeIn, metric: metricIn, onSignedOut }) {
                         <TableCell className="whitespace-nowrap" title={absFmt.format(new Date(Math.min(s.last * 1000, Date.now())))}>{rel(new Date(Math.min(s.last * 1000, Date.now())))} ago</TableCell>
                         <TableCell className="text-right tabular-nums">{s.t.n.toLocaleString()}</TableCell>
                         <TableCell className="text-right tabular-nums" title={s.t.out.toLocaleString()}>{compact(s.t.out)}</TableCell>
-                        <TableCell className="text-right tabular-nums">{pct(s.t.input ? s.t.cr / s.t.input : 0)}</TableCell>
+                        <TableCell className="text-right tabular-nums">
+                          {lowCache(s, v.byAgent)
+                            ? <span className="text-warning" title={`Far below ${s.agent}'s usual ${pct(cacheShare(v.byAgent[s.agent]))}: something changed the start of its prompt while it ran, such as the MCP servers, the managed instructions or skills, so its prompt was paid for again`}>{pct(cacheShare(s.t))} low</span>
+                            : pct(s.t.input ? s.t.cr / s.t.input : 0)}
+                        </TableCell>
                         <TableCell className="text-right font-medium tabular-nums" title={usdExact(s.t.cost)}>{usd(s.t.cost)}</TableCell>
                       </TableRow>
                     ))}
