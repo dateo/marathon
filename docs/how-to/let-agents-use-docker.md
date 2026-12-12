@@ -245,7 +245,7 @@ After a change to `agent-mounts.yaml`, run `make up`.
   label the gate sets). Every request about a container, an exec instance or a network
   connection is checked against it, and approvals count only for the agent that got them.
   Named volumes carry the same label; images are judged by the gate's own record of who built
-  them, see [Images and volumes between agents](#images-and-volumes-between-agents).
+  them,[^gate-images] see [Images and volumes between agents](#images-and-volumes-between-agents).
 - **Root never touches the repositories**, as above.
 - **Only docker-gate's daemon, and no files outside the repositories.** Claude Code lets the
   agents run `docker` without asking (`Bash(docker:*)`). The `docker` they run is a wrapper
@@ -401,7 +401,7 @@ can act only on its own containers and volumes, and change only its own and pull
 (`-v cache:/cache`, `--mount type=volume,src=cache`) make the volume with the
 `marathon.agent` label; the gate creates such a volume itself, after you allowed the
 container, and the question lists it as `new volume`. Only that agent may mount, inspect or
-remove it; `docker volume ls` and `docker volume prune` see only its own. Anonymous volumes
+remove it; `docker volume ls` and `docker volume prune` see only its own.[^gate-volumes] Anonymous volumes
 (from an image's `VOLUME`, or `-v /path`) and volumes from before this change have no owner:
 no agent can mount or inspect them, any agent can remove one, which the daemon refuses while a
 container still uses it. A volume prune therefore never removes anonymous volumes; `docker rm
@@ -491,6 +491,8 @@ The logs: `docker compose logs docker-gate` (every question, answer and refusal)
 [^compose-docker]: `compose.docker.yaml`: the `dind-certs`, `dind` and `docker-gate` services, `dind`'s TLS-only API on `dind-api`, `docker-net`, `dind-egress`, the certificate volumes and the BuildKit entitlement.
 [^gate-route]: `docker-gate/route.go`: which requests pass, ask or are refused.
 [^gate-policy]: `docker-gate/policy.go`: the refuse list, the bind checks and the root rule.
+[^gate-volumes]: `docker-gate/volumes.go`: which named volumes are an agent's own.
+[^gate-images]: `docker-gate/images.go`: the gate's record of who built an image.
 [^gate-inspect]: `docker-gate/inspect.go`: the start check and what makes a container a repository container.
 [^gate-ask]: `docker-gate/gate.go`: asking, the timeout, the BuildKit grants, the start limit and the refusals; `docker-gate/owner.go`: which containers, execs and networks are an agent's own; `docker-gate/volumes.go` and `docker-gate/images.go`: volume ownership and the record of who built an image.
 [^gate-main]: `docker-gate/main.go`: `DOCKER_GATE_WAIT` (default 600) and `DOCKER_GATE_LIVE_LISTEN` (default `:2380`).
