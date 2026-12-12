@@ -7,6 +7,7 @@ import { Table, TableHead, TableRow, TableCell } from "@/components/ui/table";
 import { ConfirmDialog } from "@/components/ui/dialog";
 import { AgentChip, StateBadge, EmptyState, ErrorLine, hideToast, showToast, toast, useTick } from "@/components/common";
 import { currentStep, toolFor, toolWords } from "@/lib/sessions";
+import { cacheShare } from "@/lib/cacheshare";
 import { sessionState } from "@/lib/sessionstate";
 import { RenameTitle } from "@/components/rename";
 import { SidePanel, Facts } from "@/components/panel";
@@ -323,6 +324,7 @@ export function RowOps({ s, act, why, busy, op, onDelete, big }) {
 export function SessionPanel({ s, act, why, busy, op, onDelete, onClose }) {
   const st = stateOf(s, act);
   const u = s.usage || {};
+  const cached = cacheShare({ input: (u.input || 0) + (u.cacheWrite || 0) + (u.cacheRead || 0), cr: u.cacheRead || 0 });
   const models = Object.entries(s.models || {}).sort((a, b) => b[1] - a[1]);
   const skills = Object.entries(s.skills || {}).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
   return (
@@ -357,6 +359,7 @@ export function SessionPanel({ s, act, why, busy, op, onDelete, onClose }) {
           ["Input, fresh", (u.input || 0).toLocaleString()],
           ["Cache writes", (u.cacheWrite || 0).toLocaleString()],
           ["Cache reads", (u.cacheRead || 0).toLocaleString()],
+          ["Input from the cache", cached == null ? "" : `${Math.round(100 * cached)} %`],
           ["API calls", (u.messages || 0).toLocaleString()],
           ["Context now", s.context ? s.context.toLocaleString() : ""],
           ["Compactions", s.compactions ? String(s.compactions) : ""],

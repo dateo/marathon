@@ -3794,6 +3794,61 @@ class RelaySessionTaskTests(unittest.TestCase):
         self.assertEqual(rep['sessions']['s1']['compactions'], 1)
         self.assertEqual(rep['sessions']['s1']['failing'], {'command': 'go test ./...', 'count': 2})
 
+
+class RelayMCPToolSizeTests(unittest.TestCase):
+    """#111: the relay measures an HTTP MCP server's tool definitions."""
+
+    def test_tools_and_their_size(self):
+        import http.server, threading
+        tools = [{'name': 'search', 'description': 'Search.', 'inputSchema': {'type': 'object'}},
+                 {'name': 'get', 'description': 'Get one.', 'inputSchema': {'type': 'object'}}]
+        seen = []
+
+        class H(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def do_POST(self):
+                body = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
+                seen.append((body.get('method'), self.headers.get('Authorization'), self.headers.get('Mcp-Session-Id')))
+                if 'id' not in body:
+                    self.send_response(202)
+                    self.end_headers()
+                    return
+                if body['method'] == 'initialize':
+                    out = 'event: message\ndata: ' + json.dumps({'jsonrpc': '2.0', 'id': body['id'], 'result': {}}) + '\n\n'
+                    self.send_response(200)
+                    self.send_header('Content-Type', 'text/event-stream')
+                    self.send_header('Mcp-Session-Id', 'sess-1')
+                else:
+                    page = tools[:1] if not body['params'].get('cursor') else tools[1:]
+                    res = {'tools': page, **({} if body['params'].get('cursor') else {'nextCursor': 'p2'})}
+                    out = json.dumps({'jsonrpc': '2.0', 'id': body['id'], 'result': res})
+                    self.send_response(200)
+                    self.send_header('Content-Type', 'application/json')
+                self.end_headers()
+                self.wfile.write(out.encode())
+
+        srv = http.server.ThreadingHTTPServer(('127.0.0.1', 0), H)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.shutdown)
+        spec = importlib.util.spec_from_file_location('inbox_relay_mcp', ROOT / 'agents/inbox-relay.py')
+        r = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(r)
+        os.environ['TEST_MCP_KEY'] = 'k1'
+        self.addCleanup(os.environ.pop, 'TEST_MCP_KEY')
+        cfg = {'type': 'http', 'url': 'http://127.0.0.1:%d/mcp' % srv.server_port, 'headers': {'Authorization': 'Bearer ${TEST_MCP_KEY}'}}
+        self.assertEqual(r.mcp_tool_size(cfg), (2, len(json.dumps(tools, separators=(',', ':')))))
+        self.assertEqual(seen[0], ('initialize', 'Bearer k1', None))
+        self.assertEqual([m for m, _, sid in seen[1:]], ['notifications/initialized', 'tools/list', 'tools/list'])
+        self.assertTrue(all(sid == 'sess-1' for _, _, sid in seen[1:]))
+        self.assertIsNone(r.mcp_tool_size({'type': 'stdio', 'command': 'x'}))
+        r._mcp_applied = lambda: {'srv': cfg}
+        out = r.mcp_tool_sizes([{'name': 'srv', 'source': 'stack', 'status': 'connected'},
+                                {'name': 'mine', 'source': 'agent', 'status': 'connected'}])
+        self.assertEqual((out[0]['tools'], 'tools' in out[1]), (2, False))
+
+
 class RelayProcessTests(unittest.TestCase):
     """The relay counts interactive Claude sessions only, in their real window."""
 

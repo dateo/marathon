@@ -22,6 +22,10 @@ type mcpServerStatus struct {
 	Status    string `json:"status"` // connected | needs_auth | failed | pending | disabled | unknown
 	Detail    string `json:"detail"`
 	Source    string `json:"source"` // stack | agent | plugin | claude.ai | project
+	// Tools and ToolBytes: how many tools a stack HTTP server offers and the
+	// size of their definitions' JSON, as the relay measured it (#111).
+	Tools     int `json:"tools,omitempty"`
+	ToolBytes int `json:"toolBytes,omitempty"`
 }
 
 type mcpReport struct {
