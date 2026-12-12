@@ -2052,11 +2052,93 @@ def parse_mcp_list(out, applied=(), user=()):
     return servers
 
 
+# What a server's tool definitions weigh (#111): every running session sends
+# them with each request until it defers them. The relay asks each HTTP server
+# of the stack list for its tools once an hour and reports how many and how
+# large their JSON is; stdio servers would have to be started, so they are not.
+MCP_TOOLS_EVERY = 3600
+_mcp_tools = {}  # name -> {"at", "key", "tools", "bytes"}
+
+
+def _expand_env(v):
+    return re.sub(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}", lambda m: os.environ.get(m.group(1), ""), v)
+
+
+def _mcp_rpc(url, headers, body, session=None, timeout=15):
+    """One MCP Streamable HTTP request; returns (the JSON-RPC answer or None, session id)."""
+    h = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream", **headers}
+    if session:
+        h["Mcp-Session-Id"] = session
+    req = urllib.request.Request(url, data=json.dumps(body).encode(), headers=h, method="POST")
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        raw = resp.read(8 << 20).decode("utf-8", "replace")
+        session = resp.headers.get("Mcp-Session-Id") or session
+    raw = raw.strip()
+    if not raw:
+        return None, session
+    if raw.startswith("{"):
+        return json.loads(raw), session
+    for event in raw.split("\n\n"):  # text/event-stream: the event that answers our id
+        data = "\n".join(l[5:].lstrip() for l in event.splitlines() if l.startswith("data:"))
+        if data:
+            msg = json.loads(data)
+            if isinstance(msg, dict) and msg.get("id") == body.get("id"):
+                return msg, session
+    return None, session
+
+
+def mcp_tool_size(cfg):
+    """(tools, bytes of their JSON) of an HTTP MCP server, or None."""
+    url = cfg.get("url") or ""
+    if cfg.get("type") != "http" or not url.startswith(("http://", "https://")):
+        return None
+    headers = {k: _expand_env(str(v)) for k, v in (cfg.get("headers") or {}).items()}
+    init, session = _mcp_rpc(url, headers, {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+        "protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "marathon-relay", "version": "1"}}})
+    if not init or "result" not in init:
+        return None
+    try:
+        _mcp_rpc(url, headers, {"jsonrpc": "2.0", "method": "notifications/initialized"}, session)
+    except (urllib.error.URLError, OSError, ValueError):
+        pass
+    tools, cursor = [], None
+    for page in range(2, 22):
+        params = {"cursor": cursor} if cursor else {}
+        ans, session = _mcp_rpc(url, headers, {"jsonrpc": "2.0", "id": page, "method": "tools/list", "params": params}, session)
+        res = (ans or {}).get("result") or {}
+        tools += [t for t in res.get("tools") or [] if isinstance(t, dict)]
+        cursor = res.get("nextCursor")
+        if not cursor:
+            break
+    return len(tools), len(json.dumps(tools, separators=(",", ":")))
+
+
+def mcp_tool_sizes(servers):
+    """Add tools and toolBytes to the reported stack servers, measured at most hourly."""
+    applied = _mcp_applied()
+    for s in servers:
+        cfg = applied.get(s["name"]) if s.get("source") == "stack" else None
+        if not cfg or s.get("status") != "connected":
+            continue
+        key = json.dumps(cfg, sort_keys=True)
+        known = _mcp_tools.get(s["name"])
+        if not known or known["key"] != key or time.time() - known["at"] > MCP_TOOLS_EVERY:
+            try:
+                size = mcp_tool_size(cfg)
+            except (urllib.error.URLError, OSError, ValueError) as e:
+                print("mcp: tools of %s: %s" % (s["name"], e), file=sys.stderr, flush=True)
+                size = None
+            known = _mcp_tools[s["name"]] = {"at": time.time(), "key": key, "size": size}
+        if known["size"]:
+            s["tools"], s["toolBytes"] = known["size"]
+    return servers
+
+
 def mcp_report(sync_error=""):
     r = _claude("mcp", "list", timeout=180)
     body = {"agent": AGENT, "checkedAt": int(time.time()), "managed": os.path.exists(MCP_FILE) or os.path.exists(MCP_DEFAULT),
             "syncError": sync_error or "", "error": "" if r.returncode == 0 else (r.stderr or r.stdout).strip()[:300],
-            "servers": parse_mcp_list(r.stdout, _mcp_applied(), _user_mcps())}
+            "servers": mcp_tool_sizes(parse_mcp_list(r.stdout, _mcp_applied(), _user_mcps()))}
     call("POST", "/relay/mcp", body, timeout=20)
 
 

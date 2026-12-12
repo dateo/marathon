@@ -10,7 +10,7 @@ import { RadioGroup, RadioItem, CheckItem } from "@/components/ui/choice";
 import { AgentChip, EmptyState, ErrorLine, toast, useTick } from "@/components/common";
 import { SidePanel } from "@/components/panel";
 import { api, SignedOut, sleep } from "@/lib/api";
-import { rel, plural } from "@/lib/format";
+import { compact, rel, plural } from "@/lib/format";
 
 // MCP servers: the stack list (config/mcp-servers.json on the host, written by
 // the host worker) and every agent's status for each server, as each agent's
@@ -60,6 +60,30 @@ function statusOf(agents, name, enabled) {
     const s = (a.servers || []).find((x) => x.name === name);
     return { agent: a.agent, s: s || { status: enabled ? "missing" : "off" } };
   });
+}
+
+// toolSize: a stack server's tools and the size of their definitions, as any
+// agent's relay measured them (HTTP servers only), or null (#111).
+export function toolSize(agents, name) {
+  let best = null;
+  for (const a of agents) {
+    const s = (a.servers || []).find((x) => x.name === name);
+    if (s?.toolBytes > 0 && (!best || s.toolBytes > best.bytes)) best = { tools: s.tools || 0, bytes: s.toolBytes };
+  }
+  return best;
+}
+
+// About 4 bytes of JSON per token.
+const toolTokens = (bytes) => Math.round(bytes / 4);
+
+function ToolSize({ size }) {
+  if (!size) return <span className="text-caption text-faint" title="Measured for connected HTTP servers only">—</span>;
+  const tok = toolTokens(size.bytes);
+  return (
+    <span className="whitespace-nowrap tabular-nums" title={`${size.bytes.toLocaleString()} bytes of tool definitions, about ${tok.toLocaleString()} tokens in every request of a session that loads them`}>
+      {size.tools} tools · ≈{compact(tok)} tokens
+    </span>
+  );
 }
 
 function AgentStatuses({ rows }) {
@@ -232,6 +256,12 @@ export function MCPPage({ onSignedOut }) {
 
       <Card className="min-w-0">
         <CardHeader><CardTitle>Stack servers</CardTitle><span className="text-caption text-faint">The same in every agent</span></CardHeader>
+        <p className="m-0 px-4 pb-2 text-caption text-muted">
+          Every change here (a server added, removed, switched or edited) reaches running sessions within seconds and changes
+          the start of their prompts, so their prompt cache starts over and the next requests pay full input price. Make several
+          changes at once, or when few sessions run. <strong className="font-medium">Tools</strong> is what each server's tool
+          definitions weigh in every request of a session that loads them.
+        </p>
         {data && servers.length === 0 ? (
           <EmptyState icon={Plug} title="No MCP servers in the list">Add one; every agent gets it within seconds.</EmptyState>
         ) : (
@@ -240,7 +270,7 @@ export function MCPPage({ onSignedOut }) {
               <Table>
                 <thead><tr>
                   <TableHead>Server</TableHead><TableHead>Type</TableHead><TableHead>Target</TableHead>
-                  <TableHead>On</TableHead><TableHead>Status per agent</TableHead><TableHead className="text-right">Operations</TableHead>
+                  <TableHead>On</TableHead><TableHead>Tools</TableHead><TableHead>Status per agent</TableHead><TableHead className="text-right">Operations</TableHead>
                 </tr></thead>
                 <tbody>
                   {servers.map((s, i) => (
@@ -252,6 +282,7 @@ export function MCPPage({ onSignedOut }) {
                         <CheckItem id={`on-${s.name}`} checked={s.enabled} label={<span className="sr-only">Enabled</span>}
                           onCheckedChange={(x) => canEdit && save(servers.map((y, j) => (j === i ? { ...y, enabled: !!x } : y)))} />
                       </TableCell>
+                      <TableCell><ToolSize size={toolSize(agents, s.name)} /></TableCell>
                       <TableCell><AgentStatuses rows={statusOf(agents, s.name, s.enabled)} /></TableCell>
                       <TableCell>
                         <span className="flex justify-end gap-1.5">
@@ -276,6 +307,7 @@ export function MCPPage({ onSignedOut }) {
                       onCheckedChange={(x) => canEdit && save(servers.map((y, j) => (j === i ? { ...y, enabled: !!x } : y)))} />
                   </div>
                   <span className="truncate text-data text-faint" translate="no">{target(s.config)}</span>
+                  {toolSize(agents, s.name) && <span className="text-caption text-muted"><ToolSize size={toolSize(agents, s.name)} /></span>}
                   <AgentStatuses rows={statusOf(agents, s.name, s.enabled)} />
                   <span className="flex gap-2">
                     <Button size="sm" onClick={() => setEdit({ server: s, index: i })} disabled={!canEdit}><Pencil />Edit</Button>

@@ -15,6 +15,11 @@ describe("Sessions detail: compactions", () => {
     expect(screen.getByText(/compacted 3 times/)).toBeTruthy();
   });
 
+  it("shows how much of the input came from the cache (#111)", () => {
+    panel({ usage: { input: 100, cacheWrite: 100, cacheRead: 800 } });
+    expect(screen.getByText("80 %")).toBeTruthy();
+  });
+
   it("gives no hint for one compaction", () => {
     panel({ compactions: 1 });
     expect(screen.queryByText(/compacted 1 times/)).toBeNull();

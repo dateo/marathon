@@ -22,7 +22,7 @@ describe("MCPPage", () => {
     mcp = {
       config, worker: true, olderRelays: [],
       agents: [
-        { agent: "claude-1", managed: true, servers: [{ name: "gitlab", status: "connected", source: "stack" }] },
+        { agent: "claude-1", managed: true, servers: [{ name: "gitlab", status: "connected", source: "stack", tools: 12, toolBytes: 16400 }] },
         { agent: "claude-2", managed: false, servers: [] },
         { agent: "claude-local-1", managed: false, local: true, servers: [] },
       ],
@@ -33,5 +33,7 @@ describe("MCPPage", () => {
     const row = screen.getAllByText("gitlab")[0].closest("tr");
     expect(within(row).getByText("claude-1")).toBeTruthy();
     expect(within(row).queryByText("claude-local-1")).toBeNull();
+    expect(within(row).getByText(/12 tools · ≈4[,.\s]?100 tokens/)).toBeTruthy();
+    expect(screen.getByText(/prompt cache starts over/)).toBeTruthy();
   });
 });
