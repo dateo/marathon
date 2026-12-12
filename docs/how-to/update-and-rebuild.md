@@ -5,13 +5,14 @@ description: "Update Claude Code, the agent image, the broker and the MCP servic
 tags: [howto, update, rebuild, containers]
 aliases: [upgrade, aktualisieren, rebuild agents]
 status: stable
-generated: {by: claude-code/opus-5-5, at: "2026-12-03T10:50:00Z"}
+generated: {by: claude-code/opus-5-5, at: "2026-12-11T17:55:00Z"}
 sources:
   - {id: makefile, resource: ../../Makefile, title: "make build, make up, make down and make tui-build"}
   - {id: up-script, resource: ../../scripts/up.sh, title: "Writes the agent services and phei's tokens, then recreates the containers"}
   - {id: stackops, resource: ../../tui/stackops.go, title: "The container operations of stackctl and the web UI"}
   - {id: compose, resource: ../../compose.yaml, title: "The services and the named volumes"}
   - {id: env-example, resource: ../../.env.example, title: "CLAUDE_CODE_VERSION and its default"}
+  - {id: rotate, resource: ../../scripts/rotate-secrets.py, title: "New values for the stack's own secrets in .env"}
 ---
 
 # How do I update the stack?
@@ -66,6 +67,39 @@ update, this ends its running sessions.
 volumes, so their logins return when you raise the number again.[^up-script] See
 [How do I manage agents?](manage-agents-and-accounts.md#how-do-i-change-the-number-of-agents)
 
+# Which .env keys are no longer used?
+
+- `HOST_GOCACHE`: the agents no longer mount the host's Go build cache. Each agent keeps its own
+  in its home volume (`~/.cache/go-build`), so no agent can put objects into a cache the host's
+  `go build` uses. Delete the line from `.env` and run `make up`; the first Go build in each
+  agent starts with an empty cache.[^compose]
+
+# How do I give the stack's own secrets new values?
+
+If someone else may have read `.env` (an agent, a backup, a shared screen), run on the host:
+
+```bash
+scripts/rotate-secrets.py      # or: scripts/rotate-secrets.py path/to/.env
+make up
+```
+
+The script gives every secret the stack makes itself (`BROKER_TOKEN`, `MCP_GATEWAY_KEY`,
+`DOCKER_GATE_TOKEN`, phei's tokens, the local agents' gateway tokens and the other keys
+`setup.sh`, `agents-config.py` and `phei-config.py` write) a new random value. It keeps the old
+file as `.env.bak-<time>` (mode 0600) and prints key names, never values.[^rotate] `make up` then
+writes phei's config and the agents' tokens from the new values and recreates the services, which
+ends the agents' running sessions.
+
+Afterwards:
+
+1. Sign in to the web UI again with the new `BROKER_TOKEN` (stackctl, `W`).
+2. Revoke the tokens you made in phei's inbox (Tokens page) and update phones or scripts that use
+   one of the rotated tokens.
+3. Rotate the tokens other services issued where they were issued; the script lists the ones
+   set in `.env` (GitHub, GitLab, Sentry, SonarQube, the OIDC client secret, the model server
+   key, the APNs and App Store Connect keys).
+4. Delete the backup once the stack runs.
+
 # What must I never run?
 
 `docker compose down -v`: it deletes every agent's home and state volume, with logins and
@@ -74,5 +108,6 @@ history. `make down` stops all profiles and keeps the volumes.
 [^makefile]: `Makefile`: `make build`, `make up`, `make down` and `make tui-build`.
 [^up-script]: `scripts/up.sh`: writing `compose.agents.yaml` and phei's tokens, then `docker compose up -d --build --remove-orphans`.
 [^stackops]: `tui/stackops.go`: the container operations of stackctl and the web UI.
-[^compose]: `compose.yaml`: the services and the named volumes.
+[^compose]: `compose.yaml`: the services and the named volumes; `GOCACHE` in the agent's home, no host build cache mount.
 [^env-example]: `.env.example`: `CLAUDE_CODE_VERSION=latest`.
+[^rotate]: `scripts/rotate-secrets.py`: which keys it renews, the 0600 backup, and the list of tokens issued elsewhere.

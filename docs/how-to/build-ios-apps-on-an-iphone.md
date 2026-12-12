@@ -5,7 +5,7 @@ description: "Let the agents build, install, launch and read the logs of xtool (
 tags: [howto, ios, iphone, xtool, xtools-mcp, mcp]
 aliases: [iPhone, iOS device, xtool, xtools-mcp, IOS_DEVICE, usbmuxd, build on the phone]
 status: draft
-generated: {by: claude-code/opus-5-5, at: "2026-12-07T14:00:00Z"}
+generated: {by: claude-code/opus-5-5, at: "2026-12-11T17:55:00Z"}
 sources:
   - {id: compose-ios, resource: ../../compose.ios.yaml, title: "The xtools-mcp service, its mounts and its token"}
   - {id: dockerfile, resource: ../../xtools-mcp/Dockerfile, title: "The pinned xtools-mcp image"}
@@ -65,8 +65,8 @@ socket, in a folder of its own that the service mounts read-only; nothing else o
 
    The agents can build only these projects. The file is yours (git ignores it).
 
-3. Set `IOS_DEVICE=on` in `.env` (or on the web UI's **Settings** page under **iPhone for
-   agents**) and run `make up`.[^env-example]
+3. Set `IOS_DEVICE=on` in `.env` (or in stackctl's Env tab; the web UI's **Settings** page shows
+   it under **iPhone for agents** but does not change it) and run `make up`.[^env-example]
 
 `make up` then adds compose.ios.yaml to `COMPOSE_FILE`, gives xtools-mcp the folders of
 `agent-mounts.yaml`, and switches the **xtools** entry on in `config/mcp-servers.json`. If that file

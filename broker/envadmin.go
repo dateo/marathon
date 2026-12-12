@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"regexp"
 	"sort"
 	"strings"
 )
@@ -31,6 +32,8 @@ type envRow struct {
 	// Input: the field the Settings page draws (switch, choice, number, url;
 	// tui/envinput.go), passed through as the worker sends it.
 	Input json.RawMessage `json:"input,omitempty"`
+	// Locked: the web UI shows the key but may not change it (webEditable).
+	Locked bool `json:"locked,omitempty"`
 }
 
 type envReport struct {
@@ -41,6 +44,40 @@ type envReport struct {
 
 const maxEnvValue = 4096
 
+// webEditableKeys are the .env keys the web UI may change. Every other key
+// decides what the host mounts, builds or runs (COMPOSE_*, host paths and
+// folders, the image registry and versions, Docker for the agents, the iPhone's
+// usbmuxd socket, the local agents' access, CA certificates, phei's source) or
+// is a secret the stack generates itself: those stay with stackctl on the host,
+// so a web admin cannot turn the web UI into a way onto the host. The host
+// worker refuses the same keys (tui/envreport.go, webEditableKeys); keep the
+// two lists equal (tests/test_stack.py checks).
+var webEditableKeys = map[string]bool{
+	"AGENT_COUNT": true, "LOCAL_AGENT_COUNT": true, "AGENT_DISPLAY_MODE": true,
+	"AGENT_PORTS": true, "AGENT_PORT_BASE": true,
+	"DOCKER_GATE_WAIT": true,
+	"SPEECH_TO_TEXT":   true, "SPEECH_TO_TEXT_APP": true, "WHISPER_MODEL": true, "WHISPER_THREADS": true,
+	"UP_WAIT": true, "UP_SHELL_AGE": true, "UP_RESUME": true,
+	"STACK_PLUGINS": true, "PSTACK_SESSION_HOOK": true,
+	"GITLAB_API_URL": true, "GITLAB_PERSONAL_ACCESS_TOKEN": true,
+	"SENTRY_BASE_URL": true, "SENTRY_AUTH_TOKEN": true, "SENTRY_ORG_SLUG": true,
+	"SONARQUBE_URL": true, "SONARQUBE_TOKEN": true, "SONARQUBE_TOOLSETS": true,
+	"GITHUB_PERSONAL_ACCESS_TOKEN": true, "GITHUB_TOOLSETS": true, "GITHUB_HOST": true,
+	"MEGALINTER_TIMEOUT": true, "MEGALINTER_CLIENT_TIMEOUT": true, "BROWSER_SHM_SIZE": true,
+	"QEMU_MAX_VMS": true, "QEMU_MAX_MEMORY_MB": true, "QEMU_MAX_CPUS": true, "QEMU_FORWARD_PORTS": true,
+	"BROKER_TOKEN": true, "BROKER_BIND": true, "BROKER_PORT": true, "BROKER_ALLOW": true,
+	"BROKER_QUESTION_WAIT": true, "BROKER_PUBLIC_URL": true,
+	"BROKER_APNS_KEY_ID": true, "BROKER_APNS_TEAM_ID": true, "BROKER_APNS_TOPIC": true,
+	"PHEI_PUBLIC_URL": true,
+	"VLLM_URL":        true, "VLLM_API_KEY": true,
+}
+
+var webEditablePattern = regexp.MustCompile(`^(AGENT_[0-9]+_LABEL|BROKER_OIDC_[A-Z0-9_]+)$`)
+
+func webEditable(key string) bool {
+	return webEditableKeys[key] || webEditablePattern.MatchString(key)
+}
+
 // handleEnv returns .env as the worker last reported it.
 func (b *Broker) handleEnv(w http.ResponseWriter, r *http.Request) {
 	b.host.mu.Lock()
@@ -49,6 +86,13 @@ func (b *Broker) handleEnv(w http.ResponseWriter, r *http.Request) {
 	var env any
 	if len(b.host.env) > 0 {
 		env = b.host.env
+		var rep envReport
+		if json.Unmarshal(b.host.env, &rep) == nil {
+			for i := range rep.Rows {
+				rep.Rows[i].Locked = !webEditable(rep.Rows[i].Key)
+			}
+			env = rep
+		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"env":            env,
@@ -59,8 +103,9 @@ func (b *Broker) handleEnv(w http.ResponseWriter, r *http.Request) {
 }
 
 // envSaveValues checks a change against the reported keys. Only keys the
-// worker reported (in .env or .env.example) may be written, without line
-// breaks or $ (envSafe), and nothing is sent for a secret left empty.
+// worker reported (in .env or .env.example) and the web UI may change
+// (webEditable) may be written, without line breaks or $ (envSafe), and
+// nothing is sent for a secret left empty.
 func envSaveValues(rep envReport, set map[string]string) (map[string]string, error) {
 	known := map[string]envRow{}
 	for _, r := range rep.Rows {
@@ -71,6 +116,9 @@ func envSaveValues(rep envReport, set map[string]string) (map[string]string, err
 		row, ok := known[k]
 		if !ok {
 			return nil, fmt.Errorf("%s is not a setting of this stack", k)
+		}
+		if !webEditable(k) {
+			return nil, fmt.Errorf("%s decides what the host mounts or runs: change it in stackctl on the host", k)
 		}
 		v = strings.TrimSpace(v)
 		if row.Secret && v == "" {

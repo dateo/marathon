@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -66,10 +67,14 @@ func TestSaveEnvChange(t *testing.T) {
 	}
 	for name, set := range map[string]map[string]string{
 		"unknown key":     {"NOPE": "1"},
-		"line break":      {"DOCKER_REGISTRY": "a\nEVIL=1"},
+		"line break":      {"BROKER_TOKEN": "a\nEVIL=1"},
 		"dollar":          {"BROKER_TOKEN": "a$b"},
 		"invalid value":   {"AGENT_DISPLAY_MODE": "everything"},
-		"one bad of many": {"DOCKER_REGISTRY": "registry.example", "AGENT_DISPLAY_MODE": "x"},
+		"one bad of many": {"BROKER_TOKEN": "n3w", "AGENT_DISPLAY_MODE": "x"},
+		// What the host mounts, builds or runs stays with stackctl.
+		"image registry":       {"DOCKER_REGISTRY": "registry.example"},
+		"key only in .env":     {"EXTRA": "1"},
+		"locked among allowed": {"AGENT_DISPLAY_MODE": "localpart", "DOCKER_REGISTRY": "registry.example"},
 	} {
 		if err := save(set); err == nil {
 			t.Errorf("%s: accepted", name)
@@ -79,11 +84,11 @@ func TestSaveEnvChange(t *testing.T) {
 	if string(before) != "# mine\nDOCKER_REGISTRY=docker.io\nBROKER_TOKEN=s3cret\nEXTRA=1\n" {
 		t.Fatalf("a refused change wrote .env: %q", before)
 	}
-	if err := save(map[string]string{"AGENT_DISPLAY_MODE": "localpart", "BROKER_TOKEN": "n3w", "EXTRA": "two words"}); err != nil {
+	if err := save(map[string]string{"AGENT_DISPLAY_MODE": "localpart", "BROKER_TOKEN": "n3w"}); err != nil {
 		t.Fatal(err)
 	}
 	after, _ := os.ReadFile(env.Path)
-	if string(after) != "# mine\nDOCKER_REGISTRY=docker.io\nBROKER_TOKEN=n3w\nEXTRA=\"two words\"\nAGENT_DISPLAY_MODE=localpart\n" {
+	if string(after) != "# mine\nDOCKER_REGISTRY=docker.io\nBROKER_TOKEN=n3w\nEXTRA=1\nAGENT_DISPLAY_MODE=localpart\n" {
 		t.Fatalf(".env %q", after)
 	}
 }
@@ -95,5 +100,25 @@ func TestWebAddressOf(t *testing.T) {
 	}
 	if a, loop := webAddressOf(get(map[string]string{"BROKER_BIND": "10.8.0.2", "BROKER_PORT": "9000"})); a != "http://10.8.0.2:9000/" || loop {
 		t.Errorf("bound %s %v", a, loop)
+	}
+}
+
+// Every key of .env.example is either editable from the web or deliberately
+// TUI-only; a key that decides host mounts, builds or runs is never editable.
+func TestWebEditableKeys(t *testing.T) {
+	_, order := LoadMeta(filepath.Join("..", ".env.example"))
+	if len(order) == 0 {
+		t.Fatal("no keys in .env.example")
+	}
+	hostSide := regexp.MustCompile(`^(COMPOSE_.*|HOST_.*|USER_NAME|DOCKER_REGISTRY|DOCKER_FOR_AGENTS|DOCKER_HOST|IOS_DEVICE|CLAUDE_CODE_VERSION|NODE_EXTRA_CA_CERTS|PHEI_SRC|MCP_GATEWAY_KEY|LLM_TOKEN_.*|LOCAL_AGENT_ACCESS|REPOS_TARGET|.*_PATH|.*_DIR|.*_FILE)$`)
+	for _, k := range order {
+		if hostSide.MatchString(k) && webEditable(k) {
+			t.Errorf("%s decides host mounts or runs but is editable from the web", k)
+		}
+	}
+	for k := range webEditableKeys {
+		if hostSide.MatchString(k) {
+			t.Errorf("%s in webEditableKeys", k)
+		}
 	}
 }

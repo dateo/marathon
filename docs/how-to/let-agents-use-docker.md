@@ -5,7 +5,7 @@ description: "Give the agents Docker without the host's Docker: switch on DOCKER
 tags: [howto, docker, dind, docker-gate, security, testcontainers]
 aliases: [docker-in-docker, dind, docker-gate, DOCKER_FOR_AGENTS, DOCKER_HOST, testcontainers]
 status: stable
-generated: {by: claude-code/opus-5-5, at: "2026-12-04T09:00:00Z"}
+generated: {by: claude-code/opus-5-5, at: "2026-12-11T17:55:00Z"}
 sources:
   - {id: compose-docker, resource: ../../compose.docker.yaml, title: "The dind and docker-gate services, TLS-only API, networks and volumes"}
   - {id: gate-route, resource: ../../docker-gate/route.go, title: "Which Docker API requests pass, ask or are refused"}
@@ -53,8 +53,8 @@ of the containers they started (`dind:<port>`), not the daemon.[^compose-docker]
 
 # How do I switch it on?
 
-1. In `.env`, set `DOCKER_FOR_AGENTS=on` (stackctl's Env tab or the web UI's **Settings** page
-   edit it too).[^env-example]
+1. In `.env`, set `DOCKER_FOR_AGENTS=on`, or in stackctl's Env tab. The web UI's **Settings**
+   page shows it but does not change it: it decides what the host runs.[^env-example]
 2. Run `make up`.
 
 `make up` runs `scripts/agents-config.py`, which adds `compose.docker.yaml` to `COMPOSE_FILE`,
