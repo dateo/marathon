@@ -97,6 +97,17 @@ branch with `git branch -d` (so git keeps one that is not merged). It leaves eve
 while a process still has its current folder inside the worktree, and logs each decision as
 `spawn cleanup: …` in `/tmp/stack-inbox-relay.log`. A session a container restart stopped keeps its worktree for Resume.
 
+Every session, spawned or not, also leaves temporary folders in `/tmp/claude-<uid>`: its
+scratchpad `s/<n>/` (Claude Code names it after the session id) and `<project>/<session>/` with
+the output of its background commands. When a session ends while the relay runs, the relay
+removes both (`temp cleanup: …` in the log). Once at start and then every hour it also sweeps
+leftovers: the folders of every session that no process runs or works for and that is not on
+the restart list, once nothing in them changed for an hour (`temp sweep: …`). Both keep a
+folder a process still works in, and a scratchpad with a git checkout that has uncommitted
+changes or commits on no remote branch. The sweep leaves scratchpads alone when none of the
+running sessions has its scratchpad where the relay expects it, so a change in how Claude Code
+names them removes nothing.
+
 # What does the relay report?
 
 | Report | Endpoint | Every | Content |
