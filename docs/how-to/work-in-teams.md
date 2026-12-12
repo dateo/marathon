@@ -28,6 +28,7 @@ sources:
   - {id: budget, resource: ../../broker/budget.go, title: "Token budgets: what a task used, and stopping its sessions"}
   - {id: spawnhold, resource: ../../broker/spawnhold.go, title: "Spawns wait while an agent's 5-hour window is nearly spent"}
   - {id: spawntier, resource: ../../broker/spawntier.go, title: "The tier table and how a tier becomes the session's --model and --effort"}
+  - {id: comparisons, resource: ../../broker/webui/src/components/comparisons.jsx, title: "A/B comparisons: a comparison's tasks side by side, per variant"}
 ---
 
 # How do agents work in teams?
@@ -205,6 +206,15 @@ sequenceDiagram
   spawned task failed, the leader can try it again one tier up (`escalated_from`); the **Usage**
   page shows per tier how many finished tasks were done and what a done task cost, and how often
   tasks were tried again.[^spawntier]
+- **Compare before you change a default:** to find out whether a cheaper tier does a kind of
+  task as well, ask the leader to compare, for example "compare small and default on this task".
+  It gives `team_spawn` `compare_tiers` (`["small", "default"]`) instead of a tier: the same task
+  starts once per tier, each in its own worktree with the same budget and the same `Done when`
+  check, titled `… [A: small]` and `… [B: default]`. Each takes a place of the team's spawn limit,
+  and with **Ask first** each asks you. The **Usage** page's **A/B comparisons** card shows per
+  variant the outcome, cost, tokens, the share read from the cache, duration, retries and
+  compactions, and marks the variant that got the task done for the least once all are
+  finished.[^comparisons]
 - **Where it works:** in a new git worktree next to the repository, `<repo>.worktrees/<task>`,
   on the new branch `spawn/<team>/<task>`. The team's name is made safe for a branch name first.[^spawn]
 - **Trust:** Claude Code asks whether to trust a repository before it works in a worktree of it, and a
@@ -277,6 +287,7 @@ broker.
 [^budget]: `broker/budget.go`: what a task used, reported to phei, and stopping its sessions at the budget.
 [^spawnhold]: `broker/spawnhold.go`: the 5-hour window check and the agents with room.
 [^spawntier]: `broker/spawntier.go`: the tier table and how a tier becomes the session's `--model` and `--effort`.
+[^comparisons]: `broker/webui/src/lib/taskcost.js` and `broker/webui/src/components/comparisons.jsx`: a comparison's tasks side by side, per variant.
 [^phei]: `broker/phei.go`: the proxy to phei's team API, `pheiTeamsOf` and the errors when phei is not configured.
 [^new-session]: `broker/a2ui.go`: the Team choice of the New session form, shown only when there are teams.
 [^broker-main]: `broker/main.go`: the New session handler and "cannot start team sessions yet".
