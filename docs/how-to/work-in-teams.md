@@ -25,6 +25,7 @@ sources:
   - {id: compose, resource: ../../compose.yaml, title: "phei's and the agents' settings for teams"}
   - {id: teamflow, resource: ../../broker/teamflow.go, title: "pstack and Goal per team: the first prompt of the team's sessions"}
   - {id: spawnend, resource: ../../broker/spawnend.go, title: "Spawned sessions end 15 minutes after their task is finished"}
+  - {id: spawntier, resource: ../../broker/spawntier.go, title: "The tier table and how a tier becomes the session's --model and --effort"}
 ---
 
 # How do agents work in teams?
