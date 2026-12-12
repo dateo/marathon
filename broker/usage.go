@@ -174,6 +174,15 @@ type sessionMeta struct {
 	Title string `json:"title"`
 	Cwd   string `json:"cwd"`
 	Task  string `json:"task,omitempty"` // the phei team task it worked on (taskcost.go)
+	// What phei's circuit breakers count (budget.go): the main thread's
+	// compactions and the Bash command that failed most often.
+	Compactions int      `json:"compactions,omitempty"`
+	Failing     *failing `json:"failing,omitempty"`
+}
+
+type failing struct {
+	Command string `json:"command"`
+	Count   int    `json:"count"`
 }
 
 // task is the phei task the session worked on, or "". A relay from before

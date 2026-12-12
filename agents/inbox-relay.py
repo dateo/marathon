@@ -1611,7 +1611,7 @@ def conversation(sid, cursor=0, limit=400):
 
 USAGE_DAYS = 35
 LIMITS_EVERY = 300
-_usage = {}      # transcript path -> {"off", "msgs": {key: row}}
+_usage = {}      # transcript path -> {"off", "msgs": {key: row}, "compact", "fails", "cmds"}
 # Messages of transcripts that are gone (a deleted session, Claude Code's cleanup):
 # kept, so their tokens and costs stay in the report for the USAGE_DAYS window.
 USAGE_KEPT = os.path.join(os.path.expanduser("~"), ".claude", "stack-usage-kept.json")
@@ -1627,6 +1627,58 @@ def _ts(value):
         return datetime.datetime.fromisoformat(str(value).replace("Z", "+00:00")).timestamp()
     except ValueError:
         return None
+
+
+def command_key(cmd):
+    """A Bash command as the failing-command breaker compares it: spaces collapsed, cut short."""
+    return " ".join(str(cmd).split())[:200]
+
+
+def note_breaker_signs(s, line, path):
+    """What phei's circuit breakers count, per session of one transcript: the
+    main thread's compactions, and how often each Bash command failed."""
+    try:
+        d = json.loads(line)
+    except ValueError:
+        return
+    if not isinstance(d, dict):
+        return
+    sid = d.get("sessionId") or os.path.basename(path)[:-6]
+    if d.get("type") == "system" and d.get("subtype") == "compact_boundary":
+        if not d.get("isSidechain"):
+            comp = s.setdefault("compact", {})
+            comp[sid] = comp.get(sid, 0) + 1
+        return
+    content = (d.get("message") or {}).get("content")
+    if not isinstance(content, list):
+        return
+    cmds = s.setdefault("cmds", {})
+    for block in content:
+        if not isinstance(block, dict):
+            continue
+        if block.get("type") == "tool_use" and block.get("name") == "Bash":
+            cmd = command_key((block.get("input") or {}).get("command") or "")
+            if cmd:
+                cmds[block.get("id")] = cmd
+        elif block.get("type") == "tool_result" and block.get("is_error") is True:
+            cmd = cmds.get(block.get("tool_use_id"))
+            if cmd:
+                fails = s.setdefault("fails", {}).setdefault(sid, {})
+                fails[cmd] = fails.get(cmd, 0) + 1
+
+
+def breaker_signs(sid):
+    """A session's compactions and its most often failed command over all its transcripts."""
+    compactions, fails = 0, {}
+    for s in _usage.values():
+        compactions += s.get("compact", {}).get(sid, 0)
+        for cmd, n in s.get("fails", {}).get(sid, {}).items():
+            fails[cmd] = fails.get(cmd, 0) + n
+    failing = None
+    if fails:
+        cmd = max(fails, key=lambda c: (fails[c], c))
+        failing = {"command": cmd, "count": fails[cmd]}
+    return compactions, failing
 
 
 def scan_usage(path, cutoff):
@@ -1664,6 +1716,9 @@ def scan_usage(path, cutoff):
                     t["ai"] = d["aiTitle"]
                 _titles[sid] = session_title(t)
             continue
+        if '"compact_boundary"' in line or ('"is_error":true' in line and '"tool_use_id"' in line) or \
+                ('"tool_use"' in line and '"Bash"' in line):
+            note_breaker_signs(s, line, path)
         if '"type":"user"' in line and '"tool_use_id"' not in line:
             try:
                 d = json.loads(line)
@@ -1906,6 +1961,11 @@ def collect_usage():
         task = session_task(sid, cwd)
         if task:
             sessions[sid]["task"] = task
+            compactions, failing = breaker_signs(sid)
+            if compactions:
+                sessions[sid]["compactions"] = compactions
+            if failing:
+                sessions[sid]["failing"] = failing
     report = {"agent": AGENT, "identity": identity(), "generated": int(now),
               "rows": [[h, m, sid, *n] for (h, m, sid), n in sorted(rows.items())],
               "sessions": sessions}

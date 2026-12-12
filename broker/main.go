@@ -89,6 +89,11 @@ func main() {
 		log.Printf("spawn tiers: %v", err)
 	}
 	b.spawnTiers = tiers
+	windowMax, err := spawnWindowFromEnv(nil)
+	if err != nil {
+		log.Printf("spawn hold: %v", err)
+	}
+	b.spawnWindowMax = windowMax
 	b.host.hub = &b.events
 	b.oidc = newOIDCAuth(oidcConfigFromEnv())
 	if b.oidc != nil {
@@ -191,13 +196,14 @@ type Broker struct {
 	browsers   *browserLive    // the agents' browser MCP sessions, for the live view (live.go)
 	arts       *artifactStore  // the agents' claude.ai artifacts, copied locally (artifacts.go)
 
-	ports      []portForward            // the agents' forwarded ports (ports.go); nil: off
-	portTarget func(portForward) string // test hook: where a forward goes; nil: the agent in Compose DNS
-	spare      spareSlots               // which agent port each spare host port serves (portlink.go)
-	spawnEnd   spawnEnder               // finished spawned sessions asked to end (spawnend.go)
-	taskInfo   taskInfoCache            // phei's team tasks for the usage page (taskcost.go)
-	budgets    budgetWatch              // token budgets of team tasks (budget.go)
-	spawnTiers map[string]StartOptions  // model and effort per spawn tier (spawntier.go); nil: the defaults
+	ports          []portForward            // the agents' forwarded ports (ports.go); nil: off
+	portTarget     func(portForward) string // test hook: where a forward goes; nil: the agent in Compose DNS
+	spare          spareSlots               // which agent port each spare host port serves (portlink.go)
+	spawnEnd       spawnEnder               // finished spawned sessions asked to end (spawnend.go)
+	taskInfo       taskInfoCache            // phei's team tasks for the usage page (taskcost.go)
+	budgets        budgetWatch              // token budgets of team tasks (budget.go)
+	spawnWindowMax float64                  // spawns wait at this share of the 5-hour window (spawnhold.go); 0: never
+	spawnTiers     map[string]StartOptions  // model and effort per spawn tier (spawntier.go); nil: the defaults
 }
 
 func bearer(r *http.Request, token string) bool {
