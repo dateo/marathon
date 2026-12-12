@@ -30,6 +30,11 @@ type taskInfo struct {
 	BudgetState string `json:"budgetState,omitempty"`
 	// Breaker says why a circuit breaker stopped it ("" it did not).
 	Breaker string `json:"breaker,omitempty"`
+	// Compare groups the tasks of one A/B comparison (phei team_spawn
+	// compare_tiers, #112); Created is when the task was made, for its duration.
+	Compare     string    `json:"compare,omitempty"`
+	Created     time.Time `json:"created,omitzero"`
+	Compactions int       `json:"compactions,omitempty"`
 }
 
 // taskInfoTTL: the usage page refreshes every minute; phei is asked at most this often.
@@ -66,6 +71,9 @@ func (b *Broker) teamTasks(ctx context.Context) (map[string]taskInfo, error) {
 			Used     int64     `json:"budgetUsed"`
 			State    string    `json:"budgetState"`
 			Breaker  string    `json:"breaker"`
+			Compare  string    `json:"compare"`
+			Created  time.Time `json:"created,omitzero"`
+			Compact  int       `json:"compactions"`
 		} `json:"tasks"`
 	}
 	if err := b.phei.do(ctx, "GET", "/api/teams", nil, nil, &views); err != nil {
@@ -79,7 +87,8 @@ func (b *Broker) teamTasks(ctx context.Context) (map[string]taskInfo, error) {
 		}
 		for _, t := range v.Tasks {
 			tasks[t.ID] = taskInfo{Title: t.Title, Team: team, Status: t.Status, Attempts: t.Attempts, Updated: t.Updated,
-				Tier: t.Tier, EscalatedFrom: t.Escal, Budget: t.Budget, BudgetUsed: t.Used, BudgetState: t.State, Breaker: t.Breaker}
+				Tier: t.Tier, EscalatedFrom: t.Escal, Budget: t.Budget, BudgetUsed: t.Used, BudgetState: t.State, Breaker: t.Breaker,
+				Compare: t.Compare, Created: t.Created, Compactions: t.Compact}
 		}
 	}
 	c.tasks, c.at = tasks, time.Now()
