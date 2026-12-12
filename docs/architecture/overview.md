@@ -4,7 +4,7 @@ title: "Architecture overview"
 description: "The services of the stack, how they connect, and which part does what: agents, the local-model agent, session-broker, phei, MCP services, MegaLinter and the stackctl host tool."
 tags: [architecture, compose, overview]
 status: stable
-generated: {by: claude-code/opus-5-5, at: "2026-12-11T17:55:00Z"}
+generated: {by: claude-code/opus-5-5, at: "2026-12-11T18:25:00Z"}
 sources:
   - {id: compose, resource: ../../compose.yaml, title: "Services, networks, volumes and the published broker port"}
   - {id: agents-config, resource: ../../scripts/agents-config.py, title: "The agent services, their count and the forwarded ports"}
@@ -107,7 +107,8 @@ others by service name. `claude-local-1` is only on `local-net`, an internal net
 shares with the session-broker and phei. Only the session-broker publishes ports to the host:
 its web UI listener, on `BROKER_BIND:BROKER_PORT` (loopback by default), and the agents'
 forwarded ports from `AGENT_PORT_BASE` (`AGENT_PORTS`), on the same interface. Optional
-Compose files add services: `compose.docker.yaml` adds `docker-gate` and `dind` (see
+Compose files add services: `compose.docker.yaml` adds `docker-gate`, `dind` and the one-shot
+`dind-certs` that makes their certificates (see
 [Let agents use Docker](../how-to/let-agents-use-docker.md)),[^overlays] and `compose.speech.yaml`
 adds `whisper` (see [Dictate in the chat](../how-to/dictate-in-the-chat.md)). `compose.ios.yaml` adds
 `xtools-mcp`, the iPhone attached to the host as MCP tools (see
@@ -181,7 +182,7 @@ A few parts are shared by every page:
 
 [^compose]: `compose.yaml`: services, profiles, networks (`local-net` is `internal`), volumes and the published broker port.
 [^agents-config]: `scripts/agents-config.py`: the agent services from `AGENT_COUNT` and `LOCAL_AGENT_COUNT` in `compose.agents.yaml`, and the forwarded ports the broker publishes on `BROKER_BIND`.
-[^overlays]: `compose.docker.yaml`: the optional `docker-gate` and `dind` services; `compose.speech.yaml` beside it adds `whisper`, `compose.ios.yaml` adds `xtools-mcp`.
+[^overlays]: `compose.docker.yaml`: the optional `dind-certs`, `dind` and `docker-gate` services; `compose.speech.yaml` beside it adds `whisper`, `compose.ios.yaml` adds `xtools-mcp`.
 [^dockerfile]: `agents/Dockerfile`: agent image contents and installed paths.
 [^entrypoint]: `agents/agent-entrypoint.sh`: skill links, the relay loop, the shell prompt, removing the old `shared-browser-tools` plugin and the bootstrap.
 [^bootstrap]: `agents/bootstrap.mjs`: a fenced local agent registers only `phei` and `marathon`.

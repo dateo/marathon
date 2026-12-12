@@ -16,7 +16,10 @@ var fullID = regexp.MustCompile(`^[0-9a-f]{64}$`)
 // inspected is the part of GET /containers/{id}/json the start check reads.
 type inspected struct {
 	Id     string
-	Config struct{ Image, User string }
+	Config struct {
+		Image, User string
+		Labels      map[string]string
+	}
 	// HostConfig holds the binds as created; Mounts the daemon's view of
 	// them. Both are checked.
 	HostConfig struct {
@@ -24,6 +27,8 @@ type inspected struct {
 		Mounts      []mount
 		VolumesFrom []string
 		SecurityOpt []string
+		PidMode     string
+		IpcMode     string
 	}
 	Mounts []struct{ Type, Source string }
 }
@@ -42,7 +47,8 @@ func (c inspected) mounts() []mount {
 // root, directly or through VolumesFrom, so that root inside it would be
 // root on the host's repository files.
 func (p Policy) inspectedReachesRepo(c inspected) bool {
-	h := &hostConfig{Binds: c.HostConfig.Binds, Mounts: c.mounts(), VolumesFrom: c.HostConfig.VolumesFrom}
+	h := &hostConfig{Binds: c.HostConfig.Binds, Mounts: c.mounts(), VolumesFrom: c.HostConfig.VolumesFrom,
+		PidMode: c.HostConfig.PidMode, IpcMode: c.HostConfig.IpcMode}
 	return p.reachesRepo(h)
 }
 
@@ -71,8 +77,11 @@ func (g *Gate) checkStart(ctx context.Context, ref string) (c inspected, code in
 }
 
 // inspect fetches a container from the daemon. ref is a single path segment
-// that passed oddRequest.
+// that passed oddRequest, or a reference that passed validRef.
 func (g *Gate) inspect(ctx context.Context, ref string) (c inspected, code int, err error) {
+	if !validRef(ref) {
+		return c, http.StatusForbidden, fmt.Errorf("container reference %s is not a name or an ID", shown(ref))
+	}
 	u := *g.Upstream
 	u.Path = strings.TrimSuffix(u.Path, "/") + "/containers/" + ref + "/json"
 	u.RawPath, u.RawQuery = "", ""
@@ -101,6 +110,12 @@ func (g *Gate) inspect(ctx context.Context, ref string) (c inspected, code int, 
 // describe renders a container for the start prompt.
 func (c inspected) describe() string {
 	lines := []string{"image " + shown(c.Config.Image)}
+	if c.HostConfig.PidMode != "" {
+		lines = append(lines, "pid namespace "+shown(c.HostConfig.PidMode))
+	}
+	if c.HostConfig.IpcMode != "" {
+		lines = append(lines, "ipc namespace "+shown(c.HostConfig.IpcMode))
+	}
 	for _, b := range c.HostConfig.Binds {
 		lines = append(lines, "mount "+shown(b))
 	}

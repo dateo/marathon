@@ -5,7 +5,7 @@ description: "Update Claude Code, the agent image, the broker and the MCP servic
 tags: [howto, update, rebuild, containers]
 aliases: [upgrade, aktualisieren, rebuild agents]
 status: stable
-generated: {by: claude-code/opus-5-5, at: "2026-12-11T18:10:00Z"}
+generated: {by: claude-code/opus-5-5, at: "2026-12-11T18:25:00Z"}
 sources:
   - {id: makefile, resource: ../../Makefile, title: "make build, make up, make down and make tui-build"}
   - {id: up-script, resource: ../../scripts/up.sh, title: "Writes the agent services and phei's tokens, then recreates the containers"}
@@ -33,6 +33,7 @@ From the shell: `make build` and `make up`.[^makefile]
 | Agent image (Claude Code, hooks, relay, managed settings) | `u` on an agent, or `make build && make up` | **Yes**: recreating an agent ends its tmux server. Logins and transcripts stay. |
 | `.env` or `compose.yaml` changes | `A`, or `./scripts/up.sh` | Only for containers whose configuration changed. |
 | stackctl itself | `make tui-build`, then restart it: `systemctl --user restart stackctl-serve` for the service, or quit and start the TUI | No |
+| Docker for the agents (`dind-certs`, `dind`, `docker-gate`) | `make up`; coming from a version with the `dind_certs` volume, also the steps in [Let the agents use Docker](let-agents-use-docker.md#updating-from-a-version-with-dind_certs) | No, but the agents' containers in `dind` stop while it restarts |
 
 After `git pull`, rebuild and restart stackctl together with the broker: the host worker runs the
 operations the web UI asks for, and a broker newer than the worker can ask for one it does not

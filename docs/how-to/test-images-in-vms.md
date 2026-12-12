@@ -13,6 +13,7 @@ sources:
   - {id: qemu-tools, resource: ../../qemu-mcp/tools.go, title: "The MCP tools and the forward ports"}
   - {id: qemu-config, resource: ../../qemu-mcp/config.go, title: "The settings, their defaults and limits, and the allowed folders"}
   - {id: qemu-image, resource: ../../qemu-mcp/Dockerfile, title: "The image with QEMU, OVMF and qemu-img"}
+  - {id: qemu-backing, resource: ../../qemu-mcp/image.go, title: "The check of a qcow2 image's backing chain and data file"}
   - {id: qemu-live, resource: ../../qemu-mcp/live.go, title: "/live/vms, /live/screen and /live/console for the live view"}
   - {id: broker-live, resource: ../../broker/live.go, title: "The broker's /api/live/vm, passed on with the gateway key"}
   - {id: compose, resource: ../../compose.yaml, title: "The qemu-mcp service: user, network and confinement"}
@@ -143,7 +144,11 @@ A VM runs until an agent stops it, or until `qemu-mcp` restarts. Stop VMs when t
 - **Who can use it:** only callers with the agents' gateway key (`MCP_GATEWAY_KEY`), on
   `mcp-net`. No port is published on the host.
 - **Which files:** images, disks and UEFI variables must be inside the allowed folders, after
-  symlinks. `qemu-mcp` reads and writes nothing an agent could not read or write itself.
+  symlinks. So must every file a qcow2 image names in its header: its backing file, the backing
+  file's own, and so on, and an external data file. A backing file given as a protocol (`nbd:`,
+  `http:`, `json:`) is refused. A backing file without a recorded format must be qcow2.
+  `qemu-img` is always told the format, so it never guesses one.[^qemu-backing] `qemu-mcp` reads
+  and writes nothing an agent could not read or write itself.
 - **No shell:** QEMU and `qemu-img` start without a shell, and a key name cannot carry a monitor
   command.
 - **Least privilege:** it runs as your host user (`HOST_UID`, `HOST_GID`), so disks it makes
@@ -159,7 +164,8 @@ A VM runs until an agent stops it, or until `qemu-mcp` restarts. Stop VMs when t
 |---|---|
 | The agent has no `qemu` tools | The install has its own MCP list without `qemu`: add it, see above. |
 | `vm_list` shows `"kvm": false` | Check `ls -l /dev/kvm` on the host, then run `make up`, which writes the device into `compose.agents.yaml`. |
-| `path not allowed` | The image is outside the shared repositories and the folders of `agent-mounts.yaml`. `vm_list` shows the allowed folders. |
+| `path not allowed` | The image, or a backing file or data file it names, is outside the shared repositories and the folders of `agent-mounts.yaml`. `vm_list` shows the allowed folders. |
+| `… has no backing format` | Make the overlay again with the backing format named (`qemu-img create -f qcow2 -b base.raw -F raw over.qcow2`, or `disk_create`). |
 | `vm_start` fails with QEMU's message | QEMU's own error, such as an image in use by another VM or a wrong format. |
 | The console stays empty | The guest does not write to `ttyS0`: add `console=ttyS0`, or use `vm_screenshot`. |
 | `port … is in use` | Another VM forwards that port: pick another or stop it. |
@@ -173,6 +179,7 @@ The service's log: `docker compose logs qemu-mcp`. The serial output of each VM 
 [^qemu-tools]: `qemu-mcp/tools.go`: the tools, the forward ports and `port … is in use`.
 [^qemu-config]: `qemu-mcp/config.go`: the settings from the environment, their defaults and limits, `QEMU_STATE_DIR` (`/tmp/qemu-mcp`) and `path not allowed`.
 [^qemu-image]: `qemu-mcp/Dockerfile`: the image with QEMU, OVMF and `qemu-img`.
+[^qemu-backing]: `qemu-mcp/image.go`: the check of a qcow2 image's backing chain and data file.
 [^qemu-live]: `qemu-mcp/live.go`: `/live/vms`, `/live/screen` and `/live/console` for the web UI's live view.
 [^broker-live]: `broker/live.go`: the broker's `/api/live/vm/…`, which passes them on with the gateway key.
 [^compose]: `compose.yaml`: the `qemu-mcp` service, its user, `mcp-net`, `cap_drop` and `no-new-privileges`.
