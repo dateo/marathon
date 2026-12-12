@@ -16,6 +16,10 @@ import { runHostOp } from "@/lib/hostops";
 import { useEvent } from "@/lib/events";
 import { agentNumber, chatHash, compact, rel, absFmt, plural, shortPath, termLink } from "@/lib/format";
 
+// A session compacted this often keeps outgrowing its context: the page
+// suggests splitting the work (#110).
+export const COMPACT_SPLIT = 2;
+
 // Sessions: the TUI's Sessions tab for the browser. Every agent's sessions,
 // running and past, with their token use; resume, delete, start new ones. The
 // list comes from the host worker (the TUI's own sessions.py), the live state
@@ -231,7 +235,11 @@ export function SessionsPage({ activity, query, open, onSignedOut }) {
                             {tokens && <>
                               <TableCell className="text-right tabular-nums">{compact(inTokens(s.usage))}</TableCell>
                               <TableCell className="text-right tabular-nums">{compact(s.usage?.cacheRead || 0)}</TableCell>
-                              <TableCell className="text-right tabular-nums">{s.context ? compact(s.context) : "—"}</TableCell>
+                              <TableCell className="text-right tabular-nums">
+                                {s.context ? compact(s.context) : "—"}
+                                {s.compactions > 0 && <span className={`block text-caption ${s.compactions >= COMPACT_SPLIT ? "text-warning" : "text-faint"}`}
+                                  title={`Claude Code compacted this session's context ${s.compactions === 1 ? "once" : `${s.compactions} times`}`}>compacted {s.compactions}×</span>}
+                              </TableCell>
                             </>}
                             <TableCell className="whitespace-nowrap" title={absFmt.format(new Date(s.lastActivity * 1000))}>{rel(new Date(s.lastActivity * 1000))} ago</TableCell>
                             <TableCell onClick={(e) => e.stopPropagation()}>
@@ -351,7 +359,14 @@ export function SessionPanel({ s, act, why, busy, op, onDelete, onClose }) {
           ["Cache reads", (u.cacheRead || 0).toLocaleString()],
           ["API calls", (u.messages || 0).toLocaleString()],
           ["Context now", s.context ? s.context.toLocaleString() : ""],
+          ["Compactions", s.compactions ? String(s.compactions) : ""],
         ]} />
+        {s.compactions >= COMPACT_SPLIT && (
+          <p className="m-0 text-caption text-warning">
+            Its context was compacted {s.compactions} times: each time it loses detail and the next requests resend a summary.
+            Hand the rest on as new tasks with a spec (team_task or team_spawn), or continue in a fresh session.
+          </p>
+        )}
         {models.length > 1 && <p className="m-0 text-caption text-faint">Output by model: {models.map(([m, n]) => `${m.replace(/^claude-/, "")} ${compact(n)}`).join(" · ")}</p>}
       </section>
       <section className="flex flex-col gap-2" aria-label="Skills">

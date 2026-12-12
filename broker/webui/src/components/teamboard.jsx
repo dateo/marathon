@@ -9,6 +9,7 @@ import { KIND_LABEL, teamMatch } from "@/components/conversation";
 import { api, SignedOut } from "@/lib/api";
 import { absFmt, agentNumber, chatHash, rel } from "@/lib/format";
 import { matches, shortId, talkPairs, teamRoster } from "@/lib/teamboard";
+import { TaskItem } from "@/components/taskhandoff";
 
 // The team board: one team at a glance. Left, its sessions as a tree (the
 // leader, the sessions it spawned under it, the other members) with what each
@@ -163,7 +164,10 @@ export function TeamBoard({ view, activity, conversation, onReload, onEdit, onDe
   const names = useMemo(() => new Map(roster.map((r) => [r.sid, r])), [roster]);
   const pairs = useMemo(() => talkPairs(all), [all]);
   const shown = all.filter((m) => matches(m, filter));
-  const open = (view.tasks || []).filter((k) => k.status === "open" || k.status === "assigned");
+  const open = (view.tasks || []).filter((k) => ["open", "assigned", "approval", "spawning"].includes(k.status));
+  // The last finished tasks, newest first: their reports are the handoff the leader reads.
+  const finished = (view.tasks || []).filter((k) => ["done", "failed", "cancelled"].includes(k.status))
+    .sort((a, b) => String(b.updated || "").localeCompare(String(a.updated || ""))).slice(0, 8);
   const leaderRow = roster.find((r) => r.role === "leader");
   const last = shown.at(-1)?.id;
   useEffect(() => { const el = list.current; if (el) el.scrollTop = el.scrollHeight; }, [last]);
@@ -219,13 +223,13 @@ export function TeamBoard({ view, activity, conversation, onReload, onEdit, onDe
           {open.length > 0 && <>
             <h3 className="m-0 mt-1 text-label">Open tasks</h3>
             <ul className="m-0 flex list-none flex-col gap-1.5 p-0 text-table">
-              {open.map((k) => (
-                <li key={k.id} className="flex min-w-0 flex-wrap items-center gap-2">
-                  <Badge tone={k.status === "assigned" ? "info" : "warning"}>{k.status === "assigned" ? "assigned" : "open"}</Badge>
-                  <span className="min-w-0 flex-1 truncate" title={k.title}>{k.title}</span>
-                  {k.assignee && names.get(k.assignee) && <AgentChip agent={names.get(k.assignee).agent} />}
-                </li>
-              ))}
+              {open.map((k) => <TaskItem key={k.id} k={k} names={names} />)}
+            </ul>
+          </>}
+          {finished.length > 0 && <>
+            <h3 className="m-0 mt-1 text-label">Finished tasks</h3>
+            <ul className="m-0 flex list-none flex-col gap-1.5 p-0 text-table">
+              {finished.map((k) => <TaskItem key={k.id} k={k} names={names} />)}
             </ul>
           </>}
         </section>

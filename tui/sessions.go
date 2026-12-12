@@ -27,11 +27,12 @@ type Session struct {
 	Started      int64            `json:"started"`
 	LastActivity int64            `json:"lastActivity"`
 	Size         int64            `json:"size"`
-	Pending      bool             `json:"pending"` // running, but no prompt/transcript yet
-	Model        string           `json:"model"`   // model of the last response
-	Models       map[string]int64 `json:"models"`  // output tokens per model
-	Skills       map[string]int   `json:"skills"`  // times each skill was loaded
-	Context      int64            `json:"context"` // tokens sent with the last main-thread request
+	Pending      bool             `json:"pending"`     // running, but no prompt/transcript yet
+	Model        string           `json:"model"`       // model of the last response
+	Models       map[string]int64 `json:"models"`      // output tokens per model
+	Skills       map[string]int   `json:"skills"`      // times each skill was loaded
+	Context      int64            `json:"context"`     // tokens sent with the last main-thread request
+	Compactions  int              `json:"compactions"` // times Claude Code compacted its context
 	Usage        TokenWindow      `json:"usage"`
 	Live         *struct {
 		Pid    int    `json:"pid"`

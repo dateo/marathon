@@ -118,6 +118,27 @@ describe("TeamsPage", () => {
     spy.mockRestore();
   });
 
+  it("shows a task's spec and its worker's report (#110)", async () => {
+    teams = [{ ...shop, peers: [], tasks: [
+      { id: "k_1", title: "Add the index", status: "done", updated: "2026-12-12T10:00:00Z",
+        spec: { goal: "Add a users.email index", scope: ["shop/db"], doneWhen: "go test ./db/... passes" },
+        report: { summary: "Added it", branch: "db", commit: "abc123", verified: "go test ./db/...", evidence: "ok shop/db 0.4s",
+          openQuestions: ["Backfill now?"] } },
+      { id: "k_2", title: "Old style", status: "failed", updated: "2026-12-11T10:00:00Z", instructions: "Do the thing", result: "Could not" },
+    ] }];
+    render(<TeamsPage activity={activity} onSignedOut={() => {}} />);
+    await screen.findAllByRole("tab");
+    const card = document.querySelector("[data-team]");
+    const items = within(card).getByRole("heading", { name: "Finished tasks" }).nextElementSibling.children;
+    expect(items.length).toBe(2);
+    expect(items[0].textContent).toContain("Add the index");
+    for (const text of ["Add a users.email index", "go test ./db/... passes", "db · abc123", "ok shop/db 0.4s", "Backfill now?"]) {
+      expect(within(items[0]).getByText(text, { exact: false })).toBeTruthy();
+    }
+    expect(within(items[1]).getByText("Do the thing")).toBeTruthy();
+    expect(within(items[1]).getByText("Could not")).toBeTruthy();
+  });
+
   it("sets how the leader may start sessions", async () => {
     teams = [{ team: { ...shop.team, spawn: { mode: "ask", max: 3 } } }];
     render(<TeamsPage activity={activity} onSignedOut={() => {}} />);

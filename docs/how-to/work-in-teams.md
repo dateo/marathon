@@ -49,9 +49,17 @@ is a board, reloaded every 10 seconds (the conversation every 5):[^teams-page]
 |---|---|
 | Head | The team's name, **Standing** (a team you made from agents: **Start session**, **Edit**, **Delete**) or **formed by its agents** (only **Delete**, and **Add agents** once a leader formed it: the team gets agents to start sessions on and becomes a standing team, its leader and members stay), its leader ("(acting: claude-2)" when another member leads right now) and how the leader may start sessions. |
 | **Sessions** | The team's sessions as a tree: the leader first, the sessions it started (**spawned**) indented under it with the task they were started for, then the other members. Each shows its agent in its colour, a dot for its state (green: working, amber: waits for you, grey: idle, hollow: not running), its title, **Now:** with its current step, how many messages it sent and received, and a button to open its chat. **Make leader** on a running member that neither leads nor was spawned makes that session the leader and keeps it there (pinned), whatever its agent. |
-| **Open tasks** | The team's open and assigned tasks, with the agent working on each.[^teamboard] |
+| **Open tasks** | The team's open, waiting and assigned tasks, with the agent working on each.[^teamboard] |
+| **Finished tasks** | The last eight done, failed or cancelled tasks, newest first. Open a task to see what it asked for (its spec: goal, scope, constraints, done when, inputs) and what its worker reported (summary, branch and commit, what changed, the check it ran with its output, open questions); a task from before structured handoffs shows its text. |
 | **Who talks to whom** | Every pair that wrote to each other (you included), newest first, with how many of which kind and when last. |
 | **Conversation** | The team's messages, oldest first; each names the sender and the receiver with their session's title, its kind and whether it was delivered. |
+
+Agents hand work on as structured fields, not conversation: a leader gives a task a `spec`
+(`goal`, `scope`, `constraints`, `done_when`, `inputs`) with `team_task delegate` or `team_spawn`,
+and the worker answers with a `report` (`summary`, `branch`, `commit`, `changed`, `verified`,
+`evidence`, `open_questions`). A task with a spec counts as done only with the check that was run.
+The leader reads the report and never needs the worker's transcript. See phei's
+[Agent teams](https://github.com/dateo/phei/blob/main/docs/agent-teams.md).
 
 What a team's tasks cost is on the **Usage** page under **Team tasks**: each task with the
 sessions that worked on it, its state, tokens and cost at API list prices, and above them the
