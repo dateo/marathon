@@ -7,6 +7,7 @@ status: stable
 generated: {by: claude-code/opus-5-5, at: "2026-12-11T17:55:00Z"}
 sources:
   - {id: main, resource: ../../broker/main.go, title: "The listeners and every registered route"}
+  - {id: hookauth, resource: ../../broker/hookauth.go, title: "Per-agent hook tokens and the agent taken from the token"}
   - {id: relay, resource: ../../agents/inbox-relay.py, title: "The relay's polls and report intervals"}
   - {id: docker, resource: ../../broker/docker.go, title: "POST /hook/docker for docker-gate"}
   - {id: spawn, resource: ../../broker/spawn.go, title: "POST /hook/spawn and its checks"}
@@ -43,21 +44,26 @@ agent, see [Open what an agent shows me](../how-to/open-agent-links-and-ports.md
 
 # Which endpoints serve the agents?
 
-All need `Authorization: Bearer <BROKER_HOOK_TOKEN>` (in compose: `MCP_GATEWAY_KEY`), except
+All need the calling agent's own `Authorization: Bearer <BROKER_HOOK_TOKEN>`
+(`<agent>.<hex HMAC-SHA256(BROKER_HOOK_SECRET, "marathon-hook:<agent>")>`, written by
+`scripts/agents-config.py`), except
 `/hook/spawn` (phei's `PHEI_SPAWN_TOKEN`), `/hook/docker` (docker-gate's `DOCKER_GATE_TOKEN`) and `/llm/…` (each local agent's own
-`LLM_TOKEN_LOCAL_<n>`, as Bearer or `X-Api-Key`).
+`LLM_TOKEN_LOCAL_<n>`, as Bearer or `X-Api-Key`). The agent is the one the token names: an
+`X-Agent` header, `?agent=` or an `agent` field in a report that names another agent gets a 403,
+and `/relay/done` settles only the agent's own deliveries. Fenced-in local agents get a 403 on
+`/browser/*/mcp` and `GET /relay/artifacts…`.[^hookauth]
 
 | Method and path | Caller | Does |
 |---|---|---|
-| `POST /hook` | `stack-inbox-hook` | A Claude Code hook payload. Headers `X-Agent`, `X-Tmux-Pane`, `X-Claude-Proc` (`pid:starttime`), `X-Background-Shells`. Blocking events wait for the decision. |
-| `GET /relay/next?agent=&alive=` | relay | Long poll (25 s) for the next delivery; `alive` lists the agent's running Claude processes.[^relay] |
-| `POST /relay/done` | relay | Result of a delivery: `{id, ok, error, pane, data}`. |
+| `POST /hook` | `stack-inbox-hook` | A Claude Code hook payload. Headers `X-Agent` (optional, must match the token), `X-Tmux-Pane`, `X-Claude-Proc` (`pid:starttime`), `X-Background-Shells`. Blocking events wait for the decision. |
+| `GET /relay/next?alive=` | relay | Long poll (25 s) for the next delivery; `alive` lists the agent's running Claude processes.[^relay] |
+| `POST /relay/done` | relay | Result of a delivery: `{id, ok, error, pane, data}`, at most 64 MiB. Another agent's delivery id changes nothing. |
 | `POST /relay/activity` | relay | Activity report, every 4 s.[^activity] |
 | `POST /relay/usage` | relay | Usage report, every minute. |
 | `POST /relay/mcp` | relay | MCP status report: every server with status, detail and source. |
 | `POST /relay/artifacts` | relay | `{agent, account, events}`: the claude-artifacts tool calls the relay found in the transcripts since its last report, each `{id, tool, session, ts, input, result, error, files}` (`files`: `publish_files`' files as base64). Calls already seen (by id) are skipped; at most 64 MiB. 204.[^artifacts] |
 | `GET /relay/artifacts?q=`, `GET /relay/artifacts/{slug}?path=&offset=&limit=` | `stack-turn-mcp` | The artifact library for the agents' `list_library_artifacts` and `read_library_artifact`: the artifacts `{artifacts: [{slug, title, url, account, agent, updated, version, local_version, stale, outdated, files}]}`, or lines of one file `{slug, title, url, account, path, version, stale, total_lines, offset, next_offset, text}` (default 400 lines, at most 5,000; `binary` and `bytes` instead of text for other files). |
-| `/mcp` | Claude Code | The stack MCP server (streamable HTTP), with `X-Agent`. |
+| `/mcp` | Claude Code | The stack MCP server (streamable HTTP); the agent comes from the token. |
 | `POST /hook/docker` | docker-gate | A Docker request of an agent: `{agent, action, summary, detail}`. Puts a `permission` item with tool `Docker` in the inbox and blocks until it is answered, like `/hook`; the gate closes the request after `DOCKER_GATE_WAIT`, which removes the item. 404 without `DOCKER_GATE_TOKEN`. See [Let the agents use Docker](../how-to/let-agents-use-docker.md).[^docker] |
 | `POST /hook/spawn` | phei | A team leader's spawned session: `{agent, team, task, prompt, root}`. Checks the IDs and the folder, that the team lists the agent (asking phei) and that the agent's relay announces `spawn`, then starts the session in a new worktree and waits up to 40 s; answers `{ok, agent, pane}`. 503 without `PHEI_SPAWN_TOKEN`, 409 for an older relay. See [teams](../how-to/work-in-teams.md).[^spawn] |
 | `POST /llm/v1/messages`, `POST /llm/v1/messages/count_tokens` | local agents | The local model gateway: the request goes to `VLLM_URL` with `VLLM_API_KEY`, the chosen model and system-role messages moved into `system`; streamed answers are passed on event by event. 503 without vLLM settings, 502 when vLLM does not answer. Any other `/llm/` path is 404.[^llm] |
@@ -250,6 +256,7 @@ curl -s -H "Authorization: Bearer $BROKER_TOKEN" http://127.0.0.1:8791/api/inbox
 Use a test broker and test tokens for experiments, see [Run a test broker](test-broker.md).
 
 [^main]: `broker/main.go`: the listeners and every route (`hookMux`, `uiMux`).
+[^hookauth]: `broker/hookauth.go`: the per-agent hook tokens and the agent taken from the token.
 [^relay]: `agents/inbox-relay.py`: the relay's long poll, activity every 4 s and usage every minute.
 [^docker]: `broker/docker.go`: `POST /hook/docker`, 404 without `DOCKER_GATE_TOKEN`.
 [^spawn]: `broker/spawn.go`: `POST /hook/spawn`, its checks and answers.

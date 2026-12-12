@@ -461,7 +461,8 @@ class LocalAgentComposeTests(unittest.TestCase):
         for key in ('VLLM_API_KEY', 'GITLAB_PERSONAL_ACCESS_TOKEN', 'GITLAB_TOKEN', 'SONARQUBE_TOKEN',
                     'SENTRY_AUTH_TOKEN', 'GITHUB_PERSONAL_ACCESS_TOKEN'):
             self.assertNotIn(key, env)
-        self.assertIn('MCP_GATEWAY_KEY', env)  # the broker's hooks and relay
+        # No bridges to reach: the broker's hooks and relay take the agent's own token.
+        self.assertNotIn('MCP_GATEWAY_KEY', env)
 
     def test_only_the_broker_holds_the_vllm_key(self):
         holders = [n for n, s in self.compose()['services'].items()
@@ -548,7 +549,8 @@ class LocalAgentComposeTests(unittest.TestCase):
             cfg = servers[name]['config']
             self.assertEqual(cfg['url'], f'http://session-broker:8790/browser/{name}/mcp')
             self.assertEqual(cfg['headersHelper'], 'exec phei mcp-headers')  # names the Claude process
-            self.assertEqual(cfg['headers']['Authorization'], 'Bearer ${MCP_GATEWAY_KEY}')
+            # The agent's own hook token: the broker takes no shared key.
+            self.assertEqual(cfg['headers']['Authorization'], 'Bearer ${BROKER_HOOK_TOKEN}')
 
     def test_setup_and_up_prepare_the_agents(self):
         # Without LOCAL_REPOS_DIR the bind mount fails, and without compose.agents.yaml
@@ -571,7 +573,7 @@ class LocalAgentComposeTests(unittest.TestCase):
         self.assertLess(reload_at, next(i for i, l in enumerate(lines) if l.startswith('docker compose up')))
         start = up.index('generated_keys=(')
         keys = up[start:up.index(')', start)]
-        for key in ('COMPOSE_FILE', 'COMPOSE_PROFILES', 'AGENT_COUNT', 'LOCAL_AGENT_COUNT', 'DOCKER_GATE_TOKEN'):
+        for key in ('COMPOSE_FILE', 'COMPOSE_PROFILES', 'AGENT_COUNT', 'LOCAL_AGENT_COUNT', 'DOCKER_GATE_TOKEN', 'BROKER_HOOK_SECRET'):
             self.assertIn(key, keys)
         # The same steps, run: the value from .env is read again, the shell's kept.
         with tempfile.TemporaryDirectory() as tmp:
@@ -606,6 +608,28 @@ class LocalAgentComposeTests(unittest.TestCase):
             self.assertEqual(env.stat().st_mode & 0o777, 0o600)
             self.assertTrue(repos.is_dir())
 
+    def test_agents_config_gives_each_agent_its_own_hook_token(self):
+        import hashlib
+        import hmac
+        with tempfile.TemporaryDirectory() as tmp:
+            env = Path(tmp) / '.env'
+            env.write_text(f'USER_NAME=dev\nAGENT_COUNT=2\nLOCAL_AGENT_COUNT=1\nLOCAL_REPOS_DIR={tmp}\nMCP_GATEWAY_KEY={"g" * 64}\n')
+            for _ in range(2):
+                subprocess.run(['python3', str(ROOT / 'scripts/agents-config.py'), str(env)], check=True, capture_output=True)
+            text = env.read_text()
+            secrets_ = re.findall(r'(?m)^BROKER_HOOK_SECRET=([0-9a-f]{64})$', text)
+            self.assertEqual(len(secrets_), 1)  # written once, kept
+            agents = (Path(tmp) / 'compose.agents.yaml')
+            self.assertEqual(agents.stat().st_mode & 0o777, 0o600)  # it holds the tokens
+            tokens = dict(re.findall(r'(?m)^  (claude-[\w-]+):\n(?:    .*\n)*?      BROKER_HOOK_TOKEN: (\S+)$', agents.read_text()))
+            self.assertEqual(sorted(tokens), ['claude-1', 'claude-2', 'claude-local-1'])
+            for agent, token in tokens.items():
+                # The broker's derivation (broker/hookauth.go): the name and its HMAC; neither key is in it.
+                mac = hmac.new(secrets_[0].encode(), ('marathon-hook:' + agent).encode(), hashlib.sha256).hexdigest()
+                self.assertEqual(token, f'{agent}.{mac}')
+                self.assertNotIn(secrets_[0], token)
+                self.assertNotIn('g' * 64, token)
+
     def test_agents_config_moves_unchanged_browser_mcps_to_the_broker(self):
         with tempfile.TemporaryDirectory() as tmp:
             (Path(tmp) / 'config').mkdir()
@@ -625,8 +649,37 @@ class LocalAgentComposeTests(unittest.TestCase):
             # Changed by the user: left alone.
             self.assertEqual(servers['chrome-devtools']['config']['url'], 'http://chrome-devtools-mcp:8000/mcp')
             self.assertEqual(servers['gitlab']['config']['url'], 'http://gitlab-mcp:8000/mcp')
+            self.assertEqual(servers['playwright']['config']['headers'], {'Authorization': 'Bearer ${BROKER_HOOK_TOKEN}'})
             again = subprocess.run(['python3', str(ROOT / 'scripts/agents-config.py'), str(env)], capture_output=True, text=True, check=True)
             self.assertNotIn('Moved', again.stdout)
+
+    def test_only_the_broker_holds_the_hook_secret(self):
+        # Read as text (PyYAML may be missing): the secret is named once, in
+        # session-broker's environment, and no service gets the old shared hook token.
+        text = (ROOT / 'compose.yaml').read_text()
+        uses = [m.start() for m in re.finditer(r'(?m)^\s+BROKER_HOOK_SECRET:', text)]
+        self.assertEqual(len(uses), 1)
+        self.assertGreater(uses[0], text.index('\n  session-broker:'))
+        self.assertLess(uses[0], text.index('\n  phei:'))
+        self.assertNotRegex(text, r'(?m)^\s+BROKER_HOOK_TOKEN:')
+
+    def test_agents_config_gives_broker_entries_the_hook_token(self):
+        # The broker no longer takes the gateway key: an install's entries for it
+        # that send the key get the agent's hook token, whatever else they say.
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / 'config').mkdir()
+            lst = Path(tmp) / 'config' / 'mcp-servers.json'
+            gw = {'Authorization': 'Bearer ${MCP_GATEWAY_KEY}'}
+            lst.write_text(json.dumps({'servers': [
+                {'name': 'playwright', 'enabled': True, 'config': {'type': 'http', 'url': 'http://session-broker:8790/browser/playwright/mcp',
+                                                                    'headers': dict(gw, **{'X-Mine': '1'}), 'headersHelper': 'exec phei mcp-headers'}},
+                {'name': 'qemu', 'enabled': True, 'config': {'type': 'http', 'url': 'http://qemu-mcp:8000/mcp', 'headers': dict(gw)}}]}))
+            env = Path(tmp) / '.env'
+            env.write_text('USER_NAME=dev\nAGENT_COUNT=1\nLOCAL_AGENT_COUNT=0\n')
+            subprocess.run(['python3', str(ROOT / 'scripts/agents-config.py'), str(env)], capture_output=True, text=True, check=True)
+            servers = {s['name']: s for s in json.loads(lst.read_text())['servers']}
+            self.assertEqual(servers['playwright']['config']['headers'], {'Authorization': 'Bearer ${BROKER_HOOK_TOKEN}', 'X-Mine': '1'})
+            self.assertEqual(servers['qemu']['config']['headers'], gw)  # a bridge: still the gateway key
 
     def test_agents_config_local_access(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -771,7 +824,8 @@ class DockerSwitchTests(unittest.TestCase):
         out = []
         for extra in ('', 'DOCKER_FOR_AGENTS=off\n'):
             with tempfile.TemporaryDirectory() as tmp:
-                out.append(self.configure(tmp, 'USER_NAME=dev\nAGENT_COUNT=2\n' + extra))
+                # The same hook secret in both, or each run makes its own.
+                out.append(self.configure(tmp, 'USER_NAME=dev\nAGENT_COUNT=2\nBROKER_HOOK_SECRET=' + '0' * 64 + '\n' + extra))
         (text_a, env_a), (text_b, env_b) = out
         self.assertEqual(text_a, text_b)
         self.assertEqual(self.compose_file(env_a), self.compose_file(env_b))
@@ -2799,6 +2853,15 @@ class PheiAgentTests(unittest.TestCase):
         self.assertIn('phei', mcps)
         edited = dict(old, url='http://elsewhere:1/mcp')
         self.assertEqual(self.bootstrap({'mcpServers': {'stack': edited}})['stack'], edited)
+
+    def test_bootstrap_sends_the_hook_token_to_the_broker(self):
+        gw = {'Authorization': 'Bearer ${MCP_GATEWAY_KEY}'}
+        earlier = {'type': 'http', 'url': 'http://session-broker:8790/browser/playwright/mcp', 'headers': gw,
+                   'headersHelper': 'exec phei mcp-headers'}
+        mcps = self.bootstrap({'mcpServers': {'playwright': earlier}})
+        for name in ('playwright', 'chrome-devtools'):
+            self.assertEqual(mcps[name]['headers'], {'Authorization': 'Bearer ${BROKER_HOOK_TOKEN}'}, name)
+        self.assertEqual(mcps['gitlab']['headers'], gw)  # a bridge: still the gateway key
 
     def hooks(self):
         return json.loads((ROOT / 'agents/managed-settings.json').read_text())['hooks']

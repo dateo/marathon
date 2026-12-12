@@ -6,7 +6,7 @@
 // Two listeners:
 //   - hook listener (BROKER_HOOK_ADDR, default :8790), only on the internal
 //     Docker network: Claude Code hooks and the agent-side relay talk to it,
-//     authenticated with BROKER_HOOK_TOKEN.
+//     each agent with its own token, derived from BROKER_HOOK_SECRET (hookauth.go).
 //   - UI listener (BROKER_UI_ADDR, default :8791), published on the interface
 //     chosen in stackctl: inbox and A2UI action API, authenticated with
 //     BROKER_UI_TOKEN.
@@ -31,8 +31,16 @@ import (
 )
 
 type Config struct {
-	HookAddr, UIAddr   string
-	HookToken, UIToken string
+	HookAddr, UIAddr string
+	// HookSecret derives each agent's token for the hook listener (hookauth.go).
+	HookSecret string
+	// GatewayKey is MCP_GATEWAY_KEY, the broker's key for the MCP bridges
+	// (chrome-devtools, qemu-mcp); it is no credential on the hook listener.
+	GatewayKey string
+	UIToken    string
+	// LocalShared: LOCAL_AGENT_ACCESS=shared, the local-model agents work like
+	// the Claude agents (browsers included).
+	LocalShared bool
 	// SpawnToken is phei's for /hook/spawn (PHEI_SPAWN_TOKEN); agents don't hold it.
 	SpawnToken string
 	// DockerGateToken is docker-gate's for /hook/docker (DOCKER_GATE_TOKEN); agents don't hold it.
@@ -53,7 +61,9 @@ func main() {
 	cfg := Config{
 		HookAddr:        env("BROKER_HOOK_ADDR", ":8790"),
 		UIAddr:          env("BROKER_UI_ADDR", ":8791"),
-		HookToken:       os.Getenv("BROKER_HOOK_TOKEN"),
+		HookSecret:      os.Getenv("BROKER_HOOK_SECRET"),
+		GatewayKey:      os.Getenv("MCP_GATEWAY_KEY"),
+		LocalShared:     os.Getenv("LOCAL_AGENT_ACCESS") == "shared",
 		SpawnToken:      os.Getenv("PHEI_SPAWN_TOKEN"),
 		DockerGateToken: os.Getenv("DOCKER_GATE_TOKEN"),
 		UIToken:         os.Getenv("BROKER_UI_TOKEN"),
@@ -67,8 +77,8 @@ func main() {
 		}
 		os.Exit(0)
 	}
-	if cfg.HookToken == "" {
-		log.Print("WARNING: BROKER_HOOK_TOKEN is empty; hook endpoint is unauthenticated")
+	if cfg.HookSecret == "" {
+		log.Print("WARNING: BROKER_HOOK_SECRET is empty; the hook endpoint refuses every agent (run scripts/agents-config.py)")
 	}
 	if cfg.UIToken == "" {
 		log.Print("WARNING: BROKER_UI_TOKEN is empty; the inbox API is disabled")
@@ -108,6 +118,7 @@ func main() {
 	b.flows = newTeamFlows(stateDir)
 	b.arts = newArtifactStore(stateDir)
 	b.browsers = newBrowserLive()
+	b.browsers.key = cfg.GatewayKey
 	b.store.onAdd = func(it Item) { b.push.itemAdded(it); b.turnAdded(it) }
 	b.push.open = func(id string) bool { return b.store.Get(id) != nil }
 	b.store.isLocal = b.llm.IsLocal
@@ -209,15 +220,7 @@ func fail(w http.ResponseWriter, code int, msg string) {
 
 func (b *Broker) hookMux() http.Handler {
 	mux := http.NewServeMux()
-	auth := func(h http.HandlerFunc) http.HandlerFunc {
-		return func(w http.ResponseWriter, r *http.Request) {
-			if b.cfg.HookToken != "" && !bearer(r, b.cfg.HookToken) {
-				fail(w, http.StatusUnauthorized, "bad token")
-				return
-			}
-			h(w, r)
-		}
-	}
+	auth := b.hookAuth
 	mux.HandleFunc("POST /hook", auth(b.handleHook))
 	mux.HandleFunc("GET /relay/next", auth(b.handleRelayNext))
 	mux.HandleFunc("POST /relay/done", auth(b.handleRelayDone))
@@ -225,8 +228,9 @@ func (b *Broker) hookMux() http.Handler {
 	mux.HandleFunc("POST /relay/usage", auth(b.handleRelayUsage))
 	mux.HandleFunc("POST /relay/mcp", auth(b.handleRelayMCP))
 	mux.HandleFunc("POST /relay/artifacts", auth(b.handleRelayArtifacts))
-	mux.HandleFunc("GET /relay/artifacts", auth(b.handleAgentArtifacts))
-	mux.HandleFunc("GET /relay/artifacts/{slug}", auth(b.handleAgentArtifact))
+	// The artifact library: not for fenced-in local agents (turn-mcp.py offers it them neither).
+	mux.HandleFunc("GET /relay/artifacts", auth(b.notFenced(b.handleAgentArtifacts)))
+	mux.HandleFunc("GET /relay/artifacts/{slug}", auth(b.notFenced(b.handleAgentArtifact)))
 	// phei starting a team leader's spawned session: its own token, not the hook token.
 	mux.HandleFunc("POST /hook/spawn", b.handleSpawn)
 	// docker-gate asking before Docker pulls and starts: its own token as well (docker.go).
@@ -239,7 +243,7 @@ func (b *Broker) hookMux() http.Handler {
 	mcpH := b.mcpHandler()
 	mux.Handle("/mcp", auth(mcpH.ServeHTTP))
 	// The browser MCP servers, through the broker for the live view (live.go).
-	mux.HandleFunc("/browser/{name}/mcp", auth(b.handleBrowserMCP))
+	mux.HandleFunc("/browser/{name}/mcp", auth(b.notFenced(b.handleBrowserMCP)))
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
 	return mux
 }
@@ -261,10 +265,7 @@ func (b *Broker) handleHook(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, "bad payload")
 		return
 	}
-	agent := r.Header.Get("X-Agent")
-	if !agentRe.MatchString(agent) {
-		agent = "unknown"
-	}
+	agent := hookAgent(r)
 	pane := r.Header.Get("X-Tmux-Pane")
 	if !paneRe.MatchString(pane) {
 		pane = ""
@@ -557,11 +558,7 @@ func firstNonEmptyStr(vals ...string) string {
 // ---- relay (agent side pastes replies into tmux) ----------------------------------
 
 func (b *Broker) handleRelayNext(w http.ResponseWriter, r *http.Request) {
-	agent := r.URL.Query().Get("agent")
-	if !agentRe.MatchString(agent) {
-		fail(w, http.StatusBadRequest, "agent required")
-		return
-	}
+	agent := hookAgent(r)
 	if q := r.URL.Query(); q.Has("alive") {
 		alive := map[string]bool{}
 		for _, p := range strings.Split(q.Get("alive"), ",") {
@@ -579,16 +576,19 @@ func (b *Broker) handleRelayNext(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, d)
 }
 
+// maxRelayDone bounds a relay's answer (a transcript's entries are the largest).
+const maxRelayDone = 64 << 20
+
 func (b *Broker) handleRelayDone(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		ID string `json:"id"`
 		DeliveryResult
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxRelayDone)).Decode(&req); err != nil {
 		fail(w, http.StatusBadRequest, "bad request")
 		return
 	}
-	b.store.Done(req.ID, req.DeliveryResult)
+	b.store.Done(hookAgent(r), req.ID, req.DeliveryResult)
 	w.WriteHeader(http.StatusNoContent)
 }
 

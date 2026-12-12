@@ -94,7 +94,7 @@ def main():
     proc = claude_proc()
     headers = {
         "Content-Type": "application/json",
-        "Authorization": "Bearer " + os.environ.get("MCP_GATEWAY_KEY", ""),
+        "Authorization": "Bearer " + os.environ.get("BROKER_HOOK_TOKEN", ""),
         "X-Agent": os.environ.get("STACK_AGENT_NAME") or socket.gethostname(),
         "X-Tmux-Pane": os.environ.get("TMUX_PANE", ""),
         "X-Claude-Proc": proc,

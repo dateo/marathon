@@ -142,8 +142,8 @@ services:
     environment: &local-env
       HOME: /home/${USER_NAME:-developer}
       AGENT_DISPLAY_MODE: ${AGENT_DISPLAY_MODE:-email}
-      # The broker's hooks and relay (not a model credential).
-      MCP_GATEWAY_KEY: ${MCP_GATEWAY_KEY:?Set MCP_GATEWAY_KEY in .env}
+      # No MCP_GATEWAY_KEY: no MCP bridges here. The broker's hooks and relay take
+      # the agent's own BROKER_HOOK_TOKEN (compose.agents.yaml).
       GOROOT: /opt/host-go
       GIT_CONFIG_GLOBAL: /etc/claude-shared/gitconfig
       ANTHROPIC_BASE_URL: http://session-broker:8790/llm
@@ -421,7 +421,11 @@ services:
     restart: unless-stopped
     init: true
     environment:
-      BROKER_HOOK_TOKEN: ${MCP_GATEWAY_KEY:?Set MCP_GATEWAY_KEY}
+      # Each agent's token for the hook port is derived from this secret
+      # (broker/hookauth.go); no agent holds it. scripts/agents-config.py writes it.
+      BROKER_HOOK_SECRET: ${BROKER_HOOK_SECRET:?Set BROKER_HOOK_SECRET (run make up or scripts/agents-config.py)}
+      # The broker's key for the MCP bridges (live views); not a hook credential.
+      MCP_GATEWAY_KEY: ${MCP_GATEWAY_KEY:?Set MCP_GATEWAY_KEY}
       BROKER_UI_TOKEN: ${BROKER_TOKEN:-}
       BROKER_QUESTION_WAIT: ${BROKER_QUESTION_WAIT:-300}
       # Dictation in the iPhone app (on the phone itself); off hides its microphone.

@@ -31,7 +31,7 @@ class RelayArtifactsTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.tmp = tempfile.TemporaryDirectory()
-        os.environ.update({"HOME": cls.tmp.name, "STACK_AGENT_NAME": "claude-7", "MCP_GATEWAY_KEY": "test"})
+        os.environ.update({"HOME": cls.tmp.name, "STACK_AGENT_NAME": "claude-7", "BROKER_HOOK_TOKEN": "claude-7.test"})
         spec = importlib.util.spec_from_file_location("relay_artifacts", ROOT / "agents" / "inbox-relay.py")
         cls.relay = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(cls.relay)

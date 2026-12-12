@@ -158,8 +158,8 @@ func (b *Broker) mcpServer(sessionID func() string) *mcp.Server {
 	return srv
 }
 
-// mcpHandler serves /mcp on the hook listener (behind the gateway token). The
-// agent is named by X-Agent, as on the hooks.
+// mcpHandler serves /mcp on the hook listener (behind the agent's hook token).
+// hookAuth sets X-Agent to the agent the token proves.
 func (b *Broker) mcpHandler() http.Handler {
 	rv := &mcpReviver{} // sessions survive broker restarts (mcprevive.go)
 	srv := b.mcpServer(rv.nextSessionID)
@@ -172,7 +172,7 @@ func agentOf(req *mcp.CallToolRequest) (string, error) {
 			return a, nil
 		}
 	}
-	return "", fmt.Errorf("unknown agent: connect with the X-Agent header (see agents/bootstrap.mjs)")
+	return "", fmt.Errorf("unknown agent: connect with your BROKER_HOOK_TOKEN")
 }
 
 // ---- runs ----------------------------------------------------------------------

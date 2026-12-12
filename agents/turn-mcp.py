@@ -75,7 +75,9 @@ TOOL = {
 
 
 BROKER = os.environ.get("STACK_INBOX_URL", "http://session-broker:8790").rstrip("/")
-GATEWAY_KEY = os.environ.get("MCP_GATEWAY_KEY", "")
+# This agent's token for the broker. A fenced-in local agent gets no library (the broker refuses it).
+FENCED = os.environ.get("STACK_LOCAL_MODEL") == "1" and os.environ.get("STACK_LOCAL_ACCESS") != "shared"
+HOOK_TOKEN = "" if FENCED else os.environ.get("BROKER_HOOK_TOKEN", "")
 
 LIBRARY_NOTE = (
     "marathon's artifact library: a local copy of the claude.ai artifacts that the agents of every account in this "
@@ -119,11 +121,11 @@ LIBRARY_INSTRUCTIONS = (
 
 
 def tools():
-    return [TOOL, LIST_TOOL, READ_TOOL] if GATEWAY_KEY else [TOOL]
+    return [TOOL, LIST_TOOL, READ_TOOL] if HOOK_TOKEN else [TOOL]
 
 
 def broker_get(path):
-    req = urllib.request.Request(BROKER + path, headers={"Authorization": "Bearer " + GATEWAY_KEY})
+    req = urllib.request.Request(BROKER + path, headers={"Authorization": "Bearer " + HOOK_TOKEN})
     try:
         with urllib.request.urlopen(req, timeout=30) as resp:
             return json.loads(resp.read() or b"{}"), None
@@ -198,14 +200,14 @@ def handle(msg):
         version = (msg.get("params") or {}).get("protocolVersion") or PROTOCOL
         result = {"protocolVersion": version, "capabilities": {"tools": {}},
                   "serverInfo": {"name": "marathon", "version": "1.0.0"},
-                  "instructions": INSTRUCTIONS + (LIBRARY_INSTRUCTIONS if GATEWAY_KEY else "")}
+                  "instructions": INSTRUCTIONS + (LIBRARY_INSTRUCTIONS if HOOK_TOKEN else "")}
     elif method == "ping":
         result = {}
     elif method == "tools/list":
         result = {"tools": tools()}
     elif method == "tools/call":
         params = msg.get("params") or {}
-        if GATEWAY_KEY and params.get("name") in (LIST_TOOL["name"], READ_TOOL["name"]):
+        if HOOK_TOKEN and params.get("name") in (LIST_TOOL["name"], READ_TOOL["name"]):
             return {"jsonrpc": "2.0", "id": mid, "result": library(params["name"], params.get("arguments"))}
         if params.get("name") != TOOL["name"]:
             return {"jsonrpc": "2.0", "id": mid, "error": {"code": -32602, "message": "unknown tool"}}

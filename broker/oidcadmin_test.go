@@ -105,7 +105,7 @@ type adminHarness struct {
 
 func newAdminHarness(t *testing.T) *adminHarness {
 	p := newFakeProvider(t)
-	b := &Broker{cfg: Config{HookToken: "hook", UIToken: "ui", QuestionWait: 5 * time.Second}, store: NewStore()}
+	b := &Broker{cfg: Config{HookSecret: testHookSecret, UIToken: "ui", QuestionWait: 5 * time.Second}, store: NewStore()}
 	ui := httptest.NewServer(b.uiMux())
 	t.Cleanup(ui.Close)
 	for _, k := range oidcEnvKeys {

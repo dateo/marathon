@@ -51,9 +51,9 @@ type harness struct {
 }
 
 func newHarness(t *testing.T) *harness {
-	b := &Broker{cfg: Config{HookToken: "hook", UIToken: "ui", QuestionWait: 5 * time.Second}, store: NewStore(),
+	b := &Broker{cfg: Config{HookSecret: testHookSecret, UIToken: "ui", QuestionWait: 5 * time.Second}, store: NewStore(),
 		push: newPusher(apnsConfig{}, "")}
-	h := &harness{b: b, hook: httptest.NewServer(b.hookMux()), ui: httptest.NewServer(b.uiMux())}
+	h := &harness{b: b, hook: httptest.NewServer(legacyHook(b, b.hookMux())), ui: httptest.NewServer(b.uiMux())}
 	t.Cleanup(func() { h.hook.Close(); h.ui.Close() })
 	return h
 }
@@ -990,5 +990,33 @@ func TestStopFailureEndsTheTurn(t *testing.T) {
 	}
 	if !strings.Contains(fmt.Sprint(Surface(&it)), "stopped: API server error: Connection lost mid-response") {
 		t.Fatalf("surface does not name the error: %v", Surface(&it))
+	}
+}
+
+// The token sign-in cookie is Secure behind a TLS proxy too (an https
+// BROKER_PUBLIC_URL), as the OIDC cookies are; plain http without one keeps it usable.
+func TestLoginCookieSecureBehindTLSProxy(t *testing.T) {
+	login := func() *http.Cookie {
+		h := newHarness(t)
+		req, _ := http.NewRequest(http.MethodPost, h.ui.URL+"/api/login", strings.NewReader(`{"token":"ui"}`))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Origin", h.ui.URL)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != 204 || len(resp.Cookies()) != 1 {
+			t.Fatalf("login: %d %+v", resp.StatusCode, resp.Cookies())
+		}
+		return resp.Cookies()[0]
+	}
+	t.Setenv("BROKER_PUBLIC_URL", "")
+	if login().Secure {
+		t.Fatal("Secure over plain http without a TLS proxy")
+	}
+	t.Setenv("BROKER_PUBLIC_URL", "https://inbox.example.org")
+	if !login().Secure {
+		t.Fatal("not Secure behind a TLS proxy")
 	}
 }

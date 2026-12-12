@@ -466,7 +466,7 @@ func (g *llmGateway) saveLocked() error {
 }
 
 // llmServerIn is a server as the web UI sends it. An empty key with KeepKey
-// keeps the saved one (keys are write-only).
+// keeps the saved one (keys are write-only), unless the URL changes.
 type llmServerIn struct {
 	ID      string `json:"id"`
 	Name    string `json:"name"`
@@ -504,6 +504,9 @@ func (g *llmGateway) SaveServer(in llmServerIn) (string, error) {
 	switch {
 	case in.ID != "" && srv == nil:
 		return "", fmt.Errorf("%w: no model server %q", errBadRequest, in.ID)
+	case srv != nil && in.KeepKey && in.Key == "" && srv.Key != "" && strings.TrimSpace(in.URL) != srv.URL:
+		// The saved key goes to the old server only: a new address could be anyone's.
+		return "", fmt.Errorf("%w: enter the key again for the new URL", errBadRequest)
 	case srv == nil:
 		id := strings.Trim(llmSlugRe.ReplaceAllString(strings.ToLower(in.Name), "-"), "-")
 		if id == "" {
