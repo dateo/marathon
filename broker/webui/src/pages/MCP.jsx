@@ -80,7 +80,7 @@ function ToolSize({ size }) {
   if (!size) return <span className="text-caption text-faint" title="Measured for connected HTTP servers only">—</span>;
   const tok = toolTokens(size.bytes);
   return (
-    <span className="whitespace-nowrap tabular-nums" title={`${size.bytes.toLocaleString()} bytes of tool definitions, about ${tok.toLocaleString()} tokens in every request of a session that loads them`}>
+    <span className="whitespace-nowrap tabular-nums" title={`${size.bytes.toLocaleString()} bytes of tool definitions, about ${tok.toLocaleString()} tokens when a session loads them all (tool search off, or alwaysLoad)`}>
       {size.tools} tools · ≈{compact(tok)} tokens
     </span>
   );
@@ -257,10 +257,11 @@ export function MCPPage({ onSignedOut }) {
       <Card className="min-w-0">
         <CardHeader><CardTitle>Stack servers</CardTitle><span className="text-caption text-faint">The same in every agent</span></CardHeader>
         <p className="m-0 px-4 pb-2 text-caption text-muted">
-          Every change here (a server added, removed, switched or edited) reaches running sessions within seconds and changes
-          the start of their prompts, so their prompt cache starts over and the next requests pay full input price. Make several
-          changes at once, or when few sessions run. <strong className="font-medium">Tools</strong> is what each server's tool
-          definitions weigh in every request of a session that loads them.
+          Claude Code loads MCP tool definitions on demand (tool search, its default): a session starts with the tool names
+          only and keeps its first tool list, so a change here does not reset running sessions' prompt cache. Changes reach
+          the sessions started afterwards. <strong className="font-medium">Tools</strong> is what a server's definitions weigh
+          when they are loaded whole: with <code className="text-data">ENABLE_TOOL_SEARCH=false</code>, or a server set to
+          <code className="text-data">alwaysLoad</code>, they are part of every request.
         </p>
         {data && servers.length === 0 ? (
           <EmptyState icon={Plug} title="No MCP servers in the list">Add one; every agent gets it within seconds.</EmptyState>

@@ -32,7 +32,8 @@ Every agent, including local-model agents, also has the built-in server `maratho
 (`stack-turn-mcp`, stdio inside the agent): its tool `report_turn` reports the end of a turn to
 the inbox, and in every agent but a fenced-in local agent
 `list_library_artifacts` and `read_library_artifact` read the
-[artifact library](share-artifacts-between-accounts.md). It is not in the list and cannot be removed from inside an agent; an entry named
+[artifact library](share-artifacts-between-accounts.md), and `read_repo_brief` and
+`write_repo_brief` the [repository briefs](work-in-teams.md#how-do-spawned-sessions-learn-a-repository-quickly). It is not in the list and cannot be removed from inside an agent; an entry named
 `marathon` in the list replaces it, and `"enabled": false` there switches it off.[^relay]
 
 ![MCP page: the stack list with the status in each agent](../images/mcp.png)

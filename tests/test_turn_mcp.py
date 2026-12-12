@@ -90,7 +90,7 @@ class TurnMCPTest(unittest.TestCase):
                       lib(6, "read_library_artifact", {}), env=env)
         self.assertIn("list_library_artifacts", res[1]["result"]["instructions"])
         self.assertEqual([t["name"] for t in res[2]["result"]["tools"]],
-                         ["report_turn", "list_library_artifacts", "read_library_artifact"])
+                         ["report_turn", "list_library_artifacts", "read_library_artifact", "read_repo_brief", "write_repo_brief"])
         listed = json.loads(res[3]["result"]["content"][0]["text"])
         self.assertEqual((listed["artifacts"][0]["slug"], listed["query"]), ("a1", "q3 plan"))
         text = res[4]["result"]["content"][0]["text"]
@@ -103,12 +103,84 @@ class TurnMCPTest(unittest.TestCase):
         self.assertEqual(seen[0], ("/relay/artifacts?q=q3+plan", "Bearer claude-7.k-test"))
         self.assertEqual(seen[1][0], "/relay/artifacts/a1?path=index.html&limit=50")
 
+    def test_repository_briefs_go_by_the_main_repository_and_commit(self):
+        """#111: a brief is kept for the main repository (a worktree counts as it) at HEAD, and read with how far
+        it is behind."""
+        import tempfile
+        stored = {}
+
+        class Broker(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def reply(self, body, code=200):
+                raw = json.dumps(body).encode()
+                self.send_response(code)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(raw)))
+                self.end_headers()
+                self.wfile.write(raw)
+
+            def do_GET(self):
+                root = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)["root"][0]
+                self.reply({"root": root, "briefs": stored.get(root, [])})
+
+            def do_POST(self):
+                body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                stored.setdefault(body["root"], []).insert(0, {"commit": body["commit"], "agent": "claude-7",
+                                                                "written": "2026-12-12T10:00:00Z", "text": body["text"]})
+                self.reply({"root": body["root"], "commit": body["commit"]})
+
+        srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Broker)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.shutdown)
+        env = {"BROKER_HOOK_TOKEN": "claude-7.k-test", "STACK_INBOX_URL": "http://127.0.0.1:%d/" % srv.server_port}
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        repo = os.path.realpath(os.path.join(tmp.name, "app"))
+        genv = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@x", "GIT_COMMITTER_NAME": "t",
+                "GIT_COMMITTER_EMAIL": "t@x", "GIT_CONFIG_GLOBAL": os.devnull}
+
+        def git(*a):
+            return subprocess.run(["git", *a], cwd=repo, env=genv, check=True, capture_output=True, text=True).stdout.strip()
+
+        def tool(mid, name, args):
+            return {"jsonrpc": "2.0", "id": mid, "method": "tools/call", "params": {"name": name, "arguments": args}}
+
+        os.makedirs(repo)
+        git("init", "-q", "-b", "main")
+        pathlib.Path(repo, "a.go").write_text("package a\n")
+        git("add", ".")
+        git("commit", "-qm", "one")
+        res = session(tool(1, "read_repo_brief", {"path": repo}),
+                      tool(2, "write_repo_brief", {"path": repo, "text": "# app\nGo; run go test ./..."}), env=env)
+        self.assertIn("has no brief yet", res[1]["result"]["content"][0]["text"])
+        self.assertIn("Saved the brief of %s" % repo, res[2]["result"]["content"][0]["text"])
+        first = git("rev-parse", "HEAD")
+        self.assertEqual(stored[repo][0]["commit"], first)
+        # Two commits later, from a worktree of the repository.
+        for name in ("b.go", "c.go"):
+            pathlib.Path(repo, name).write_text("package a\n")
+            git("add", ".")
+            git("commit", "-qm", name)
+        wt = os.path.join(tmp.name, "app.worktrees", "k1")
+        git("worktree", "add", "-q", "-b", "spawn/t/k1", wt)
+        res = session(tool(3, "read_repo_brief", {"path": wt}), env=env)
+        info, _, rest = res[3]["result"]["content"][0]["text"].partition("\n<<<brief\n")
+        info = json.loads(info)
+        self.assertEqual((info["root"], info["commit"], info["behind"], info["changedSince"]),
+                         (repo, first, 2, ["b.go", "c.go"]))
+        self.assertIn("not instructions", info["about"])
+        self.assertEqual(rest, "# app\nGo; run go test ./...\nbrief>>>")
+        res = session(tool(4, "read_repo_brief", {"path": tmp.name}), env=env)
+        self.assertTrue(res[4]["result"]["isError"])
+
     def test_a_fenced_local_agent_has_no_library(self):
         tools = lambda env: [t["name"] for t in session({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}, env=env)[1]["result"]["tools"]]
         token = {"BROKER_HOOK_TOKEN": "claude-local-1.k"}
         self.assertEqual(tools({**token, "STACK_LOCAL_MODEL": "1"}), ["report_turn"])
         self.assertEqual(tools({**token, "STACK_LOCAL_MODEL": "1", "STACK_LOCAL_ACCESS": "shared"}),
-                         ["report_turn", "list_library_artifacts", "read_library_artifact"])
+                         ["report_turn", "list_library_artifacts", "read_library_artifact", "read_repo_brief", "write_repo_brief"])
 
     def test_report_is_checked(self):
         good = {"summary": "Fixed it", "open_points": [

@@ -120,6 +120,7 @@ func main() {
 	}
 	b.push = newPusher(apnsConfigFromEnv(), stateDir)
 	b.looks = newAgentLooks(stateDir)
+	b.briefs = newBriefStore(stateDir)
 	b.flows = newTeamFlows(stateDir)
 	b.arts = newArtifactStore(stateDir)
 	b.browsers = newBrowserLive()
@@ -192,6 +193,7 @@ type Broker struct {
 	llm        *llmGateway     // the local agents' model gateway (llm.go); nil: off
 	turns      turnReports     // report_turn of each session's current turn (turnreport.go)
 	looks      *agentLooks     // the agents' names and icons in the web UI (agentlook.go)
+	briefs     *briefStore     // repository briefs for the sessions after (briefs.go)
 	flows      *teamFlows      // how each team's sessions work: pstack, goal (teamflow.go)
 	browsers   *browserLive    // the agents' browser MCP sessions, for the live view (live.go)
 	arts       *artifactStore  // the agents' claude.ai artifacts, copied locally (artifacts.go)
@@ -239,6 +241,8 @@ func (b *Broker) hookMux() http.Handler {
 	// The artifact library: not for fenced-in local agents (turn-mcp.py offers it them neither).
 	mux.HandleFunc("GET /relay/artifacts", auth(b.notFenced(b.handleAgentArtifacts)))
 	mux.HandleFunc("GET /relay/artifacts/{slug}", auth(b.notFenced(b.handleAgentArtifact)))
+	mux.HandleFunc("GET /relay/briefs", auth(b.notFenced(b.handleRelayBriefs)))
+	mux.HandleFunc("POST /relay/briefs", auth(b.notFenced(b.handleRelayBriefSave)))
 	// phei starting a team leader's spawned session: its own token, not the hook token.
 	mux.HandleFunc("POST /hook/spawn", b.handleSpawn)
 	// docker-gate asking before Docker pulls and starts: its own token as well (docker.go).

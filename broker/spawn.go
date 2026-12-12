@@ -82,7 +82,7 @@ func (b *Broker) handleSpawn(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusConflict, msg)
 		return
 	}
-	d := &Delivery{Kind: "start", Agent: in.Agent, Team: in.Team, Task: in.Task, Text: flowPrompt(b.flows.get(in.Team), in.Prompt, true),
+	d := &Delivery{Kind: "start", Agent: in.Agent, Team: in.Team, Task: in.Task, Text: flowPrompt(b.flows.get(in.Team), withBriefHint(in.Prompt, b.briefHint(in.Agent, in.Root)), true),
 		Title:    strings.TrimSpace(in.Title),
 		Worktree: &Worktree{Root: in.Root, Branch: spawnBranch(teams[i].Name, in.Task)},
 		Options:  opts}
@@ -93,4 +93,16 @@ func (b *Broker) handleSpawn(w http.ResponseWriter, r *http.Request) {
 		}
 		writeJSON(w, http.StatusOK, out)
 	}
+}
+
+// withBriefHint puts the line about the repository's brief before the task's
+// "Done when:" line (the last line, which /goal reads), or at the end.
+func withBriefHint(prompt, hint string) string {
+	if hint == "" {
+		return prompt
+	}
+	if i := strings.LastIndex(prompt, "\nDone when:"); i >= 0 {
+		return prompt[:i] + "\n\n" + hint + "\n" + prompt[i:]
+	}
+	return prompt + "\n\n" + hint
 }
