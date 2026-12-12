@@ -10,6 +10,7 @@ import os
 import re
 import sys
 import shlex
+import shutil
 from pathlib import Path
 import subprocess
 import tempfile
@@ -3401,6 +3402,102 @@ class RelaySpawnCleanupTests(unittest.TestCase):
         self.r.restart_report([])
         self.assertEqual([e['cwd'] for e in cleaned], [self.path, str(self.root)])
 
+
+
+class RelayTempCleanupTests(unittest.TestCase):
+    """A session's scratchpad and task output go when it ends, and leftovers are
+    swept; nothing goes that a session uses or that holds unsaved git work."""
+    LIVE, GONE = '11111111-2222-4333-8444-555555555555', '66666666-7777-4888-8999-aaaaaaaaaaaa'
+
+    def setUp(self):
+        spec = importlib.util.spec_from_file_location('inbox_relay_temp', ROOT / 'agents/inbox-relay.py')
+        self.r = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.r)
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.root = Path(self.tmp) / 'claude-1000'
+        self.proc = Path(self.tmp) / 'proc'
+        self.proc.mkdir()
+
+    def dirs(self, sid, age=7200):
+        pad = self.root / 's' / self.r.scratchpad_id(sid) / 'scratchpad'
+        out = self.root / '-work' / sid / 'tasks'
+        for d in (pad, out):
+            d.mkdir(parents=True)
+            (d / 'f').write_text('x')
+        old = time.time() - age
+        for d in (pad, pad.parent, out, out.parent):
+            for f in [d] + list(d.iterdir()):
+                os.utime(f, (old, old))
+        return pad.parent, out.parent
+
+    def sweep(self, keep):
+        return self.r.temp_sweep(set(keep), root=str(self.root), proc=str(self.proc))
+
+    def test_scratchpad_name_is_claude_codes(self):
+        # Seen on Claude Code 2.1: session cdad3335-... has its scratchpad in s/626210312977.
+        self.assertEqual(self.r.scratchpad_id('cdad3335-a543-4721-8e4f-28eed48cb84f'), '626210312977')
+
+    def test_sweep_removes_old_leftovers_only(self):
+        live = self.dirs(self.LIVE)
+        gone = self.dirs(self.GONE)
+        fresh = self.dirs('bbbbbbbb-cccc-4ddd-8eee-ffffffffffff', age=0)
+        self.sweep([self.LIVE])
+        for d in live + fresh:
+            self.assertTrue(d.is_dir(), d)
+        for d in gone:
+            self.assertFalse(d.is_dir(), d)
+
+    def test_sweep_keeps_scratchpads_when_the_naming_is_unknown(self):
+        pad, out = self.dirs(self.GONE)
+        (self.root / 's' / '123').mkdir()  # the live session's scratchpad is not where we expect it
+        self.sweep([self.LIVE])
+        self.assertTrue(pad.is_dir())
+        self.assertFalse(out.is_dir())
+
+    def test_unsaved_git_work_is_kept(self):
+        pad, _ = self.dirs(self.GONE)
+        repo = pad / 'scratchpad' / 'clone'
+        git = lambda *a: subprocess.run(['git', '-C', str(repo), *a], capture_output=True, check=True)
+        repo.mkdir()
+        git('init', '-q')
+        git('-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '--allow-empty', '-m', 'work')
+        old = time.time() - 7200
+        for f in (repo, pad / 'scratchpad', pad):
+            os.utime(f, (old, old))
+        out = self.sweep([])
+        self.assertTrue(pad.is_dir())
+        self.assertTrue(any('unsaved git work' in line for line in out), out)
+
+    def test_read_only_trees_are_removed(self):
+        pad, _ = self.dirs(self.GONE)
+        ro = pad / 'scratchpad' / 'gomod' / 'mod@v1'
+        ro.mkdir(parents=True)
+        (ro / 'a.go').write_text('package a')
+        os.chmod(ro, 0o555)
+        os.chmod(ro.parent, 0o555)
+        old = time.time() - 7200
+        for f in (ro.parent, ro.parent.parent, pad):
+            os.utime(f, (old, old))
+        out = self.sweep([])
+        self.assertFalse(pad.exists(), out)
+
+    def test_a_folder_a_process_works_in_is_kept(self):
+        pad, _ = self.dirs(self.GONE)
+        (self.proc / '7').mkdir()
+        os.symlink(str(pad / 'scratchpad'), str(self.proc / '7' / 'cwd'))
+        self.sweep([])
+        self.assertTrue(pad.is_dir())
+
+    def test_every_ended_session_is_cleaned_up_not_only_spawned_ones(self):
+        cleaned = []
+        self.r.spawn_cleanup_later = lambda entries: None
+        self.r.temp_cleanup_later = lambda sids: cleaned.extend(sids)
+        self.r.RESTART_FILE = str(Path(self.tmp) / 'stack-live.json')
+        self.r.process_var = lambda pid, key, pattern: ''
+        self.r.restart_report([{'sessionId': self.GONE, 'pid': 1, 'cwd': '/w', 'title': 'T'}])
+        self.r.restart_report([])
+        self.assertEqual(cleaned, [self.GONE])
 
 class RelayProcessTests(unittest.TestCase):
     """The relay counts interactive Claude sessions only, in their real window."""

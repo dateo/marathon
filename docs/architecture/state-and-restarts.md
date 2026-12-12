@@ -39,6 +39,7 @@ matters.
 | Repositories and their working trees | Host directory `SHARED_REPOS_DIR` (bind mount) | yes | not affected |
 | Worktrees of spawned team sessions | Next to their repository in `SHARED_REPOS_DIR` (`<repo>.worktrees/<task>`) | yes, until the session ends or is forgotten: then the relay removes them, unless they hold changes or unmerged commits | not affected |
 | tmux sessions and running agent processes | Inside the agent container | **no** | not affected |
+| A session's scratchpad and background-command output | Inside the agent container (`/tmp/claude-<uid>`) | **no** | not affected; removed by the relay when the session ends or is deleted, unless it holds unsaved git work |
 | Background Bash commands of a session | Inside the agent container | **no**: reported as interrupted | not affected |
 | Inbox items (prompts, questions, finished turns) | Broker memory | see below | see below |
 | `ask_user` questions and runs | Broker memory | not affected | **no** |

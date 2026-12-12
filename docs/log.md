@@ -1,5 +1,9 @@
 # Documentation update log
 
+## 2026-12-12
+
+* **Fix**: Sessions clean up their temporary folders. When a session ends or is deleted, its scratchpad and the output of its background commands in `/tmp/claude-<uid>` go too; before, they stayed and filled the agents' disks (one agent had 12 GB there). The relay also sweeps leftovers from earlier sessions once an hour. A folder a process works in, a session on the restart list and a scratchpad with unsaved git work are kept ([agent relay](architecture/agent-relay.md), [state and restarts](architecture/state-and-restarts.md), [Use the web UI](how-to/use-the-web-ui-from-your-phone.md)). Delete in stackctl and the web UI also removes the session's task list in `~/.claude/tasks`.
+
 ## 2026-12-11
 
 * **Update**: Versions follow the dependency update: Go 1.27.4 for every module (README, [developer guide](developer/developer-guide.md)), `gh` 2.107.0 in the agent image ([Manage agents](how-to/manage-agents-and-accounts.md)), whisper.cpp v1.9.6 ([Dictate a message](how-to/dictate-in-the-chat.md)) and `github-mcp-server` v2.3.0 ([Manage MCP servers](how-to/manage-mcp-servers.md), [architecture overview](architecture/overview.md)).

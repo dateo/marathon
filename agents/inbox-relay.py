@@ -14,6 +14,8 @@ import shlex
 import signal
 import socket
 import glob
+import hashlib
+import shutil
 import subprocess
 import tempfile
 import sys
@@ -531,6 +533,174 @@ def spawn_cleanup_later(entries):
             print("spawn cleanup: %s" % spawn_cleanup(e), flush=True)
     if entries:
         threading.Thread(target=run, daemon=True).start()
+
+
+# ---- a session's temporary folders --------------------------------------------------
+# Claude Code keeps per-session files in <tmp>/claude-<uid>: the scratchpad
+# s/<n>/ (n: the first 8 bytes of sha256(session id), big-endian, mod 10^12;
+# Claude Code's own scheme, not documented) and <project>/<session id>/ with the
+# output of background tasks. Neither goes when the session ends, so builds and
+# clones in a scratchpad filled the agents' disks. tui/sessions.py removes the
+# same folders when a session is deleted.
+
+UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+TEMP_IDLE = 3600  # a leftover is swept once nothing changed in it for this long
+TEMP_SWEEP_EVERY = 3600
+
+
+def claude_temp_root():
+    return os.path.join(os.environ.get("CLAUDE_CODE_TMPDIR") or "/tmp", "claude-%d" % os.getuid())
+
+
+def scratchpad_id(sid):
+    return str(int.from_bytes(hashlib.sha256(sid.encode()).digest()[:8], "big") % 10**12)
+
+
+def session_temp_dirs(sid, root=None):
+    """The temporary folders of session sid that exist."""
+    root = root or claude_temp_root()
+    dirs = [os.path.join(root, "s", scratchpad_id(sid))]
+    dirs += glob.glob(os.path.join(root, "-*", sid))
+    return [d for d in dirs if os.path.isdir(d) and not os.path.islink(d)]
+
+
+def unsaved_work(path, depth=4):
+    """A git checkout below path with uncommitted changes or commits that are on
+    no remote branch, or "". A scratchpad often holds a clone someone works in."""
+    base = path.rstrip("/").count("/")
+    for top, dirs, files in os.walk(path):
+        if ".git" in dirs or ".git" in files:
+            run = lambda *a: subprocess.run(["git", *GIT_SAFE, "-C", top, *a], capture_output=True, text=True, timeout=20)
+            try:
+                status, ahead = run("status", "--porcelain"), run("log", "--branches", "--not", "--remotes", "-1", "--format=%h")
+            except (subprocess.TimeoutExpired, OSError):
+                return top
+            if status.returncode != 0 or status.stdout.strip() or ahead.stdout.strip():
+                return top
+        if top.count("/") - base >= depth:
+            dirs[:] = []
+        else:
+            dirs[:] = [d for d in dirs if d not in (".git", "node_modules")]
+    return ""
+
+
+def rmtree(path):
+    """shutil.rmtree that also removes read-only trees (Go's module cache makes
+    its folders 0555, so plain rmtree fails on a scratchpad with GOMODCACHE)."""
+    def writable(func, p, _exc):
+        try:
+            os.chmod(os.path.dirname(p), 0o755)
+            if os.path.isdir(p) and not os.path.islink(p):
+                os.chmod(p, 0o755)
+            func(p)
+        except OSError:
+            pass
+    shutil.rmtree(path, onerror=writable)
+
+
+def remove_temp_dir(path, proc="/proc"):
+    """Removes one temporary folder unless a process works in it or it holds
+    unsaved git work. Returns what happened, for the log."""
+    if path_in_use(path, proc):
+        return "kept %s: a process still works in it" % path
+    work = unsaved_work(path)
+    if work:
+        return "kept %s: unsaved git work in %s" % (path, work)
+    rmtree(path)
+    if os.path.lexists(path):
+        return "could not remove all of %s" % path
+    return "removed %s" % path
+
+
+def last_change(path, depth=2):
+    """The newest modification time in the first levels of path."""
+    newest, base = 0, path.rstrip("/").count("/")
+    for top, dirs, files in os.walk(path):
+        for n in [top] + [os.path.join(top, f) for f in files]:
+            try:
+                newest = max(newest, os.lstat(n).st_mtime)
+            except OSError:
+                pass
+        if top.count("/") - base >= depth:
+            dirs[:] = []
+    return newest
+
+
+def sessions_in_use(proc="/proc"):
+    """Session ids a process runs or works for: Claude's session registry and
+    $CLAUDE_CODE_SESSION_ID of every process (the shells and tools of a session)."""
+    used = set()
+    for f in glob.glob(os.path.join(CLAUDE_DIR, "sessions", "*.json")):
+        try:
+            with open(f) as fh:
+                d = json.load(fh)
+            os.kill(int(d["pid"]), 0)
+            used.add(d["sessionId"])
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+    for pid in os.listdir(proc) if os.path.isdir(proc) else []:
+        try:
+            with open(os.path.join(proc, pid, "environ"), "rb") as f:
+                env = f.read().split(b"\0")
+        except OSError:
+            continue
+        for kv in env:
+            if kv.startswith(b"CLAUDE_CODE_SESSION_ID="):
+                v = kv.split(b"=", 1)[1].decode(errors="replace")
+                if UUID.match(v):
+                    used.add(v)
+    return used
+
+
+def temp_sweep(keep, root=None, proc="/proc", now=None):
+    """Removes the temporary folders of sessions that ended or were deleted
+    before the relay saw it: every one not of a session in keep and unchanged
+    for TEMP_IDLE. A scratchpad is only swept while Claude Code's naming is the
+    one known here: some session in keep has its scratchpad where we expect it,
+    or no session runs at all. Returns what happened, for the log."""
+    root, now = root or claude_temp_root(), now or time.time()
+    if not os.path.isdir(root):
+        return []
+    known = {scratchpad_id(s) for s in keep}
+    pads = [os.path.join(root, "s", n) for n in os.listdir(os.path.join(root, "s"))] if os.path.isdir(os.path.join(root, "s")) else []
+    candidates = []
+    if not keep or any(os.path.basename(p) in known for p in pads):
+        candidates += [p for p in pads if os.path.basename(p) not in known]
+    for project in os.listdir(root):
+        pdir = os.path.join(root, project)
+        if not project.startswith("-") or not os.path.isdir(pdir) or os.path.islink(pdir):
+            continue
+        candidates += [os.path.join(pdir, n) for n in os.listdir(pdir) if UUID.match(n) and n not in keep]
+    out = []
+    for p in candidates:
+        if os.path.isdir(p) and not os.path.islink(p) and now - last_change(p) >= TEMP_IDLE:
+            out.append(remove_temp_dir(p, proc))
+    return out
+
+
+def temp_cleanup_later(sids):
+    """After sessions ended: removes their temporary folders off the reporting thread."""
+    def run():
+        for sid in sids:
+            if sid in sessions_in_use():
+                continue  # resumed already
+            for d in session_temp_dirs(sid):
+                print("temp cleanup: %s" % remove_temp_dir(d), flush=True)
+    if sids:
+        threading.Thread(target=run, daemon=True).start()
+
+
+def temp_sweeper():
+    """Sweeps leftover temporary folders at start and then every TEMP_SWEEP_EVERY."""
+    while True:
+        try:
+            with _restart["lock"]:
+                stopped = set((_restart["state"].get("stopped") or {}).keys())
+            for line in temp_sweep(sessions_in_use() | stopped):
+                print("temp sweep: %s" % line, flush=True)
+        except Exception as e:  # noqa: BLE001 - try again next time
+            print("temp sweep: %s" % e, file=sys.stderr, flush=True)
+        time.sleep(TEMP_SWEEP_EVERY)
 
 
 # Where a first prompt waits for its window to read (and remove) it.
@@ -1097,13 +1267,15 @@ def restart_report(sessions):
     with _restart["lock"]:
         # Sessions that left "live" while the relay runs ended normally (a restart
         # makes them "stopped" instead): a spawned one's worktree can go.
-        ended = [e for sid, e in (_restart["state"].get("live") or {}).items() if sid not in live and e.get("task")]
+        gone = [(sid, e) for sid, e in (_restart["state"].get("live") or {}).items() if sid not in live]
+        ended = [e for sid, e in gone if e.get("task")]
         state = restart_pass(_restart["state"], live)
         if state != _restart["state"]:
             _restart["state"] = state
             restart_save(RESTART_FILE, state)
         stopped = [dict(e, sessionId=sid) for sid, e in sorted(state["stopped"].items())]
     spawn_cleanup_later(ended)
+    temp_cleanup_later([sid for sid, _ in gone])
     return stopped
 
 
@@ -1976,6 +2148,7 @@ def main():
     threading.Thread(target=report_usage, daemon=True).start()
     threading.Thread(target=mcp_loop, daemon=True).start()
     threading.Thread(target=artifact_loop, daemon=True).start()
+    threading.Thread(target=temp_sweeper, daemon=True).start()
     print("stack-inbox-relay: agent %s, broker %s" % (AGENT, BASE), flush=True)
     while True:
         try:
