@@ -2,6 +2,7 @@
 # Reads Claude Code's own session files under ~/.claude; prints JSON.
 import datetime
 import glob
+import hashlib
 import json
 import os
 import re
@@ -363,6 +364,53 @@ def end_session(sid):
     return None
 
 
+# A session's temporary folders in <tmp>/claude-<uid>: the scratchpad s/<n>/
+# (n: the first 8 bytes of sha256(session id), big-endian, mod 10^12; Claude
+# Code's own scheme) and <project>/<session id>/ with background task output.
+# agents/inbox-relay.py removes the same folders when a session ends.
+def temp_dirs(sid):
+    root = os.path.join(os.environ.get("CLAUDE_CODE_TMPDIR") or "/tmp", "claude-%d" % os.getuid())
+    pad = str(int.from_bytes(hashlib.sha256(sid.encode()).digest()[:8], "big") % 10**12)
+    dirs = [os.path.join(root, "s", pad)] + glob.glob(os.path.join(root, "-*", sid))
+    return [d for d in dirs if os.path.isdir(d) and not os.path.islink(d)]
+
+
+def unsaved_work(path, depth=4):
+    """A git checkout below path with uncommitted changes or commits on no
+    remote branch, or "": deleting a session never deletes work."""
+    git = ["git", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false"]
+    base = path.rstrip("/").count("/")
+    for top, dirs, files in os.walk(path):
+        if ".git" in dirs or ".git" in files:
+            try:
+                st = subprocess.run(git + ["-C", top, "status", "--porcelain"], capture_output=True, text=True, timeout=20)
+                ahead = subprocess.run(git + ["-C", top, "log", "--branches", "--not", "--remotes", "-1", "--format=%h"],
+                                       capture_output=True, text=True, timeout=20)
+            except (OSError, subprocess.SubprocessError):
+                return top
+            if st.returncode != 0 or st.stdout.strip() or ahead.stdout.strip():
+                return top
+        if top.count("/") - base >= depth:
+            dirs[:] = []
+        else:
+            dirs[:] = [d for d in dirs if d not in (".git", "node_modules")]
+    return ""
+
+
+def rmtree(path):
+    """shutil.rmtree that also removes read-only trees (Go's module cache makes
+    its folders 0555, so plain rmtree fails on a scratchpad with GOMODCACHE)."""
+    def writable(func, p, _exc):
+        try:
+            os.chmod(os.path.dirname(p), 0o755)
+            if os.path.isdir(p) and not os.path.islink(p):
+                os.chmod(p, 0o755)
+            func(p)
+        except OSError:
+            pass
+    shutil.rmtree(path, onerror=writable)
+
+
 def cmd_delete(sid, end=False):
     if not UUID.match(sid):
         return {"ok": False, "error": "invalid session id"}
@@ -376,18 +424,25 @@ def cmd_delete(sid, end=False):
     if not targets:
         return {"ok": False, "error": "session not found"}
     targets += glob.glob(os.path.join(BASE, "projects", "*", sid))  # subagent transcripts
-    targets += [os.path.join(BASE, "file-history", sid), os.path.join(BASE, "session-env", sid)]
+    targets += [os.path.join(BASE, "file-history", sid), os.path.join(BASE, "session-env", sid),
+                os.path.join(BASE, "tasks", sid)]
     targets += glob.glob(os.path.join(BASE, "todos", sid + "*"))
-    removed = []
+    removed, kept = [], []
+    for p in temp_dirs(sid):
+        work = unsaved_work(p)
+        if work:
+            kept.append("%s: unsaved git work in %s" % (p, work))
+        else:
+            targets.append(p)
     for p in targets:
         if os.path.isdir(p) and not os.path.islink(p):
-            shutil.rmtree(p)
+            rmtree(p)
         elif os.path.lexists(p):
             os.remove(p)
         else:
             continue
         removed.append(p)
-    return {"ok": True, "removed": removed}
+    return {"ok": True, "removed": removed, "kept": kept}
 
 
 if __name__ == "__main__":

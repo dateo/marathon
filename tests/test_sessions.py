@@ -1,5 +1,6 @@
 """tui/sessions.py delete: a running session whose turn has finished is ended
 first with --end; a busy one is refused; without --end a running one is kept."""
+import hashlib
 import json
 import os
 import pathlib
@@ -50,7 +51,7 @@ class DeleteTest(unittest.TestCase):
             {"pid": self.pid, "sessionId": SID, "status": status, "procStart": self.started}))
 
     def delete(self, *flags):
-        env = dict(os.environ, HOME=self.home.name)
+        env = dict(os.environ, HOME=self.home.name, CLAUDE_CODE_TMPDIR=str(pathlib.Path(self.home.name) / "tmp"))
         out = subprocess.run([sys.executable, "-I", "-c", SCRIPT.read_text(), "delete", SID, *flags],
                              capture_output=True, text=True, env=env, timeout=30)
         return json.loads(out.stdout)
@@ -85,6 +86,45 @@ class DeleteTest(unittest.TestCase):
         self.assertTrue(alive(self.pid, self.started))
         self.assertTrue(self.transcript())
 
+
+    def temp(self, sid):
+        root = pathlib.Path(self.home.name) / "tmp" / ("claude-%d" % os.getuid())
+        pad = root / "s" / str(int.from_bytes(hashlib.sha256(sid.encode()).digest()[:8], "big") % 10**12) / "scratchpad"
+        out = root / "-work" / sid / "tasks"
+        for d in (pad, out):
+            d.mkdir(parents=True)
+        return pad, out
+
+    def test_delete_removes_the_temporary_folders(self):
+        pad, out = self.temp(SID)
+        other, _ = self.temp("0b9c1f6e-9999-4222-8333-444455556666")
+        res = self.delete()
+        self.assertTrue(res["ok"], res)
+        self.assertFalse(pad.parent.exists())
+        self.assertFalse(out.parent.exists())
+        self.assertTrue(other.exists())
+
+    def test_delete_removes_read_only_trees(self):
+        pad, _ = self.temp(SID)
+        ro = pad / "gomod" / "mod@v1"
+        ro.mkdir(parents=True)
+        (ro / "a.go").write_text("package a")
+        os.chmod(ro, 0o555)
+        os.chmod(ro.parent, 0o555)
+        res = self.delete()
+        self.assertTrue(res["ok"], res)
+        self.assertFalse(pad.parent.exists())
+
+    def test_delete_keeps_a_scratchpad_with_unsaved_work(self):
+        pad, out = self.temp(SID)
+        subprocess.run(["git", "init", "-q", str(pad / "clone")], check=True)
+        (pad / "clone" / "new.txt").write_text("work")
+        res = self.delete()
+        self.assertTrue(res["ok"], res)
+        self.assertTrue((pad / "clone" / "new.txt").exists())
+        self.assertFalse(out.parent.exists())
+        self.assertIn("unsaved git work", res["kept"][0])
+        self.assertFalse(self.transcript())
 
 if __name__ == "__main__":
     unittest.main()
