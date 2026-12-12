@@ -35,6 +35,8 @@ sources:
   - {id: files, resource: ../../broker/files.go, title: "The file grants, the size limit and the sandbox header"}
   - {id: artifacts, resource: ../../broker/artifacts.go, title: "The artifact library's signed view and its CSP"}
   - {id: chat, resource: ../../broker/chat.go, title: "Files for chat messages and their size limit"}
+  - {id: compose-ios, resource: ../../compose.ios.yaml, title: "xtools-mcp: one container with the repositories, the Apple sign-in and usbmuxd"}
+  - {id: supply-tests, resource: ../../tests/test_stack.py, title: "SupplyChainTests: no :latest images, exact global npm versions"}
 ---
 
 # Security model
@@ -251,6 +253,16 @@ route with its method and builds phei's path from the checked team id (`t_<16 he
 session id; it never copies the request's path, in which an escaped slash or dot segment
 (`%2F`, `%2e%2e`) would pass the router as part of one segment.[^phei]
 
+`phei/phei.yaml` is world-readable (mode 0644), because phei runs as uid 65532 and must read the
+bind-mounted file; it holds only the SHA-256 of the tokens. `PHEI_SECRET`, which signs phei's
+answer links and inbox cookies, goes into it only for a phei that cannot read it from its
+environment. With a phei that knows `secret_env` (phei advisory PR #3, not on phei main yet),
+`phei-config.py` writes `secret_env: PHEI_SECRET` instead, and compose passes `PHEI_SECRET` to
+the phei container only. `PHEI_SECRET_ENV` in `.env` decides: `auto` (the default) switches it
+on when `PHEI_SRC` is a local checkout whose config knows `secret_env`; for a Git URL set `on`
+once that phei is merged. Until then, anyone who can read files in the stack's folder on the
+host can read the secret and forge answer links.[^phei-config]
+
 The model servers' keys go to the broker only: `VLLM_API_KEY` from `.env`, and the keys of servers added in the web UI, which the broker keeps in its state volume (`llm.json`, mode 0600) and never returns to the page; changing a server's URL needs its key again, so a saved key never goes to a new address. Each local agent has its
 own gateway token, `LLM_TOKEN_LOCAL_<n>` (written by `scripts/agents-config.py`), that is
 good for `/llm` and nothing else.[^agents-config]
@@ -314,6 +326,25 @@ See [Run local-model agents](../how-to/run-local-model-agents.md).
   [Let the agents use Docker](../how-to/let-agents-use-docker.md#images-and-volumes-between-agents).
 - All containers but `dind` run with `no-new-privileges`; Claude Code runs as a non-root user.
 - The browser containers run Chromium with `--no-sandbox`; never publish their ports.
+- **The iPhone service runs agent code next to your Apple credentials.** With `IOS_DEVICE=on`,
+  `xtools-mcp` builds the projects in `config/xtools-mcp.json` with `xtool dev build`, in the
+  same container and as the same user that holds the `xtools-data` volume (xtool's Apple sign-in,
+  the App Store Connect key or session, the signing certificates) and the usbmuxd socket.[^compose-ios]
+  A SwiftPM `Package.swift` is Swift code that runs at build time, and so do build plugins; on
+  Linux, SwiftPM does not sandbox either. An agent (or a prompt injection that reaches one) that
+  can edit a listed project can therefore read or use the Apple credentials, talk to the phone
+  through usbmuxd, and send all of it out over the MCP network. Only list projects whose
+  contents you would let an agent sign and upload under your Apple account, and keep
+  `IOS_DEVICE=off` otherwise. A fix needs xtools-mcp to split the build from the signing: compile
+  (`xtool dev build`, which neither signs nor uses the device) in a separate container or user
+  with the repository and a read-only SDK, but without `/data`'s sign-in, the usbmuxd socket or
+  the MCP token; then sign, install and upload the finished `.app` in the privileged container,
+  which never runs project code. See [Build iOS apps](../how-to/build-ios-apps-on-an-iphone.md#what-can-a-project-reach-during-a-build).
+- Service images that are pulled are pinned by tag and multi-arch digest, global npm packages
+  by exact version and git sources by commit; `tests/test_stack.py` fails on a `:latest` image
+  or an unpinned `npm install -g`.[^supply-tests] Base images (`node:22-bookworm-slim`, `golang`,
+  `debian:trixie-slim`, `distroless`, MegaLinter `v10`) follow their tag and are not pinned by
+  digest.
 - Shared skills are instructions to the model, not a sandbox: review them before use.
 - Claude Code's folder-trust question is answered Yes after 30 seconds if nobody answers it in
   the inbox.[^dialog] The container is the isolation boundary; a repository's pre-approved permissions
@@ -348,7 +379,9 @@ See [Run local-model agents](../how-to/run-local-model-agents.md).
 [^envadmin]: `broker/envadmin.go`: `webEditable`, the keys the web UI may change; `tui/envreport.go` keeps the same list on the host worker.
 [^hostfile]: `tui/hostfile.go`: `openOnHost`, `pinHostDir` and `recheckHostDir`.
 [^term]: `tui/term.go`: the 2-second window for clipboard writes, the held write that `F2` copies, and the paste filter.
-[^phei-config]: `scripts/phei-config.py`: phei's tokens and which may change teams.
+[^phei-config]: `scripts/phei-config.py`: phei's tokens and which may change teams; `secret_env` or the inline secret (`phei_reads_secret_env`).
+[^compose-ios]: `compose.ios.yaml`: `xtools-mcp` as `HOST_UID`, with the repositories (read and write), `xtools-data` at `/data` and the usbmuxd socket in one container.
+[^supply-tests]: `tests/test_stack.py`: `SupplyChainTests`.
 [^agents-config]: `scripts/agents-config.py`: each local agent's own gateway token, `LLM_TOKEN_LOCAL_<n>`, `BROKER_HOOK_SECRET` and each agent's `BROKER_HOOK_TOKEN`.
 [^hookauth]: `broker/hookauth.go`: the per-agent hook tokens, the agent taken from the token, and the browser refused to fenced-in local agents.
 [^sessionowner]: `broker/sessionowner.go`: the owner of each Claude Code and MCP session.
