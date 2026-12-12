@@ -3540,6 +3540,28 @@ class RelaySessionTaskTests(unittest.TestCase):
         self.fresh()
         self.assertEqual((self.r.session_task('s1'), self.r.session_task('s2')), (self.TASK, ''))
 
+    def test_breaker_signs_go_with_a_task_session(self):
+        """#108: the main thread's compactions and the most often failed Bash command."""
+        rec = lambda **d: json.dumps(dict(sessionId='s1', **d), separators=(',', ':'))  # as Claude Code writes
+        use = lambda i, cmd: rec(type='assistant', message={'id': 'm' + i, 'model': 'claude-opus-5-5', 'usage': {'input_tokens': 1, 'output_tokens': 1},
+                                  'content': [{'type': 'tool_use', 'id': 't' + i, 'name': 'Bash', 'input': {'command': cmd}}]},
+                                 timestamp='2026-12-12T10:00:00Z', cwd='/w/app')
+        res = lambda i, err: rec(type='user', message={'content': [{'type': 'tool_result', 'tool_use_id': 't' + i, 'is_error': err, 'content': 'x'}]})
+        lines = [use('1', 'go  test ./...'), res('1', True), use('2', 'go test ./...'), res('2', True),
+                 use('3', 'ls'), res('3', True), use('4', 'go test ./...'), res('4', False),
+                 rec(type='system', subtype='compact_boundary'), rec(type='system', subtype='compact_boundary', isSidechain=True)]
+        path = Path(self.tmp) / 'projects' / 'p' / 's1.jsonl'
+        path.parent.mkdir(parents=True)
+        path.write_text('\n'.join(lines) + '\n')
+        self.r.CLAUDE_DIR = self.tmp
+        self.r._ts = lambda v: time.time()
+        self.r.note_session_tasks({'s1': {'task': self.TASK}})
+        self.r.plan_limits = lambda: {}
+        self.r.identity = lambda: {}
+        rep = self.r.collect_usage()
+        self.assertEqual(rep['sessions']['s1']['compactions'], 1)
+        self.assertEqual(rep['sessions']['s1']['failing'], {'command': 'go test ./...', 'count': 2})
+
 class RelayProcessTests(unittest.TestCase):
     """The relay counts interactive Claude sessions only, in their real window."""
 

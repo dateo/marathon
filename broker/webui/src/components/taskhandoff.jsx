@@ -72,6 +72,7 @@ export function TaskItem({ k, names }) {
           <span className="min-w-0 flex-1 truncate" title={k.title}>{k.title}</span>
           {k.spec && <span className="text-caption text-faint" title="Has a structured spec">spec</span>}
           {k.report && <span className="text-caption text-faint" title="Has a structured report">report</span>}
+          {k.breaker && <Badge tone="danger">stopped</Badge>}
           {k.budget > 0 && (BUDGET_TONE[k.budgetState]
             ? <Badge tone={BUDGET_TONE[k.budgetState]}>{k.budgetState === "stopped" ? "over budget" : "budget 80 %"}</Badge>
             : <span className="text-caption text-faint">{budgetWords(k)}</span>)}
@@ -89,7 +90,10 @@ export function TaskItem({ k, names }) {
           {k.budget > 0 && <p className={`m-0 text-caption ${k.budgetState ? "text-warning" : "text-muted"}`}>
             Token {budgetWords(k)}.{k.budgetState === "stopped" ? " Its session was stopped; the leader or you raise the budget to let it go on." : ""}
           </p>}
-          {!hasAsk && !hasResult && !(k.budget > 0) && <p className="m-0 text-caption text-muted">No details.</p>}
+          {k.breaker && <p className="m-0 text-caption text-warning">
+            Stopped: {k.breaker}. Split it into smaller tasks, cancel it, or let it go on (the leader with <code translate="no">team_task resume</code>, or you in the inbox).
+          </p>}
+          {!hasAsk && !hasResult && !(k.budget > 0) && !k.breaker && <p className="m-0 text-caption text-muted">No details.</p>}
         </div>
       </details>
     </li>

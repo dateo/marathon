@@ -70,6 +70,10 @@ func (b *Broker) handleSpawn(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, "team "+in.Team+" does not include "+in.Agent)
 		return
 	}
+	if msg := b.spawnHold(in.Agent, teams[i], time.Now()); msg != "" {
+		fail(w, http.StatusConflict, msg)
+		return
+	}
 	if !b.relayHas(in.Agent, "spawn") {
 		msg := in.Agent + " cannot start spawned sessions yet: recreate the agent once (its relay is older)"
 		if !b.relayReported(in.Agent) {

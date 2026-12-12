@@ -26,6 +26,7 @@ sources:
   - {id: teamflow, resource: ../../broker/teamflow.go, title: "pstack and Goal per team: the first prompt of the team's sessions"}
   - {id: spawnend, resource: ../../broker/spawnend.go, title: "Spawned sessions end 15 minutes after their task is finished"}
   - {id: budget, resource: ../../broker/budget.go, title: "Token budgets: what a task used, and stopping its sessions"}
+  - {id: spawnhold, resource: ../../broker/spawnhold.go, title: "Spawns wait while an agent's 5-hour window is nearly spent"}
   - {id: spawntier, resource: ../../broker/spawntier.go, title: "The tier table and how a tier becomes the session's --model and --effort"}
 ---
 
@@ -70,6 +71,17 @@ leader gets a note; at 100 % the broker stops the task's running session as **St
 does, the leader is told, and your inbox asks whether to raise the budget by half,
 cancel the task or leave it to the leader. The team board marks such a task
 **over budget**; the leader raises the budget with `team_task budget`.[^budget]
+
+Circuit breakers work without a budget: the relay counts how often each session's context
+was compacted and how often each command failed, and a task stops the same way when its
+sessions were compacted 3 times or one command failed 4 times. Such loops rarely end with
+more turns. The board marks the task **stopped** and says why; the leader splits it, cancels
+it or lets it go on with `team_task resume`, and your inbox asks the same.[^budget]
+
+A leader cannot spawn on an agent whose 5-hour plan window is 90 % used or more
+(`SPAWN_WINDOW_MAX` in `.env`, `off` for never): phei's answer names the team's agents that
+still have room, local-model agents included, and the leader starts the session there or
+waits.[^spawnhold]
 
 What a team's tasks cost is on the **Usage** page under **Team tasks**: each task with the
 sessions that worked on it, its state, tokens and cost at API list prices, and above them the
@@ -263,6 +275,7 @@ broker.
 [^switcher]: `broker/webui/src/components/switcher.jsx`: the session rail with **leave** and **Add to team…**.
 [^spawn]: `broker/spawn.go`: `POST /hook/spawn`, its checks and the branch name.
 [^budget]: `broker/budget.go`: what a task used, reported to phei, and stopping its sessions at the budget.
+[^spawnhold]: `broker/spawnhold.go`: the 5-hour window check and the agents with room.
 [^spawntier]: `broker/spawntier.go`: the tier table and how a tier becomes the session's `--model` and `--effort`.
 [^phei]: `broker/phei.go`: the proxy to phei's team API, `pheiTeamsOf` and the errors when phei is not configured.
 [^new-session]: `broker/a2ui.go`: the Team choice of the New session form, shown only when there are teams.
