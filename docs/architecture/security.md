@@ -4,7 +4,7 @@ title: "Security model"
 description: "Who can reach what in the stack: the two broker listeners and their tokens, the web access list, browser protections, secrets in .env, the local-model agent's boundary, and the limits of agent isolation."
 tags: [architecture, security, tokens, access, csp]
 status: stable
-generated: {by: claude-code/opus-5-5, at: "2026-12-05T19:20:00Z"}
+generated: {by: claude-code/opus-5-5, at: "2026-12-11T17:40:00Z"}
 sources:
   - {id: compose, resource: ../../compose.yaml, title: "Published ports, networks, environment per service, no-new-privileges"}
   - {id: broker-main, resource: ../../broker/main.go, title: "The two listeners and bearerOnly for /host/*"}
@@ -12,6 +12,7 @@ sources:
   - {id: web, resource: ../../broker/web.go, title: "The session cookie, the same-origin checks and the CSP"}
   - {id: oidc, resource: ../../broker/oidc.go, title: "The OIDC flow, ID token checks and allow lists"}
   - {id: oidcapp, resource: ../../broker/oidcapp.go, title: "The iOS app's sign-in with a one-time code"}
+  - {id: termpaste, resource: ../../broker/webui/src/lib/termpaste.js, title: "The web terminal's paste filter and clipboard gate"}
   - {id: llm, resource: ../../broker/llm.go, title: "The /llm gateway, its per-agent tokens and the vLLM key"}
   - {id: spawn, resource: ../../broker/spawn.go, title: "/hook/spawn and PHEI_SPAWN_TOKEN"}
   - {id: docker-hook, resource: ../../broker/docker.go, title: "/hook/docker and DOCKER_GATE_TOKEN"}
@@ -121,6 +122,13 @@ Prefer loopback or a VPN interface for `BROKER_BIND`, and list the clients. See
   locks you out, stackctl still signs in with `BROKER_TOKEN` and can switch OIDC off in Setup.
 - **Cross-site requests** are refused: writing API calls need `Content-Type: application/json`
   and a same-origin `Origin` header; the terminal WebSocket checks the origin too.
+- **The web terminal** treats what an agent prints as untrusted. A paste (key bar, paste box,
+  Ctrl+V) loses every control character before it reaches tmux, so pasted text cannot end the
+  bracketed paste and run as typed input, and a paste of several lines is shown and confirmed
+  first. An agent's clipboard write (OSC 52) reaches the clipboard only within 2 seconds of a
+  key, click or touch in that terminal; otherwise it is offered behind **Show the agent's text**.
+  Reading the clipboard through OSC 52 stays off, and an OSC 8 link shows its target before it
+  opens.[^termpaste]
 - **Content Security Policy**: `default-src 'self'`, scripts and styles only from the broker,
   `frame-ancestors 'none'`, plus `X-Frame-Options: DENY` and `X-Content-Type-Options: nosniff`.
   Only the terminal page (`/terminal.html`) allows inline styles, because xterm.js draws with
@@ -261,6 +269,7 @@ See [Run local-model agents](../how-to/run-local-model-agents.md).
 [^web]: `broker/web.go`: the 30-day cookie, `sameOrigin`, the CSP and its relaxation for `/terminal.html`.
 [^oidc]: `broker/oidc.go`: the OIDC flow, ID token checks, allow lists and `BROKER_OIDC_SESSION_HOURS` (default 12).
 [^oidcapp]: `broker/oidcapp.go`: the iOS app's sign-in: its redirect, the two-minute code and the PKCE challenge.
+[^termpaste]: `broker/webui/src/lib/termpaste.js`: `sanitizePaste`, `pasteLines` and `gestureGate`, used by `broker/webui/src/pages/Terminal.jsx`.
 [^llm]: `broker/llm.go`: the `/llm` gateway, its per-agent tokens (Bearer or `X-Api-Key`, constant-time) and the vLLM key.
 [^spawn]: `broker/spawn.go`: `/hook/spawn` and `PHEI_SPAWN_TOKEN`.
 [^docker-hook]: `broker/docker.go`: `/hook/docker` and `DOCKER_GATE_TOKEN`.
