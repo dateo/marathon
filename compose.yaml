@@ -19,7 +19,7 @@ x-agent-env: &agent-env
   # Plugins from the image's local marketplaces (agents/Dockerfile), installed at
   # start; the local-model agents get none. pstack's routing hook (send bigger
   # tasks to /poteto-mode) is off unless PSTACK_SESSION_HOOK=on.
-  STACK_PLUGINS: ${STACK_PLUGINS-pstack gopls-lsp typescript-lsp frontend-design anthropic-skills}
+  STACK_PLUGINS: ${STACK_PLUGINS-pstack gopls-lsp typescript-lsp frontend-design anthropic-skills context-mode}
   PSTACK_SESSION_HOOK: ${PSTACK_SESSION_HOOK:-off}
   GOMODCACHE: /home/${USER_NAME:-developer}/go/pkg/mod
   # The build cache lives in the agent's own home volume, never the host's:
