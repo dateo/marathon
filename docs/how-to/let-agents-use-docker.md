@@ -202,15 +202,11 @@ Then `make up`. To pick up a changed CA later, recreate `dind`
 (`docker compose up -d --force-recreate dind`).
 
 The `dind` image itself also comes through `DOCKER_REGISTRY`. Some pull-through caches only
-carry the images they were set up for and have no `docker` image; `make up` then stops with
-`artifact …/docker@sha256:… not found` or `repository …/docker not found`. Pull `dind` from
-Docker Hub instead, at the digest `compose.docker.yaml` pins, in `compose.override.yaml`:
-
-```yaml
-services:
-  dind:
-    image: docker.io/library/docker:28-dind@sha256:<the digest from compose.docker.yaml>
-```
+carry the images they were set up for and have no `docker` image; `make up` (or `docker compose
+pull`) then stops with `…/docker@sha256:… not found` or `repository …/docker not found`. Pull
+`dind` from Docker Hub instead: set `DIND_REGISTRY=docker.io` in `.env` and run `make up`. It
+replaces `DOCKER_REGISTRY` for the `dind` image alone, and the digest `compose.docker.yaml` pins
+still applies, so the next update of marathon brings its new `dind` as usual.
 
 The containers the agents start still pull through `DOCKER_REGISTRY` as a mirror; when the
 cache lacks an image, `dind` falls back to Docker Hub by itself.

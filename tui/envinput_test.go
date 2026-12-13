@@ -37,6 +37,9 @@ func TestValidateChoices(t *testing.T) {
 		{"WHISPER_MODEL", "tiny", "base | small | medium-q5_0 | large-v3-turbo-q5_0 | large-v3-turbo-q8_0"},
 		{"BROKER_OIDC_ONLY", "", ""},
 		{"BROKER_OIDC_ONLY", "on", "false | true"},
+		{"DIND_REGISTRY", "", ""},
+		{"DIND_REGISTRY", "docker.io", ""},
+		{"DIND_REGISTRY", "https://x/", "a registry host, e.g. docker.io"},
 	} {
 		if got := Validate(t.TempDir(), c.key, c.value); got != c.want {
 			t.Errorf("Validate(%s=%q) = %q, want %q", c.key, c.value, got, c.want)
