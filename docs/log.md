@@ -1,5 +1,9 @@
 # Documentation update log
 
+## 2026-12-13
+
+* **New**: [Let agents use Docker](how-to/let-agents-use-docker.md): `DIND_REGISTRY` in `.env` pulls the `dind` image from another registry than `DOCKER_REGISTRY`, for pull-through caches without a `docker` image; it replaces the `compose.override.yaml` workaround and keeps the pinned digest.
+
 ## 2026-12-12
 
 * **New**: Weekly token summary ([Work in teams](how-to/work-in-teams.md#how-do-i-keep-an-eye-on-what-team-work-costs)): every Monday from 09:00 UTC phei sends last week's figures (cost per done task, done rate, escalations, budget and breaker stops, total and cache share) compared with the week before; needs phei with `POST /api/reports`. `WEEKLY_SUMMARY=off` switches it off; `GET /api/usage/weekly` shows it. The page also describes reference tasks to compare before changing a default.

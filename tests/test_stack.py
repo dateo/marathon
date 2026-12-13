@@ -983,7 +983,8 @@ class DockerSwitchTests(unittest.TestCase):
     def test_dind_and_gate(self):
         compose = generated_stack(self.ON)[0]
         dind, gate = compose['services']['dind'], compose['services']['docker-gate']
-        self.assertRegex(dind['image'], r'^\$\{DOCKER_REGISTRY:-docker\.io\}/docker:28-dind@sha256:[0-9a-f]{64}$')
+        self.assertRegex(dind['image'], r'^\$\{DIND_REGISTRY:-\$\{DOCKER_REGISTRY:-docker\.io\}\}/docker:28-dind@sha256:[0-9a-f]{64}$')
+        self.assertEqual(compose['services']['dind-certs']['image'], dind['image'])
         self.assertIn('dind_data:/var/lib/docker', dind['volumes'])
         self.assertEqual(sorted(dind['networks']), ['dind-api', 'dind-egress', 'docker-net'])
         self.assertIs(compose['networks']['docker-net']['internal'], True)
