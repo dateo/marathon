@@ -3,6 +3,7 @@
 ## 2026-12-13
 
 * **New**: [Let agents use Docker](how-to/let-agents-use-docker.md): `DIND_REGISTRY` in `.env` pulls the `dind` image from another registry than `DOCKER_REGISTRY`, for pull-through caches without a `docker` image; it replaces the `compose.override.yaml` workaround and keeps the pinned digest.
+* **New**: The agents get context-mode v2.2.1 ([Share skills](how-to/share-skills.md#which-plugins-come-with-the-image)): `ctx_execute`, `ctx_batch` and `ctx_search` keep large command output out of a session's context. The agent image moves to Node 24 (`node:24-bookworm-slim`), which the plugin needs; `ctx_upgrade` is denied, and [`stack-docker-ask-hook`](how-to/let-agents-use-docker.md) reads the code its tools run like a Bash command.
 
 ## 2026-12-12
 

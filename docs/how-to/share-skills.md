@@ -1,7 +1,7 @@
 ---
 type: Howto
 title: "How do I share skills between agents?"
-description: "Give every agent the same read-only Claude skills from a host folder, while each agent keeps its own private skills; and the plugins the image brings, like pstack and the Go and TypeScript language servers."
+description: "Give every agent the same read-only Claude skills from a host folder, while each agent keeps its own private skills; and the plugins the image brings, like pstack, context-mode and the Go and TypeScript language servers."
 tags: [howto, skills, agents]
 aliases: [skills teilen, shared skills]
 status: stable
@@ -13,6 +13,7 @@ sources:
   - {id: dockerfile, resource: ../../agents/Dockerfile, title: "The plugin marketplaces, pinned by commit, and the language servers"}
   - {id: plugin-market, resource: ../../agents/plugin-market.py, title: "Keeps only the named plugins of a repository"}
   - {id: entrypoint, resource: ../../agents/agent-entrypoint.sh, title: "Installing and removing the image's plugins at start"}
+  - {id: managed, resource: ../../agents/managed-settings.json, title: "The deny rule for context-mode's ctx_upgrade and the docker ask hook's matcher"}
 ---
 
 # How do I share skills between agents?
@@ -51,7 +52,7 @@ Changing `SHARED_SKILLS_DIR` itself needs the containers recreated (`./scripts/u
 
 # Which plugins come with the image?
 
-The image holds three plugin repositories as local marketplaces under `/opt/claude-plugins`,
+The image holds four plugin repositories as local marketplaces under `/opt/claude-plugins`,
 each pinned to one commit in `agents/Dockerfile` and cut down to the plugins below:[^dockerfile][^plugin-market]
 
 | Plugin | From | What it gives |
@@ -61,13 +62,14 @@ each pinned to one commit in `agents/Dockerfile` and cut down to the plugins bel
 | `typescript-lsp` | the same | The TypeScript language server for `.ts`, `.tsx`, `.js`, `.jsx`; it uses the project's own TypeScript when it has one |
 | `frontend-design` | the same | A skill for distinctive, production-grade web interfaces |
 | `anthropic-skills` | [anthropics/skills](https://github.com/anthropics/skills) (Apache-2.0) | `skill-creator`, `mcp-builder` and `claude-api` |
+| `context-mode` | [context-mode](https://github.com/mksglu/context-mode) v2.2.1 (Elastic License 2.0) | Tools that run commands and code and return only what matters (`ctx_execute`, `ctx_batch`), with the full output indexed for `ctx_search`; its hooks point the agent at them for large output. Needs Node 24.15 or newer, which is why the image is on Node 24 |
 
 The image also brings the servers the language plugins start: `gopls` (`GOPLS_VERSION`, built
 with `go install`, which checks the Go checksum database) and `typescript-language-server`
 with a fallback `typescript` (`TYPESCRIPT_LANGUAGE_SERVER_VERSION`, `TYPESCRIPT_VERSION`).
 Changing a pinned commit or version needs `docker compose build`.[^dockerfile]
 
-At start each agent installs the plugins that `STACK_PLUGINS` names (default: all five); a
+At start each agent installs the plugins that `STACK_PLUGINS` names (default: all six); a
 plugin dropped from the list is uninstalled at the next start. The local-model agents get none.[^entrypoint]
 
 pstack's routing hook, which tells the agent to use `/poteto-mode` for any bigger task, is off:
@@ -75,10 +77,14 @@ its skills work when you call them. `PSTACK_SESSION_HOOK=on` in `.env` turns rou
 
 | Setting in `.env` | Default | Effect |
 |---|---|---|
-| `STACK_PLUGINS` | `pstack gopls-lsp typescript-lsp frontend-design anthropic-skills` | The image's plugins to install; empty for none |
+| `STACK_PLUGINS` | `pstack gopls-lsp typescript-lsp frontend-design anthropic-skills context-mode` | The image's plugins to install; empty for none |
 | `PSTACK_SESSION_HOOK` | `off` | `on`: bigger tasks go to `/poteto-mode` by themselves |
 
 Both take effect when the agents are recreated (`./scripts/up.sh`).
+
+context-mode's `ctx_upgrade` is denied in the managed settings, so the plugin stays at the
+image's commit, and `stack-docker-ask-hook` reads the code its tools run like a Bash command
+(see [Let agents use Docker](let-agents-use-docker.md)).[^managed]
 
 # Limitations
 
@@ -89,6 +95,7 @@ Both take effect when the agents are recreated (`./scripts/up.sh`).
 [^sync-skills]: `agents/sync-skills.sh`: exposing the shared skill folders in an agent's Claude home, the name rule, and never overwriting a private skill.
 [^skills-script]: `scripts/skills.sh`: `make skills`, the sync in every running agent.
 [^compose]: `compose.yaml`: `SHARED_SKILLS_DIR` and its read-only mount at `/opt/claude-shared-skills`; `STACK_PLUGINS` and `PSTACK_SESSION_HOOK`.
-[^dockerfile]: `agents/Dockerfile`: the marketplaces pinned by `PSTACK_REF`, `ANTHROPIC_PLUGINS_REF` and `ANTHROPIC_SKILLS_REF` (cut down by `agents/plugin-market.py`), `gopls` and `typescript-language-server`.
+[^dockerfile]: `agents/Dockerfile`: the marketplaces pinned by `PSTACK_REF`, `ANTHROPIC_PLUGINS_REF`, `ANTHROPIC_SKILLS_REF` and `CONTEXT_MODE_REF` (cut down by `agents/plugin-market.py`), `gopls` and `typescript-language-server`.
 [^plugin-market]: `agents/plugin-market.py`: keeps only the named plugins of a repository and names the marketplace after its folder.
 [^entrypoint]: `agents/agent-entrypoint.sh`: installing the plugins `STACK_PLUGINS` names, and removing the others.
+[^managed]: `agents/managed-settings.json`: the deny rule for `ctx_upgrade` and the ask hook's matcher.

@@ -499,8 +499,10 @@ class LocalAgentComposeTests(unittest.TestCase):
         # Local marketplaces pinned by commit, installed at start for the agents
         # STACK_PLUGINS names; pstack's routing hook off.
         docker = (ROOT / 'agents/Dockerfile').read_text()
-        for arg in ('PSTACK_REF', 'ANTHROPIC_PLUGINS_REF', 'ANTHROPIC_SKILLS_REF'):
+        for arg in ('PSTACK_REF', 'ANTHROPIC_PLUGINS_REF', 'ANTHROPIC_SKILLS_REF', 'CONTEXT_MODE_REF'):
             self.assertRegex(docker, arg + r'=[0-9a-f]{40}\n')
+        # context-mode needs Node 24.15 or newer.
+        self.assertIn('FROM ${DOCKER_REGISTRY}/node:24-bookworm-slim\n', docker)
         self.assertIn('fetch -q --depth 1 "https://github.com/$repo" "$ref"', docker)
         self.assertRegex(docker, r'GOPLS_VERSION=v\d+\.\d+\.\d+\n')
         self.assertIn('COPY --from=gopls /out/gopls /usr/local/bin/gopls', docker)
@@ -509,7 +511,7 @@ class LocalAgentComposeTests(unittest.TestCase):
         self.assertIn('claude plugin uninstall "$plugin@$market"', entry)
         compose = (ROOT / 'compose.yaml').read_text()
         agent_env = compose.split('x-agent-env:', 1)[1].split('\nx-', 1)[0]
-        self.assertIn('STACK_PLUGINS: ${STACK_PLUGINS-pstack gopls-lsp typescript-lsp frontend-design anthropic-skills}', agent_env)
+        self.assertIn('STACK_PLUGINS: ${STACK_PLUGINS-pstack gopls-lsp typescript-lsp frontend-design anthropic-skills context-mode}', agent_env)
         self.assertIn('PSTACK_SESSION_HOOK: ${PSTACK_SESSION_HOOK:-off}', agent_env)
         local_env = compose.split('environment: &local-env', 1)[1].split('networks:', 1)[0]
         self.assertNotIn('STACK_PLUGINS', local_env)
@@ -1279,13 +1281,17 @@ class DevToolingTests(unittest.TestCase):
         # docker compose asks in Claude first (ask outranks allow), so the
         # user sees the whole command; the wrapper's compose check stays.
         self.assertEqual(settings['permissions']['ask'], ['Bash(docker compose:*)'])
-        self.assertEqual(set(settings['permissions']), {'allow', 'ask'})
-        # A PreToolUse hook on Bash makes every command that mentions compose
-        # (or spells a docker subcommand oddly) ask; the other entries stay.
+        # context-mode stays at the image's pinned commit: no self-update.
+        self.assertEqual(settings['permissions']['deny'], ['mcp__plugin_context-mode_context-mode__ctx_upgrade'])
+        self.assertEqual(set(settings['permissions']), {'allow', 'ask', 'deny'})
+        # A PreToolUse hook on Bash and context-mode's code tools makes every
+        # command that mentions compose (or spells a docker subcommand oddly)
+        # ask; the other entries stay.
         self.assertEqual(settings['hooks']['PreToolUse'], [
             {'matcher': 'AskUserQuestion', 'hooks': [{'type': 'command', 'command': 'stack-inbox-hook', 'timeout': 3600}]},
             {'matcher': '*', 'hooks': [{'type': 'command', 'command': 'exec phei hook', 'timeout': 10}]},
-            {'matcher': 'Bash', 'hooks': [{'type': 'command', 'command': 'stack-docker-ask-hook', 'timeout': 10}]}])
+            {'matcher': '^(Bash|mcp__plugin_context-mode_context-mode__ctx_(execute|batch))$',
+             'hooks': [{'type': 'command', 'command': 'stack-docker-ask-hook', 'timeout': 10}]}])
         self.assertEqual(settings['hooks']['PermissionRequest'],
                          [{'matcher': '*', 'hooks': [
                              {'type': 'command', 'command': 'stack-inbox-hook', 'timeout': 3600},
@@ -1370,6 +1376,29 @@ class DevToolingTests(unittest.TestCase):
                 self.assertEqual((r.returncode, r.stdout), (0, ''), r.stderr)
         # It never allows anything.
         self.assertNotIn('"allow"', (ROOT / 'agents/docker-ask-hook.py').read_text())
+
+    def test_docker_hook_reads_context_modes_code(self):
+        # context-mode's MCP server runs code with no Bash rule of its own:
+        # ctx_execute's code (any language) and ctx_batch's commands count too.
+        execute = 'mcp__plugin_context-mode_context-mode__ctx_execute'
+        batch = 'mcp__plugin_context-mode_context-mode__ctx_batch'
+        for name, tool_input in (
+                (execute, {'language': 'shell', 'code': 'docker compose up'}),
+                (execute, {'language': 'python', 'code': 'import subprocess\nsubprocess.run(["docker", "compose", "up"])'}),
+                (execute, {'language': 'shell', 'code': '/usr/bin/docker ps'}),
+                (batch, {'commands': ['git status', 'docker $C up'], 'queries': ['x']})):
+            with self.subTest(tool_input=tool_input):
+                r = self.run_docker_hook({'tool_name': name, 'tool_input': tool_input})
+                self.assertEqual(json.loads(r.stdout)['hookSpecificOutput']['permissionDecision'], 'ask')
+        for name, tool_input in (
+                (execute, {'language': 'shell', 'code': 'docker ps'}),
+                (execute, {'language': 'python', 'code': 'print(1)', 'intent': 'docker compose'}),
+                (batch, {'commands': ['git status', 'docker images'], 'queries': ['compose']}),
+                (batch, {'commands': 'docker compose up', 'queries': ['x']}),
+                (batch, {'commands': [5, None], 'queries': ['x']})):
+            with self.subTest(tool_input=tool_input):
+                r = self.run_docker_hook({'tool_name': name, 'tool_input': tool_input})
+                self.assertEqual((r.returncode, r.stdout), (0, ''), r.stderr)
 
     def test_image_installs_the_docker_hook(self):
         dockerfile = (ROOT / 'agents/Dockerfile').read_text()

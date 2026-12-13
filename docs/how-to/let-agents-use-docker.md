@@ -306,7 +306,9 @@ After a change to `agent-mounts.yaml`, run `make up`.
     asks, also in auto mode. docker on its own (`command -v docker &&`, `-- docker | head`) or
     before a path (`ls docker docker/*`) does not, and neither does the text of a quoted heredoc
     that `cat`, `tee`, `git`, `python3` or `node` reads as data, such as a commit message, unless
-    the command names a shell, `eval` or `source` anywhere. The hook never allows anything.[^ask-hook] A command that does not start with
+    the command names a shell, `eval` or `source` anywhere. The hook reads the code of
+    context-mode's `ctx_execute` (in any language) and `ctx_batch` the same way, since that
+    plugin runs code past the Bash rules. The hook never allows anything.[^ask-hook] A command that does not start with
     docker (an obfuscated `sh` pipeline, say) is not covered by `Bash(docker:*)` at all; in auto
     mode the auto-mode classifier decides it instead of a prompt. In
     `bypassPermissions` mode nothing asks, so that mode is not supported with Docker for the

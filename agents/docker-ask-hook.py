@@ -3,6 +3,10 @@
 /usr/local/bin/stack-docker-ask-hook and wired up in
 /etc/claude-code/managed-settings.json.
 
+context-mode's ctx_execute and ctx_batch run code through the plugin's MCP
+server, past the Bash rules; the hook reads their code (ctx_execute's in any
+language, ctx_batch's commands) the same way.
+
 The managed settings allow Bash(docker:*) (the wrapper and docker-gate decide)
 and ask for Bash(docker compose:*). Claude Code matches those rules against
 the command text, so `docker  compose`, `docker "compose"`, `docker $C` and
@@ -168,13 +172,22 @@ def needs_ask(command):
     return odd_docker(command)
 
 
+def code_of(tool_input):
+    """The code a tool runs: Bash's command, ctx_execute's code, ctx_batch's
+    commands."""
+    found = [tool_input.get("command"), tool_input.get("code")]
+    if isinstance(tool_input.get("commands"), list):
+        found += tool_input["commands"]
+    return [c for c in found if isinstance(c, str)]
+
+
 def main():
     try:
         payload = json.load(sys.stdin)
-        command = payload["tool_input"]["command"]
+        code = code_of(payload["tool_input"])
     except Exception:
         return 0
-    if not isinstance(command, str) or not needs_ask(command):
+    if not any(needs_ask(c) for c in code):
         return 0
     json.dump({"hookSpecificOutput": {
         "hookEventName": "PreToolUse",

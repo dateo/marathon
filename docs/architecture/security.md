@@ -342,7 +342,7 @@ See [Run local-model agents](../how-to/run-local-model-agents.md).
   which never runs project code. See [Build iOS apps](../how-to/build-ios-apps-on-an-iphone.md#what-can-a-project-reach-during-a-build).
 - Service images that are pulled are pinned by tag and multi-arch digest, global npm packages
   by exact version and git sources by commit; `tests/test_stack.py` fails on a `:latest` image
-  or an unpinned `npm install -g`.[^supply-tests] Base images (`node:22-bookworm-slim`, `golang`,
+  or an unpinned `npm install -g`.[^supply-tests] Base images (`node:22-bookworm-slim`, `node:24-bookworm-slim` for the agents, `golang`,
   `debian:trixie-slim`, `distroless`, MegaLinter `v10`) follow their tag and are not pinned by
   digest.
 - Shared skills are instructions to the model, not a sandbox: review them before use.
