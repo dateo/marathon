@@ -263,7 +263,7 @@ RUN chmod +x \
     /usr/local/bin/stack-docker-ask-hook \
     /usr/local/bin/docker
 
-# The root steps above (npm install -g and others) leave .npm, .cache and .local
+# The root steps above (the global npm installs and others) leave .npm, .cache and .local
 # in the home owned by root, and Docker fills a new home volume from it: npx and
 # go build then fail with EACCES. Drop npm's build cache and hand the rest back.
 RUN rm -rf "/home/${USER_NAME}/.npm" && \
