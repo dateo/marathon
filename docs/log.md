@@ -1,5 +1,9 @@
 # Documentation update log
 
+## 2026-12-18
+
+* **New**: Notifications in the browser and the home-screen app (Web Push, audit finding F30): **Settings** › **Notifications on this device**, now open to everyone signed in, subscribes this browser; the broker sends it the same items as the iOS app, encrypted for it alone and signed with `BROKER_WEBPUSH_PRIVATE_KEY`, which `make up` writes into `.env` ([Use the web UI from your phone](how-to/use-the-web-ui-from-your-phone.md#how-do-i-get-notifications-on-this-device), [broker API](developer/broker-api.md#which-endpoints-serve-web-push), [state and restarts](architecture/state-and-restarts.md)). The web UI has a web app manifest (name, icons from the marathon kit, `theme_color` `nav-bg`, `background_color` `bg-page`) for Add to Home Screen. `scripts/rotate-secrets.py` renews the key too.
+
 ## 2026-12-13
 
 * **New**: [Let agents use Docker](how-to/let-agents-use-docker.md): `DIND_REGISTRY` in `.env` pulls the `dind` image from another registry than `DOCKER_REGISTRY`, for pull-through caches without a `docker` image; it replaces the `compose.override.yaml` workaround and keeps the pinned digest.

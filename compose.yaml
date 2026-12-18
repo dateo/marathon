@@ -470,7 +470,13 @@ services:
       BROKER_APNS_KEY_ID: ${BROKER_APNS_KEY_ID:-}
       BROKER_APNS_TEAM_ID: ${BROKER_APNS_TEAM_ID:-}
       BROKER_APNS_TOPIC: ${BROKER_APNS_TOPIC:-}
-      # What the broker keeps across restarts (registered push devices).
+      # Web Push to the web UI's browsers (broker/webpush.go): the VAPID private
+      # key scripts/agents-config.py writes; empty: off. The subject is the
+      # contact the push services see (mailto: or https:); empty: an https
+      # BROKER_PUBLIC_URL, else the project's page.
+      BROKER_WEBPUSH_PRIVATE_KEY: ${BROKER_WEBPUSH_PRIVATE_KEY:-}
+      BROKER_WEBPUSH_SUBJECT: ${BROKER_WEBPUSH_SUBJECT:-}
+      # What the broker keeps across restarts (registered push devices and browsers).
       BROKER_STATE_DIR: /var/lib/session-broker
       # phei's token for /hook/spawn (team leaders starting sessions); empty: off.
       PHEI_SPAWN_TOKEN: ${PHEI_SPAWN_TOKEN:-}

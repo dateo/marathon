@@ -20,6 +20,9 @@ It also keeps .env in step, without touching anything else in it:
   gets its own token for the broker's hook listener, derived from it
   (hook_token, broker/hookauth.go), as BROKER_HOOK_TOKEN in compose.agents.yaml,
   which is therefore readable by its owner only.
+- BROKER_WEBPUSH_PRIVATE_KEY, when missing or empty: the broker's VAPID key for
+  Web Push to the web UI's browsers (broker/webpush.go), a P-256 private key
+  as 32 bytes in base64url; the broker derives the public key from it.
 It creates LOCAL_REPOS_DIR, the local agents' only workspace, when there is
 one. phei's tokens are scripts/phei-config.py's.
 
@@ -63,6 +66,7 @@ Idempotent: nothing is written when nothing changes.
 
 usage: agents-config.py [path/to/.env]
 """
+import base64
 import hashlib
 import hmac
 import json
@@ -107,6 +111,19 @@ DOCKER_AGENT_ENV = [('DOCKER_HOST', 'tcp://docker-gate:2375'),
                     ('TESTCONTAINERS_RYUK_DISABLED', '"true"'),
                     ('BASH_DEFAULT_TIMEOUT_MS', '"120000"'),
                     ('BASH_MAX_TIMEOUT_MS', '"900000"')]
+
+
+# The order of P-256: a private key is a number from 1 to P256_ORDER - 1.
+P256_ORDER = 0xFFFFFFFF00000000FFFFFFFFFFFFFFFFBCE6FAADA7179E84F3B9CAC2FC632551
+
+
+def vapid_private_key():
+    """A P-256 private key for Web Push (VAPID), 32 bytes in base64url without
+    padding, as broker/webpush.go reads it."""
+    while True:
+        raw = secrets.token_bytes(32)
+        if 0 < int.from_bytes(raw, 'big') < P256_ORDER:
+            return base64.urlsafe_b64encode(raw).rstrip(b'=').decode()
 
 
 def env_values(data):
@@ -694,6 +711,13 @@ def main(env_path):
         if not n:
             data = set_key(data, 'BROKER_HOOK_SECRET', token, ['The broker\'s secret for the agents\' hook tokens (scripts/agents-config.py)'])
         added.append('BROKER_HOOK_SECRET')
+
+    if not env_values(data).get('BROKER_WEBPUSH_PRIVATE_KEY'):
+        token = vapid_private_key()
+        data, n = re.subn(r'(?m)^BROKER_WEBPUSH_PRIVATE_KEY=[ \t]*$', f'BROKER_WEBPUSH_PRIVATE_KEY={token}', data, count=1)
+        if not n:
+            data = set_key(data, 'BROKER_WEBPUSH_PRIVATE_KEY', token, ['The broker\'s VAPID key for Web Push to browsers (scripts/agents-config.py)'])
+        added.append('BROKER_WEBPUSH_PRIVATE_KEY')
 
     if data != before:
         env_path.write_text(data)

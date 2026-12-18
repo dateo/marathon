@@ -12,6 +12,7 @@ It changes only secrets the stack makes itself, keeps the old file as
 .env.bak-<time> (0600), and prints key names, never values. Tokens other
 services issued are listed at the end: revoke and replace those there.
 """
+import base64
 import os
 import re
 import secrets
@@ -22,6 +23,15 @@ from pathlib import Path
 
 def hex64():
     return secrets.token_hex(32)
+
+
+def vapid():
+    # A P-256 private key, as scripts/agents-config.py makes it.
+    order = 0xFFFFFFFF00000000FFFFFFFFFFFFFFFFBCE6FAADA7179E84F3B9CAC2FC632551
+    while True:
+        raw = secrets.token_bytes(32)
+        if 0 < int.from_bytes(raw, 'big') < order:
+            return base64.urlsafe_b64encode(raw).rstrip(b'=').decode()
 
 
 def phei():
@@ -38,6 +48,8 @@ OWN = [
     (re.compile(r'^(BROKER_TOKEN|MCP_GATEWAY_KEY|DOCKER_GATE_TOKEN|BROKER_HOOK_SECRET|PHEI_SECRET)$'), hex64),
     (re.compile(r'^(PHEI_BROKER_TOKEN|PHEI_SPAWN_TOKEN|PHEI_TOKEN_(LOCAL_)?\d+)$'), phei),
     (re.compile(r'^LLM_TOKEN_LOCAL_\d+$'), llm),
+    # A new Web Push key ends every browser's subscription: they subscribe again.
+    (re.compile(r'^BROKER_WEBPUSH_PRIVATE_KEY$'), vapid),
 ]
 
 # Secrets other services issued: rotate them where they were issued.

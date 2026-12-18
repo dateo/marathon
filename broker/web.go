@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"io/fs"
+	"mime"
 	"net"
 	"net/http"
 	"net/url"
@@ -21,6 +22,10 @@ import (
 
 //go:embed web
 var webFiles embed.FS
+
+// The web app manifest (webui/public/manifest.webmanifest): Go's table lacks
+// its type, and browsers want this one.
+func init() { _ = mime.AddExtensionType(".webmanifest", "application/manifest+json") }
 
 const (
 	cookieName = "stack_inbox"

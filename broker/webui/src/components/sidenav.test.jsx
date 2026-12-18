@@ -15,15 +15,16 @@ const activity = { agents: [
 const nav = (props = {}) => render(<SideNav page="agents" chat={null} activity={activity} waiting={2} admin={false} connected onSignOut={() => {}} {...props} />);
 
 describe("SideNav", () => {
-  it("lists the pages with the inbox count, the admin pages only for admins", () => {
+  it("lists the pages with the inbox count, Settings for everyone, Sign-in only for admins", () => {
     localStorage.setItem("stack.nav.collapsed", "0");
     nav({ page: "inbox" });
     const pages = screen.getByRole("navigation", { name: "Pages" });
-    expect(within(pages).getAllByRole("link").map((a) => a.textContent)).toEqual(["Agents", "Sessions", "claude-1Terminal", "Inbox2", "Usage", "Containers", "MCP", "Teams", "Artifacts", "Channels"]);
+    expect(within(pages).getAllByRole("link").map((a) => a.textContent)).toEqual(["Agents", "Sessions", "claude-1Terminal", "Inbox2", "Usage", "Containers", "MCP", "Teams", "Artifacts", "Channels", "Settings"]);
     expect(within(pages).getByRole("link", { name: /Inbox/ }).getAttribute("aria-current")).toBe("page");
     cleanup();
+    expect(within(pages).queryByRole("link", { name: "Sign-in" })).toBeNull();
     nav({ admin: true });
-    expect(screen.getByRole("link", { name: "Settings" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Sign-in" })).toBeTruthy();
   });
   it("shows the running sessions on every page: a row opens the conversation, the icon the tmux window", () => {
     localStorage.setItem("stack.nav.collapsed", "0");

@@ -15,6 +15,7 @@ sources:
   - {id: llm, resource: ../../broker/llm.go, title: "The local-model gateway and its settings"}
   - {id: live, resource: ../../broker/live.go, title: "The browser MCP proxy and the live views"}
   - {id: web, resource: ../../broker/web.go, title: "Sign-in, the cookie and the browser checks"}
+  - {id: webpush, resource: ../../broker/webpush.go, title: "Web Push: subscriptions, encryption, VAPID"}
   - {id: admin, resource: ../../broker/admin.go, title: "Who is an admin"}
   - {id: a2ui, resource: ../../broker/a2ui.go, title: "The New session form, its team choice and the ask surface"}
   - {id: activity, resource: ../../broker/activity.go, title: "The relays' activity reports"}
@@ -159,6 +160,7 @@ sign-in is never an admin's (`broker/admin.go`).[^admin]
 | `GET /api/ports` | The forwarded ports by agent: `{agents: {<agent>: [{port, host}]}}`; empty when `AGENT_PORTS=0`.[^ports] |
 | `GET /port-link?agent=&url=` | 302 from an agent's local URL to the host port that reaches it: its forwarded port, or a spare slot lent to that port; 400 for a URL not of the agent's machine, 409 without a spare slot.[^portlink] |
 | `POST /api/push/register`, `/unregister`, `GET /api/push/status`, `POST /api/push/test` | Push notifications for the iOS app, see below. |
+| `GET /api/webpush`, `POST /api/webpush/subscribe`, `/unsubscribe`, `/test` | Web Push for browsers, see [Which endpoints serve Web Push?](#which-endpoints-serve-web-push) |
 | `GET /` | The web UI's files. An unknown `/api/…` path answers 404 in JSON. |
 
 A native client such as the iOS app sends `Authorization: Bearer <BROKER_TOKEN>` and needs no
@@ -209,6 +211,28 @@ Headers: `apns-push-type: alert`, `apns-priority: 10`, `apns-topic` (the device'
 `BROKER_APNS_TOPIC`), `apns-collapse-id` (the item ID, at most 64 bytes), `apns-expiration`
 (one hour). APNs' 410 `Unregistered` and 400 `BadDeviceToken` or `DeviceTokenNotForTopic`
 remove the device; other errors are kept as its `lastError`.
+
+# Which endpoints serve Web Push?
+
+The web UI's **Notifications on this device** (Settings) uses them; same access as the rest of
+`/api`. The broker sends a browser the same items as the iOS app (a new inbox item still open
+after 5 seconds), encrypted with RFC 8291 (`aes128gcm`) and signed with VAPID (RFC 8292) using
+`BROKER_WEBPUSH_PRIVATE_KEY`.[^webpush]
+
+| Method and path | Body | Answer |
+|---|---|---|
+| `GET /api/webpush` | | `{"enabled": bool, "publicKey": "<VAPID public key, base64url>", "subscriptions": n}`; with `"error"` when off. |
+| `POST /api/webpush/subscribe` | `PushSubscription.toJSON()` plus `"device"`: `{"endpoint", "keys": {"p256dh", "auth"}, "device"}` | 204; stores or renews it. 400 for an endpoint that is not https or not a browser push service (Google, Mozilla, Apple, Microsoft), or bad keys; 409 when Web Push is off or 200 browsers are subscribed. |
+| `POST /api/webpush/unsubscribe` | `{"endpoint"}` | 204, also for an unknown one. |
+| `POST /api/webpush/test` | `{"endpoint"}` | `{"device", "ok", "status", "reason"}`: the push service's answer. 404 when that browser is not subscribed. |
+
+The encrypted message the service worker (`webui/public/sw.js`) gets:
+
+```json
+{"title": "claude-2 · Permission", "body": "Run the migration", "item": "4f1c…", "kind": "permission"}
+```
+
+A push service's 404 or 410 removes the subscription; other errors are kept as its last error.
 
 # Which endpoints serve the host worker?
 
@@ -290,6 +314,7 @@ Use a test broker and test tokens for experiments, see [Run a test broker](test-
 [^ports]: `broker/ports.go`: the listener per forwarded port and `/api/ports`.
 [^portlink]: `broker/portlink.go`: the spare slots and `/port-link`.
 [^push]: `broker/push.go`: push devices, the payload and the APNs headers.
+[^webpush]: `broker/webpush.go`: Web Push subscriptions, encryption, VAPID and the allowed push services.
 [^pushanswer]: `broker/pushanswer.go`: the quick-answer categories and actions.
 [^hostworker]: `tui/hostworker.go`: the host worker reports containers every 20 s and sessions every 30 s.
 [^oidcapp]: `broker/oidcapp.go`: the iOS app's SSO sign-in and `/api/oidc/app-session`.
