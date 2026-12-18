@@ -9,7 +9,7 @@ The design system's own audit of 2026-12-08 (`audit/change-requests.md`, CR-mara
 - `npm ci` installed `@dateo/tokens` 0.1.2 without problems. The dev server ran with `npm run dev -- --host 0.0.0.0 --port 3002` and was opened with the Playwright MCP browser at 1440 × 900 and 390 × 844, light and dark.
 - There is no broker in this environment (Vite proxies `/api` to `127.0.0.1:8791`). Playwright answered `/api/session`, `/api/me`, `/api/activity`, `/api/inbox` and `/api/new-session` with fixtures (three agents, three sessions, a permission request, a question and a finished turn). Every other endpoint answered `503`, so those pages show their **error state**, not their data.
 - Contrast was measured in the browser (WCAG ratio of each text node against its ground). Desktop targets were measured in the browser. Coarse-pointer sizes were read from the code: the Playwright MCP browser cannot emulate `pointer: coarse`.
-- Screenshots are in [`docs/ui-audit/`](ui-audit/). Names: `<page>-desktop.png`, `<page>-phone.png`, `-dark` for the dark theme.
+- Screenshots were removed from the repository to keep it small. They stay at commit `1f3b053`: [`docs/ui-audit/`](https://github.com/dateo/marathon/tree/1f3b05302387d5aee636787c08cc6cfb4d9598aa/broker/webui/docs/ui-audit). Names: `<page>-desktop.png`, `<page>-phone.png`, `-dark` for the dark theme; each theme's before/after shots are in its PR.
 
 **Not seen with real data** (error state only): Sessions, Usage, Containers, MCP servers, Teams, Artifacts, Channels, Settings, Sign-in settings, the conversation's transcript and live pane, and the terminal (no WebSocket). Findings on those pages come from the code.
 
