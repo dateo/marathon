@@ -16,7 +16,7 @@ const readPinned = () => { try { return localStorage.getItem(PIN_KEY) === "1"; }
 const savePinned = (on) => { try { localStorage.setItem(PIN_KEY, on ? "1" : "0"); } catch { /* storage blocked */ } };
 
 const dotState = (s) => (s.waiting ? "waiting" : s.status || "idle");
-const DOT = { waiting: "bg-warning animate-pulse", busy: "bg-brand", idle: "bg-line-strong" };
+const DOT = { waiting: "bg-warning", busy: "bg-brand", idle: "bg-line-strong" };
 
 function byAgent(sessions) {
   const groups = new Map();

@@ -3,6 +3,7 @@ import { X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Tip } from "@/components/ui/tooltip";
 import { PaneResizer } from "@/components/resize";
+import { useToastDock } from "@/components/common";
 
 // dateo SideSheet: docked to the right below the top bar, no scrim, the list
 // stays usable; full screen below 900px, 560px up to 1400px, then 40% of the
@@ -10,6 +11,7 @@ import { PaneResizer } from "@/components/resize";
 // item; a title that is an element (new on every render) names the item by titleKey.
 export function SidePanel({ title, titleKey = title, head, onClose, children, foot }) {
   const titleRef = useRef(null);
+  const toastDock = useToastDock(); // toasts sit above the footer's buttons, never over them
   // The page moves aside for the panel (index.css): both stay in view, side by side.
   useEffect(() => {
     const root = document.documentElement;
@@ -57,7 +59,7 @@ export function SidePanel({ title, titleKey = title, head, onClose, children, fo
       {/* The last block keeps clear of the home indicator and, in landscape, of
           the notch on the right (Mobile 4.5); left of the panel is the page. */}
       <div className={`flex flex-1 flex-col gap-4 overflow-auto pt-5 pr-safe-5 pl-5 ${foot ? "pb-5" : "pb-safe-5 group-data-keyboard/panel:pb-5"}`}>{children}</div>
-      {foot && <div className="flex flex-wrap items-center gap-2 border-t border-line bg-subtle pt-3 pr-safe-5 pb-safe pl-5 group-data-keyboard/panel:pb-3">{foot}</div>}
+      {foot && <div ref={toastDock} className="relative flex flex-wrap items-center gap-2 border-t border-line bg-subtle pt-3 pr-safe-5 pb-safe pl-5 group-data-keyboard/panel:pb-3">{foot}</div>}
     </aside>
   );
 }

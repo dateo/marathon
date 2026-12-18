@@ -19,7 +19,7 @@ import { TaskItem } from "@/components/taskhandoff";
 
 const KIND_TONE = { task: "info", result: "success", stop: "danger", question: "warning", prompt: "info" };
 const STATE = {
-  working: { dot: "bg-success animate-pulse", word: "working" },
+  working: { dot: "bg-success", word: "working" },
   waiting: { dot: "bg-warning", word: "waits for you" },
   idle: { dot: "bg-line-strong", word: "idle" },
   ended: { dot: "border border-line-strong bg-transparent", word: "not running" },

@@ -17,6 +17,9 @@ export function setAgentLooks(agents) {
   for (const fn of subs) fn();
 }
 
+// agentName: the name set for agent on the Agents page, else its id (outside React).
+export const agentName = (agent) => looks[agent]?.name || agent;
+
 // isLocalAgent: whether agent runs on your own model server (no terminal).
 export const isLocalAgent = (agent) => locals.has(agent);
 

@@ -7,6 +7,7 @@ import { Table, TableHead, TableRow, TableCell } from "@/components/ui/table";
 import { ConfirmDialog } from "@/components/ui/dialog";
 import { Field, Input, Textarea } from "@/components/ui/input";
 import { RadioGroup, RadioItem, CheckItem } from "@/components/ui/choice";
+import { RegionState, RefreshFailed, regionStatus } from "@/components/ui/region-state";
 import { AgentChip, EmptyState, ErrorLine, toast, useTick } from "@/components/common";
 import { SidePanel } from "@/components/panel";
 import { api, SignedOut, sleep } from "@/lib/api";
@@ -234,7 +235,7 @@ export function MCPPage({ onSignedOut }) {
         <div className="min-w-[min(100%,22rem)] flex-1">
           <h1 className="m-0 text-page-title">MCP servers</h1>
           <p className="m-0 text-table text-muted">
-            {!data ? "Asking the broker…"
+            {!data ? ""
               : <>{plural(servers.length, "server")} in <code className="text-data">config/mcp-servers.json</code>, applied to every agent.
                 {lastCheck ? <> Last checked {rel(new Date(lastCheck * 1000))} ago.</> : null}</>}
           </p>
@@ -246,7 +247,7 @@ export function MCPPage({ onSignedOut }) {
       </header>
 
       {failure && <div className="flex"><ErrorLine>{failure}</ErrorLine></div>}
-      {error && <ErrorLine>The broker did not answer ({error}). The page retries every few seconds.</ErrorLine>}
+      <RefreshFailed error={data && error} />
       {data && !worker && <ErrorLine>No host worker is connected, so the list cannot be changed from here. Keep stackctl open on the host, or run <code className="text-data">make serve-install</code>.</ErrorLine>}
       {config?.error && <ErrorLine>{config.error}</ErrorLine>}
       {data?.olderRelays?.length > 0 && <ErrorLine>{data.olderRelays.join(", ")}: the relay cannot apply the list or report MCP status yet. Rebuild the agent image once.</ErrorLine>}
@@ -263,7 +264,9 @@ export function MCPPage({ onSignedOut }) {
           when they are loaded whole: with <code className="text-data">ENABLE_TOOL_SEARCH=false</code>, or a server set to
           <code className="text-data">alwaysLoad</code>, they are part of every request.
         </p>
-        {data && servers.length === 0 ? (
+        {!data ? (
+          <RegionState status={regionStatus(data, error)} object="MCP servers" error={error} onRetry={reload} className="mx-4 mb-4" />
+        ) : servers.length === 0 ? (
           <EmptyState icon={Plug} title="No MCP servers in the list">Add one; every agent gets it within seconds.</EmptyState>
         ) : (
           <>

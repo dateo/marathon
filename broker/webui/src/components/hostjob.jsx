@@ -1,12 +1,16 @@
 import { useCallback, useEffect, useState } from "react";
 import { hideToast, showToast, useTick } from "@/components/common";
+import { Banner } from "@/components/ui/banner";
+import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
 import { useEvent } from "@/lib/events";
 
 // HostJobBar: an operation of the host worker (an update, a restart, a
 // rebuild, saving .env) as a live toast on every page while it runs, and for
-// a while after it ended, so you see it go on wherever you started it. Not
-// on the Containers page, which shows its operations itself.
+// a while after it ended, so you see it go on wherever you started it. A
+// failed one is an error: a danger banner at the top of the page that stays
+// until you dismiss it or start another operation. Not on the Containers
+// page, which shows its operations itself.
 export const DONE_SHOWN_MS = 15000;
 
 export function elapsed(from, now) {
@@ -14,7 +18,7 @@ export function elapsed(from, now) {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 }
 
-export function HostJobBar({ page }) {
+export function HostJobBar({ page, className }) {
   const [job, setJob] = useState(null);
   const closed = "";
   const [skew, setSkew] = useState(0); // this browser's clock minus the broker's
@@ -35,12 +39,26 @@ export function HostJobBar({ page }) {
   }, [load, active]);
   const notice = hostJobNotice(job, page, closed, now);
   const text = notice?.text || "";
+  const failure = notice?.tone === "danger";
   useEffect(() => {
-    if (!notice) { hideToast("hostjob"); return; }
+    if (!notice || failure) { hideToast("hostjob"); return; }
     showToast("hostjob", notice);
   }, [text, notice?.tone, notice?.spin, notice?.action?.href]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => hideToast("hostjob"), []);
-  return null;
+  // The failed job, kept until dismissed; another job replaces it.
+  const [failed, setFailed] = useState(null);
+  const [dismissed, setDismissed] = useState("");
+  useEffect(() => {
+    if (failure && job.id !== dismissed) setFailed(job);
+    else if (job && failed && job.id !== failed.id) setFailed(null);
+  }, [failure, job?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!failed || page === "containers") return null;
+  return (
+    <Banner tone="danger" className={className} title={`${failed.title} failed.`}
+      text={failed.error ? `The host worker reported: ${String(failed.error).replace(/\.$/, "")}.` : undefined}
+      actions={<Button asChild size="sm"><a href={`#/containers/job/${failed.id}`}>Details</a></Button>}
+      onClose={() => { setDismissed(failed.id); setFailed(null); }} />
+  );
 }
 
 // hostJobNotice: the toast for a job, or null when there is nothing to say.

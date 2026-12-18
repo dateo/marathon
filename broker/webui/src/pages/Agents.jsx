@@ -83,7 +83,7 @@ function Desk({ agent, s, color, canStop }) {
         <div className="relative shrink-0">
           <AgentFace mood={face} color={color} />
           {m === "waiting" && (
-            <span className="absolute -right-1 -top-1 grid size-6 animate-bounce place-items-center rounded-full bg-warning text-surface shadow-sm" aria-hidden>
+            <span className="absolute -right-1 -top-1 grid size-6 place-items-center rounded-full bg-warning text-surface shadow-sm" aria-hidden>
               <Hand className="size-3.5" />
             </span>
           )}

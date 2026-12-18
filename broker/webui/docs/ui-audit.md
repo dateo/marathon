@@ -71,6 +71,7 @@ The design system's own audit of 2026-12-08 (`audit/change-requests.md`, CR-mara
 - **Rule**: Interface rules › Motion and feedback ("Errors are never toasts and never vanish on a timer"; toast held while hovered or focused; one at a time); Toast and Feedback cards; Mobile §5 (above the bottom navigation, never over the composer).
 - **Seen**: passing toasts close after 5 or 10 s whatever the pointer does; up to four stack; the close button is 24px (`size-6`) also on touch; on phones the stack sits at a fixed `72px` above the bottom, over the composer and the panel footer where there is no tab bar.
 - **Fix**: shadcn `Sonner` (or the existing Toaster) with hold on hover and focus, one visible at a time, 44px close on coarse pointers, offset from the dock; errors inline next to their action, the broker outage as a Banner.
+- **Status**: Fixed in #132 (theme 4): Toast spec (one at a time, 5 s, held on hover and focus, polite host, 44px Dismiss, dock above the composer and panel footer); errors inline or as a banner. Running host jobs stay live notices until there is an activity centre.
 
 #### F08. After New session a phone lands in the xterm terminal (CR-marathon-09)
 - **Where**: `src/App.jsx:297-303`
@@ -123,12 +124,14 @@ The design system's own audit of 2026-12-08 (`audit/change-requests.md`, CR-mara
 - **Rule**: LoadingStates, RegionState and EmptyState cards; Review gate › Content ("Every empty state, error and loading state from the catalogue, with a next action"); Component architecture › State (all states through the shared components).
 - **Seen**: `ui-audit/sessions-desktop.png`, `ui-audit/containers-desktop.png`: the header still says "Asking the host…" under a red error line. `ui-audit/usage-phone.png`: the same error is a neutral EmptyState with an info icon. `ui-audit/chat-desktop.png`: an error box and "Thinking…" with a spinner at the same time. A request without an A2UI form renders no panel at all (blank screen on a phone; seen with a fixture item without `a2ui`).
 - **Fix**: one `RegionState` (loading skeleton, empty with next action, error with Retry and the last update time) used by every page; the request panel falls back to its facts and session links when the form is missing.
+- **Status**: Fixed in #132 (theme 4): `RegionState` on Sessions, Containers, MCP, Usage, Inbox and the conversation; the broker outage is one `Banner`; a request without a form shows its facts. Teams, Channels, Settings and Sign-in keep their text placeholders for now.
 
 #### F16. Reduced motion stops spinners; endless motion elsewhere (CR-marathon-22)
 - **Where**: `src/index.css:80-82`; `src/pages/Agents.jsx:85` (`animate-bounce` on the waiting badge), `animate-pulse` dots in `switcher.jsx:17`, `teamboard.jsx:21`, `livepane.jsx:86,257`, `Chat.jsx:499`, `chatmedia.jsx:124`, `dictate.jsx:71`; skeletons `Usage.jsx:487-489`
 - **Rule**: Interface rules › Motion and feedback (spinner and Trace shimmer fall back to a static icon plus label; skeleton shimmer 1.4s `bg-subtle`→`bg-sunken`); Interface rules › Animation ("No auto-playing motion over five seconds without pause"); Taste › Motion.
 - **Seen**: `ui-audit/agents-desktop.png` (the hand badge bounces for as long as the agent waits).
 - **Fix**: drop the global kill switch for the reduced-motion table (static busy icon plus label); the waiting badge and live dots static; the skeleton uses the shimmer from LoadingStates.
+- **Status**: Fixed in #132 (theme 4): reduced-motion table in `index.css` instead of the kill switch; no bouncing badge or pulsing live dots; `.skel` shimmer.
 
 #### F17. Implementation words in the interface
 - **Where**: "Tmux pane %5" in the request facts `src/pages/Panels.jsx:83`; "Goes to tmux %4 as if typed there." `src/pages/Chat.jsx:322`; "relay" in `src/pages/MCP.jsx:218,252` and `src/pages/Artifacts.jsx:72`; "Not delivered" `src/pages/Panels.jsx:45`, `src/pages/Inbox.jsx:54,81`; "its tmux pane closed" `src/pages/Sessions.jsx:285`
@@ -140,11 +143,13 @@ The design system's own audit of 2026-12-08 (`audit/change-requests.md`, CR-mara
 - **Where**: `src/pages/Chat.jsx:524`, `src/components/stop.jsx:27`
 - **Rule**: ConversationThread card (Send becomes Stop, `danger-outline`, while the agent works).
 - **Fix**: swap Send for Stop in the composer while busy; the running line keeps only the step.
+- **Status**: Fixed in #132 (theme 4): Stop is danger-outline and takes Send's place in the composer while the box is empty.
 
 #### F19. The new-request toast names the agent's id and uses other words than the inbox (CR-marathon-10)
 - **Where**: `src/App.jsx:163`
 - **Rule**: Content (same word everywhere); Mobile §6.
 - **Fix**: the agent's given name (`useAgentLook`) and the KindBadge word ("Decision", "Question", "2 open points").
+- **Status**: Fixed in #132 (theme 4): "Decision from Kim: …".
 
 #### F20. Hand-built Dialog: centred on phones, actions not stacked
 - **Where**: `src/components/ui/dialog.jsx:21-29`, also `src/components/agentlook.jsx:38`
@@ -202,6 +207,7 @@ The design system's own audit of 2026-12-08 (`audit/change-requests.md`, CR-mara
 - **Where**: `src/pages/Inbox.jsx:26` ("Updated 9:16:09 AM")
 - **Rule**: Interface rules › Feedback timing ("Updating · last 10:42:07" only while refreshing); Cognitive load.
 - **Fix**: show "Updated" only while stale or refreshing; otherwise drop it.
+- **Status**: Fixed in #132 (theme 4): the time shows only while the list is stale.
 
 #### F30. No web app manifest or Web Push (CR-marathon-02)
 - **Where**: `index.html:4-13`; `broker/push.go`

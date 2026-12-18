@@ -68,7 +68,7 @@ export function DictateButton({ onText, onError, disabled }) {
     return (
       <span className="flex items-center gap-1.5">
         <span className="flex items-center gap-1 text-caption tabular-nums text-danger" aria-live="off">
-          <span className="size-2 animate-pulse rounded-full bg-danger" aria-hidden />{clock}
+          <span className="size-2 rounded-full bg-danger" aria-hidden />{clock}
         </span>
         <Button variant="danger" size="icon" onClick={stop} aria-label={`Stop recording (${clock})`}
           title={`Stop and turn into text (it stops by itself at ${MAX_SECONDS / 60} minutes)`}>

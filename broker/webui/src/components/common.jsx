@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from "react";
-import { Clock, Hand, Sparkles, Hourglass, ListChecks, LoaderCircle, MessageCircleQuestion, CircleX, CircleCheck, Unplug, X } from "lucide-react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { createPortal } from "react-dom";
+import { Clock, Hand, Sparkles, Hourglass, ListChecks, LoaderCircle, MessageCircleQuestion, CircleX, CircleCheck, Info, Unplug, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { agentNumber } from "@/lib/format";
 import { useAgentLook } from "@/lib/agentlooks";
@@ -45,10 +46,13 @@ const KIND = {
 const BACKGROUND = { word: "Background", tone: "info", Icon: Hourglass };
 // A finished turn that ends with a "Still open:" list waits for answers too.
 const openPoints = (n) => ({ word: n === 1 ? "1 open point" : `${n} open points`, tone: "warning", Icon: ListChecks });
+const kindOf = (kind, background, open) => (kind === "idle" && background > 0 ? BACKGROUND : kind === "idle" && open > 0 ? openPoints(open) : KIND[kind] || { word: kind, tone: "neutral" });
 export function KindBadge({ kind, background, open = 0 }) {
-  const k = kind === "idle" && background > 0 ? BACKGROUND : kind === "idle" && open > 0 ? openPoints(open) : KIND[kind] || { word: kind, tone: "neutral" };
+  const k = kindOf(kind, background, open);
   return <Badge tone={k.tone}>{k.Icon && <k.Icon aria-hidden />}{k.word}</Badge>;
 }
+// requestWord: the word KindBadge shows for an inbox item ("Decision", "2 open points").
+export const requestWord = (it) => kindOf(it.kind, it.background, it.openItems?.length || 0).word;
 export const kindWord = (kind) => (KIND[kind] || { word: kind }).word;
 
 // StateBadge: a session's state from lib/sessionstate.js; compact hides the word on narrow screens.
@@ -65,64 +69,96 @@ export function WaitingBadge() {
   return <Badge tone="warning"><Hand aria-hidden />Needs you</Badge>;
 }
 
-// Toasts (dateo Toast): bottom right, fg ground with surface text, 5 s. An
-// action ({href, label}) adds a link and keeps the toast for 10 s. Every
-// toast has a close button; closing a live notice hides it until it is shown
-// anew (showToast with the same key).
+// Toasts (dateo Toast): a short note that something worked, never an error
+// (errors stay in place until they are read: ErrorLine, Banner, RegionState).
+// One at a time: a new toast replaces the shown one. A passing toast leaves
+// after TOAST_MS, and its time holds while the pointer is on it or focus is in
+// it; it starts again at TOAST_MS when both leave. toast(text, {href, label})
+// adds one action link.
 //
-// Live notices (an operation that runs, the broker not answering) are toasts
-// too, kept by a key: showToast(key, {text, action, tone, spin}) shows or
-// updates one until hideToast(key), or for `ms` when given. Tones: "info"
-// (default), "success", "danger". They sit above the passing toasts.
+// Live notices (an operation that runs) are kept by a key: showToast(key,
+// {text, action, tone, spin}) shows or updates one in place until
+// hideToast(key). Tones: "info" (default), "success".
+//
+// The host is a polite live region at the bottom left beside the side
+// navigation; on phones above the tab bar. A page whose bottom holds its own
+// controls (the conversation's composer, a side panel's buttons) gives the
+// toasts a dock above them with useToastDock, so they never cover it.
+export const TOAST_MS = 5000;
 let push = () => {}, keep = () => {}, drop = () => {};
 export function toast(text, action) { push(text, action); }
 export function showToast(key, notice) { keep(key, notice); }
 export function hideToast(key) { drop(key); }
 
-const TOAST_ICON = { info: CircleCheck, success: CircleCheck, danger: CircleX };
+const docks = [];
+const dockSubs = new Set();
+const dockChanged = () => { for (const fn of dockSubs) fn(); };
+export function useToastDock() {
+  const [el, setEl] = useState(null);
+  useEffect(() => {
+    if (!el) return undefined;
+    docks.push(el); dockChanged();
+    return () => { docks.splice(docks.indexOf(el), 1); dockChanged(); };
+  }, [el]);
+  return setEl;
+}
+const subscribeDock = (fn) => { dockSubs.add(fn); return () => dockSubs.delete(fn); };
+const useDock = () => useSyncExternalStore(subscribeDock, () => docks[docks.length - 1] || null, () => null);
 
-export function Toaster() {
-  const [items, setItems] = useState([]);
-  const [kept, setKept] = useState({});
+const TOAST_ICON = { info: Info, success: CircleCheck };
+
+// aboveNav: the phone's tab bar is shown, so the toast sits above it.
+export function Toaster({ aboveNav = false }) {
+  const [entries, setEntries] = useState([]); // [{key, text, action, tone, spin, passing, seq}], the last one shows
   const seq = useRef(0);
-  const timers = useRef({});
   useEffect(() => {
     push = (text, action) => {
-      const id = ++seq.current;
-      setItems((xs) => [...xs.slice(-3), { id, text, action }]);
-      timers.current[`t${id}`] = setTimeout(() => setItems((xs) => xs.filter((x) => x.id !== id)), action ? 10000 : 5000);
+      const t = { key: "toast", text, action, passing: true, seq: ++seq.current };
+      setEntries((xs) => [...xs.filter((x) => x.key !== "toast"), t]);
     };
-    drop = (key) => {
-      clearTimeout(timers.current[key]);
-      setKept((k) => { if (!(key in k)) return k; const n = { ...k }; delete n[key]; return n; });
-    };
-    keep = (key, notice) => {
-      clearTimeout(timers.current[key]);
-      setKept((k) => ({ ...k, [key]: notice }));
-      if (notice.ms) timers.current[key] = setTimeout(() => drop(key), notice.ms);
-    };
+    keep = (key, notice) => setEntries((xs) => (xs.some((x) => x.key === key)
+      ? xs.map((x) => (x.key === key ? { ...x, ...notice } : x))
+      : [...xs, { ...notice, key, seq: ++seq.current }]));
+    drop = (key) => setEntries((xs) => (xs.some((x) => x.key === key) ? xs.filter((x) => x.key !== key) : xs));
     return () => { push = () => {}; keep = () => {}; drop = () => {}; };
   }, []);
-  const close = (id) => { clearTimeout(timers.current[`t${id}`]); setItems((xs) => xs.filter((x) => x.id !== id)); };
+  const dock = useDock();
+  const shown = entries[entries.length - 1];
+  const host = (
+    <div id="toasts" role="status" aria-live="polite"
+      className={dock
+        ? "pointer-events-none absolute inset-x-0 bottom-full z-toast mb-2 flex justify-center px-3 sm:justify-start sm:px-6"
+        : `pointer-events-none fixed inset-x-4 z-toast flex justify-center sm:right-auto sm:left-[calc(var(--nav-w)+1rem)] sm:bottom-4 sm:justify-start ${aboveNav ? "bottom-[calc(64px+env(safe-area-inset-bottom)+1rem)]" : "bottom-[max(1rem,env(safe-area-inset-bottom))]"}`}>
+      {shown && <ToastRow key={`${shown.key}:${shown.seq}`} t={shown} onClose={() => drop(shown.key)} />}
+    </div>
+  );
+  return dock ? createPortal(host, dock) : host;
+}
+
+function ToastRow({ t, onClose }) {
+  const [hover, setHover] = useState(false);
+  const [focus, setFocus] = useState(false);
+  const held = hover || focus;
+  useEffect(() => {
+    if (!t.passing || held) return undefined;
+    const timer = setTimeout(onClose, TOAST_MS);
+    return () => clearTimeout(timer);
+  }, [t.passing, held]); // eslint-disable-line react-hooks/exhaustive-deps
+  const Icon = t.spin ? LoaderCircle : TOAST_ICON[t.tone] || (t.passing ? CircleCheck : Info);
   // A toast is inverted (fg ground): it sets --focus to the surface ink, so the
   // one focus ring (index.css) stays visible on it.
-  const iconButton = "touch-hit grid size-6 shrink-0 place-items-center rounded-sm text-surface/80 hover:text-surface";
-  const row = (key, t, passing) => {
-    const Icon = t.spin ? LoaderCircle : TOAST_ICON[t.tone || "info"];
-    return (
-      <div key={key} role={t.tone === "danger" ? "alert" : "status"}
-        className={`flex items-center gap-2 rounded-md px-4 py-2.5 text-table shadow-md [--focus:var(--bg-surface)] ${t.tone === "danger" ? "bg-danger text-surface" : "bg-fg text-surface"}`}>
-        <Icon className={`size-4 shrink-0 ${t.spin ? "animate-spin" : ""}`} aria-hidden />
-        <span className="min-w-0">{t.text}</span>
-        {t.action && <a href={t.action.href} className="shrink-0 font-semibold text-surface underline underline-offset-2">{t.action.label}</a>}
-        <button type="button" onClick={() => (passing ? close(key) : drop(key))} aria-label="Close" title="Close" className={`-mr-2 ${iconButton}`}><X className="size-3.5" aria-hidden /></button>
-      </div>
-    );
-  };
   return (
-    <div id="toasts" aria-live="polite" className="fixed right-4 bottom-4 z-toast flex max-w-[calc(100%-2rem)] flex-col items-end gap-2 max-sm:bottom-[calc(72px+env(safe-area-inset-bottom))] sm:max-w-[min(560px,calc(100%-var(--nav-w)-2rem))]">
-      {Object.entries(kept).map(([key, t]) => row(key, t, false))}
-      {items.map((t) => row(t.id, t, true))}
+    <div data-toast onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}
+      onFocus={() => setFocus(true)} onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setFocus(false); }}
+      onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); onClose(); } }}
+      className="toast-in pointer-events-auto flex w-full max-w-[420px] items-center gap-3 rounded-md bg-fg py-3 pr-3 pl-4 text-table text-surface shadow-md [--focus:var(--bg-surface)] max-sm:max-w-none">
+      <Icon className={`size-4 shrink-0 ${t.spin ? "animate-spin" : ""}`} aria-hidden />
+      <span className="min-w-0 flex-1">{t.text}</span>
+      {t.action && <a href={t.action.href} className="shrink-0 font-semibold text-surface underline underline-offset-2 pointer-coarse:flex pointer-coarse:min-h-target-touch pointer-coarse:items-center">{t.action.label}</a>}
+      <button type="button" onClick={onClose} aria-label="Dismiss" title="Dismiss"
+        className="-my-1 grid size-target-min shrink-0 cursor-pointer place-items-center rounded-sm text-surface/80 hover:text-surface pointer-coarse:size-target-touch">
+        <X className="size-3.5" aria-hidden />
+      </button>
     </div>
   );
 }

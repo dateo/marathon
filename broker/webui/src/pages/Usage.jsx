@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowDownRight, ArrowUpRight, ChartColumn, Coins, Gauge, Info, Table2, Zap, DatabaseZap } from "lucide-react";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { Segment, SegmentedControl } from "@/components/ui/toggle-group";
@@ -7,6 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Table, TableHead, TableRow, TableCell } from "@/components/ui/table";
 import { AgentChip, EmptyState, useTick } from "@/components/common";
+import { RegionState, Skeleton, regionStatus } from "@/components/ui/region-state";
 import { StackedColumns, ChartTable, Legend, Meter, BarRows } from "@/components/charts";
 import { api, SignedOut } from "@/lib/api";
 import { taskCosts, taskStatus } from "@/lib/taskcost";
@@ -39,6 +40,7 @@ function useUsage(onSignedOut) {
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const reload = useRef(async () => {});
   useEffect(() => {
     let stop = false;
     const load = async () => {
@@ -52,12 +54,13 @@ function useUsage(onSignedOut) {
         if (!stop) setError(e.message || "no answer");
       } finally { if (!stop) setLoading(false); }
     };
+    reload.current = load;
     load();
     const t = setInterval(load, 60000);
     document.addEventListener("visibilitychange", load);
     return () => { stop = true; clearInterval(t); document.removeEventListener("visibilitychange", load); };
   }, [onSignedOut]);
-  return { data, error, loading };
+  return { data, error, loading, reload: () => reload.current() };
 }
 
 // Segmented: a SegmentedControl whose choice is in the page's address.
@@ -97,7 +100,7 @@ export function UsagePage({ range: rangeIn, metric: metricIn, onSignedOut }) {
   useTick(30000);
   const range = RANGES[rangeIn] ? rangeIn : "7d";
   const metric = METRICS[metricIn] ? metricIn : "cost";
-  const { data, error, loading } = useUsage(onSignedOut);
+  const { data, error, loading, reload } = useUsage(onSignedOut);
   const [asTable, setAsTable] = useState(false);
   const [allSessions, setAllSessions] = useState(false);
   const [allTasks, setAllTasks] = useState(false);
@@ -178,7 +181,7 @@ export function UsagePage({ range: rangeIn, metric: metricIn, onSignedOut }) {
         <div className="min-w-0 flex-1">
           <h1 className="m-0 text-page-title text-balance">Usage</h1>
           <p className="m-0 text-table text-muted">
-            {!data ? "Asking the agents…"
+            {!data ? ""
               : noData ? "No reports yet"
               : <>Tokens of {plural(data.agents.length, "account")} and what they would cost at API prices. <span title={absFmt.format(v.latest)}>Updated {timeFmt.format(v.latest)}</span>, every minute.</>}
           </p>
@@ -192,10 +195,7 @@ export function UsagePage({ range: rangeIn, metric: metricIn, onSignedOut }) {
       {error && data && (
         <p role="alert" className="m-0 text-caption text-danger">The broker did not answer the last refresh ({error}). The figures below are from {timeFmt.format(v.latest)}; the page retries every minute.</p>
       )}
-      {!data && error && (
-        <Card><EmptyState icon={Info} title="Usage could not be loaded">The session broker answered: {error}. The page retries every minute.</EmptyState></Card>
-      )}
-      {!data && !error && <Skeleton />}
+      {!data && <RegionState status={regionStatus(data, error)} object="usage figures" error={error} onRetry={reload} skeleton={<UsageSkeleton />} />}
       {noData && (
         <Card><EmptyState icon={ChartColumn} title="No usage reports yet">
           The inbox relay in each agent reports its token use every minute. It is part of the agent image: rebuild the agents once (stackctl, Containers, u).
@@ -484,12 +484,13 @@ function Limits({ a }) {
   );
 }
 
-function Skeleton() {
+// The KPI tiles and the two charts, at their height (dateo LoadingStates).
+function UsageSkeleton() {
   return (
-    <div className="grid grid-cols-12 gap-4" aria-busy="true" aria-label="Loading usage">
-      {[0, 1, 2, 3].map((i) => <div key={i} className="col-span-6 h-[118px] animate-pulse rounded-lg bg-subtle lg:col-span-3" />)}
-      <div className="col-span-12 h-[360px] animate-pulse rounded-lg bg-subtle lg:col-span-8" />
-      <div className="col-span-12 h-[360px] animate-pulse rounded-lg bg-subtle lg:col-span-4" />
+    <div className="grid grid-cols-12 gap-4">
+      {[0, 1, 2, 3].map((i) => <Skeleton key={i} className="col-span-6 h-[118px] rounded-lg lg:col-span-3" />)}
+      <Skeleton className="col-span-12 h-[360px] rounded-lg lg:col-span-8" />
+      <Skeleton className="col-span-12 h-[360px] rounded-lg lg:col-span-4" />
     </div>
   );
 }

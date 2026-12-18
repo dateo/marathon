@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach, vi } from "vitest";
-import { render, screen, cleanup } from "@testing-library/react";
+import { render, screen, cleanup, fireEvent } from "@testing-library/react";
 
 let jobs = [];
 const now = "2026-12-03T10:01:05Z";
@@ -36,5 +36,18 @@ describe("HostJobBar", () => {
     const toast = await screen.findByText(/Update claude-2 · Build/);
     expect(toast.closest("[aria-live]")).toBeTruthy();
     expect(screen.getByRole("link", { name: "Details" }).getAttribute("href")).toBe("#/containers/job/j1");
+  });
+});
+
+describe("HostJobBar failure", () => {
+  it("shows a failed operation as a danger banner that stays until dismissed, not as a toast", async () => {
+    jobs = [{ id: "j3", title: "Restart claude-1", state: "failed", error: "exit 1", step: 0, started: "2026-12-03T10:00:00Z", ended: "2026-12-03T10:01:00Z" }];
+    render(<><Toaster /><HostJobBar page="agents" /></>);
+    const banner = await screen.findByRole("alert");
+    expect(banner.textContent).toContain("Restart claude-1 failed.");
+    expect(banner.textContent).toContain("The host worker reported: exit 1.");
+    expect(screen.queryByRole("status")?.textContent || "").not.toContain("Restart claude-1");
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 });
