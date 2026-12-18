@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach, beforeEach, vi } from "vitest";
-import { render, screen, fireEvent, cleanup, waitFor } from "@testing-library/react";
+import { render, screen, fireEvent, cleanup, waitFor, within } from "@testing-library/react";
 
 // Settings › Notifications on this device (Web Push, lib/webpush.js): the
 // state of this browser, a reason when it cannot, and the permission asked
@@ -8,19 +8,21 @@ import { render, screen, fireEvent, cleanup, waitFor } from "@testing-library/re
 const KEY = "B" + "A".repeat(86); // 65 bytes, base64url
 const OTHER = "B".repeat(87);
 const calls = [];
-let server;
+let server, devices;
 vi.mock("@/lib/api", () => ({
   SignedOut: class extends Error {},
   sleep: () => Promise.resolve(),
-  api: vi.fn(async (path, body) => {
-    calls.push({ path, body });
+  api: vi.fn(async (path, body, method) => {
+    calls.push(method ? { path, body, method } : { path, body });
     if (path === "/api/webpush") return server;
     if (path === "/api/webpush/test") return { ok: true, status: 201 };
+    if (path === "/api/webpush/subscriptions") return { subscriptions: devices };
+    if (method === "DELETE") { devices = devices.filter((d) => !path.endsWith(`/${d.id}`)); return null; }
     return null;
   }),
 }));
 
-const { NotificationsCard, SettingsPage } = await import("@/pages/Settings");
+const { NotificationsCard, PushDevicesCard, SettingsPage } = await import("@/pages/Settings");
 const { deviceName, pushSupport } = await import("@/lib/webpush");
 
 const bytes = (b64) => Uint8Array.from(atob(b64.replace(/-/g, "+").replace(/_/g, "/") + "="), (c) => c.charCodeAt(0));
@@ -175,5 +177,39 @@ describe("SettingsPage", () => {
     expect(screen.getByText(/are for admins/)).toBeTruthy();
     expect(screen.queryByText("Connect a phone")).toBeNull();
     expect(calls.map((c) => c.path)).toEqual(["/api/webpush"]);
+  });
+});
+
+describe("PushDevicesCard (admins)", () => {
+  beforeEach(() => {
+    devices = [
+      { id: "id-1", user: "grace@example.org", device: "Firefox on Linux", created: new Date(Date.now() - 3600e3).toISOString(),
+        lastOK: new Date(Date.now() - 60e3).toISOString() },
+      { id: "id-2", user: "", device: "Safari on iPhone", created: new Date().toISOString(), lastError: "context deadline exceeded", failures: 3 },
+    ];
+  });
+  it("lists who has notifications on which device, with the last error, and removes one after asking", async () => {
+    render(<PushDevicesCard onSignedOut={() => {}} />);
+    expect(await screen.findByText("Firefox on Linux")).toBeTruthy();
+    expect(screen.getByText("grace@example.org")).toBeTruthy();
+    expect(screen.getByText("inbox token")).toBeTruthy();
+    expect(screen.getByText(/context deadline exceeded \(3 times in a row\)/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Remove Firefox on Linux of grace@example.org" }));
+    // jsdom has no showModal: the open dialog counts as hidden.
+    const dialog = await screen.findByRole("alertdialog", { hidden: true });
+    expect(dialog.textContent).toMatch(/gets no more notifications/);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Remove", hidden: true }));
+    await waitFor(() => expect(screen.queryByText("Firefox on Linux")).toBeNull());
+    expect(calls.find((c) => c.method === "DELETE")).toEqual({ path: "/api/webpush/subscriptions/id-1", body: undefined, method: "DELETE" });
+  });
+  it("is on the Settings page for admins only", async () => {
+    fakeBrowser();
+    render(<SettingsPage admin onSignedOut={() => {}} />);
+    expect(await screen.findByText("Devices with notifications")).toBeTruthy();
+    cleanup(); calls.length = 0;
+    render(<SettingsPage admin={false} onSignedOut={() => {}} />);
+    await state("Off");
+    expect(screen.queryByText("Devices with notifications")).toBeNull();
+    expect(calls.some((c) => c.path === "/api/webpush/subscriptions")).toBe(false);
   });
 });

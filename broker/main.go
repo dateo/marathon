@@ -120,6 +120,7 @@ func main() {
 	}
 	b.push = newPusher(apnsConfigFromEnv(), stateDir)
 	b.push.web = newWebPusher(webPushConfigFromEnv(), stateDir)
+	b.push.web.allowed = b.webPushAllowed
 	b.looks = newAgentLooks(stateDir)
 	b.briefs = newBriefStore(stateDir)
 	b.flows = newTeamFlows(stateDir)
@@ -663,6 +664,8 @@ func (b *Broker) uiMux() http.Handler {
 	mux.HandleFunc("POST /api/webpush/subscribe", b.authUI(b.handleWebPushSubscribe))
 	mux.HandleFunc("POST /api/webpush/unsubscribe", b.authUI(b.handleWebPushUnsubscribe))
 	mux.HandleFunc("POST /api/webpush/test", b.authUI(b.handleWebPushTest))
+	mux.HandleFunc("GET /api/webpush/subscriptions", b.adminUI(b.handleWebPushList))
+	mux.HandleFunc("DELETE /api/webpush/subscriptions/{id}", b.adminUI(b.handleWebPushRemove))
 	mux.HandleFunc("GET /api/llm", b.authUI(b.handleLLMOverview))
 	mux.HandleFunc("GET /api/llm/models", b.authUI(b.handleLLMModels))
 	mux.HandleFunc("PUT /api/llm/model", b.authUI(b.handleLLMSelect))

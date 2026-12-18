@@ -1,6 +1,7 @@
-// The web UI's service worker (broker/webpush.go sends what it shows). It only
-// shows notifications and opens the item on a tap: no fetch handler, so nothing
-// is cached and every page and API request goes to the broker as before.
+// The web UI's service worker (broker/webpush.go sends what it shows). It
+// shows notifications, opens the item on a tap and renews the subscription when
+// the browser replaces it: no fetch handler, so nothing is cached and every page
+// and API request goes to the broker as before.
 
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (event) => event.waitUntil(self.clients.claim()));
@@ -35,4 +36,30 @@ self.addEventListener("notificationclick", (event) => {
     }
     await self.clients.openWindow(`/${hash}`);
   })());
+});
+
+// keyBytes: the server's base64url key as bytes (as src/lib/webpush.js).
+function keyBytes(b64url) {
+  const s = b64url.replace(/-/g, "+").replace(/_/g, "/");
+  const bin = atob(s + "=".repeat((4 - (s.length % 4)) % 4));
+  return Uint8Array.from(bin, (c) => c.charCodeAt(0));
+}
+
+// The browser (or its push service) replaced or ended the subscription:
+// subscribe again with the stack's key and tell the broker, which ends the old
+// one and keeps its device name. Same origin, JSON, with the session cookie, as
+// the web UI's own requests; signed out, nothing happens until the next start
+// of the web UI (src/App.jsx syncs it).
+self.addEventListener("pushsubscriptionchange", (event) => {
+  event.waitUntil((async () => {
+    const json = { credentials: "same-origin", headers: { "Content-Type": "application/json" } };
+    const r = await fetch("/api/webpush", json);
+    if (!r.ok) return;
+    const server = await r.json();
+    if (!server.enabled || !server.publicKey) return;
+    const sub = event.newSubscription || await self.registration.pushManager.getSubscription()
+      || await self.registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(server.publicKey) });
+    await fetch("/api/webpush/subscribe", { ...json, method: "POST",
+      body: JSON.stringify({ ...sub.toJSON(), oldEndpoint: event.oldSubscription?.endpoint || "" }) });
+  })().catch(() => {}));
 });

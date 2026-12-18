@@ -213,12 +213,12 @@ describe("SettingsPage", () => {
     expect(screen.getByText(/are for admins/)).toBeTruthy();
     expect(calls).toEqual([]);
   });
-  it("loads both cards for an admin", async () => {
+  it("loads the admin cards for an admin", async () => {
     env = { env: { path: ".env", rows }, hostWorker: true };
     phone = { oidcOnly: true };
     const { container } = render(<SettingsPage admin onSignedOut={() => {}} />);
     await openGroup("Web UI and access", within(container));
     await within(container).findByLabelText("BROKER_TOKEN");
-    expect(calls.map((c) => c.path).sort()).toEqual(["/api/env", "/api/phone"]);
+    expect(calls.map((c) => c.path).sort()).toEqual(["/api/env", "/api/phone", "/api/webpush/subscriptions"]);
   });
 });

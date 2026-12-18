@@ -5,7 +5,7 @@ description: "Publish the web UI on a VPN interface, allow your phone's address,
 tags: [howto, web-ui, phone, vpn, access, sessions]
 aliases: [mobile, handy, wireguard, qr code, session switcher, rename]
 status: stable
-generated: {by: claude-code/opus-5-5, at: "2026-12-11T17:55:00Z"}
+generated: {by: claude-code/opus-5-5, at: "2026-12-18T14:40:00Z"}
 sources:
   - {id: access, resource: ../../broker/access.go, title: "Who may reach the web UI (BROKER_ALLOW)"}
   - {id: web, resource: ../../broker/web.go, title: "The web UI's sign-in, cookie and pages"}
@@ -106,7 +106,7 @@ not use the stack inbox" instead, the phone's address is not in `BROKER_ALLOW`.[
 | **Artifacts** | The claude.ai artifacts of every account in the stack, with their account and the state of marathon's copy; one opens with its copy in a sandboxed frame, its files and history | Filter, open on claude.ai, add an account's older artifacts once, remove a copy (admins); see [See the artifacts of the other accounts](share-artifacts-between-accounts.md) |
 | **Channels** | The channels phei reaches you on (inbox, Matrix, mail, …), internal or external cloud, and what each can do | Read how to add another channel; nothing is changed from here |
 | **Sign-in** | How people sign in to the web UI (admins only) | See [Sign in with OIDC](sign-in-with-oidc.md) |
-| **Settings** | For everyone: **Notifications on this device**, see [Get notifications in the browser](#how-do-i-get-notifications-on-this-device). For admins also **Connect a phone**: the address, who may connect and the sign-in QR code (shown on request). **Environment (.env)**: the keys of `.env` and `.env.example` in folding groups (Agents, Local models, Web UI and access, Sign-in, Push notifications, phei, MCP servers, Host and folders, Speech to text, Docker for agents, Other) with their description and stackctl's check; a group with a wrong value opens by itself, the filter opens the groups that match. Keys the stack sets itself (`AGENT_COUNT` and `LOCAL_AGENT_COUNT`, set with + and − on Containers › Agents, the local agents' tokens, the compose settings) show under **Show N more keys** or when wrong; secrets show only whether they are set[^envgroups]. Keys that decide what the host mounts, builds or runs (host paths and folders, `COMPOSE_*`, the registry and versions, `DOCKER_FOR_AGENTS`, `IOS_DEVICE`, the local agents' access, CA certificates, phei's source) and the secrets the stack generates are shown read-only with "Decides what the host mounts or runs: change it in stackctl on the host"[^envadmin] | Turn notifications on or off for this browser, send a test; (admins) copy the sign-in link; change values (a secret only by typing a new one), **Save** (the host worker writes `.env`), then **Apply to the containers** (as Containers › Apply) |
+| **Settings** | For everyone: **Notifications on this device**, see [Get notifications in the browser](#how-do-i-get-notifications-on-this-device). For admins also **Devices with notifications**: every browser with notifications on, its user, since when, the last delivery and the last error, each with **Remove**; and **Connect a phone**: the address, who may connect and the sign-in QR code (shown on request). **Environment (.env)**: the keys of `.env` and `.env.example` in folding groups (Agents, Local models, Web UI and access, Sign-in, Push notifications, phei, MCP servers, Host and folders, Speech to text, Docker for agents, Other) with their description and stackctl's check; a group with a wrong value opens by itself, the filter opens the groups that match. Keys the stack sets itself (`AGENT_COUNT` and `LOCAL_AGENT_COUNT`, set with + and − on Containers › Agents, the local agents' tokens, the compose settings) show under **Show N more keys** or when wrong; secrets show only whether they are set[^envgroups]. Keys that decide what the host mounts, builds or runs (host paths and folders, `COMPOSE_*`, the registry and versions, `DOCKER_FOR_AGENTS`, `IOS_DEVICE`, the local agents' access, CA certificates, phei's source) and the secrets the stack generates are shown read-only with "Decides what the host mounts or runs: change it in stackctl on the host"[^envadmin] | Turn notifications on or off for this browser, send a test; (admins) remove another device's notifications, copy the sign-in link; change values (a secret only by typing a new one), **Save** (the host worker writes `.env`), then **Apply to the containers** (as Containers › Apply) |
 
 The pages are built for touch: inputs use 16-pixel text so the phone does not zoom, buttons are
 large enough to tap, and wide tables scroll sideways instead of squeezing. On a screen 900 pixels
@@ -286,10 +286,17 @@ A tap opens the request in the inbox.[^webpush]
    permission only then. **Send a test** checks the whole path; **Turn off** ends it for this
    browser.
 
-Each browser subscribes on its own: turn it on on every device you use. The broker keeps the
-subscriptions in its state folder and drops one when the browser's push service says it is gone
-(404 or 410). What is sent is encrypted for that browser alone; the push service (Google, Mozilla,
-Apple or Microsoft) sees only when and how much.
+Each browser subscribes on its own: turn it on on every device you use, at most 10 per user.
+The broker keeps the subscriptions in its state folder and drops one when the browser's push
+service says it is gone (404 or 410), after 5 failed sends in a row, or when it has been failing
+for more than 3 days. What is sent is encrypted for that browser alone; the push service (Google,
+Mozilla, Apple or Microsoft) sees only when and how much.
+
+Notifications belong to the user who turned them on, and end with their access: **Sign out**
+turns them off for this browser first; a change of the inbox token, the OIDC client or the allow
+lists ends them as it ends the sessions; and so do 30 days without opening the web UI on that
+device (each start renews them without asking anything). An admin sees every device in
+**Settings** › **Devices with notifications** and can remove one.[^webpush]
 
 | The card says | What to do |
 |---|---|
@@ -298,6 +305,8 @@ Apple or Microsoft) sees only when and how much.
 | **Not available**, "`BROKER_WEBPUSH_PRIVATE_KEY` is not set" | Run `make up` on the host: it writes the key into `.env` and recreates the broker |
 | **Blocked** | Allow notifications for the site in the browser's or the phone's settings, then reload |
 | "The stack has a new notification key" | The key changed (for example `scripts/rotate-secrets.py`); press **Turn on** again |
+| "turned on by another user" | Another user turned notifications on in this browser and did not sign out; sign in as them and turn them off, or ask an admin to remove them |
+| "you have notifications on 10 devices already" | Turn them off on a device you no longer use, or ask an admin to remove it |
 
 Unlike the iOS app, a web notification stays after the request was answered elsewhere: browsers
 allow no silent update. A newer notification for the same request replaces the older one.
@@ -327,7 +336,7 @@ allow no silent update. A newer notification for the same request replaces the o
 [^webpanel]: `tui/webpanel.go`: stackctl's web panel with address, sign-in link (`c`, `o`) and QR code.
 [^wizard]: `tui/wizard.go`: the setup step "Web inbox access" that writes `BROKER_BIND` and `BROKER_ALLOW` to `.env`.
 [^settings]: `broker/webui/src/pages/Settings.jsx`: Connect a phone (address, QR code on request, Copy sign-in link) and the Environment card with the keys the stack sets itself.
-[^webpush]: `broker/webpush.go`: Web Push (VAPID key, subscriptions, sending, dropping gone subscriptions); `broker/webui/public/sw.js`: the service worker that shows the notification and opens the request; `broker/webui/src/lib/webpush.js` and the Notifications card in `Settings.jsx`.
+[^webpush]: `broker/webpush.go`: Web Push (VAPID key, subscriptions and who owns them, sending, dropping gone, failing and revoked subscriptions, the admins' list); `broker/webui/public/sw.js`: the service worker that shows the notification, opens the request and renews a subscription the browser replaced; `broker/webui/src/lib/webpush.js`, the Notifications and Devices cards in `Settings.jsx`, and `App.jsx` (renewal at start, turning off at sign-out).
 [^envgroups]: `broker/webui/src/lib/envgroups.js`: the groups the `.env` keys fold into.
 [^envadmin]: `broker/envadmin.go`: `webEditable`, the keys the web UI may change; the rest are marked `locked` and refused on save.
 [^switcher]: `broker/webui/src/components/switcher.jsx`: the session rail with Pin and Add to team.

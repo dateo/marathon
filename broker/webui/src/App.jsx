@@ -55,6 +55,7 @@ export function openStarted(started, from, wait) {
 }
 import { agentName, isLocalAgent, setAgentLooks } from "@/lib/agentlooks";
 import { api, signIn, sleep, SignedOut } from "@/lib/api";
+import { disablePush, pushState } from "@/lib/webpush";
 
 // BROKER_GRACE: how long the broker may fail to answer before the page says so.
 const BROKER_GRACE = 10000;
@@ -115,6 +116,26 @@ function useTheme() {
   return theme;
 }
 
+// usePushRenewal: once signed in, renew this browser's notification
+// subscription with the broker (lib/webpush.js, as Settings does), which keeps
+// it only while it is renewed, for the user signed in. Never asks for the
+// permission.
+export function usePushRenewal(signedIn) {
+  useEffect(() => {
+    if (signedIn) pushState().catch(() => {});
+  }, [signedIn]);
+}
+
+// signOut ends this device's notifications (Settings › Turn off), then the
+// session. An SSO session also ends at the provider, which sends the browser
+// back here.
+export async function signOut() {
+  await disablePush().catch(() => {});
+  const r = await fetch("/api/logout", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" } });
+  const out = r.status === 200 ? await r.json().catch(() => null) : null;
+  if (out?.redirect) location.assign(out.redirect); else location.reload();
+}
+
 export default function App() {
   const theme = useTheme();
   const [auth, setAuth] = useState({ state: "checking", message: "" });
@@ -155,6 +176,7 @@ export default function App() {
     if (auth.state !== "in") { setMe(null); return; }
     api("/api/me").then(setMe).catch(() => setMe({ admin: false }));
   }, [auth.state]);
+  usePushRenewal(auth.state === "in");
 
   // Inbox: long-poll, the broker answers when something changes.
   useEffect(() => {
@@ -276,12 +298,6 @@ export default function App() {
   }, [inbox, route, afterAnswer]);
 
   const waiting = inbox.items.length;
-  const signOut = async () => {
-    const r = await fetch("/api/logout", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" } });
-    // An SSO session also ends at the provider, which sends the browser back here.
-    const out = r.status === 200 ? await r.json().catch(() => null) : null;
-    if (out?.redirect) location.assign(out.redirect); else location.reload();
-  };
   // The phone's tab bar: not on the conversation (its composer sits there) or under an open panel.
   const tabBar = auth.state === "in" && route.page !== "chat" && route.page !== "terminal" && !route.panel;
   // The conversation and the terminal draw their own top bar on phones (Back, title, actions).
