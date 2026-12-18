@@ -45,7 +45,8 @@ describe("SideNav", () => {
     const aside = screen.getByRole("complementary", { name: "Navigation" });
     const pageInk = [...aside.querySelectorAll("[class]")].filter((el) => /(^|\s)text-(faint|muted|warning|danger|fg)(\s|$)/.test(el.getAttribute("class")));
     expect(pageInk.map((el) => el.textContent)).toEqual([]);
-    expect(within(aside).getByText("1 waiting").className).toMatch(/bg-warning/);
+    // Attention counts: danger ground, brand-ink text (Mobile 3.2).
+    expect(within(aside).getByText("1 waiting").className).toMatch(/bg-danger.*text-brand-ink/);
     expect(within(aside).getByText("Running sessions").parentElement.className).toMatch(/text-nav-section/);
   });
   it("lists each agent's tmux under Sessions, opening in the page", () => {

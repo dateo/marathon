@@ -57,7 +57,7 @@ function useSessions(onSignedOut) {
 
 // Typing updates the URL in place (no history entry per key) and re-routes.
 function setSearch(hash) {
-  history.replaceState(null, "", hash);
+  history.replaceState(history.state, "", hash);
   window.dispatchEvent(new HashChangeEvent("hashchange"));
 }
 

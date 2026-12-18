@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Tip } from "@/components/ui/tooltip";
 import { LayerContext } from "@/components/ui/dialog";
 import { absFmt, rel } from "@/lib/format";
+import { useBackLayer } from "@/lib/history";
 
 // Pictures in a conversation: the screenshots tools return (Playwright, Chrome
 // DevTools, qemu-mcp) and pictures pasted into a message. The relay lists them
@@ -22,6 +23,7 @@ export const BROWSER_RECENT_MS = 10 * 60 * 1000;
 // Lightbox: the picture at full size in a native <dialog> (focus trap, Escape).
 export function Lightbox({ src, alt, caption, onClose }) {
   const ref = useRef(null);
+  useBackLayer(!!src, onClose); // Back closes it (Mobile 3.3)
   useEffect(() => {
     const d = ref.current;
     if (d && src && !d.open) d.showModal?.();

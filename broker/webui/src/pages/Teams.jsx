@@ -123,7 +123,7 @@ export function TeamsPage({ activity, admin, onSignedOut }) {
   const [tab, setTab] = useState(() => new URLSearchParams(location.hash.split("?")[1] || "").get("team") || "");
   const pick = (id) => {
     setTab(id);
-    history.replaceState(null, "", `#/teams?${new URLSearchParams({ team: id })}`);
+    history.replaceState(history.state, "", `#/teams?${new URLSearchParams({ team: id })}`);
   };
   const [error, setError] = useState("");
   const [form, setForm] = useState(null); // {team} or {} for new

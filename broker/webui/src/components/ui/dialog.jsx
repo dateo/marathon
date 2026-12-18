@@ -1,6 +1,7 @@
 import { createContext, useEffect, useId, useRef, useState } from "react";
 import { cva } from "class-variance-authority";
 import { Button } from "@/components/ui/button";
+import { useBackLayer } from "@/lib/history";
 import { cn } from "@/lib/utils";
 
 // Dialog with shadcn/ui's parts (Dialog, DialogHeader, DialogTitle,
@@ -22,6 +23,9 @@ const dialogVariants = cva("border border-line bg-surface p-0 text-fg shadow-lg 
       // The CommandPalette: near the top; full screen on phones.
       palette: "mx-auto mt-[12vh] mb-auto max-h-[min(70vh,560px)] w-[min(640px,calc(100vw-2rem))] overflow-hidden rounded-lg " +
         "max-sm:m-0 max-sm:h-dvh max-sm:max-h-none max-sm:w-full max-sm:max-w-none max-sm:rounded-none max-sm:border-0",
+      // A bottom sheet (Mobile 5: a Popover on phones, the More sheet): full
+      // width at the bottom, at most 90dvh, above the home indicator.
+      sheet: "mx-0 mt-auto mb-0 max-h-[90dvh] w-full max-w-none overflow-hidden rounded-t-lg border-x-0 border-b-0",
     },
   },
   defaultVariants: { variant: "default" },
@@ -32,9 +36,11 @@ const dialogVariants = cva("border border-line bg-surface p-0 text-fg shadow-lg 
 // data-autofocus, else the browser's first focusable element. The children
 // mount only while open. Focus goes back to the opener on close, also when
 // the caller unmounts the open dialog (the browser restores it only on close()).
+// An open dialog is a history entry: Back closes it (Mobile 3.3).
 export function Dialog({ open, onClose, initialFocus, variant, className, children, ...props }) {
   const [node, setNode] = useState(null);
   const opener = useRef(null);
+  useBackLayer(open, onClose);
   useEffect(() => {
     if (!node) return undefined;
     if (open && !node.open) {

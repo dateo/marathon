@@ -25,6 +25,7 @@ import { absFmt, chatHash, compact, rel, shortPath, termLink } from "@/lib/forma
 import { viewerHref } from "@/lib/agentlinks";
 import { bytes } from "@/lib/artifacts";
 import { MAX_FILES, UPLOAD_MAX, UPLOAD_MAX_WORDS, composeMessage, fileToBase64, filesFrom, hasFiles, isImage, splitAttached } from "@/lib/uploads";
+import { backClick, useBackLayer, useMedia } from "@/lib/history";
 
 // One session's conversation (dateo ConversationThread.Page): your messages as
 // brand bubbles on the right, Claude's answers as documents across the width,
@@ -406,6 +407,9 @@ export function ChatPage({ agent, session, from, activity, inbox, onSignedOut })
   // files); open or closed as last time.
   const [pane, setPane] = useState(() => { try { return localStorage.getItem(PANE_KEY) === "1"; } catch { return false; } });
   const togglePane = (on) => { setPane(on); try { localStorage.setItem(PANE_KEY, on ? "1" : "0"); } catch { /* private mode */ } };
+  // Below 1024px the pane lies over the conversation: Back closes it.
+  const paneOver = useMedia("(max-width: 1023.98px)");
+  useBackLayer(pane && paneOver, () => togglePane(false));
   const liveTools = live && !!browser && !browser.closed && busy;
   const title = act?.title || act?.prompt || entries.find((e) => e.kind === "user")?.text?.split("\n")[0] || "Conversation";
   // Your messages, shown at once and until the transcript has them.
@@ -485,7 +489,7 @@ export function ChatPage({ agent, session, from, activity, inbox, onSignedOut })
       <header className="flex items-center gap-2 border-b border-line px-2 py-1.5 sm:flex-wrap sm:gap-x-3 sm:gap-y-1 sm:px-6 sm:py-2.5">
         {/* Back to where the conversation was opened from; without that, its session's details. */}
         <Tip label={from ? "Back" : "Session details"}><Button asChild variant="ghost" size="icon" className="shrink-0">
-          <a href={from || `#/sessions/s/${agent}/${session}`} aria-label={from ? "Back" : "Session details"}><ChevronLeft /></a>
+          <a href={from || `#/sessions/s/${agent}/${session}`} onClick={from ? backClick(from) : undefined} aria-label={from ? "Back" : "Session details"}><ChevronLeft /></a>
         </Button></Tip>
         <div className="flex min-w-0 flex-1 flex-col sm:flex-row sm:items-center sm:gap-3">
           <h1 className="m-0 flex min-w-0 flex-col text-table font-semibold sm:order-2 sm:flex-1 sm:text-section">

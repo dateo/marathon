@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { X } from "lucide-react";
+import { ChevronLeft, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Tip } from "@/components/ui/tooltip";
 import { PaneResizer } from "@/components/resize";
@@ -40,21 +40,31 @@ export function SidePanel({ title, titleKey = title, head, onClose, children, fo
     vv.addEventListener("scroll", fit);
     return () => { vv.removeEventListener("resize", fit); vv.removeEventListener("scroll", fit); };
   }, []);
+  // Escape closes the panel, but not from a field with text in it: the answer
+  // being typed stays (SideSheetStates), and not while a dialog or sheet
+  // above the panel takes the key.
   useEffect(() => {
-    const onKey = (e) => { if (e.key === "Escape") onClose(); };
+    const onKey = (e) => {
+      if (e.key !== "Escape" || e.defaultPrevented || document.querySelector("dialog[open]")) return;
+      if (typedIn(e.target)) return;
+      onClose();
+    };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
   return (
     <aside ref={asideRef} aria-labelledby="panel-title"
-      className="group/panel fixed right-0 left-(--nav-w) bottom-0 top-(--top-h) z-sheet flex flex-col overscroll-contain border-l border-line bg-surface shadow-lg min-[900px]:left-auto min-[900px]:w-(--side-panel-w)">
+      className="group/panel fixed right-0 left-(--nav-w) bottom-0 top-(--top-h) max-sm:top-0 z-sheet flex flex-col overscroll-contain border-l border-line bg-surface shadow-lg min-[900px]:left-auto min-[900px]:w-(--side-panel-w)">
       <PaneResizer label="Resize the panel" cssVar="--side-panel-w" storageKey="marathon.panel.width" className="max-[899px]:hidden" />
-      <div className="flex flex-col gap-2 border-b border-line pt-4 pr-safe-5 pb-4 pl-5">
+      {/* On phones the panel is a full-screen child page: it covers the top bar
+          and starts with Back where the top bar has it (Mobile 3.1, 5). */}
+      <div className="flex flex-col gap-2 border-b border-line pt-4 pr-safe-5 pb-4 pl-5 max-sm:pt-safe-top-2 max-sm:pl-safe-2">
         <div className="flex items-center justify-between gap-2">
-          <div className="flex min-w-0 flex-wrap items-center gap-2">{head}</div>
-          <Tip label="Close" kbd="Esc"><Button variant="ghost" size="icon" aria-label="Close" onClick={onClose}><X /></Button></Tip>
+          <Button variant="ghost" size="icon" aria-label="Back" onClick={onClose} className="shrink-0 sm:hidden"><ChevronLeft /></Button>
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">{head}</div>
+          <Tip label="Close" kbd="Esc"><Button variant="ghost" size="icon" aria-label="Close" onClick={onClose} className="max-sm:hidden"><X /></Button></Tip>
         </div>
-        <h2 id="panel-title" ref={titleRef} tabIndex={-1} className="m-0 text-object break-words focus-visible:outline-none">{title}</h2>
+        <h2 id="panel-title" ref={titleRef} tabIndex={-1} className="m-0 text-object break-words focus-visible:outline-none max-sm:pl-3">{title}</h2>
       </div>
       {/* The last block keeps clear of the home indicator and, in landscape, of
           the notch on the right (Mobile 4.5); left of the panel is the page. */}
@@ -62,6 +72,14 @@ export function SidePanel({ title, titleKey = title, head, onClose, children, fo
       {foot && <div ref={toastDock} className="relative flex flex-wrap items-center gap-2 border-t border-line bg-subtle pt-3 pr-safe-5 pb-safe pl-5 group-data-keyboard/panel:pb-3">{foot}</div>}
     </aside>
   );
+}
+
+// typedIn: a text field (or editable region) with text in it.
+function typedIn(el) {
+  if (!el || !(el instanceof Element)) return false;
+  if (el.isContentEditable) return !!el.textContent.trim();
+  if (el.matches("textarea, input:not([type=checkbox], [type=radio], [type=button], [type=submit], [type=reset], [type=range], [type=color], [type=file])")) return !!el.value.trim();
+  return false;
 }
 
 export function Facts({ rows }) {

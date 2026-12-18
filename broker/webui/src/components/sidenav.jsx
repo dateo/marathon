@@ -34,6 +34,16 @@ export const NAV_PAGES = [
 ];
 export const ADMIN_NAV_PAGES = [["signin", "Sign-in", KeyRound], ["settings", "Settings", Settings]];
 
+// CountBadge: an attention count (what waits for you), never a total
+// (Mobile 3.2): danger ground, brand-ink text, a pill, at most "99+".
+export function CountBadge({ n, className = "", children, ...props }) {
+  return (
+    <span className={`rounded-full bg-danger px-1.5 text-caption font-semibold text-brand-ink tabular-nums ${className}`} {...props}>
+      {children ?? (n > 99 ? "99+" : n)}
+    </span>
+  );
+}
+
 // terminalAgents: the agents with a tmux (a local-model agent has none), by name.
 export const terminalAgents = (activity) => (activity?.agents || []).map((a) => a.agent)
   .filter((a) => a && !isLocalAgent(a)).sort((x, y) => x.localeCompare(y, "en", { numeric: true }));
@@ -67,7 +77,7 @@ export function SideNav({ page, chat, terminal, activity, waiting, admin, connec
 
   return (
     <aside aria-label="Navigation" data-collapsed={collapsed ? "true" : undefined}
-      className={`sticky top-0 z-frame flex h-dvh shrink-0 flex-col border-r border-nav-line bg-nav text-nav-fg transition-[width] duration-panel max-sm:hidden pl-safe-0 ${collapsed ? "w-[calc(56px+env(safe-area-inset-left))]" : "w-[calc(var(--sidebar-w)+env(safe-area-inset-left))]"}`}>
+      className={`sticky top-0 z-frame flex h-dvh shrink-0 flex-col border-r border-nav-line bg-nav text-nav-fg transition-[width] duration-panel max-sm:hidden pl-safe-0 pt-safe-top ${collapsed ? "w-[calc(56px+env(safe-area-inset-left))]" : "w-[calc(var(--sidebar-w)+env(safe-area-inset-left))]"}`}>
       <div className={`flex h-topbar-h shrink-0 items-center gap-1 ${collapsed ? "flex-col justify-center" : "px-3"}`}>
         {!collapsed && (
           <a href="#/" className="flex items-center rounded-md p-1" aria-label="marathon, Agents" title="marathon">
@@ -92,8 +102,8 @@ export function SideNav({ page, chat, terminal, activity, waiting, admin, connec
               <Icon className="size-4 shrink-0" aria-hidden />
               {!collapsed && <span className="flex-1">{label}</span>}
               {count > 0 && (collapsed
-                ? <span className="absolute top-1 right-1 rounded-full bg-warning px-1 text-caption font-semibold text-surface" aria-hidden>{count}</span>
-                : <span className="rounded-full bg-warning px-1.5 text-caption font-semibold text-surface">{count}</span>)}
+                ? <CountBadge n={count} className="absolute top-1 right-1 px-1" aria-hidden />
+                : <CountBadge n={count} />)}
             </a>
           );
           if (p !== "sessions" || collapsed || terminals.length === 0) return link;
@@ -124,7 +134,7 @@ export function SideNav({ page, chat, terminal, activity, waiting, admin, connec
         {!collapsed && (
           <h2 className="m-0 flex items-baseline gap-2 px-1 text-caption font-medium text-nav-section" title="Alt+K finds a session">
             <span className="whitespace-nowrap">Running sessions</span>
-            {waitingSessions > 0 && <span className="ml-auto whitespace-nowrap rounded-full bg-warning px-1.5 font-semibold text-surface">{waitingSessions} waiting</span>}
+            {waitingSessions > 0 && <CountBadge n={waitingSessions} className="ml-auto whitespace-nowrap">{waitingSessions} waiting</CountBadge>}
           </h2>
         )}
         <div className={`flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto pb-2 [scrollbar-width:thin] ${collapsed ? "items-center" : ""}`}>
