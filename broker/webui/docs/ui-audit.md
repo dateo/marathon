@@ -41,6 +41,7 @@ The design system's own audit of 2026-12-08 (`audit/change-requests.md`, CR-mara
 - **Rule**: SideSheetStates (Esc leaves edit, asks before discarding); Mobile §3.3 (Back closes the topmost layer; each open layer is a history entry); Interface rules › Forms (unsaved edits warn).
 - **Seen**: the window-level `keydown` listener calls `onClose` for every Escape, also from a filled `<textarea>`. The More sheet opens with `showModal()` and no `pushState`, so the phone's Back leaves the page instead of closing the sheet.
 - **Fix**: ignore Escape from a field with content (or ask "Discard your answer?"); push a history entry when the More sheet opens and close it on `popstate`.
+- **Status**: Fixed in #133 (theme 5): Escape from a field with text keeps the panel; every open layer (dialog, command palette, popover sheet, More sheet, lightbox, diagram, live pane) is a history entry that Back closes (`src/lib/history.js`); closing a panel goes back instead of pushing its page again. Back with a typed answer still closes without asking.
 
 #### F03. Tabs have `role="tab"` but no arrow-key navigation
 - **Where**: New session form `src/components/a2ui.jsx:92-94`; Teams `src/pages/Teams.jsx:97,168`; live pane `src/components/livepane.jsx:443-445`
@@ -77,6 +78,7 @@ The design system's own audit of 2026-12-08 (`audit/change-requests.md`, CR-mara
 - **Where**: `src/App.jsx:297-303`
 - **Rule**: Mobile §1 (phone task flow: conversations, not the terminal); UX laws › Peak-End.
 - **Fix**: with a coarse pointer open the conversation (`openChatWhenReady`) as for local agents; keep the terminal on desktops.
+- **Status**: Fixed in #133 (theme 5): on a phone (below 640px or a coarse pointer) New session opens the conversation; desktops open the terminal in place of the panel.
 
 ### P2
 
@@ -112,12 +114,14 @@ The design system's own audit of 2026-12-08 (`audit/change-requests.md`, CR-mara
 - **Rule**: Mobile §3.2 (More is the full sidebar on `nav-bg`, the complete map incl. the bottom-nav items, rows `row-h-touch`, a Back entry; badge on `danger` with `brand-ink`, active item with a `marker-w` `brand` bar); Interface rules › Typography (sentence case).
 - **Seen**: `ui-audit/more-sheet-phone.png`: the sheet is `bg-surface` in a two-column grid without icons; Agents, Inbox and Sessions are missing from it; "RUNNING SESSIONS" is uppercase; Sign out is a red row at the end. The Inbox badge is `bg-warning text-surface text-[11px]`; the active tab has no top marker.
 - **Fix**: one sheet built from `NAV_PAGES` (same groups, order and icons as `sidenav.jsx`) on `nav-bg`, as a shadcn `Sheet` (side bottom) or `Drawer`; badge and marker per the spec.
+- **Status**: Fixed in #133 (theme 5): the More sheet is the side navigation's full map on `nav-bg` (icons, same order, tmux per agent, running sessions, Sign out last, `row-h-touch`); attention counts on `danger` with `brand-ink` (99+) in the tab bar, sheet and sidebar; brand marker on the active tab's top edge. Groups are not collapsible yet.
 
 #### F14. The phone's top bar carries no page title and puts Sign out on the main tasks
 - **Where**: `src/App.jsx:251-270`; conversation header `src/pages/Chat.jsx` (header above `BrowserBar`)
 - **Rule**: Mobile §3.1 (symbol, page title, at most two actions, then ⋯; Back on child pages); UX laws › Fitts ("destructive actions far from the primary one").
 - **Seen**: `ui-audit/chat-phone.png`, `ui-audit/inbox-request-phone.png`, `ui-audit/terminal-phone.png`: on the conversation, the request panel and the terminal a 52px bar shows only the symbol and a Sign out icon; the conversation adds its own header below it, so two bars take 120px and the title is cut to "Fix the logi…".
 - **Fix**: on child pages the top bar becomes Back + title + up to two actions; Sign out only under More.
+- **Status**: Fixed in #133 (theme 5): the phone top bar has the page title and Find a session, Sign out is only under More; the conversation and the terminal keep one bar of their own, and the side panel is a full-screen child page with Back. Top safe area added.
 
 #### F15. Loading, empty and error states are mixed and drawn three ways
 - **Where**: `src/pages/Sessions.jsx:136,144`, `src/pages/Containers.jsx:119,135`, `src/pages/MCP.jsx:237,249`, `src/pages/Usage.jsx:183,198`, `src/pages/Chat.jsx` (loaded/error/busy lines in the log), `src/components/a2ui.jsx:58` with `src/pages/Panels.jsx:74`
@@ -169,6 +173,7 @@ The design system's own audit of 2026-12-08 (`audit/change-requests.md`, CR-mara
 - **Rule**: Interface rules › Theming; Mobile §6.
 - **Seen**: `ui-audit/inbox-phone.png` (light status bar over the dark top bar on a real phone).
 - **Fix**: two `theme-color` metas; `nav-bg` below 640px.
+- **Status**: Fixed in #133 (theme 5): two `theme-color` metas, `nav-bg` below 640px and `bg-page` wider, repainted per theme from the tokens.
 
 #### F23. No left and right safe areas in landscape (CR-marathon-20)
 - **Where**: `src/App.jsx:251`, `src/components/tabbar.jsx:37`, the composer in `src/pages/Chat.jsx`
