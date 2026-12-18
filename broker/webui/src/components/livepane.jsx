@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, CircleDot, Container, File, Folder, GitMerge, GitPullRequest, Globe, Images, MonitorPlay, Plug, Server, Sparkles, SquareCheck, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Tip } from "@/components/ui/tooltip";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { imageURL, Lightbox } from "@/components/chatmedia";
 import { fileTree, sessionMedia } from "@/lib/sessionmedia";
 import { viewerHref } from "@/lib/agentlinks";
@@ -438,24 +440,23 @@ export function LivePane({ agent, session, entries, live, cwd, onClose }) {
   const tab = picked || livePaneTab(media);
   const tabs = [["browser", "Browser", MonitorPlay], ["vm", "VM", Server], ["docker", "Docker", Container], ["session", "Session", Images]];
   return (
-    <aside aria-label="Live view and session" className="flex h-full min-h-0 flex-col bg-surface">
-      <div className="flex items-center gap-1 border-b border-line px-2 py-1.5">
-        <div role="tablist" aria-label="View" className="flex flex-1 gap-1">
+    <Tabs value={tab} onValueChange={setTab} asChild className="h-full min-h-0 gap-0 bg-surface">
+    <aside aria-label="Live view and session">
+      <div className="flex items-center gap-2 border-b border-line pl-3 pr-1.5">
+        <TabsList aria-label="View" className="flex-1 shadow-none">
           {tabs.map(([id, label, Icon]) => (
-            <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)}
-              className={`flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-table pointer-coarse:min-h-target-touch ${tab === id ? "bg-brand-soft text-brand" : "text-muted hover:bg-hover"}`}>
-              <Icon className="size-4" aria-hidden />{label}
-            </button>
+            <TabsTrigger key={id} value={id}><Icon aria-hidden />{label}</TabsTrigger>
           ))}
-        </div>
-        <Button variant="ghost" size="icon" aria-label="Close the pane" title="Close" onClick={onClose}><X /></Button>
+        </TabsList>
+        <Tip label="Close the pane"><Button variant="ghost" size="icon" aria-label="Close the pane" onClick={onClose}><X /></Button></Tip>
       </div>
-      <div role="tabpanel" className="min-h-0 flex-1 overflow-y-auto p-3">
+      <TabsContent value={tab} className="min-h-0 flex-1 overflow-y-auto p-3">
         {tab === "browser" && <BrowserTab agent={agent} session={session} media={media} live={live} />}
         {tab === "vm" && <VMTab media={media} />}
         {tab === "docker" && <DockerTab agent={agent} media={media} />}
         {tab === "session" && <SessionTab agent={agent} session={session} media={media} cwd={cwd} />}
-      </div>
+      </TabsContent>
     </aside>
+    </Tabs>
   );
 }

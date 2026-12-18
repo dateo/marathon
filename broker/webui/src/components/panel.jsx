@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Tip } from "@/components/ui/tooltip";
 import { PaneResizer } from "@/components/resize";
 
 // dateo SideSheet: docked to the right below the top bar, no scrim, the list
@@ -49,7 +50,7 @@ export function SidePanel({ title, titleKey = title, head, onClose, children, fo
       <div className="flex flex-col gap-2 border-b border-line pt-4 pr-safe-5 pb-4 pl-5">
         <div className="flex items-center justify-between gap-2">
           <div className="flex min-w-0 flex-wrap items-center gap-2">{head}</div>
-          <Button variant="ghost" size="icon" aria-label="Close" title="Close" onClick={onClose}><X /></Button>
+          <Tip label="Close" kbd="Esc"><Button variant="ghost" size="icon" aria-label="Close" onClick={onClose}><X /></Button></Tip>
         </div>
         <h2 id="panel-title" ref={titleRef} tabIndex={-1} className="m-0 text-object break-words focus-visible:outline-none">{title}</h2>
       </div>

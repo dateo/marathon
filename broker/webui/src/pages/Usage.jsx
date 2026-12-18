@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { ArrowDownRight, ArrowUpRight, ChartColumn, Coins, Gauge, Info, Table2, Zap, DatabaseZap } from "lucide-react";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
+import { Segment, SegmentedControl } from "@/components/ui/toggle-group";
+import { HelpPopover, Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Table, TableHead, TableRow, TableCell } from "@/components/ui/table";
@@ -58,16 +60,12 @@ function useUsage(onSignedOut) {
   return { data, error, loading };
 }
 
+// Segmented: a SegmentedControl whose choice is in the page's address.
 function Segmented({ label, options, value, href }) {
   return (
-    <nav aria-label={label} className="inline-flex rounded-md border border-line bg-surface p-0.5">
-      {Object.entries(options).map(([k, v]) => (
-        <a key={k} href={href(k)} aria-current={k === value ? "true" : undefined}
-          className={`flex items-center rounded-[5px] px-3 py-1 text-label no-underline transition-colors duration-in pointer-coarse:min-h-target-touch ${k === value ? "bg-brand-soft text-brand" : "text-muted hover:bg-hover hover:text-fg"}`}>
-          {v}
-        </a>
-      ))}
-    </nav>
+    <SegmentedControl aria-label={label} value={value} onValueChange={(k) => { location.href = href(k); }}>
+      {Object.entries(options).map(([k, v]) => <Segment key={k} value={k}>{v}</Segment>)}
+    </SegmentedControl>
   );
 }
 
@@ -276,7 +274,7 @@ export function UsagePage({ range: rangeIn, metric: metricIn, onSignedOut }) {
                 <TableHead>Agent</TableHead><TableHead>Account</TableHead>
                 <TableHead className="text-right">Sessions</TableHead><TableHead className="text-right">Output</TableHead>
                 <TableHead className="text-right">Input</TableHead>
-                <TableHead className="text-right" title="Share of the input read from the prompt cache">Cache</TableHead><TableHead className="text-right">Cost</TableHead>
+                <TableHead className="text-right"><span className="inline-flex items-center gap-0.5">Cache<HelpPopover label="About the cache column">Share of the input read from the prompt cache.</HelpPopover></span></TableHead><TableHead className="text-right">Cost</TableHead>
               </tr></thead>
               <tbody>
                 {v.agents.map((name) => {
@@ -421,7 +419,12 @@ export function UsagePage({ range: rangeIn, metric: metricIn, onSignedOut }) {
                         <TableCell className="text-right tabular-nums" title={s.t.out.toLocaleString()}>{compact(s.t.out)}</TableCell>
                         <TableCell className="text-right tabular-nums">
                           {lowCache(s, v.byAgent)
-                            ? <span className="text-warning" title={`Far below ${s.agent}'s usual ${pct(cacheShare(v.byAgent[s.agent]))}: something changed the start of its prompt while it ran, such as the MCP servers, the managed instructions or skills, so its prompt was paid for again`}>{pct(cacheShare(s.t))} low</span>
+                            ? <Popover>
+                                <PopoverTrigger className="touch-hit cursor-pointer rounded-sm border-0 bg-transparent p-0 text-warning underline decoration-dotted underline-offset-2">{pct(cacheShare(s.t))} low</PopoverTrigger>
+                                <PopoverContent variant="help" aria-label="Why the cache share is low" className="text-left">
+                                  <p className="m-0 text-pretty">Far below {s.agent}’s usual {pct(cacheShare(v.byAgent[s.agent]))}: something changed the start of its prompt while it ran, such as the MCP servers, the managed instructions or skills, so its prompt was paid for again.</p>
+                                </PopoverContent>
+                              </Popover>
                             : pct(s.t.input ? s.t.cr / s.t.input : 0)}
                         </TableCell>
                         <TableCell className="text-right font-medium tabular-nums" title={usdExact(s.t.cost)}>{usd(s.t.cost)}</TableCell>

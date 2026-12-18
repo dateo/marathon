@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Code2, Eye, ExternalLink, File, Folder, FolderOpen } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Segment, SegmentedControl } from "@/components/ui/toggle-group";
 import { Markdown } from "@/components/markdown";
 import { highlight } from "@/components/code";
 
@@ -122,17 +123,11 @@ function Lines({ text, lang, line, mark }) {
 }
 
 function ModeSwitch({ mode, setMode }) {
-  const item = (m, Icon, word) => (
-    <button type="button" onClick={() => setMode(m)} aria-pressed={mode === m}
-      className={`inline-flex items-center gap-1.5 rounded-sm px-2.5 py-1 text-table pointer-coarse:min-h-target-touch ${mode === m ? "bg-brand-soft font-semibold text-fg" : "text-muted hover:bg-hover hover:text-fg"}`}>
-      <Icon className="size-4" aria-hidden />{word}
-    </button>
-  );
   return (
-    <div role="group" aria-label="View" className="inline-flex shrink-0 gap-0.5 rounded-md border border-line p-0.5">
-      {item("preview", Eye, "Preview")}
-      {item("code", Code2, "Code")}
-    </div>
+    <SegmentedControl aria-label="View" size="sm" value={mode} onValueChange={setMode}>
+      <Segment value="preview"><Eye aria-hidden />Preview</Segment>
+      <Segment value="code"><Code2 aria-hidden />Code</Segment>
+    </SegmentedControl>
   );
 }
 

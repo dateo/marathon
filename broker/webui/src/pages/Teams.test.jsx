@@ -57,7 +57,7 @@ describe("TeamsPage", () => {
     // A session starts for the team on its leader, without an existing one.
     expect(within(card).getByRole("link", { name: "Start session" }).getAttribute("href"))
       .toBe("#/teams/new?agent=claude-3&team=t_0123456789abcdef");
-    fireEvent.click(screen.getByRole("tab", { name: /adhoc/ }));
+    fireEvent.mouseDown(screen.getByRole("tab", { name: /adhoc/ }));
     const other = document.querySelector("[data-team]");
     expect(within(other).queryByRole("button", { name: "Edit" })).toBeNull();
     expect(within(other).queryByRole("link", { name: "Start session" })).toBeNull();
@@ -195,13 +195,13 @@ describe("TeamsPage", () => {
     await screen.findAllByRole("tab");
     expect(screen.getByText(/Only an admin can change teams\./)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "New team" })).toBeNull();
-    fireEvent.click(screen.getByRole("tab", { name: /shop/ }));
+    fireEvent.mouseDown(screen.getByRole("tab", { name: /shop/ }));
     const card = document.querySelector("[data-team]");
     for (const name of ["Edit", "Delete", /Make .* the leader/]) expect(within(card).queryByRole("button", { name })).toBeNull();
     // Starting a session for the team stays; its flow shows, but does not change.
     expect(within(card).getByRole("link", { name: "Start session" })).toBeTruthy();
     expect((await within(card).findByRole("checkbox", { name: "pstack" })).disabled).toBe(true);
-    fireEvent.click(screen.getByRole("tab", { name: /adhoc/ }));
+    fireEvent.mouseDown(screen.getByRole("tab", { name: /adhoc/ }));
     const other = document.querySelector("[data-team]");
     expect(within(other).queryByRole("button", { name: "Add agents" })).toBeNull();
     expect(within(other).queryByRole("button", { name: "Delete" })).toBeNull();

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Pencil } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Tip } from "@/components/ui/tooltip";
 import { api } from "@/lib/api";
 
 // A session's title that can be renamed in place, as /rename does in its
@@ -19,8 +20,8 @@ export function RenameTitle({ agent, session, title, onDone, className = "" }) {
   if (draft === null) return (
     <span className={`group inline-flex min-w-0 max-w-full items-center gap-1 ${className}`}>
       <span className="min-w-0 truncate" title={title}>{title}</span>
-      <Button variant="ghost" size="icon" className="size-7 shrink-0 text-muted" aria-label="Rename session" title="Rename session"
-        onClick={(e) => { e.preventDefault(); setDraft(title); }}><Pencil className="size-3.5" /></Button>
+      <Tip label="Rename session"><Button variant="ghost" size="icon" className="size-7 shrink-0 text-muted" aria-label="Rename session"
+        onClick={(e) => { e.preventDefault(); setDraft(title); }}><Pencil className="size-3.5" /></Button></Tip>
     </span>
   );
   return (

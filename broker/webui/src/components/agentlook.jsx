@@ -1,6 +1,7 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { LoaderCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogFooter, DialogTitle } from "@/components/ui/dialog";
 import { Field, Input } from "@/components/ui/input";
 import { BrandIcon, toast } from "@/components/common";
 import { BRAND_ICONS } from "@/lib/brandicons";
@@ -10,17 +11,13 @@ import { api } from "@/lib/api";
 // AgentLookDialog: an admin names an agent and picks its icon (broker
 // agentlook.go). An empty name goes back to AGENT_N_LABEL from .env, or the id.
 export function AgentLookDialog({ agent, look, open, onClose }) {
-  const ref = useRef(null);
   const id = useId();
   const [name, setName] = useState("");
   const [icon, setIcon] = useState("");
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   useEffect(() => {
-    const d = ref.current;
     if (open) { setName(look?.from === "set" ? look.name : ""); setIcon(look?.icon || ""); setError(""); }
-    if (d && open && !d.open) d.showModal?.();
-    if (d && !open && d.open) d.close?.();
   }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
   const save = async (e) => {
     e.preventDefault();
@@ -33,12 +30,9 @@ export function AgentLookDialog({ agent, look, open, onClose }) {
   };
   const choices = [["", "Colour"], ...Object.entries(BRAND_ICONS).map(([k, v]) => [k, v.title])];
   return (
-    <dialog ref={ref} aria-labelledby={`${id}-t`} onCancel={(e) => { e.preventDefault(); onClose(); }}
-      onClick={(e) => { if (e.target === ref.current) onClose(); }}
-      className="m-auto w-[min(500px,calc(100vw-32px))] rounded-lg border border-line bg-surface p-0 text-fg shadow-lg backdrop:bg-scrim">
-      {open && (
+    <Dialog open={open} onClose={() => onClose()} aria-labelledby={`${id}-t`} className="w-[min(500px,calc(100vw-2rem))]">
         <form onSubmit={save} className="flex flex-col gap-4 p-5">
-          <h2 id={`${id}-t`} className="m-0 text-section">Name and icon of {agent}</h2>
+          <DialogTitle id={`${id}-t`}>Name and icon of {agent}</DialogTitle>
           <Field label="Name" htmlFor={`${id}-n`} help={look?.from === "env" ? `Empty: ${look.name} (AGENT_N_LABEL in .env)` : `Empty: ${agent}`} error={error}>
             <Input id={`${id}-n`} value={name} maxLength={40} placeholder={look?.from === "env" ? look.name : agent} autoFocus onChange={(e) => setName(e.target.value)} />
           </Field>
@@ -55,12 +49,11 @@ export function AgentLookDialog({ agent, look, open, onClose }) {
             </div>
             <span className="text-caption text-faint">Logos from Simple Icons; they belong to their brands and only say what the agent runs on.</span>
           </fieldset>
-          <div className="flex flex-wrap justify-end gap-2">
+          <DialogFooter className="mt-0">
             <Button type="button" onClick={() => onClose()}>Cancel</Button>
             <Button type="submit" variant="primary" disabled={saving}>{saving && <LoaderCircle className="animate-spin" />}Save</Button>
-          </div>
+          </DialogFooter>
         </form>
-      )}
-    </dialog>
+    </Dialog>
   );
 }

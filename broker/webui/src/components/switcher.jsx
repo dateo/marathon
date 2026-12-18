@@ -4,6 +4,7 @@ import { agentNumber } from "@/lib/format";
 import { orderByMru, readMru } from "@/lib/sessions";
 import { createSwitchKeys } from "@/lib/switchkeys";
 import { spawnedTask } from "@/lib/teams";
+import { CommandDialog, CommandEmpty, CommandFooter, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 
 // The session switcher: a rail on the left (collapsed to dots, expanded to
 // titles; a mouse opens it by resting on it, a finger by tapping »; every
@@ -203,37 +204,26 @@ export function Switcher({ sessions, current, onPick, keyTarget }) {
   );
 }
 
+// SearchOverlay: the Alt+K finder as a CommandDialog: Tab stays inside, ↑/↓
+// move the active row while focus stays in the field, Enter opens it, Escape
+// or a click on the scrim closes it and focus goes back where it was.
 function SearchOverlay({ sessions, onPick, onClose }) {
   const [q, setQ] = useState("");
-  const [at, setAt] = useState(0);
   const words = q.toLowerCase().split(/\s+/).filter(Boolean);
   const hits = sessions.filter((s) => words.every((w) => `${s.agent} ${s.title}`.toLowerCase().includes(w)));
-  const sel = Math.min(at, Math.max(0, hits.length - 1));
-  const onKey = (e) => {
-    if (e.key === "Escape") { e.preventDefault(); onClose(); }
-    if (e.key === "ArrowDown") { e.preventDefault(); setAt(Math.min(hits.length - 1, sel + 1)); }
-    if (e.key === "ArrowUp") { e.preventDefault(); setAt(Math.max(0, sel - 1)); }
-    if (e.key === "Enter" && hits[sel]) { e.preventDefault(); onPick(hits[sel]); }
-  };
   return (
-    <div className="fixed inset-0 z-overlay flex items-start justify-center bg-scrim pt-[12vh]" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className="flex w-[min(92vw,32rem)] flex-col gap-2 rounded-lg border border-line bg-surface p-3 shadow-lg">
-        <input type="search" autoFocus aria-label="Find a session" placeholder="Agent or title…" value={q}
-          onChange={(e) => { setQ(e.target.value); setAt(0); }} onKeyDown={onKey}
-          className="rounded-md border border-line-strong bg-page px-3 py-2 text-table text-fg outline-none focus:border-brand" />
-        <ul className="m-0 flex max-h-[50vh] list-none flex-col gap-0.5 overflow-y-auto p-0">
-          {hits.map((s, i) => (
-            <li key={s.key}>
-              <button type="button" onClick={() => onPick(s)}
-                className={`flex w-full items-center gap-2 rounded-md px-3 py-1.5 text-left text-table ${i === sel ? "bg-brand-soft text-brand" : "text-fg hover:bg-hover"}`}>
-                <span className="text-caption text-muted" translate="no">{s.agent}</span><span className="min-w-0 flex-1 truncate">{s.title}</span>
-                {s.waiting && <span className="text-caption text-warning">waiting</span>}
-              </button>
-            </li>
-          ))}
-          {hits.length === 0 && <li className="px-3 py-2 text-table text-muted">No running session matches.</li>}
-        </ul>
-      </div>
-    </div>
+    <CommandDialog open onClose={onClose} label="Find a session" shouldFilter={false} loop>
+      <CommandInput aria-label="Find a session" placeholder="Agent or title…" value={q} onValueChange={setQ} onCancel={onClose} />
+      <CommandList aria-label="Running sessions">
+        <CommandEmpty>No running session matches.</CommandEmpty>
+        {hits.map((s) => (
+          <CommandItem key={s.key} value={s.key} onSelect={() => onPick(s)}>
+            <span className="text-caption text-muted" translate="no">{s.agent}</span><span className="min-w-0 flex-1 truncate">{s.title}</span>
+            {s.waiting && <span className="text-caption text-warning">waiting</span>}
+          </CommandItem>
+        ))}
+      </CommandList>
+      <CommandFooter><span><kbd>↑</kbd> <kbd>↓</kbd> move</span><span><kbd>Enter</kbd> open</span><span><kbd>Esc</kbd> close</span></CommandFooter>
+    </CommandDialog>
   );
 }

@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { Code, Image, Maximize2, Minus, Plus, X } from "lucide-react";
 import { CodeBlock } from "@/components/code";
 import { Button } from "@/components/ui/button";
+import { Tip } from "@/components/ui/tooltip";
+import { LayerContext } from "@/components/ui/dialog";
 
 // A ```mermaid fence as a diagram. Mermaid is loaded on the first diagram, so
 // pages without one never fetch it. Its SVG carries a <style> element, which
@@ -140,15 +142,16 @@ export function DiagramViewer({ src, onClose }) {
     <dialog ref={ref} aria-label="Diagram" onCancel={(e) => { e.preventDefault(); onClose(); }} onKeyDown={onKey}
       className="m-0 h-dvh max-h-none w-screen max-w-none border-0 bg-surface p-0 text-fg backdrop:bg-[color-mix(in_srgb,var(--nav-bg)_70%,transparent)]">
       {src && (
+        <LayerContext value={ref.current}>
         <div className="flex h-full flex-col">
           <div className="flex items-center gap-1 border-b border-line px-3 py-1.5">
             <span className="min-w-0 flex-1 truncate text-caption text-muted">Diagram</span>
-            <Button size="icon" variant="ghost" aria-label="Zoom out" title="Zoom out (-)" onClick={() => zoomAt(zoom / 1.25)}><Minus /></Button>
-            <button type="button" onClick={() => zoomAt(1)} title="Actual size" aria-label="Actual size"
-              className="w-14 rounded-sm text-center text-caption tabular-nums text-muted hover:text-fg">{Math.round(zoom * 100)}%</button>
-            <Button size="icon" variant="ghost" aria-label="Zoom in" title="Zoom in (+)" onClick={() => zoomAt(zoom * 1.25)}><Plus /></Button>
-            <Button size="icon" variant="ghost" aria-label="Fit to window" title="Fit to window (0)" onClick={() => setZoom(fit())}><Maximize2 /></Button>
-            <Button size="icon" variant="ghost" aria-label="Close" title="Close (Esc)" onClick={onClose}><X /></Button>
+            <Tip label="Zoom out" kbd="-"><Button size="icon" variant="ghost" aria-label="Zoom out" onClick={() => zoomAt(zoom / 1.25)}><Minus /></Button></Tip>
+            <Tip label="Actual size"><button type="button" onClick={() => zoomAt(1)} aria-label="Actual size"
+              className="w-14 rounded-sm text-center text-caption tabular-nums text-muted hover:text-fg">{Math.round(zoom * 100)}%</button></Tip>
+            <Tip label="Zoom in" kbd="+"><Button size="icon" variant="ghost" aria-label="Zoom in" onClick={() => zoomAt(zoom * 1.25)}><Plus /></Button></Tip>
+            <Tip label="Fit to window" kbd="0"><Button size="icon" variant="ghost" aria-label="Fit to window" onClick={() => setZoom(fit())}><Maximize2 /></Button></Tip>
+            <Tip label="Close" kbd="Esc"><Button size="icon" variant="ghost" aria-label="Close" onClick={onClose}><X /></Button></Tip>
           </div>
           <div ref={box} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp}
             className="min-h-0 flex-1 cursor-grab touch-none overflow-auto select-none active:cursor-grabbing">
@@ -160,6 +163,7 @@ export function DiagramViewer({ src, onClose }) {
             </div>
           </div>
         </div>
+        </LayerContext>
       )}
     </dialog>
   );

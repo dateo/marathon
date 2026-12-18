@@ -22,7 +22,7 @@ describe("Deleting a running session", () => {
     sessions = [S];
     render(<><Toaster /><SessionsPage activity={{ agents: [] }} query={new URLSearchParams()} open={null} onSignedOut={() => {}} /></>);
     fireEvent.click(await screen.findByRole("button", { name: "Delete Old audit" }));
-    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Delete session" }));
+    fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Delete session" }));
     expect(screen.getByRole("status").textContent).toBe("Ending “Old audit” on claude-2, then deleting it…");
     expect(screen.getByText("Ending…")).toBeTruthy();
     // Done; the host's list still has it (it is listed every 30 s), the page does not show it.
