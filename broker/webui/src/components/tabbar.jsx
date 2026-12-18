@@ -3,8 +3,9 @@ import { Bot, History, Inbox, LogOut, Menu, SquareTerminal, X } from "lucide-rea
 import { Dialog } from "@/components/ui/dialog";
 import { ADMIN_NAV_PAGES, CountBadge, NAV_PAGES, terminalAgents } from "@/components/sidenav";
 import { flattenSessions } from "@/lib/sessions";
-import { agentNumber, chatHash, termLink } from "@/lib/format";
+import { chatHash, termLink } from "@/lib/format";
 import { isLocalAgent } from "@/lib/agentlooks";
+import { AgentSwatch } from "@/components/ui/agent-swatch";
 
 // TabBar: the phone's navigation (Mobile 3.2), at the bottom where the thumb
 // reaches. The three pages used most are tabs; More opens the menu sheet, the
@@ -120,7 +121,7 @@ function RunningSessions({ activity, back, row, idle }) {
         {sessions.map((s) => (
           <li key={s.key} className="flex items-center gap-1">
             <a href={chatHash(s.agent, s.sessionId, location.hash)} className={`${row} min-w-0 flex-1 ${idle}`}>
-              <i className="size-2.5 shrink-0 rounded-[2px]" style={{ background: `var(--chart-${agentNumber(s.agent)})` }} aria-hidden />
+              <AgentSwatch agent={s.agent} />
               <span className="min-w-0 flex-1 truncate">{s.title}</span>
               {s.waiting && <span className="text-caption text-warning">waiting</span>}
             </a>

@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { agentNumber } from "@/lib/format";
 import { AgentChip } from "@/components/common";
+import { AgentSwatch } from "@/components/ui/agent-swatch";
 
 // Charts drawn by hand in SVG (the CSP allows no inline styles or eval, and the
 // page needs only these). Marks follow the dataviz rules: columns at most 24 px,
@@ -45,7 +46,7 @@ export function Legend({ agents }) {
     <ul className="m-0 flex list-none flex-wrap gap-x-4 gap-y-1 p-0 text-caption text-muted" aria-label="Legend">
       {agents.map((a) => (
         <li key={a} className="inline-flex items-center gap-1.5" translate="no">
-          <i className="size-2.5 rounded-[2px]" style={{ background: series(a) }} aria-hidden />{a}
+          <AgentSwatch agent={a} />{a}
         </li>
       ))}
     </ul>

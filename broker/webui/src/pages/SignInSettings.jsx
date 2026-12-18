@@ -118,7 +118,7 @@ export function SignInSettingsPage({ onSignedOut }) {
   const noList = !`${form.allowRoles}${form.allowGroups}${form.allowEmails}`.trim();
 
   return (
-    <main id="main" className="mx-auto flex w-full max-w-[960px] flex-col gap-4 p-3 sm:p-6">
+    <main id="main" className="flex w-full max-w-[960px] flex-col gap-4 p-3 sm:p-6">
       <header className="flex flex-wrap items-end gap-x-6 gap-y-3">
         <div className="min-w-[min(100%,22rem)] flex-1">
           <h1 className="m-0 text-page-title">Sign-in</h1>

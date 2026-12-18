@@ -12,11 +12,11 @@ const items = [
 ];
 
 describe("InboxPage", () => {
-  it("names each request's session in the table and on the cards", () => {
+  it("names each request's session in its column and under the request (the card's line)", () => {
     render(<InboxPage items={items} updated={new Date()} openId="" panelOpen={false} />);
-    const cells = [...document.querySelectorAll("td[data-session]")].map((c) => c.textContent);
+    const cells = [...document.querySelectorAll("[data-session]")].map((c) => c.textContent);
     expect(cells).toEqual(["Checkout payment retries", "–"]);
-    expect([...document.querySelectorAll("span[data-session]")].map((c) => c.textContent)).toEqual(["Checkout payment retries"]);
+    expect([...document.querySelectorAll("[data-session-under]")].map((c) => c.textContent)).toEqual(["Checkout payment retries"]);
     expect(screen.getByRole("columnheader", { name: "Session" }).className).toContain("max-lg:hidden");
   });
 

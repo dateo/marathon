@@ -5,7 +5,7 @@ import { Segment, SegmentedControl } from "@/components/ui/toggle-group";
 import { HelpPopover, Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Table, TableHead, TableRow, TableCell } from "@/components/ui/table";
+import { DataTable } from "@/components/ui/table";
 import { AgentChip, EmptyState, useTick } from "@/components/common";
 import { RegionState, Skeleton, regionStatus } from "@/components/ui/region-state";
 import { StackedColumns, ChartTable, Legend, Meter, BarRows } from "@/components/charts";
@@ -276,40 +276,29 @@ export function UsagePage({ range: rangeIn, metric: metricIn, onSignedOut }) {
 
           <Card className="col-span-12 min-w-0">
             <CardHeader><CardTitle>Accounts</CardTitle><span className="text-caption text-faint">Tokens {DURING[range]}</span></CardHeader>
-            <Table>
-              <thead><tr>
-                <TableHead>Agent</TableHead><TableHead>Account</TableHead>
-                <TableHead className="text-right">Sessions</TableHead><TableHead className="text-right">Output</TableHead>
-                <TableHead className="text-right">Input</TableHead>
-                <TableHead className="text-right"><span className="inline-flex items-center gap-0.5">Cache<HelpPopover label="About the cache column">Share of the input read from the prompt cache.</HelpPopover></span></TableHead><TableHead className="text-right">Cost</TableHead>
-              </tr></thead>
-              <tbody>
-                {v.agents.map((name) => {
-                  const a = data.agents.find((x) => x.agent === name) || {};
-                  const t = v.byAgent[name];
-                  const plan = a.plan?.subscriptionType;
-                  return (
-                    <TableRow key={name} className="cursor-default">
-                      <TableCell><AgentChip agent={name} /></TableCell>
-                      <TableCell>
-                        <span className="flex flex-col">
-                          <span className="truncate">{a.identity?.email || a.identity?.label || "—"}</span>
-                          <span className="flex items-center gap-1.5 text-caption text-faint">
-                            {plan ? <Badge tone="neutral">{PLAN[plan] || plan}</Badge> : null}
-                            {a.connected === false && <span>last report {rel(a.updated)} ago</span>}
-                          </span>
-                        </span>
-                      </TableCell>
-                      <TableCell className="text-right tabular-nums">{(t.sessions || 0).toLocaleString()}</TableCell>
-                      <TableCell className="text-right tabular-nums" >{num(t.out)}</TableCell>
-                      <TableCell className="text-right tabular-nums" >{num(t.input)}</TableCell>
-                      <TableCell className="text-right tabular-nums">{cacheShare(t) == null ? "—" : pct(cacheShare(t))}</TableCell>
-                      <TableCell className="text-right font-medium tabular-nums" >{money(t.cost)}</TableCell>
-                    </TableRow>
-                  );
-                })}
-              </tbody>
-            </Table>
+            <DataTable label="Accounts" rows={v.agents} rowKey={(name) => name} columns={[
+              { key: "agent", header: "Agent", card: "title", sort: (name) => name, cell: (name) => <AgentChip agent={name} /> },
+              { key: "account", header: "Account", cardLabel: false, cell: (name) => {
+                const a = data.agents.find((x) => x.agent === name) || {};
+                const plan = a.plan?.subscriptionType;
+                return (
+                  <span className="flex flex-col">
+                    <span className="truncate">{a.identity?.email || a.identity?.label || "—"}</span>
+                    <span className="flex items-center gap-1.5 text-caption text-faint">
+                      {plan ? <Badge tone="neutral">{PLAN[plan] || plan}</Badge> : null}
+                      {a.connected === false && <span>last report {rel(a.updated)} ago</span>}
+                    </span>
+                  </span>
+                );
+              } },
+              { key: "sessions", header: "Sessions", align: "right", sort: (name) => v.byAgent[name].sessions || 0, cell: (name) => (v.byAgent[name].sessions || 0).toLocaleString() },
+              { key: "output", header: "Output", align: "right", sort: (name) => v.byAgent[name].out, cell: (name) => num(v.byAgent[name].out) },
+              { key: "input", header: "Input", align: "right", card: "hide", sort: (name) => v.byAgent[name].input, cell: (name) => num(v.byAgent[name].input) },
+              { key: "cache", header: "Cache", align: "right", sort: (name) => cacheShare(v.byAgent[name]) ?? -1,
+                help: <HelpPopover label="About the cache column">Share of the input read from the prompt cache.</HelpPopover>,
+                cell: (name) => (cacheShare(v.byAgent[name]) == null ? "—" : pct(cacheShare(v.byAgent[name]))) },
+              { key: "cost", header: "Cost", align: "right", card: "status", className: "font-medium", sort: (name) => v.byAgent[name].cost, cell: (name) => money(v.byAgent[name].cost) },
+            ]} />
           </Card>
 
           <Comparisons list={v.tasks.comparisons} during={DURING[range]} exact={exact} />
@@ -337,55 +326,31 @@ export function UsagePage({ range: rangeIn, metric: metricIn, onSignedOut }) {
                     <span className="text-caption text-muted">
                       By model tier · {plural(v.tasks.escalated, "task")} tried again a tier up{v.tasks.escalationRate != null && ` (${pct(v.tasks.escalationRate)} of the tasks)`}
                     </span>
-                    <Table aria-label="Team tasks by model tier">
-                      <thead><tr>
-                        <TableHead>Tier</TableHead><TableHead className="text-right">Tasks</TableHead>
-                        <TableHead className="text-right">Done of finished</TableHead><TableHead className="text-right">Cost per done task</TableHead>
-                      </tr></thead>
-                      <tbody>
-                        {v.tasks.byTier.map((r) => (
-                          <TableRow key={r.tier} className="cursor-default">
-                            <TableCell className="capitalize">{r.tier}</TableCell>
-                            <TableCell className="text-right tabular-nums">{r.tasks}</TableCell>
-                            <TableCell className="text-right tabular-nums">{r.doneRate == null ? "—" : `${pct(r.doneRate)} (${r.done} of ${r.done + r.failed})`}</TableCell>
-                            <TableCell className="text-right tabular-nums">{r.perDone == null ? "—" : usd(r.perDone)}</TableCell>
-                          </TableRow>
-                        ))}
-                      </tbody>
-                    </Table>
+                    <DataTable label="Team tasks by model tier" rows={v.tasks.byTier} rowKey={(r) => r.tier} columns={[
+                      { key: "tier", header: "Tier", card: "title", className: "capitalize", cell: (r) => r.tier },
+                      { key: "tasks", header: "Tasks", align: "right", cell: (r) => r.tasks },
+                      { key: "done", header: "Done of finished", align: "right", cell: (r) => (r.doneRate == null ? "—" : `${pct(r.doneRate)} (${r.done} of ${r.done + r.failed})`) },
+                      { key: "perDone", header: "Cost per done task", align: "right", cell: (r) => (r.perDone == null ? "—" : usd(r.perDone)) },
+                    ]} />
                   </div>
                 )}
                 {data.tasksError && <p className="m-0 text-caption text-warning">Task titles and states are missing: {data.tasksError}.</p>}
               </CardContent>
               {v.tasks.tasks.length > 0 && (
                 <>
-                  <Table>
-                    <thead><tr>
-                      <TableHead>Task</TableHead><TableHead>State</TableHead><TableHead>Agents</TableHead>
-                      <TableHead className="text-right">Sessions</TableHead><TableHead className="text-right">Calls</TableHead>
-                      <TableHead className="text-right">Output</TableHead><TableHead className="text-right">Cache</TableHead><TableHead className="text-right">Cost</TableHead>
-                    </tr></thead>
-                    <tbody>
-                      {(allTasks ? v.tasks.tasks : v.tasks.tasks.slice(0, 10)).map((t) => {
-                        const st = taskStatus(t.status);
-                        return (
-                          <TableRow key={t.id} className="cursor-default">
-                            <TableCell className="max-w-[360px]">
-                              <span className="block break-words">{t.title || "Task phei no longer has"}</span>
-                              <span className="block text-data text-faint" translate="no">{t.team ? `${t.team} · ` : ""}{t.id}{t.tier !== "default" ? ` · ${t.tier} tier` : ""}{t.escalatedFrom ? ` · retry of ${t.escalatedFrom}` : ""}{t.attempts > 1 ? ` · ${t.attempts} attempts` : ""}{t.budget > 0 ? ` · ${budgetWords(t)}` : ""}</span>
-                            </TableCell>
-                            <TableCell><Badge tone={st.tone}>{st.word}</Badge></TableCell>
-                            <TableCell><span className="flex flex-wrap gap-1">{t.agents.map((a) => <AgentChip key={a} agent={a} />)}</span></TableCell>
-                            <TableCell className="text-right tabular-nums">{t.sessions}</TableCell>
-                            <TableCell className="text-right tabular-nums">{t.t.n.toLocaleString()}</TableCell>
-                            <TableCell className="text-right tabular-nums" >{num(t.t.out)}</TableCell>
-                            <TableCell className="text-right tabular-nums">{pct(t.t.input ? t.t.cr / t.t.input : 0)}</TableCell>
-                            <TableCell className="text-right font-medium tabular-nums" >{money(t.t.cost)}</TableCell>
-                          </TableRow>
-                        );
-                      })}
-                    </tbody>
-                  </Table>
+                  <DataTable label="Team tasks" rows={v.tasks.tasks} rowKey={(t) => t.id} limit={allTasks ? null : 10} columns={[
+                    { key: "task", header: "Task", card: "title", className: "max-w-[360px]", cell: (t) => <>
+                      <span className="block break-words">{t.title || "Task phei no longer has"}</span>
+                      <span className="block text-data font-normal text-faint" translate="no">{t.team ? `${t.team} · ` : ""}{t.id}{t.tier !== "default" ? ` · ${t.tier} tier` : ""}{t.escalatedFrom ? ` · retry of ${t.escalatedFrom}` : ""}{t.attempts > 1 ? ` · ${t.attempts} attempts` : ""}{t.budget > 0 ? ` · ${budgetWords(t)}` : ""}</span>
+                    </> },
+                    { key: "state", header: "State", card: "status", cell: (t) => { const st = taskStatus(t.status); return <Badge tone={st.tone}>{st.word}</Badge>; } },
+                    { key: "agents", header: "Agents", cardLabel: false, cell: (t) => <span className="flex flex-wrap gap-1">{t.agents.map((a) => <AgentChip key={a} agent={a} />)}</span> },
+                    { key: "sessions", header: "Sessions", align: "right", card: "hide", sort: (t) => t.sessions, cell: (t) => t.sessions },
+                    { key: "calls", header: "Calls", align: "right", card: "hide", sort: (t) => t.t.n, cell: (t) => t.t.n.toLocaleString() },
+                    { key: "output", header: "Output", align: "right", sort: (t) => t.t.out, cell: (t) => num(t.t.out) },
+                    { key: "cache", header: "Cache", align: "right", sort: (t) => (t.t.input ? t.t.cr / t.t.input : 0), cell: (t) => pct(t.t.input ? t.t.cr / t.t.input : 0) },
+                    { key: "cost", header: "Cost", align: "right", className: "font-medium", sort: (t) => t.t.cost, cell: (t) => money(t.t.cost) },
+                  ]} />
                   {v.tasks.tasks.length > 10 && (
                     <div className="px-4 py-3">
                       <Button variant="ghost" size="sm" onClick={() => setAllTasks((x) => !x)}>
@@ -405,40 +370,27 @@ export function UsagePage({ range: rangeIn, metric: metricIn, onSignedOut }) {
             </CardHeader>
             {v.sessions.length === 0 ? <p className="m-0 px-4 pb-6 text-table text-muted">No sessions in this range.</p> : (
               <>
-                <Table>
-                  <thead><tr>
-                    <TableHead>Agent</TableHead><TableHead>Session</TableHead><TableHead>Project</TableHead><TableHead>Model</TableHead>
-                    <TableHead>Last active</TableHead><TableHead className="text-right">Calls</TableHead><TableHead className="text-right">Output</TableHead>
-                    <TableHead className="text-right">Cache</TableHead><TableHead className="text-right">Cost</TableHead>
-                  </tr></thead>
-                  <tbody>
-                    {(allSessions ? v.sessions : v.sessions.slice(0, 10)).map((s) => (
-                      <TableRow key={`${s.agent}/${s.id}`} className="cursor-default">
-                        <TableCell><AgentChip agent={s.agent} /></TableCell>
-                        <TableCell className="max-w-[320px]">
-                          <span className="block break-words">{s.title || "Untitled session"}</span>
-                          <span className="block text-data text-faint" translate="no">{s.id.slice(0, 8)}</span>
-                        </TableCell>
-                        <TableCell className="max-w-[220px] break-all text-data text-muted" translate="no">{s.cwd ? shortPath(s.cwd) : "—"}</TableCell>
-                        <TableCell className="whitespace-nowrap">{s.model || "—"}</TableCell>
-                        <TableCell className="whitespace-nowrap">{ago(new Date(Math.min(s.last * 1000, Date.now())))}</TableCell>
-                        <TableCell className="text-right tabular-nums">{s.t.n.toLocaleString()}</TableCell>
-                        <TableCell className="text-right tabular-nums" >{num(s.t.out)}</TableCell>
-                        <TableCell className="text-right tabular-nums">
-                          {lowCache(s, v.byAgent)
-                            ? <Popover>
-                                <PopoverTrigger className="touch-hit cursor-pointer rounded-sm border-0 bg-transparent p-0 text-warning underline decoration-dotted underline-offset-2">{pct(cacheShare(s.t))} low</PopoverTrigger>
-                                <PopoverContent variant="help" aria-label="Why the cache share is low" className="text-left">
-                                  <p className="m-0 text-pretty">Far below {s.agent}’s usual {pct(cacheShare(v.byAgent[s.agent]))}: something changed the start of its prompt while it ran, such as the MCP servers, the managed instructions or skills, so its prompt was paid for again.</p>
-                                </PopoverContent>
-                              </Popover>
-                            : pct(s.t.input ? s.t.cr / s.t.input : 0)}
-                        </TableCell>
-                        <TableCell className="text-right font-medium tabular-nums" >{money(s.t.cost)}</TableCell>
-                      </TableRow>
-                    ))}
-                  </tbody>
-                </Table>
+                <DataTable label={`Sessions by ${metric === "cost" ? "cost" : "output"}`} rows={v.sessions} rowKey={(s) => `${s.agent}/${s.id}`} limit={allSessions ? null : 10} columns={[
+                  { key: "agent", header: "Agent", cardLabel: false, cell: (s) => <AgentChip agent={s.agent} /> },
+                  { key: "session", header: "Session", card: "title", className: "max-w-[320px]", cell: (s) => <>
+                    <span className="block break-words">{s.title || "Untitled session"}</span>
+                    <span className="block text-data font-normal text-faint" translate="no">{s.id.slice(0, 8)}</span>
+                  </> },
+                  { key: "project", header: "Project", cardLabel: false, className: "max-w-[220px] break-all text-data text-muted", cell: (s) => <span translate="no">{s.cwd ? shortPath(s.cwd) : "—"}</span> },
+                  { key: "model", header: "Model", card: "hide", className: "whitespace-nowrap", cell: (s) => s.model || "—" },
+                  { key: "last", header: "Last active", className: "whitespace-nowrap", sort: (s) => s.last, sortFirst: "desc", cell: (s) => ago(new Date(Math.min(s.last * 1000, Date.now()))) },
+                  { key: "calls", header: "Calls", align: "right", card: "hide", sort: (s) => s.t.n, cell: (s) => s.t.n.toLocaleString() },
+                  { key: "output", header: "Output", align: "right", sort: (s) => s.t.out, cell: (s) => num(s.t.out) },
+                  { key: "cache", header: "Cache", align: "right", sort: (s) => cacheShare(s.t) ?? -1, cell: (s) => (lowCache(s, v.byAgent)
+                    ? <Popover>
+                        <PopoverTrigger className="touch-hit cursor-pointer rounded-sm border-0 bg-transparent p-0 text-warning underline decoration-dotted underline-offset-2">{pct(cacheShare(s.t))} low</PopoverTrigger>
+                        <PopoverContent variant="help" aria-label="Why the cache share is low" className="text-left">
+                          <p className="m-0 text-pretty">Far below {s.agent}’s usual {pct(cacheShare(v.byAgent[s.agent]))}: something changed the start of its prompt while it ran, such as the MCP servers, the managed instructions or skills, so its prompt was paid for again.</p>
+                        </PopoverContent>
+                      </Popover>
+                    : pct(s.t.input ? s.t.cr / s.t.input : 0)) },
+                  { key: "cost", header: "Cost", align: "right", card: "status", className: "font-medium", sort: (s) => s.t.cost, cell: (s) => money(s.t.cost) },
+                ]} />
                 {v.sessions.length > 10 && (
                   <div className="px-4 py-3">
                     <Button variant="ghost" size="sm" onClick={() => setAllSessions((x) => !x)}>

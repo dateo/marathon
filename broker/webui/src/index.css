@@ -266,3 +266,42 @@
   html[data-nav] { --top-h: env(safe-area-inset-top); --nav-w: calc(var(--sidebar-w) + env(safe-area-inset-left)); }
   html[data-nav="collapsed"] { --nav-w: calc(56px + env(safe-area-inset-left)); }
 }
+
+/* DataTable (components/ui/table.jsx; dateo DataTable › Mobile, the .tbl-cards
+   rule): below a 560px container the rows of the same <table> become cards.
+   Each cell says its place with data-card: title (first line), status (top
+   right), meta (captions with their data-label, side by side), body (a full
+   line), more (the ⋯ link, bottom right), hide. A link with data-row-link
+   covers the whole card. Unlayered, so these win over the utilities on the cells. */
+.dt { container-type: inline-size; }
+.dt [data-card="break"], .dt [data-table="off"], .dt .dt-cards-only { display: none; }
+@container (width < 560px) {
+  .dt thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .dt table, .dt tbody, .dt tfoot { display: block; }
+  .dt tbody tr { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3);
+    padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--border); }
+  .dt tbody tr:last-child { border-bottom: 0; }
+  .dt tbody tr:has(> [data-card="more"]) { padding-right: calc(var(--target-touch) + var(--space-2)); }
+  .dt tbody tr[data-selected] { background: var(--bg-selected); }
+  .dt tbody tr:has([data-row-link]):active { background: var(--bg-hover); }
+  .dt tbody td { display: block; width: auto; max-width: 100%; height: auto; min-width: 0; padding: 0; border: 0; background: none; text-align: left; order: 4; }
+  .dt [data-table="off"] { display: block; }
+  .dt td[data-card="title"] { order: 1; flex: 1 1 0; font-weight: 500; }
+  .dt td[data-card="status"] { order: 2; flex: none; }
+  .dt td[data-card="break"] { order: 3; display: block; flex-basis: 100%; height: 0; }
+  .dt td[data-card="meta"] { max-width: 100%; font-size: var(--font-size-caption); line-height: var(--line-height-caption); color: var(--fg-muted); }
+  .dt td[data-card="meta"][data-label]::before { content: attr(data-label) " · "; color: var(--fg-subtle); }
+  .dt td[data-card="body"] { flex-basis: 100%; }
+  .dt td[data-card="hide"] { display: none; }
+  .dt td[data-card="more"] { position: absolute; right: var(--space-1); top: 50%; translate: 0 -50%; }
+  /* Controls in a card stay above the card's link (positioned after it). */
+  .dt tbody td :is(a, button, label, input):not([data-row-link]) { position: relative; }
+  .dt td[data-card="title"] [data-row-link] { display: -webkit-box; overflow: hidden; white-space: normal; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+  .dt [data-row-link]::after { content: ""; position: absolute; inset: 0; }
+  .dt .dt-table-only { display: none; }
+  .dt .dt-cards-only { display: revert-layer; }
+  .dt tfoot tr { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); padding: var(--space-3) var(--space-4); border-top: 1px solid var(--border); }
+  .dt tfoot td { display: block; height: auto; padding: 0; border: 0; }
+  .dt tfoot td:empty { display: none; }
+  @media (pointer: coarse) { .dt tbody tr { min-height: var(--row-h-touch); } }
+}
