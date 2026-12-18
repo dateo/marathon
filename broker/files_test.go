@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -14,13 +15,18 @@ import (
 type fileRig struct {
 	b  *Broker
 	ui *httptest.Server
+
+	workers sync.WaitGroup
+	stop    chan struct{}
+	stopped sync.Once
 }
 
 func newFileRig(t *testing.T) *fileRig {
 	t.Helper()
 	b := &Broker{cfg: Config{UIToken: "ui"}, store: NewStore()}
-	r := &fileRig{b: b, ui: httptest.NewServer(b.uiMux())}
+	r := &fileRig{b: b, ui: httptest.NewServer(b.uiMux()), stop: make(chan struct{})}
 	t.Cleanup(r.ui.Close)
+	t.Cleanup(r.stopWorkers)
 	r.connect(`{"ops":["file_read"]}`)
 	return r
 }
@@ -50,9 +56,10 @@ func (r *fileRig) do(t *testing.T, method, p string, hdr map[string]string, body
 func (r *fileRig) worker(t *testing.T, status string, body []byte) chan string {
 	t.Helper()
 	seen := make(chan string, 8)
-	stop := make(chan struct{})
-	t.Cleanup(func() { close(stop) })
+	stop := r.stop
+	r.workers.Add(1)
 	go func() {
+		defer r.workers.Done()
 		auth := map[string]string{"Authorization": "Bearer ui"}
 		for {
 			select {
@@ -82,6 +89,13 @@ func (r *fileRig) worker(t *testing.T, status string, body []byte) chan string {
 		}
 	}()
 	return seen
+}
+
+// stopWorkers ends the fake host workers and waits for them, so a test can
+// change the broker's config without racing their requests.
+func (r *fileRig) stopWorkers() {
+	r.stopped.Do(func() { close(r.stop) })
+	r.workers.Wait()
 }
 
 var uiAuth = map[string]string{"Authorization": "Bearer ui"}
@@ -181,6 +195,7 @@ func TestFileGrantNeedsToken(t *testing.T) {
 	if grant == "" {
 		t.Fatal("no grant with a token")
 	}
+	r.stopWorkers() // the worker polls with the token: stop it before changing the config
 	r.b.cfg.UIToken = ""
 	g := r.do(t, "GET", grant, nil, nil)
 	g.Body.Close()
