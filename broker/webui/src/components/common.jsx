@@ -104,12 +104,14 @@ export function Toaster() {
     return () => { push = () => {}; keep = () => {}; drop = () => {}; };
   }, []);
   const close = (id) => { clearTimeout(timers.current[`t${id}`]); setItems((xs) => xs.filter((x) => x.id !== id)); };
-  const iconButton = "grid size-6 shrink-0 place-items-center rounded-sm text-surface/80 hover:text-surface focus-visible:outline-2 focus-visible:outline-surface";
+  // A toast is inverted (fg ground): it sets --focus to the surface ink, so the
+  // one focus ring (index.css) stays visible on it.
+  const iconButton = "grid size-6 shrink-0 place-items-center rounded-sm text-surface/80 hover:text-surface";
   const row = (key, t, passing) => {
     const Icon = t.spin ? LoaderCircle : TOAST_ICON[t.tone || "info"];
     return (
       <div key={key} role={t.tone === "danger" ? "alert" : "status"}
-        className={`flex items-center gap-2 rounded-md px-4 py-2.5 text-table shadow-md ${t.tone === "danger" ? "bg-danger text-surface" : "bg-fg text-surface"}`}>
+        className={`flex items-center gap-2 rounded-md px-4 py-2.5 text-table shadow-md [--focus:var(--bg-surface)] ${t.tone === "danger" ? "bg-danger text-surface" : "bg-fg text-surface"}`}>
         <Icon className={`size-4 shrink-0 ${t.spin ? "animate-spin" : ""}`} aria-hidden />
         <span className="min-w-0">{t.text}</span>
         {t.action && <a href={t.action.href} className="shrink-0 font-semibold text-surface underline underline-offset-2">{t.action.label}</a>}
@@ -118,7 +120,7 @@ export function Toaster() {
     );
   };
   return (
-    <div id="toasts" aria-live="polite" className="fixed right-4 bottom-4 z-50 flex max-w-[calc(100%-2rem)] flex-col items-end gap-2 max-sm:bottom-[calc(72px+env(safe-area-inset-bottom))] sm:max-w-[min(560px,calc(100%-var(--nav-w)-2rem))]">
+    <div id="toasts" aria-live="polite" className="fixed right-4 bottom-4 z-toast flex max-w-[calc(100%-2rem)] flex-col items-end gap-2 max-sm:bottom-[calc(72px+env(safe-area-inset-bottom))] sm:max-w-[min(560px,calc(100%-var(--nav-w)-2rem))]">
       {Object.entries(kept).map(([key, t]) => row(key, t, false))}
       {items.map((t) => row(t.id, t, true))}
     </div>

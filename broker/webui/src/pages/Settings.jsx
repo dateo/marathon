@@ -66,7 +66,7 @@ export function PhoneCard({ onSignedOut }) {
         {d && (
           <>
             <div className="grid grid-cols-[7rem_1fr] gap-x-3 gap-y-1 text-table">
-              <span className="text-muted">Address</span><span className="break-all font-mono text-[12.5px]" translate="no">{d.address}</span>
+              <span className="text-muted">Address</span><span className="break-all text-data" translate="no">{d.address}</span>
               <span className="text-muted">Allowed</span><span>{d.loopback ? "this machine only" : d.allow ? `this machine and ${d.allow}` : "anyone who reaches the address"}</span>
             </div>
             {d.loopback && (
@@ -86,7 +86,7 @@ export function PhoneCard({ onSignedOut }) {
               <>
                 <p className="m-0 text-caption text-faint">{code.note}</p>
                 {shown && (
-                  <img className="size-64 max-w-full rounded-md border border-line bg-white" alt={`QR code: ${code.label}`}
+                  <img className="size-64 max-w-full rounded-md border border-line bg-qr-ground" alt={`QR code: ${code.label}`}
                     src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(code.qr)}`} />
                 )}
                 <div className="flex flex-wrap gap-2">
@@ -153,7 +153,7 @@ export function EnvField({ row, id, value, invalid, onChange }) {
       return (
         <span className="flex h-8 items-center gap-2 pointer-coarse:min-h-11">
           <Switch id={id} checked={checked} onCheckedChange={(c) => onChange(c ? on : off)} aria-invalid={invalid || undefined} />
-          <span className="font-mono text-[12.5px]" translate="no">{checked ? on : off}</span>
+          <span className="text-data" translate="no">{checked ? on : off}</span>
         </span>
       );
     }
@@ -161,7 +161,7 @@ export function EnvField({ row, id, value, invalid, onChange }) {
   if ((input?.type === "choice" || input?.type === "switch") && input.choices?.length) {
     const listed = input.choices.some((c) => c.value === shown);
     return (
-      <Select id={id} className="min-w-0 flex-1 font-mono text-[12.5px]" translate="no" value={shown} invalid={invalid}
+      <Select id={id} className="min-w-0 flex-1 text-data" translate="no" value={shown} invalid={invalid}
         onChange={(e) => onChange(e.target.value)}>
         {!listed && <option value={shown}>{shown === "" ? "(empty)" : `${shown} (not one of the choices)`}</option>}
         {input.choices.map((c) => <option key={c.value} value={c.value}>{c.label && c.label !== c.value ? `${c.value} · ${c.label}` : c.value}</option>)}
@@ -170,7 +170,7 @@ export function EnvField({ row, id, value, invalid, onChange }) {
   }
   const number = input?.type === "number";
   return (
-    <Input id={id} className={`min-w-0 flex-1 font-mono text-[12.5px] ${number ? "max-w-40" : ""}`} spellCheck={false} translate="no"
+    <Input id={id} className={`min-w-0 flex-1 text-data ${number ? "max-w-40" : ""}`} spellCheck={false} translate="no"
       type={row.secret ? "password" : number ? "number" : input?.type === "url" ? "url" : "text"}
       inputMode={number ? "numeric" : undefined} min={number ? input.min : undefined} max={number ? input.max : undefined} step={number ? 1 : undefined}
       autoComplete={row.secret ? "new-password" : "off"}
@@ -267,13 +267,13 @@ export function EnvCard({ onSignedOut }) {
                           return (
                             <li key={r.key} className="flex flex-col gap-1 px-3 py-2.5" data-key={r.key}>
                               <div className="flex flex-wrap items-center gap-2">
-                                <label htmlFor={id} className="font-mono text-[12.5px] font-semibold" translate="no">{r.key}</label>
+                                <label htmlFor={id} className="text-data font-semibold" translate="no">{r.key}</label>
                                 <Badge tone={changed ? "info" : st.tone}>{changed ? "Changed" : st.text}</Badge>
                                 {elsewhere && <span className="text-caption text-faint">{elsewhere}</span>}
                               </div>
                               {r.locked ? (
                                 <>
-                                  <span id={id} className="break-all font-mono text-[12.5px] text-muted" translate="no">
+                                  <span id={id} className="break-all text-data text-muted" translate="no">
                                     {r.secret ? (r.set ? "•••••••• (set)" : "not set") : r.value || (r.missing && r.default) || "(empty)"}
                                   </span>
                                   <p className="m-0 text-caption text-faint">Decides what the host mounts or runs: change it in stackctl on the host.</p>

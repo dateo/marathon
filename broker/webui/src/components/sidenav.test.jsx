@@ -37,6 +37,17 @@ describe("SideNav", () => {
     const term = within(run).getByRole("link", { name: "Fix the login in the terminal" });
     expect(term.getAttribute("href")).toContain("pane=%252");
   });
+  it("writes on the dark navigation only in inks made for it (4.5:1 in both themes)", () => {
+    // jsdom computes no colours; the page inks (faint, muted, warning, danger, fg) are
+    // made for the page ground and fall under 4.5:1 on nav-bg in the light theme.
+    localStorage.setItem("stack.nav.collapsed", "0");
+    nav();
+    const aside = screen.getByRole("complementary", { name: "Navigation" });
+    const pageInk = [...aside.querySelectorAll("[class]")].filter((el) => /(^|\s)text-(faint|muted|warning|danger|fg)(\s|$)/.test(el.getAttribute("class")));
+    expect(pageInk.map((el) => el.textContent)).toEqual([]);
+    expect(within(aside).getByText("1 waiting").className).toMatch(/bg-warning/);
+    expect(within(aside).getByText("Running sessions").parentElement.className).toMatch(/text-nav-section/);
+  });
   it("lists each agent's tmux under Sessions, opening in the page", () => {
     localStorage.setItem("stack.nav.collapsed", "0");
     location.hash = "#/terminal/claude-1?pane=%252&back=%23%2Fusage";

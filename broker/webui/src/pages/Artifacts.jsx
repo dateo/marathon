@@ -26,7 +26,7 @@ function CopyBadge({ a }) {
 function Row({ a }) {
   return (
     <a href={`#/artifacts/${encodeURIComponent(a.slug)}`} data-row data-slug={a.slug}
-      className="flex flex-col gap-1 rounded-lg border border-line bg-surface px-4 py-3 text-fg no-underline hover:border-brand focus-visible:outline-2 focus-visible:outline-brand">
+      className="flex flex-col gap-1 rounded-lg border border-line bg-surface px-4 py-3 text-fg no-underline hover:border-brand">
       <span className="flex flex-wrap items-center gap-2">
         <span className="min-w-0 flex-1 truncate font-medium" data-title>{a.title || a.slug}</span>
         <CopyBadge a={a} />
@@ -137,7 +137,7 @@ function Detail({ slug, admin, onSignedOut }) {
           </p>
           {data.view ? (
             <iframe title={a.title || a.slug} src={data.view} sandbox="allow-scripts allow-popups allow-forms"
-              referrerPolicy="no-referrer" className="h-[75dvh] w-full rounded-lg border border-line bg-white" />
+              referrerPolicy="no-referrer" className="h-[75dvh] w-full rounded-lg border border-line bg-figure-ground" />
           ) : (
             <EmptyState icon={Library} title="No page yet">
               marathon knows this artifact from a list but has not seen its page. An agent of {a.account || "its account"} can read it, or use Add its artifacts.

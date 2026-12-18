@@ -208,7 +208,7 @@ export function MermaidBlock({ code }) {
   return (
     <figure className="m-0 flex min-w-0 flex-col gap-1">
       <button type="button" onClick={() => setFull(true)} title="Open full screen to zoom"
-        className="block cursor-zoom-in overflow-x-auto rounded-md border border-line bg-surface p-3 hover:border-line-strong focus-visible:outline-2 focus-visible:outline-brand">
+        className="block cursor-zoom-in overflow-x-auto rounded-md border border-line bg-surface p-3 hover:border-line-strong">
         <img src={src} alt="Diagram" className="mx-auto block h-auto max-w-full" />
       </button>
       <figcaption className="flex flex-wrap gap-2">

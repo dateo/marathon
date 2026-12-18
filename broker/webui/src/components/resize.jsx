@@ -57,6 +57,6 @@ export function PaneResizer({ label, cssVar, storageKey, className = "" }) {
   return (
     <div ref={ref} role="separator" aria-orientation="vertical" aria-label={label} title={`${label} (double-click: default width)`} tabIndex={0}
       onPointerDown={onPointerDown} onKeyDown={onKeyDown} onDoubleClick={onDoubleClick}
-      className={`absolute inset-y-0 -left-1 z-10 w-2 cursor-col-resize touch-none select-none hover:bg-brand/30 focus-visible:bg-brand/40 focus-visible:outline-none ${className}`} />
+      className={`absolute inset-y-0 -left-1 z-sticky w-2 cursor-col-resize touch-none select-none hover:bg-brand/30 focus-visible:bg-brand/40 focus-visible:outline-none ${className}`} />
   );
 }

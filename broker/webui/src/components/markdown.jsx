@@ -186,18 +186,18 @@ export function Inline({ text }) {
 
 const ALIGN = { left: "text-left", center: "text-center", right: "text-right" };
 
-// A document (the file viewer) gets real h1 to h6 at document sizes; a chat
-// message (the conversation, the inbox panel) a smaller step of the same
-// hierarchy, as headings inside a message.
+// A document (the file viewer) gets real h1 to h6 at the type scale's title sizes;
+// a chat message (the conversation, the inbox panel) one step smaller, as
+// headings inside a message.
 const DOC_HEADING = {
-  1: "mt-4 border-b border-line pb-2 text-[26px] leading-tight first:mt-0",
-  2: "mt-4 border-b border-line pb-1.5 text-[20px] leading-snug first:mt-0",
-  3: "mt-3 text-[17px] first:mt-0",
+  1: "mt-4 border-b border-line pb-2 text-page-title first:mt-0",
+  2: "mt-4 border-b border-line pb-1.5 text-object first:mt-0",
+  3: "mt-3 text-section first:mt-0",
 };
 const CHAT_HEADING = {
-  1: "mt-2 border-b border-line pb-1 text-[17px] leading-snug first:mt-0",
-  2: "mt-2 text-[16px] leading-snug first:mt-0",
-  3: "mt-1.5 text-[15px] first:mt-0",
+  1: "mt-2 border-b border-line pb-1 text-object first:mt-0",
+  2: "mt-2 text-section first:mt-0",
+  3: "mt-1.5 text-body first:mt-0",
 };
 
 function Block({ b, doc }) {
@@ -209,7 +209,7 @@ function Block({ b, doc }) {
     case "h":
       if (doc) {
         const H = `h${Math.min(6, b.level)}`;
-        return <H className={`m-0 font-semibold text-fg ${DOC_HEADING[b.level] || "mt-2 text-[15px] first:mt-0"}`}><Inline text={b.text} /></H>;
+        return <H className={`m-0 font-semibold text-fg ${DOC_HEADING[b.level] || "mt-2 text-body first:mt-0"}`}><Inline text={b.text} /></H>;
       }
       return <p role="heading" aria-level={Math.min(6, b.level + 2)} className={`m-0 font-semibold text-fg ${CHAT_HEADING[b.level] || "mt-1 first:mt-0"}`}><Inline text={b.text} /></p>;
     case "quote":

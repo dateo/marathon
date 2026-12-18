@@ -29,12 +29,12 @@ export function TabBar({ page, waiting, admin, connected, onSignOut, activity })
       className={`relative flex min-h-14 flex-1 flex-col items-center justify-center gap-0.5 text-caption no-underline ${on ? "text-nav-active" : "text-nav-fg"}`}>
       <Icon className="size-5" aria-hidden />
       {label}
-      {badge > 0 && <span className="absolute top-1.5 left-1/2 ml-2 rounded-full bg-warning px-1.5 text-[11px] font-semibold leading-4 text-surface" aria-label={`${badge} waiting`}>{badge}</span>}
+      {badge > 0 && <span className="absolute top-1.5 left-1/2 ml-2 rounded-full bg-warning px-1.5 text-caption font-semibold text-surface" aria-label={`${badge} waiting`}>{badge}</span>}
     </a>
   );
   return (
     <>
-      <nav aria-label="Pages" className="fixed inset-x-0 bottom-0 z-30 flex border-t border-white/10 bg-nav pb-[env(safe-area-inset-bottom)] sm:hidden">
+      <nav aria-label="Pages" className="fixed inset-x-0 bottom-0 z-frame flex border-t border-nav-line bg-nav pb-[env(safe-area-inset-bottom)] sm:hidden">
         {tab("#/agents", page === "agents", Bot, "Agents")}
         {tab("#/inbox", page === "inbox", Inbox, "Inbox", waiting)}
         {tab("#/sessions", page === "sessions", History, "Sessions")}
@@ -45,7 +45,7 @@ export function TabBar({ page, waiting, admin, connected, onSignOut, activity })
       </nav>
       <dialog ref={sheet} aria-label="More pages" onCancel={(e) => { e.preventDefault(); setMore(false); }}
         onClick={(e) => { if (e.target === sheet.current) setMore(false); }}
-        className="mx-0 mt-auto mb-0 w-full max-w-none rounded-t-lg border-0 bg-surface p-0 text-fg shadow-lg backdrop:bg-[color-mix(in_srgb,var(--nav-bg)_60%,transparent)]">
+        className="mx-0 mt-auto mb-0 w-full max-w-none rounded-t-lg border-0 bg-surface p-0 text-fg shadow-lg backdrop:bg-scrim">
         <div className="flex items-center justify-between border-b border-line px-4 py-2">
           <span className="flex items-center gap-1.5 text-caption text-muted">
             <i className={`size-2 rounded-full ${connected ? "bg-success" : "bg-danger"}`} aria-hidden />{connected ? "Connected" : "Not connected"}

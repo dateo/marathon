@@ -54,7 +54,7 @@ export function SessionRail({ sessions, current, onPick, onAgent, termHref, team
     <nav ref={box} aria-label="Sessions"
       onMouseEnter={() => { clearTimeout(hover.current); hover.current = setTimeout(() => setOpen(true), 300); }}
       onMouseLeave={() => { clearTimeout(hover.current); if (!pinned) setOpen(false); }}
-      className={`absolute inset-y-0 left-0 z-20 flex flex-col gap-2 overflow-y-auto border-r border-white/10 bg-nav py-2 text-nav-fg transition-[width] duration-150 ${expanded ? "w-[260px] px-2 shadow-lg" : "w-[44px] items-center"}`}>
+      className={`absolute inset-y-0 left-0 z-frame flex flex-col gap-2 overflow-y-auto border-r border-nav-line bg-nav py-2 text-nav-fg transition-[width] duration-panel ${expanded ? "w-[260px] px-2 shadow-lg" : "w-[44px] items-center"}`}>
       {expanded ? (
         <button type="button" onClick={pin} className="flex items-center gap-1.5 self-end rounded-sm px-1.5 py-0.5 text-caption text-nav-fg hover:bg-nav-hover"
           aria-label={pinned ? "Unpin the session list" : "Keep the session list open"}>
@@ -75,7 +75,7 @@ export function SessionRail({ sessions, current, onPick, onAgent, termHref, team
 export function SessionList({ sessions, current, expanded, onPick, onAgent, termHref, teams = [], onAddToTeam, onLeaveTeam, teamError = "" }) {
   return (
     <>
-      {expanded && teamError && <p role="alert" className="m-0 px-1 text-caption text-warning">{teamError}</p>}
+      {expanded && teamError && <p role="alert" className="m-0 rounded-sm bg-warning px-1.5 py-0.5 text-caption text-surface">{teamError}</p>}
       {byAgent(sessions).map(([agent, list]) => (
         <div key={agent} className={`flex flex-col gap-1 ${expanded ? "" : "items-center"}`}>
           <button type="button" onClick={() => onAgent(agent)} aria-label={`Open ${agent}'s tmux`} title={`${agent}: whole tmux session`}
@@ -97,10 +97,10 @@ export function SessionList({ sessions, current, expanded, onPick, onAgent, term
                 {expanded && (
                   <span className="flex min-w-0 flex-1 flex-col">
                     <span className="truncate">{s.title}</span>
-                    {s.step && <span className="truncate text-faint">{s.step}</span>}
+                    {s.step && <span className="truncate text-nav-section">{s.step}</span>}
                   </span>
                 )}
-                {expanded && s.waiting && <span className="text-caption text-warning">waiting</span>}
+                {expanded && s.waiting && <span className="shrink-0 rounded-full bg-warning px-1.5 text-caption font-semibold text-surface">waiting</span>}
               </button>
             );
             if (!expanded) return row;
@@ -124,7 +124,7 @@ export function SessionList({ sessions, current, expanded, onPick, onAgent, term
                 )}
                 {offer.length > 0 && onAddToTeam && (
                   <select aria-label={`Add ${s.title} to a team`} value="" onChange={(e) => e.target.value && onAddToTeam(s, e.target.value)}
-                    className="ml-6 rounded-sm border border-white/15 bg-nav px-1 py-0.5 text-caption text-nav-fg">
+                    className="ml-6 rounded-sm border border-nav-line bg-nav px-1 py-0.5 text-caption text-nav-fg">
                     <option value="">Add to team…</option>
                     {offer.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
                   </select>
@@ -182,7 +182,7 @@ export function Switcher({ sessions, current, onPick, keyTarget }) {
   return (
     <>
       {cycle && (
-        <div className="fixed inset-0 z-50 grid place-items-center bg-black/30">
+        <div className="fixed inset-0 z-overlay grid place-items-center bg-scrim">
           <ul role="listbox" aria-label="Recent sessions" className="m-0 flex w-[min(92vw,26rem)] list-none flex-col gap-0.5 rounded-lg border border-line bg-surface p-2 shadow-lg">
             {cycle.list.map((s, i) => (
               <li key={s.key} role="option" aria-selected={i === cycle.index}
@@ -211,7 +211,7 @@ function SearchOverlay({ sessions, onPick, onClose }) {
     if (e.key === "Enter" && hits[sel]) { e.preventDefault(); onPick(hits[sel]); }
   };
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/30 pt-[12vh]" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+    <div className="fixed inset-0 z-overlay flex items-start justify-center bg-scrim pt-[12vh]" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div className="flex w-[min(92vw,32rem)] flex-col gap-2 rounded-lg border border-line bg-surface p-3 shadow-lg">
         <input type="search" autoFocus aria-label="Find a session" placeholder="Agent or title…" value={q}
           onChange={(e) => { setQ(e.target.value); setAt(0); }} onKeyDown={onKey}

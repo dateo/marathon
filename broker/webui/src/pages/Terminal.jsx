@@ -229,7 +229,7 @@ export function TerminalPage({ agent, pane, back, mode, standalone, embedded, ke
 
   return (
     <main id="main" className={`flex ${standalone ? "h-dvh" : "h-[calc(100dvh-var(--top-h))]"} flex-col bg-nav`}>
-      <header className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-white/10 px-3 py-2 text-nav-fg sm:px-4">
+      <header className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-nav-line px-3 py-2 text-nav-fg sm:px-4">
         <a href={back} target="_top" className="flex items-center gap-0.5 text-label text-nav-fg no-underline hover:text-nav-active"><ChevronLeft className="size-4" aria-hidden />Back</a>
         <span className="rounded-sm bg-surface px-1.5 py-0.5"><AgentChip agent={agent} /></span>
         <span className="text-data text-nav-fg" translate="no">{mode === "login" ? "claude auth login" : `tmux${pane ? ` ${pane}` : ""}`}</span>
@@ -259,7 +259,7 @@ export function TerminalPage({ agent, pane, back, mode, standalone, embedded, ke
       </header>
 
       {state === "closed" && (
-        <p role="alert" className="m-0 border-b border-white/10 bg-danger-soft px-4 py-2 text-table text-fg">
+        <p role="alert" className="m-0 border-b border-nav-line bg-danger-soft px-4 py-2 text-table text-fg">
           {reason} tmux and its sessions keep running. <a href={back} target="_top" className="text-brand">Back</a> or reload to attach again.
         </p>
       )}
@@ -271,7 +271,7 @@ export function TerminalPage({ agent, pane, back, mode, standalone, embedded, ke
         {rail && <div data-rail-space="" aria-hidden className={`w-[44px] shrink-0 ${embedded ? "sm:hidden" : ""}`} />}
         <div ref={box} className="min-w-0 flex-1 p-1.5" aria-label={`Terminal of ${agent}`} />
         {legend && (
-          <aside className="w-64 shrink-0 overflow-y-auto border-l border-white/10 p-3 text-caption text-nav-fg max-sm:hidden" aria-label="tmux shortcuts">
+          <aside className="w-64 shrink-0 overflow-y-auto border-l border-nav-line p-3 text-caption text-nav-fg max-sm:hidden" aria-label="tmux shortcuts">
             <p className="m-0 mb-2 text-label text-nav-active">tmux shortcuts</p>
             <p className="m-0 mb-3 text-nav-fg/70">^b = Ctrl-b, then the key</p>
             {LEGEND.map(([title, rows]) => (
@@ -301,11 +301,11 @@ export function TerminalPage({ agent, pane, back, mode, standalone, embedded, ke
         <p className="m-0 font-mono text-caption break-all text-fg" data-link-target>{linkAsk}</p>
       </ConfirmDialog>
 
-      <nav aria-label="Keys" className="flex gap-1 overflow-x-auto border-t border-white/10 px-2 pt-1.5 pb-safe [scrollbar-width:none]">
+      <nav aria-label="Keys" className="flex gap-1 overflow-x-auto border-t border-nav-line px-2 pt-1.5 pb-safe [scrollbar-width:none]">
         {KEYS.map(([label, seq]) => (
           <button key={label} type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => key(seq)}
             aria-pressed={seq === null ? ctrl : undefined}
-            className={`h-9 min-w-11 shrink-0 rounded-md border px-2 font-mono text-[12.5px] ${seq === null && ctrl ? "border-brand bg-brand text-brand-ink" : "border-white/15 bg-white/5 text-nav-active hover:bg-white/10"}`}>
+            className={`h-9 min-w-11 shrink-0 rounded-md border px-2 text-data ${seq === null && ctrl ? "border-brand bg-brand text-brand-ink" : "border-nav-line bg-nav-hover text-nav-active hover:bg-nav-line"}`}>
             {label}
           </button>
         ))}
@@ -337,7 +337,7 @@ const signedOut = () => page().replace("/#/agents");
 function SessionDetails({ agent, session, cwd, onClose }) {
   const { entries } = useTranscript(agent, session, 5000, signedOut);
   return (
-    <div className="relative shrink-0 border-l border-white/10 max-lg:absolute max-lg:inset-0 max-lg:z-30 lg:w-(--live-pane-w)">
+    <div className="relative shrink-0 border-l border-nav-line max-lg:absolute max-lg:inset-0 max-lg:z-sheet lg:w-(--live-pane-w)">
       <PaneResizer label="Resize the pane" cssVar="--live-pane-w" storageKey="marathon.chat.pane.width" className="max-lg:hidden" />
       <LivePane key={`${agent}/${session}`} agent={agent} session={session} entries={entries} live cwd={cwd} onClose={onClose} />
     </div>

@@ -322,7 +322,7 @@ export function Composer({ live, act, onSend, onUpload, canUpload = false, dropR
     : live ? `Goes to tmux ${act?.window || act?.pane} as if typed there.` : "The agent continues this conversation in a new tmux window.";
   return (
     <div className="flex flex-col gap-1.5">
-      <div className="flex flex-col gap-2 rounded-lg border border-line-strong bg-surface p-2 shadow-sm focus-within:outline-2 focus-within:outline-brand">
+      <div className="flex flex-col gap-2 rounded-lg border border-line-strong bg-surface p-2 shadow-sm focus-within:focus-ring">
         {files.length > 0 && <ul aria-label="Files for this message" className="m-0 flex list-none flex-wrap gap-1.5 p-0">{files.map((f) => <FileChip key={f.id} f={f} onRemove={() => remove(f)} />)}</ul>}
         <div className="flex items-end gap-2">
           {uploads && (
@@ -467,7 +467,7 @@ export function ChatPage({ agent, session, from, activity, inbox, onSignedOut })
     <main id="main" className={`mx-auto flex h-[calc(100dvh-var(--top-h))] w-full ${pane ? "max-w-[1760px]" : "max-w-[960px]"}`}>
      <div className="relative mx-auto flex h-full min-w-0 max-w-[960px] flex-1 flex-col" {...drag}>
       {dragging && (
-        <div aria-hidden className="pointer-events-none absolute inset-2 z-30 flex items-center justify-center rounded-lg border-2 border-dashed border-brand bg-brand-soft/80 text-section text-brand">
+        <div aria-hidden className="pointer-events-none absolute inset-2 z-overlay flex items-center justify-center rounded-lg border-2 border-dashed border-brand bg-brand-soft/80 text-section text-brand">
           {canUpload && (!live || act?.pane) ? "Drop to add to your message" : "This session cannot take files"}
         </div>
       )}
@@ -556,7 +556,7 @@ export function ChatPage({ agent, session, from, activity, inbox, onSignedOut })
       </div>
      </div>
       {pane && (
-        <div className="border-line max-lg:fixed max-lg:right-0 max-lg:left-(--nav-w) max-lg:bottom-0 max-lg:top-(--top-h) max-lg:z-40 lg:relative lg:w-(--live-pane-w) lg:shrink-0 lg:border-l">
+        <div className="border-line max-lg:fixed max-lg:right-0 max-lg:left-(--nav-w) max-lg:bottom-0 max-lg:top-(--top-h) max-lg:z-sheet lg:relative lg:w-(--live-pane-w) lg:shrink-0 lg:border-l">
           <PaneResizer label="Resize the pane" cssVar="--live-pane-w" storageKey="marathon.chat.pane.width" className="max-lg:hidden" />
           <LivePane key={`${agent}/${session}`} agent={agent} session={session} entries={entries} live={live} cwd={act?.cwd || ""} onClose={() => togglePane(false)} />
         </div>

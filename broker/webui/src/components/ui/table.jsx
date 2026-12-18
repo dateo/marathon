@@ -11,7 +11,7 @@ export function Table({ className, ...props }) {
 export function TableHead({ className, ...props }) {
   return (
     <th
-      className={cn("sticky top-0 z-[1] h-9 whitespace-nowrap border-b border-line bg-subtle px-3 text-left font-medium text-muted", className)}
+      className={cn("sticky top-0 z-sticky h-9 whitespace-nowrap border-b border-line bg-subtle px-3 text-left font-medium text-muted", className)}
       {...props}
     />
   );
@@ -19,7 +19,7 @@ export function TableHead({ className, ...props }) {
 export function TableRow({ className, selected, ...props }) {
   return (
     <tr
-      className={cn("cursor-pointer [&>td]:transition-colors [&>td]:duration-150 hover:[&>td]:bg-hover", selected && "[&>td]:bg-selected", className)}
+      className={cn("cursor-pointer [&>td]:transition-colors [&>td]:duration-in hover:[&>td]:bg-hover", selected && "[&>td]:bg-selected", className)}
       {...props}
     />
   );

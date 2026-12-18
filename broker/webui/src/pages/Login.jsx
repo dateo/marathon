@@ -88,7 +88,7 @@ export function LoginPage({ message, onSignedIn }) {
         <dl className="m-0 mt-auto hidden grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-table lg:grid">
           {facts.map(([k, v]) => [
             <dt key={`k${k}`} className="text-nav-fg/70">{k}</dt>,
-            <dd key={`v${k}`} className="m-0 font-mono text-[12.5px] text-nav-active" translate="no">{v}</dd>,
+            <dd key={`v${k}`} className="m-0 text-data text-nav-active" translate="no">{v}</dd>,
           ])}
         </dl>
       </aside>
@@ -96,7 +96,7 @@ export function LoginPage({ message, onSignedIn }) {
       <main id="main" className="flex flex-col justify-center px-6 py-10 lg:col-span-7 lg:px-18">
         <form onSubmit={submit} noValidate className="mx-auto flex w-full max-w-[380px] flex-col gap-4">
           <div>
-            <h1 className="m-0 text-[24px] leading-8 font-semibold tracking-[-0.01em]">Sign in</h1>
+            <h1 className="m-0 text-page-title">Sign in</h1>
             <p className="m-0 mt-0.5 text-body text-muted">to {node?.node ? <span translate="no">{node.node}</span> : "the stack inbox"}</p>
           </div>
 
@@ -108,7 +108,7 @@ export function LoginPage({ message, onSignedIn }) {
           )}
 
           {sso && (
-            <Button asChild variant="primary" className="h-10 w-full text-[14px] no-underline">
+            <Button asChild variant="primary" className="h-10 w-full text-body no-underline">
               <a href="/api/oidc/login"><LogIn aria-hidden />Sign in with SSO</a>
             </Button>
           )}
@@ -129,7 +129,7 @@ export function LoginPage({ message, onSignedIn }) {
                 aria-describedby="token-help"
                 onChange={(e) => setToken(e.target.value)}
                 onKeyUp={(e) => setCaps(e.getModifierState?.("CapsLock") || false)}
-                className={`h-10 w-full rounded-md border bg-surface pl-3 pr-11 text-body text-fg outline-none placeholder:text-faint focus-visible:border-brand focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-brand/30 ${error ? "border-danger" : "border-line-strong"}`}
+                className={`h-10 w-full rounded-md border bg-surface pl-3 pr-11 text-body text-fg placeholder:text-faint focus-visible:border-brand ${error ? "border-danger" : "border-line-strong"}`}
                 placeholder="64 hexadecimal characters…" />
               <Button type="button" variant="ghost" size="icon" className="absolute right-1 top-1"
                 aria-label={show ? "Hide token" : "Show token"} title={show ? "Hide token" : "Show token"} onClick={() => setShow((s) => !s)}>
@@ -142,7 +142,7 @@ export function LoginPage({ message, onSignedIn }) {
             </span>
           </div>
 
-          <Button variant={sso ? "default" : "primary"} type="submit" disabled={busy} className="h-10 w-full text-[14px]">{busy ? "Signing in…" : sso ? "Sign in with token" : "Sign in"}</Button>
+          <Button variant={sso ? "default" : "primary"} type="submit" disabled={busy} className="h-10 w-full text-body">{busy ? "Signing in…" : sso ? "Sign in with token" : "Sign in"}</Button>
           </>}
 
           <div className="mt-2 flex justify-between gap-3 text-caption text-faint">
