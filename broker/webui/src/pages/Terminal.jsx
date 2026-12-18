@@ -268,7 +268,7 @@ export function TerminalPage({ agent, pane, back, mode, standalone, embedded, ke
         {rail && <div className={embedded ? "sm:hidden" : undefined}>{rail}</div>}
         {/* The collapsed rail's own column: xterm measures its box including
             padding, so the rail gets real width instead of a padding. */}
-        {rail && <div data-rail-space="" aria-hidden className={`w-[44px] shrink-0 ${embedded ? "sm:hidden" : ""}`} />}
+        {rail && <div data-rail-space="" aria-hidden className={`w-target-touch shrink-0 ${embedded ? "sm:hidden" : ""}`} />}
         <div ref={box} className="min-w-0 flex-1 p-1.5" aria-label={`Terminal of ${agent}`} />
         {legend && (
           <aside className="w-64 shrink-0 overflow-y-auto border-l border-nav-line p-3 text-caption text-nav-fg max-sm:hidden" aria-label="tmux shortcuts">

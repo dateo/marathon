@@ -132,8 +132,8 @@ export function TeamFlow({ team, admin = false, onSignedOut }) {
   };
   if (!flow) return error ? <ErrorLine>{error}</ErrorLine> : null;
   const box = (key, label, hint) => (
-    <label className="flex items-center gap-2 text-caption text-muted" title={hint}>
-      <input type="checkbox" checked={!!flow[key]} disabled={!admin} onChange={(e) => set(key, e.target.checked)} className="size-4 pointer-coarse:size-5" />
+    <label className="flex items-center gap-2 text-caption text-muted pointer-coarse:min-h-target-touch" title={hint}>
+      <input type="checkbox" checked={!!flow[key]} disabled={!admin} onChange={(e) => set(key, e.target.checked)} className="size-4" />
       {label}
     </label>
   );
@@ -257,7 +257,7 @@ export function TeamBoard({ view, activity, conversation, onReload, admin = fals
           {error && <ErrorLine>{error}</ErrorLine>}
           <form aria-label="Write to a session" onSubmit={send} className="flex flex-col gap-2 border-t border-line pt-3">
             <label className="flex flex-wrap items-center gap-2 text-caption text-muted">To
-              <select className="h-8 min-w-0 rounded-md border border-line-strong bg-surface px-2 text-table text-fg pointer-coarse:min-h-11"
+              <select className="h-8 min-w-0 rounded-md border border-line-strong bg-surface px-2 text-table text-fg pointer-coarse:min-h-target-touch"
                 value={targets.some((r) => r.sid === to) ? to : ""} onChange={(e) => setTo(e.target.value)} required>
                 <option value="">Choose a session…</option>
                 {targets.map((r) => <option key={r.sid} value={r.sid}>{r.agent}{r.role === "leader" ? " (leader)" : ""} · {r.title || shortId(r.sid)}</option>)}

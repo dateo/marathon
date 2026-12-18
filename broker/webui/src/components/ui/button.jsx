@@ -17,9 +17,9 @@ const buttonVariants = cva(
         danger: "border-danger bg-surface text-danger hover:bg-danger-soft",
       },
       size: {
-        default: "h-8 px-3 pointer-coarse:min-h-11",
-        sm: "h-7 px-2.5 pointer-coarse:min-h-11",
-        icon: "size-8 pointer-coarse:size-11",
+        default: "h-8 px-3 pointer-coarse:min-h-target-touch",
+        sm: "h-7 px-2.5 pointer-coarse:min-h-target-touch",
+        icon: "size-8 pointer-coarse:size-target-touch",
       },
     },
     defaultVariants: { variant: "default", size: "default" },

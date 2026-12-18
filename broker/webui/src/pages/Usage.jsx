@@ -63,7 +63,7 @@ function Segmented({ label, options, value, href }) {
     <nav aria-label={label} className="inline-flex rounded-md border border-line bg-surface p-0.5">
       {Object.entries(options).map(([k, v]) => (
         <a key={k} href={href(k)} aria-current={k === value ? "true" : undefined}
-          className={`flex items-center rounded-[5px] px-3 py-1 text-label no-underline transition-colors duration-in pointer-coarse:min-h-10 ${k === value ? "bg-brand-soft text-brand" : "text-muted hover:bg-hover hover:text-fg"}`}>
+          className={`flex items-center rounded-[5px] px-3 py-1 text-label no-underline transition-colors duration-in pointer-coarse:min-h-target-touch ${k === value ? "bg-brand-soft text-brand" : "text-muted hover:bg-hover hover:text-fg"}`}>
           {v}
         </a>
       ))}

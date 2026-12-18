@@ -162,20 +162,20 @@ export function SessionsPage({ activity, query, open, onSignedOut }) {
             <nav aria-label="Agent" className="inline-flex flex-wrap rounded-md border border-line bg-surface p-0.5">
               {["", ...agents].map((a) => (
                 <a key={a || "all"} href={href({ agent: a })} aria-current={a === agent ? "true" : undefined}
-                  className={`flex items-center gap-1.5 rounded-[5px] px-3 py-1 text-label no-underline pointer-coarse:min-h-10 ${a === agent ? "bg-brand-soft text-brand" : "text-muted hover:bg-hover hover:text-fg"}`}>
+                  className={`flex items-center gap-1.5 rounded-[5px] px-3 py-1 text-label no-underline pointer-coarse:min-h-target-touch ${a === agent ? "bg-brand-soft text-brand" : "text-muted hover:bg-hover hover:text-fg"}`}>
                   {a ? <><i className="size-2 rounded-[2px]" style={{ background: `var(--chart-${agentNumber(a)})` }} aria-hidden />{a}</> : "All agents"}
                 </a>
               ))}
             </nav>
             <a href={href({ live: liveOnly ? "" : "1" })} aria-pressed={liveOnly} role="button"
-              className={`flex items-center rounded-md border px-3 py-1.5 text-label no-underline pointer-coarse:min-h-10 ${liveOnly ? "border-brand bg-brand-soft text-brand" : "border-line bg-surface text-muted hover:bg-hover"}`}>Running only</a>
+              className={`flex items-center rounded-md border px-3 py-1.5 text-label no-underline pointer-coarse:min-h-target-touch ${liveOnly ? "border-brand bg-brand-soft text-brand" : "border-line bg-surface text-muted hover:bg-hover"}`}>Running only</a>
             {/* Input, cache and context tokens: for a closer look; the side panel has them too. */}
             <a href={href({ tokens: tokens ? "" : "1" })} aria-pressed={tokens} role="button" title="Show input, cached and context tokens"
-              className={`flex items-center rounded-md border px-3 py-1.5 text-label no-underline pointer-coarse:min-h-10 max-sm:hidden ${tokens ? "border-brand bg-brand-soft text-brand" : "border-line bg-surface text-muted hover:bg-hover"}`}>All tokens</a>
+              className={`flex items-center rounded-md border px-3 py-1.5 text-label no-underline pointer-coarse:min-h-target-touch max-sm:hidden ${tokens ? "border-brand bg-brand-soft text-brand" : "border-line bg-surface text-muted hover:bg-hover"}`}>All tokens</a>
             <nav aria-label="Sort" className="inline-flex rounded-md border border-line bg-surface p-0.5">
               {[["", "Recent"], ["usage", "Most output"]].map(([k, v]) => (
                 <a key={v} href={href({ sort: k })} aria-current={(k === "usage") === byUsage ? "true" : undefined}
-                  className={`flex items-center rounded-[5px] px-3 py-1 text-label no-underline pointer-coarse:min-h-10 ${(k === "usage") === byUsage ? "bg-brand-soft text-brand" : "text-muted hover:bg-hover hover:text-fg"}`}>{v}</a>
+                  className={`flex items-center rounded-[5px] px-3 py-1 text-label no-underline pointer-coarse:min-h-target-touch ${(k === "usage") === byUsage ? "bg-brand-soft text-brand" : "text-muted hover:bg-hover hover:text-fg"}`}>{v}</a>
               ))}
             </nav>
           </div>

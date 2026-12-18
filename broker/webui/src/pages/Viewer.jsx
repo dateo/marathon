@@ -124,7 +124,7 @@ function Lines({ text, lang, line, mark }) {
 function ModeSwitch({ mode, setMode }) {
   const item = (m, Icon, word) => (
     <button type="button" onClick={() => setMode(m)} aria-pressed={mode === m}
-      className={`inline-flex items-center gap-1.5 rounded-sm px-2.5 py-1 text-table pointer-coarse:min-h-10 ${mode === m ? "bg-brand-soft font-semibold text-fg" : "text-muted hover:bg-hover hover:text-fg"}`}>
+      className={`inline-flex items-center gap-1.5 rounded-sm px-2.5 py-1 text-table pointer-coarse:min-h-target-touch ${mode === m ? "bg-brand-soft font-semibold text-fg" : "text-muted hover:bg-hover hover:text-fg"}`}>
       <Icon className="size-4" aria-hidden />{word}
     </button>
   );

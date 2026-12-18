@@ -106,7 +106,7 @@ export function Toaster() {
   const close = (id) => { clearTimeout(timers.current[`t${id}`]); setItems((xs) => xs.filter((x) => x.id !== id)); };
   // A toast is inverted (fg ground): it sets --focus to the surface ink, so the
   // one focus ring (index.css) stays visible on it.
-  const iconButton = "grid size-6 shrink-0 place-items-center rounded-sm text-surface/80 hover:text-surface";
+  const iconButton = "touch-hit grid size-6 shrink-0 place-items-center rounded-sm text-surface/80 hover:text-surface";
   const row = (key, t, passing) => {
     const Icon = t.spin ? LoaderCircle : TOAST_ICON[t.tone || "info"];
     return (

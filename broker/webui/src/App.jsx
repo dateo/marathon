@@ -248,7 +248,7 @@ export default function App() {
     <>
       <a href="#main" className="absolute -top-24 left-2 z-toast rounded-md bg-surface px-3 py-2 text-fg focus:top-2">Skip to the content</a>
       {auth.state !== "out" && (
-      <header className={`sticky top-0 z-topbar flex h-topbar-h items-center gap-1 bg-nav px-3 text-nav-fg sm:gap-2 sm:px-4 ${auth.state === "in" ? "sm:hidden" : ""}`}>
+      <header className={`sticky top-0 z-topbar flex h-topbar-h items-center gap-1 bg-nav px-safe-3 text-nav-fg sm:gap-2 sm:px-safe-4 ${auth.state === "in" ? "sm:hidden" : ""}`}>
         <a href="#/" className="mr-2 flex shrink-0 items-center rounded-md p-1 sm:mr-3" aria-label="marathon, Agents" title="marathon">
           <img src="/brand/marathon-wordmark-dark.svg" alt="" width="119" height="22" className="h-[22px] w-auto max-sm:hidden" />
           <img src="/brand/marathon-symbol-small-dark.svg" alt="" width="28" height="28" className="size-7 sm:hidden" />
@@ -274,13 +274,14 @@ export default function App() {
       {auth.state === "in" && (
         <div className="sm:flex">
           <SideNav page={route.page} chat={route.chat || null} terminal={route.page === "terminal" ? termShown || route.terminal : null} activity={activity} waiting={waiting} admin={!!me?.admin} connected={connected} onSignOut={signOut} />
-          <div className="min-w-0 flex-1">
+          {/* In landscape the notch's inset on the right keeps the pages clear of it (Mobile 4.5); the side navigation takes the left one. */}
+          <div className="min-w-0 flex-1 sm:pr-[env(safe-area-inset-right)]">
           {route.page !== "chat" && route.page !== "terminal" && <HostJobBar page={route.page} />}
           {route.page === "agents" && <AgentsPage activity={activity} theme={theme} admin={!!me?.admin} />}
           {route.page === "inbox" && <InboxPage items={inbox.items} updated={inbox.updated} openId={route.panel?.id} panelOpen={!!route.panel} />}
           {route.page === "usage" && <UsagePage range={route.range} metric={route.metric} onSignedOut={signedOut} />}
           {route.page === "terminal" && <TerminalFrame key={route.terminal.mode} {...route.terminal} at={route} onShown={setTermShown} />}
-          {route.page === "chat" && <div className="relative max-sm:pl-[44px]"><div className="sm:hidden"><ChatRail activity={activity} agent={route.chat.agent} session={route.chat.id} /></div><ChatPage agent={route.chat.agent} session={route.chat.id} from={route.chat.from} activity={activity} inbox={inbox.items} onSignedOut={signedOut} /></div>}
+          {route.page === "chat" && <div className="relative max-sm:pl-target-touch"><div className="sm:hidden"><ChatRail activity={activity} agent={route.chat.agent} session={route.chat.id} /></div><ChatPage agent={route.chat.agent} session={route.chat.id} from={route.chat.from} activity={activity} inbox={inbox.items} onSignedOut={signedOut} /></div>}
           {route.page === "sessions" && <SessionsPage activity={activity} query={route.query} open={route.panel?.type === "session" ? route.panel : null} onSignedOut={signedOut} />}
           {route.page === "mcp" && <MCPPage onSignedOut={signedOut} />}
           {route.page === "signin" && (me?.admin ? <SignInSettingsPage onSignedOut={signedOut} /> : me && <AdminOnly />)}

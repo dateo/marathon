@@ -34,7 +34,7 @@ export function TabBar({ page, waiting, admin, connected, onSignOut, activity })
   );
   return (
     <>
-      <nav aria-label="Pages" className="fixed inset-x-0 bottom-0 z-frame flex border-t border-nav-line bg-nav pb-[env(safe-area-inset-bottom)] sm:hidden">
+      <nav aria-label="Pages" className="fixed inset-x-0 bottom-0 z-frame flex border-t border-nav-line bg-nav px-safe-0 pb-[env(safe-area-inset-bottom)] sm:hidden">
         {tab("#/agents", page === "agents", Bot, "Agents")}
         {tab("#/inbox", page === "inbox", Inbox, "Inbox", waiting)}
         {tab("#/sessions", page === "sessions", History, "Sessions")}

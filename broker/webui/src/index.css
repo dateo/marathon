@@ -156,8 +156,28 @@
   animation: trace-shimmer 1.4s linear infinite;
 }
 
-/* The bottom edge on phones with a home indicator: keep controls above it. */
-@utility pb-safe { padding-bottom: max(0.75rem, env(safe-area-inset-bottom)); }
+/* Safe areas (Mobile 4.5): the home indicator below, the notch and rounded
+   corners left and right in landscape. Each keeps its spacing step and grows to
+   the inset where there is one: pb-safe (3), pb-safe-5, px-safe-3, pl-safe-0,
+   pr-safe-5 and so on. */
+@utility pb-safe { padding-bottom: max(--spacing(3), env(safe-area-inset-bottom)); }
+@utility pb-safe-* { padding-bottom: max(--spacing(--value(integer)), env(safe-area-inset-bottom)); }
+@utility pl-safe-* { padding-left: max(--spacing(--value(integer)), env(safe-area-inset-left)); }
+@utility pr-safe-* { padding-right: max(--spacing(--value(integer)), env(safe-area-inset-right)); }
+@utility px-safe-* {
+  padding-left: max(--spacing(--value(integer)), env(safe-area-inset-left));
+  padding-right: max(--spacing(--value(integer)), env(safe-area-inset-right));
+}
+
+/* touch-hit: a control drawn smaller than target-touch (a switch, a toast's
+   close button) takes taps on 44 × 44px around its centre on a touch screen,
+   without growing the row it sits in (Mobile 4.1). */
+@utility touch-hit {
+  position: relative;
+  @media (pointer: coarse) {
+    &::after { content: ""; position: absolute; top: 50%; left: 50%; width: var(--target-touch); height: var(--target-touch); translate: -50% -50%; }
+  }
+}
 
 /* Syntax highlighting (highlight.js classes, components/code.jsx): the
    GitHub palette people read code in every day, one set for light and one for
@@ -207,6 +227,7 @@
    panels start at the top and toasts sit right of the navigation. */
 :root { --top-h: var(--topbar-h); --nav-w: 0px; }
 @media (min-width: 640px) {
-  html[data-nav] { --top-h: 0px; --nav-w: var(--sidebar-w); }
-  html[data-nav="collapsed"] { --nav-w: 56px; }
+  /* In landscape the navigation also covers the notch's inset on the left. */
+  html[data-nav] { --top-h: 0px; --nav-w: calc(var(--sidebar-w) + env(safe-area-inset-left)); }
+  html[data-nav="collapsed"] { --nav-w: calc(56px + env(safe-area-inset-left)); }
 }

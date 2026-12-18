@@ -1,6 +1,6 @@
 import { cn } from "@/lib/utils";
 
-const field = "w-full rounded-md border border-line-strong bg-surface px-2.5 text-table text-fg placeholder:text-faint hover:border-faint pointer-coarse:min-h-11";
+const field = "w-full rounded-md border border-line-strong bg-surface px-2.5 text-table text-fg placeholder:text-faint hover:border-faint pointer-coarse:min-h-target-touch";
 
 export function Input({ className, invalid, ...props }) {
   return <input className={cn(field, "h-8", invalid && "border-danger", className)} autoComplete="off" {...props} />;

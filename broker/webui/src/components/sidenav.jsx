@@ -67,7 +67,7 @@ export function SideNav({ page, chat, terminal, activity, waiting, admin, connec
 
   return (
     <aside aria-label="Navigation" data-collapsed={collapsed ? "true" : undefined}
-      className={`sticky top-0 z-frame flex h-dvh shrink-0 flex-col border-r border-nav-line bg-nav text-nav-fg transition-[width] duration-panel max-sm:hidden ${collapsed ? "w-[56px]" : "w-sidebar-w"}`}>
+      className={`sticky top-0 z-frame flex h-dvh shrink-0 flex-col border-r border-nav-line bg-nav text-nav-fg transition-[width] duration-panel max-sm:hidden pl-safe-0 ${collapsed ? "w-[calc(56px+env(safe-area-inset-left))]" : "w-[calc(var(--sidebar-w)+env(safe-area-inset-left))]"}`}>
       <div className={`flex h-topbar-h shrink-0 items-center gap-1 ${collapsed ? "flex-col justify-center" : "px-3"}`}>
         {!collapsed && (
           <a href="#/" className="flex items-center rounded-md p-1" aria-label="marathon, Agents" title="marathon">

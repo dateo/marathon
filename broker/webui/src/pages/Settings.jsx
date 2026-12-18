@@ -151,7 +151,7 @@ export function EnvField({ row, id, value, invalid, onChange }) {
     if (known) {
       const checked = shown === on;
       return (
-        <span className="flex h-8 items-center gap-2 pointer-coarse:min-h-11">
+        <span className="flex h-8 items-center gap-2 pointer-coarse:min-h-target-touch">
           <Switch id={id} checked={checked} onCheckedChange={(c) => onChange(c ? on : off)} aria-invalid={invalid || undefined} />
           <span className="text-data" translate="no">{checked ? on : off}</span>
         </span>
@@ -246,7 +246,7 @@ export function EnvCard({ onSignedOut }) {
                 return (
                   <section key={g.id} aria-labelledby={`envg-${g.id}`}>
                     <button type="button" id={`envg-${g.id}`} aria-expanded={isOpen} onClick={() => setOpen((o) => ({ ...o, [g.id]: !isOpen }))}
-                      className="flex w-full items-center gap-2 px-3 py-2.5 text-left hover:bg-hover pointer-coarse:min-h-12">
+                      className="flex w-full items-center gap-2 px-3 py-2.5 text-left hover:bg-hover pointer-coarse:min-h-row-h-touch">
                       <ChevronRight className={`size-4 shrink-0 text-faint transition-transform ${isOpen ? "rotate-90" : ""}`} aria-hidden />
                       <span className="flex min-w-0 flex-1 flex-col">
                         <span className="text-label font-semibold">{g.title}</span>

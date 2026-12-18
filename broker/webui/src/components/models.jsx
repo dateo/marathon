@@ -35,7 +35,7 @@ function ModelOptions({ servers }) {
   ));
 }
 
-const selectClass = "h-8 min-w-0 max-w-full rounded-md border border-line-strong bg-surface px-2 text-table text-fg pointer-coarse:min-h-11";
+const selectClass = "h-8 min-w-0 max-w-full rounded-md border border-line-strong bg-surface px-2 text-table text-fg pointer-coarse:min-h-target-touch";
 
 function ServerForm({ server, onSave, onCancel, busy }) {
   const [f, setF] = useState({ name: server?.name || "", type: server?.type || "vllm", url: server?.url || "", key: "" });

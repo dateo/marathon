@@ -195,8 +195,8 @@ function DockerTab({ agent, media }) {
   const [id, setId] = useState("");
   const shown = (list || []).find((c) => c.id === id) || (list || [])[0];
   const head = (
-    <label className="flex items-center gap-2 text-caption text-muted">
-      <input type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} className="size-4 pointer-coarse:size-5" />
+    <label className="flex items-center gap-2 text-caption text-muted pointer-coarse:min-h-target-touch">
+      <input type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} className="size-4" />
       All agents' containers
     </label>
   );
@@ -217,7 +217,7 @@ function DockerTab({ agent, media }) {
           {list.map((c) => (
             <li key={c.id}>
               <button type="button" onClick={() => setId(c.id)} aria-pressed={c.id === shown.id}
-                className={`flex w-full flex-col gap-0.5 rounded-md border px-2.5 py-1.5 text-left pointer-coarse:min-h-11 ${c.id === shown.id ? "border-brand bg-brand-soft" : "border-line hover:bg-hover"}`}>
+                className={`flex w-full flex-col gap-0.5 rounded-md border px-2.5 py-1.5 text-left pointer-coarse:min-h-target-touch ${c.id === shown.id ? "border-brand bg-brand-soft" : "border-line hover:bg-hover"}`}>
                 <span className="flex items-center gap-2">
                   <span className="min-w-0 flex-1 truncate text-table font-semibold" translate="no">{c.name || c.id.slice(0, 12)}</span>
                   <Badge tone={stateTone(c.state)}>{c.state}</Badge>
@@ -443,7 +443,7 @@ export function LivePane({ agent, session, entries, live, cwd, onClose }) {
         <div role="tablist" aria-label="View" className="flex flex-1 gap-1">
           {tabs.map(([id, label, Icon]) => (
             <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)}
-              className={`flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-table pointer-coarse:min-h-11 ${tab === id ? "bg-brand-soft text-brand" : "text-muted hover:bg-hover"}`}>
+              className={`flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-table pointer-coarse:min-h-target-touch ${tab === id ? "bg-brand-soft text-brand" : "text-muted hover:bg-hover"}`}>
               <Icon className="size-4" aria-hidden />{label}
             </button>
           ))}

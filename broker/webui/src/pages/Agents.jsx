@@ -92,7 +92,7 @@ function Desk({ agent, s, color, canStop }) {
       <div className="flex min-w-0 flex-col gap-0.5">
         <h4 className="m-0 truncate text-table font-semibold" title={s.title || s.prompt}>
           {s.sessionId
-            ? <a href={chatHash(agent, s.sessionId)} className="text-fg no-underline hover:underline pointer-coarse:inline-block pointer-coarse:py-2.5">{s.title || s.prompt || "Untitled session"}</a>
+            ? <a href={chatHash(agent, s.sessionId)} className="text-fg no-underline hover:underline pointer-coarse:inline-flex pointer-coarse:min-h-target-touch pointer-coarse:items-center">{s.title || s.prompt || "Untitled session"}</a>
             : s.title || s.prompt || "Untitled session"}
         </h4>
         {currentStep(s) && <p className="m-0 truncate text-caption text-muted" title={currentStep(s)}>{currentStep(s)}</p>}
@@ -238,7 +238,7 @@ function Room({ a, theme, admin }) {
             <p className="m-0 text-table text-muted">Start one to give {a.agent} something to do.</p>
           </div>
         ) : (
-          <div className="grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(280px,1fr))]">
+          <div className="grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(min(100%,280px),1fr))]">
             {sessions.map((s) => <Desk key={`${s.pid}-${theme}`} agent={a.agent} s={s} color={color} canStop={!!a.features?.includes("interrupt")} />)}
           </div>
         )}
