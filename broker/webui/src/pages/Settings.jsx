@@ -3,6 +3,7 @@ import { ChevronRight, Copy, Eye, EyeOff, LoaderCircle, Play, Save, Search, Tria
 import { Card, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Tip } from "@/components/ui/tooltip";
 import { Input, Select } from "@/components/ui/input";
 import { Switch } from "@/components/ui/choice";
 import { ErrorLine, toast } from "@/components/common";
@@ -286,8 +287,8 @@ export function EnvCard({ onSignedOut }) {
                                 <EnvField row={r} id={id} value={value} invalid={!!r.problem && !changed}
                                   onChange={(v) => setEdits((x) => ({ ...x, [r.key]: v }))} />
                                 {r.key in edits && (
-                                  <Button type="button" variant="ghost" aria-label={`Undo ${r.key}`} title="Undo"
-                                    onClick={() => setEdits((x) => { const y = { ...x }; delete y[r.key]; return y; })}><Undo2 /></Button>
+                                  <Tip label="Undo"><Button type="button" variant="ghost" aria-label={`Undo ${r.key}`}
+                                    onClick={() => setEdits((x) => { const y = { ...x }; delete y[r.key]; return y; })}><Undo2 /></Button></Tip>
                                 )}
                               </div>
                               )}
@@ -313,11 +314,10 @@ export function EnvCard({ onSignedOut }) {
           <Button type="button" variant="primary" disabled={!worker || n === 0 || !!busy} onClick={save}>
             {busy === "save" ? <LoaderCircle className="animate-spin" /> : <Save />}{n ? `Save ${n === 1 ? "1 change" : `${n} changes`}` : "Save"}
           </Button>
-          <Button type="button" variant={saved ? "primary" : "ghost"} disabled={!worker || n > 0 || !!busy} onClick={apply}
-            title="Runs scripts/up.sh: containers whose settings changed are recreated">
+          <Button type="button" variant={saved ? "primary" : "ghost"} disabled={!worker || n > 0 || !!busy} onClick={apply} aria-describedby="env-apply-why">
             {busy === "apply" ? <LoaderCircle className="animate-spin" /> : <Play />}Apply to the containers
           </Button>
-          <span className="text-caption text-faint">Saving writes .env only. Apply recreates the containers whose settings changed; agents end their sessions then. Changing BROKER_BIND, BROKER_ALLOW or BROKER_TOKEN can cut off this page.</span>
+          <span id="env-apply-why" className="text-caption text-faint">{n > 0 && "Save first, then apply. "}Saving writes .env only. Apply recreates the containers whose settings changed; agents end their sessions then. Changing BROKER_BIND, BROKER_ALLOW or BROKER_TOKEN can cut off this page.</span>
         </div>
       </div>
     </Card>

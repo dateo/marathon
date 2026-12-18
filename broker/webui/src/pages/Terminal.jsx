@@ -35,10 +35,10 @@ const KEYS = [
 ];
 
 const LEGEND = [
-  ["Leave", [["Detach", "back to the page; tmux keeps running"], ["^b d", "detach (same)"]]],
+  ["Leave", [["Detach", "back to the page; the sessions keep running"], ["^b d", "detach (same)"]]],
   // Each Claude session is a window; in this view tmux's session keys move between them too.
   ["Sessions", [["^b C", "new agent session"], ["^b c", "new shell window"], ["^b n / p", "next / previous"], ["^b ) / (", "next / previous (same)"], ["^b 0…9", "go to"], ["^b w / s", "pick from the list"]]],
-  ["Panes", [["^b % / \"", "split │ / ─"], ["^b ←↑→↓", "move to pane"], ["^b z / x", "zoom / close"]]],
+  ["Split view", [["^b % / \"", "split │ / ─"], ["^b ←↑→↓", "move between the parts"], ["^b z / x", "zoom / close a part"]]],
   ["Scroll", [["^b [", "scroll (q ends)"], ["PgUp / PgDn", "in scroll mode"]]],
   ["Claude Code", [["Esc", "interrupt the agent"], ["Esc Esc", "rewind / edit"], ["/", "slash commands"], ["Shift+Tab", "permission mode"]]],
 ];
@@ -232,7 +232,7 @@ export function TerminalPage({ agent, pane, back, mode, standalone, embedded, ke
       <header className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-nav-line px-3 py-2 text-nav-fg sm:px-4">
         <a href={back} target="_top" className="flex items-center gap-0.5 text-label text-nav-fg no-underline hover:text-nav-active"><ChevronLeft className="size-4" aria-hidden />Back</a>
         <span className="rounded-sm bg-surface px-1.5 py-0.5"><AgentChip agent={agent} /></span>
-        <span className="text-data text-nav-fg" translate="no">{mode === "login" ? "claude auth login" : `tmux${pane ? ` ${pane}` : ""}`}</span>
+        <h1 className="m-0 text-label font-normal text-nav-fg">{mode === "login" ? <>Claude login <code className="text-data" translate="no">claude auth login</code></> : "Terminal"}</h1>
         {sessionTitle && <span data-session-title className="min-w-0 max-w-[40ch] truncate text-table text-nav-active">{sessionTitle}</span>}
         {state === "connecting" && <Badge tone="info"><LoaderCircle className="animate-spin" aria-hidden />Connecting</Badge>}
         {state === "open" && <Badge tone="success">Connected</Badge>}
@@ -260,7 +260,7 @@ export function TerminalPage({ agent, pane, back, mode, standalone, embedded, ke
 
       {state === "closed" && (
         <p role="alert" className="m-0 border-b border-nav-line bg-danger-soft px-4 py-2 text-table text-fg">
-          {reason} tmux and its sessions keep running. <a href={back} target="_top" className="text-brand">Back</a> or reload to attach again.
+          {reason} The terminal and its sessions keep running. <a href={back} target="_top" className="text-brand">Back</a> or reload to attach again.
         </p>
       )}
 
@@ -271,8 +271,8 @@ export function TerminalPage({ agent, pane, back, mode, standalone, embedded, ke
         {rail && <div data-rail-space="" aria-hidden className={`w-target-touch shrink-0 ${embedded ? "sm:hidden" : ""}`} />}
         <div ref={box} className="min-w-0 flex-1 p-1.5" aria-label={`Terminal of ${agent}`} />
         {legend && (
-          <aside className="w-64 shrink-0 overflow-y-auto border-l border-nav-line p-3 text-caption text-nav-fg max-sm:hidden" aria-label="tmux shortcuts">
-            <p className="m-0 mb-2 text-label text-nav-active">tmux shortcuts</p>
+          <aside className="w-64 shrink-0 overflow-y-auto border-l border-nav-line p-3 text-caption text-nav-fg max-sm:hidden" aria-labelledby="term-keys">
+            <h2 id="term-keys" className="m-0 mb-2 text-label text-nav-active">Terminal shortcuts</h2>
             <p className="m-0 mb-3 text-nav-fg/70">^b = Ctrl-b, then the key</p>
             {LEGEND.map(([title, rows]) => (
               <section key={title} className="mb-3">

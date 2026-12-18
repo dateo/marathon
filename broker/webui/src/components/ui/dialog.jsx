@@ -82,8 +82,8 @@ export function DialogFooter({ className, ...props }) {
 
 // ConfirmDialog (shadcn's AlertDialog) for operations that cannot be undone
 // (dateo Feedback): says what happens and what it ends; Cancel first and
-// focused, the action named.
-export function ConfirmDialog({ open, title, children, action, tone = "primary", onConfirm, onCancel }) {
+// focused, the action named. cancel: the safe choice's own words ("Keep editing").
+export function ConfirmDialog({ open, title, children, action, cancel = "Cancel", tone = "primary", onConfirm, onCancel }) {
   const cancelRef = useRef(null);
   const id = useId();
   return (
@@ -92,7 +92,7 @@ export function ConfirmDialog({ open, title, children, action, tone = "primary",
         <DialogTitle id={`${id}-t`}>{title}</DialogTitle>
         <DialogDescription id={`${id}-d`}>{children}</DialogDescription>
         <DialogFooter>
-          <Button ref={cancelRef} onClick={onCancel}>Cancel</Button>
+          <Button ref={cancelRef} onClick={onCancel}>{cancel}</Button>
           <Button variant={tone} onClick={onConfirm}>{action}</Button>
         </DialogFooter>
       </div>

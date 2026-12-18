@@ -17,6 +17,8 @@ export function InboxPage({ items, updated, openId, panelOpen }) {
   const blocking = items.filter((it) => it.kind !== "idle" || it.openItems?.length > 0).length;
   return (
     <main id="main" className={`flex flex-col gap-4 p-3 sm:p-6 ${panelOpen ? "max-[899px]:hidden" : ""}`}>
+      {/* On phones the top bar shows the page's name; the heading stays for screen readers. */}
+      <h1 className="m-0 text-page-title max-sm:sr-only">Inbox</h1>
       <Card>
         <CardHeader>
           <CardTitle>Waiting requests</CardTitle>
@@ -27,7 +29,7 @@ export function InboxPage({ items, updated, openId, panelOpen }) {
           )}
           <span className="flex-1" />
           {/* The list follows the broker live; only a stale list says how old it is. */}
-          {updated && !connected && <span className="flex items-center gap-1 text-caption text-muted" title={absFmt.format(updated)}><TriangleAlert className="size-3.5 text-warning" aria-hidden />Last updated {timeFmt.format(updated)} · Not connected</span>}
+          {updated && !connected && <span className="flex items-center gap-1 text-caption text-muted"><TriangleAlert className="size-3.5 text-warning" aria-hidden />Last updated {timeFmt.format(updated)} · Not connected</span>}
           <Button asChild variant="primary" size="sm"><a href="#/inbox/new">New session</a></Button>
         </CardHeader>
         {!updated ? (
@@ -55,7 +57,7 @@ export function InboxPage({ items, updated, openId, panelOpen }) {
                     <span className="truncate text-data text-faint" translate="no">{shortPath(it.cwd)}</span>
                   </span>
                   {it.status === "sending" && <span className="text-caption text-faint">Sending…</span>}
-                  {it.status === "failed" && <span className="text-caption text-danger">Not delivered</span>}
+                  {it.status === "failed" && <span className="text-caption text-danger">Not sent</span>}
                 </a>
               </li>
             ))}
@@ -82,7 +84,7 @@ export function InboxPage({ items, updated, openId, panelOpen }) {
                     {it.sessionTitle && <span data-session-under className={`block truncate text-caption text-muted ${under}`}>{it.sessionTitle}</span>}
                     <span className="block truncate text-data text-faint" translate="no">{shortPath(it.cwd)}</span>
                     {it.status === "sending" && <span className="text-caption text-faint">Sending…</span>}
-                    {it.status === "failed" && <span className="text-caption text-danger">Not delivered</span>}
+                    {it.status === "failed" && <span className="text-caption text-danger">Not sent</span>}
                   </TableCell>
                   <TableCell data-session className={`max-w-[16rem] truncate text-muted ${col}`} title={it.sessionTitle || undefined}>{it.sessionTitle || "–"}</TableCell>
                   <TableCell className="text-right tabular-nums max-sm:hidden" title={absFmt.format(new Date(it.created))}>{rel(it.created)}</TableCell>

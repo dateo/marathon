@@ -61,11 +61,14 @@ describe("DictateButton", () => {
     await waitFor(() => expect(onError).toHaveBeenCalledWith(expect.stringMatching(/blocked for this page/)));
   });
 
-  it("is disabled with the reason where the page is not secure", async () => {
+  it("is disabled where the page is not secure, and hands the reason over to be shown", async () => {
     problem = "The microphone needs HTTPS: …";
-    render(<DictateButton onText={() => {}} />);
+    const onProblem = vi.fn();
+    render(<><DictateButton onText={() => {}} onProblem={onProblem} describedBy="why" /><p id="why">Dictation is off here: {problem}</p></>);
     const b = await screen.findByRole("button", { name: "Dictate" });
     expect(b.disabled).toBe(true);
-    expect(b.title).toMatch(/needs HTTPS/);
+    expect(b.title).toBe(""); // not in a tooltip a disabled button cannot show
+    expect(onProblem).toHaveBeenLastCalledWith("The microphone needs HTTPS: …");
+    expect(b.getAttribute("aria-describedby")).toBe("why");
   });
 });

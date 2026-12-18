@@ -4,6 +4,7 @@ import { agentNumber } from "@/lib/format";
 import { orderByMru, readMru } from "@/lib/sessions";
 import { createSwitchKeys } from "@/lib/switchkeys";
 import { spawnedTask } from "@/lib/teams";
+import { Tip } from "@/components/ui/tooltip";
 import { CommandDialog, CommandEmpty, CommandFooter, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { NARROW, useBackLayer, useMedia } from "@/lib/history";
 
@@ -76,6 +77,9 @@ export function SessionRail({ sessions, current, onPick, onAgent, termHref, team
   );
 }
 
+// dotLabel: a session's title, step and state, for its dot.
+const dotLabel = (s, st) => `${s.title}${s.step ? `, ${s.step}` : ""} (${st})`;
+
 // SessionList: the running sessions grouped by agent, as dots (collapsed) or
 // rows with titles, steps, terminal links and team actions (expanded). Used by
 // the terminal's rail and by the main app's side navigation.
@@ -85,18 +89,20 @@ export function SessionList({ sessions, current, expanded, onPick, onAgent, term
       {expanded && teamError && <p role="alert" className="m-0 rounded-sm bg-warning px-1.5 py-0.5 text-caption text-surface">{teamError}</p>}
       {byAgent(sessions).map(([agent, list]) => (
         <div key={agent} className={`flex flex-col gap-1 ${expanded ? "" : "items-center"}`}>
-          <button type="button" onClick={() => onAgent(agent)} aria-label={`Open ${agent}'s tmux`} title={`${agent}: whole tmux session`}
+          <Tip label={`${agent}'s whole terminal`} side="right">
+          <button type="button" onClick={() => onAgent(agent)} aria-label={`Open ${agent}'s terminal`}
             className={`flex min-h-control-h-sm shrink-0 items-center gap-1.5 rounded-sm px-1 text-caption text-nav-fg hover:bg-nav-hover pointer-coarse:min-h-target-touch ${expanded ? "" : "w-full max-w-target-touch justify-center"}`}>
             <i className="size-2.5 shrink-0 rounded-[2px]" style={{ background: `var(--chart-${agentNumber(agent)})` }} />
             {expanded ? <><span className="font-medium" translate="no">{agent}</span><SquareTerminal className="ml-auto size-3.5" aria-hidden /></> : <span translate="no">{agentNumber(agent)}</span>}
           </button>
+          </Tip>
           {list.map((s) => {
             const st = dotState(s);
             const here = s.key === current;
             const term = expanded && termHref ? termHref(s) : "";
             const row = (
               <button key={s.key} type="button" data-session={s.key} data-status={st} aria-current={here ? "true" : undefined}
-                title={`${s.title}${s.step ? ` · ${s.step}` : ""} (${st})`} onClick={() => onPick(s)}
+                aria-label={expanded ? undefined : dotLabel(s, st)} onClick={() => onPick(s)}
                 className={expanded
                   ? `flex min-h-control-h-sm w-full items-center gap-2 rounded-sm px-2 py-1 text-left text-caption pointer-coarse:min-h-target-touch ${here ? "bg-nav-hover text-nav-active" : "hover:bg-nav-hover"}`
                   : "group/dot grid size-6 shrink-0 place-items-center rounded-full pointer-coarse:size-target-touch"}>
@@ -113,7 +119,8 @@ export function SessionList({ sessions, current, expanded, onPick, onAgent, term
                 {expanded && s.waiting && <span className="shrink-0 rounded-full bg-warning px-1.5 text-caption font-semibold text-surface">waiting</span>}
               </button>
             );
-            if (!expanded) return row;
+            // Collapsed, the dot names its session in a tip (and to screen readers).
+            if (!expanded) return <Tip key={s.key} label={dotLabel(s, st)} side="right">{row}</Tip>;
             const inView = teams.find((v) => (v.team.members || []).some((m) => m.sessionId === `cc-${s.sessionId}`));
             const inTeam = inView?.team;
             const spawned = spawnedTask(inView, `cc-${s.sessionId}`);
@@ -122,8 +129,8 @@ export function SessionList({ sessions, current, expanded, onPick, onAgent, term
               <div key={s.key} data-row className="flex flex-col gap-0.5">
                 <div className="flex items-center gap-1">
                   <div className="min-w-0 flex-1">{row}</div>
-                  {term && <a href={term} aria-label={`${s.title} in the terminal`} title="Open in the terminal"
-                    className="grid size-control-h-sm shrink-0 place-items-center rounded-sm text-nav-fg hover:bg-nav-hover pointer-coarse:size-target-touch"><SquareTerminal className="size-3.5" aria-hidden /></a>}
+                  {term && <Tip label="Open in the terminal"><a href={term} aria-label={`${s.title} in the terminal`}
+                    className="grid size-control-h-sm shrink-0 place-items-center rounded-sm text-nav-fg hover:bg-nav-hover pointer-coarse:size-target-touch"><SquareTerminal className="size-3.5" aria-hidden /></a></Tip>}
                 </div>
                 {inTeam && onLeaveTeam && (
                   <div className="flex items-center gap-1.5 pl-6 text-caption text-nav-fg">

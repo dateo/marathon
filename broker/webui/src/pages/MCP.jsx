@@ -3,12 +3,13 @@ import { LoaderCircle, Pencil, Plug, Plus, RefreshCw, Trash2 } from "lucide-reac
 import { Card, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Tip } from "@/components/ui/tooltip";
 import { Table, TableHead, TableRow, TableCell } from "@/components/ui/table";
 import { ConfirmDialog } from "@/components/ui/dialog";
 import { Field, Input, Textarea } from "@/components/ui/input";
 import { RadioGroup, RadioItem, CheckItem } from "@/components/ui/choice";
 import { RegionState, RefreshFailed, regionStatus } from "@/components/ui/region-state";
-import { AgentChip, EmptyState, ErrorLine, toast, useTick } from "@/components/common";
+import { AgentChip, EmptyState, ErrorLine, Why, toast, useTick } from "@/components/common";
 import { SidePanel } from "@/components/panel";
 import { api, SignedOut, sleep } from "@/lib/api";
 import { compact, rel, plural } from "@/lib/format";
@@ -216,7 +217,7 @@ export function MCPPage({ onSignedOut }) {
   const check = async () => {
     try {
       const r = await api("/api/mcp/check", {});
-      toast(r.asked?.length ? `Checking ${r.asked.join(", ")}…` : "No agent can check its MCP servers yet (relay too old).");
+      toast(r.asked?.length ? `Checking ${r.asked.join(", ")}…` : "No agent can check its MCP servers yet: the agent images are too old.");
       hurry();
     } catch (e) { if (e instanceof SignedOut) onSignedOut(); else setFailure(e.message); }
   };
@@ -242,7 +243,8 @@ export function MCPPage({ onSignedOut }) {
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Button onClick={check}><RefreshCw />Check now</Button>
-          <Button variant="primary" onClick={() => setEdit({ server: null })} disabled={!canEdit} title={why}><Plus />Add server</Button>
+          <Button variant="primary" onClick={() => setEdit({ server: null })} disabled={!canEdit} aria-describedby={!canEdit ? "mcp-why" : undefined}><Plus />Add server</Button>
+          {!canEdit && <Why id="mcp-why" className="basis-full text-right">Changes are off. {why}.</Why>}
         </div>
       </header>
 
@@ -250,7 +252,7 @@ export function MCPPage({ onSignedOut }) {
       <RefreshFailed error={data && error} />
       {data && !worker && <ErrorLine>No host worker is connected, so the list cannot be changed from here. Keep stackctl open on the host, or run <code className="text-data">make serve-install</code>.</ErrorLine>}
       {config?.error && <ErrorLine>{config.error}</ErrorLine>}
-      {data?.olderRelays?.length > 0 && <ErrorLine>{data.olderRelays.join(", ")}: the relay cannot apply the list or report MCP status yet. Rebuild the agent image once.</ErrorLine>}
+      {data?.olderRelays?.length > 0 && <ErrorLine>{data.olderRelays.join(", ")}: the agent image is too old to apply the list or report MCP status. Rebuild the agent image once.</ErrorLine>}
       {/* Local-model agents never get the stack list (local-net, phei only): nothing to recreate. */}
       {agents.filter((a) => !a.managed && !a.local).map((a) => <ErrorLine key={a.agent}>{a.agent} does not see the stack list yet: recreate the agent once (<code className="text-data">make up</code>).</ErrorLine>)}
       {agents.filter((a) => a.syncError).map((a) => <ErrorLine key={`s${a.agent}`}>{a.agent} could not apply everything: {a.syncError}</ErrorLine>)}
@@ -290,8 +292,8 @@ export function MCPPage({ onSignedOut }) {
                       <TableCell><AgentStatuses rows={statusOf(agents, s.name, s.enabled)} /></TableCell>
                       <TableCell>
                         <span className="flex justify-end gap-1.5">
-                          <Button size="sm" onClick={() => setEdit({ server: s, index: i })} disabled={!canEdit} title={why}><Pencil />Edit</Button>
-                          <Button size="sm" variant="ghost" aria-label={`Delete ${s.name}`} title="Delete from the list" disabled={!canEdit} onClick={() => setAsk({ kind: "delete", index: i, name: s.name })}><Trash2 /></Button>
+                          <Button size="sm" onClick={() => setEdit({ server: s, index: i })} disabled={!canEdit} aria-describedby={!canEdit ? "mcp-why" : undefined}><Pencil />Edit</Button>
+                          <Tip label="Delete from the list"><Button size="sm" variant="ghost" aria-label={`Delete ${s.name}`} disabled={!canEdit} aria-describedby={!canEdit ? "mcp-why" : undefined} onClick={() => setAsk({ kind: "delete", index: i, name: s.name })}><Trash2 /></Button></Tip>
                         </span>
                       </TableCell>
                     </TableRow>

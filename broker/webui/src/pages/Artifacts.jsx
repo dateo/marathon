@@ -5,7 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ConfirmDialog } from "@/components/ui/dialog";
-import { AgentChip, EmptyState, ErrorLine, toast, useTick } from "@/components/common";
+import { AgentChip, EmptyState, ErrorLine, Why, toast, useTick } from "@/components/common";
 import { api, SignedOut } from "@/lib/api";
 import { useEvent } from "@/lib/events";
 import { absFmt, plural, rel } from "@/lib/format";
@@ -69,10 +69,10 @@ function Import({ agents, onSignedOut }) {
             <li key={g.agent} data-agent={g.agent} className="flex flex-wrap items-center gap-2 text-table">
               <AgentChip agent={g.agent} />
               <span className="min-w-0 flex-1 truncate text-muted">{g.account || "not signed in"}</span>
-              <Button size="sm" disabled={!g.ready || !!busy} onClick={() => setAsk(g)}
-                title={g.ready ? "" : "The agent's relay does not report artifacts yet: recreate the agent once."}>
+              <Button size="sm" disabled={!g.ready || !!busy} onClick={() => setAsk(g)} aria-describedby={g.ready ? undefined : `why-${g.agent}`}>
                 {busy === g.agent ? "Starting…" : "Add its artifacts"}
               </Button>
+              {!g.ready && <Why id={`why-${g.agent}`} className="basis-full">The agent image is too old to report artifacts: recreate the agent once.</Why>}
             </li>
           ))}
         </ul>

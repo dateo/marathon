@@ -228,9 +228,9 @@ export function Viewer({ agent, path, line, list, onSignedOut }) {
   return (
     <main className="flex min-h-dvh flex-col bg-page text-fg">
       <header className="sticky top-0 z-sticky flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line bg-surface px-4 py-2 text-table">
-        <span className="min-w-0 flex-1 break-all">
+        <h1 className="m-0 min-w-0 flex-1 break-all text-table font-normal">
           <span className="text-muted" translate="no">{agent}</span> <span className="text-data" translate="no">{path}</span>
-        </span>
+        </h1>
         {previewable && <ModeSwitch mode={shown} setMode={setMode} />}
         {res?.kind === "dir" && res.host && listed && (
           <Button variant="ghost" size="sm" onClick={hostOpen} title={res.host}><FolderOpen />Open on host</Button>

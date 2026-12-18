@@ -163,6 +163,14 @@ function ToastRow({ t, onClose }) {
   );
 }
 
+// Why: the reason a control is off, as text next to it (a tooltip cannot show
+// on a disabled button, nor on a phone; Button card). The control names it
+// with aria-describedby={id}.
+export function Why({ id, children, className = "" }) {
+  if (!children) return null;
+  return <p id={id} className={`m-0 text-caption text-muted ${className}`}>{children}</p>;
+}
+
 export function ErrorLine({ children }) {
   return (
     <p role="alert" className="m-0 flex basis-full items-start gap-1.5 text-caption text-danger">
@@ -175,7 +183,7 @@ export function EmptyState({ icon: Icon, title, children, action }) {
   return (
     <div className="flex flex-col items-center gap-2 px-6 py-8 text-center">
       {Icon && <div className="mb-2 grid size-12 place-items-center rounded-lg bg-subtle text-muted"><Icon className="size-6" aria-hidden /></div>}
-      <h4 className="m-0 text-section">{title}</h4>
+      <p className="m-0 text-section">{title}</p>
       <p className="m-0 max-w-md text-table text-muted text-pretty">{children}</p>
       {action && <div className="mt-2 flex justify-center gap-2">{action}</div>}
     </div>

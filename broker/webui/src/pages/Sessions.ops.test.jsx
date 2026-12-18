@@ -14,14 +14,14 @@ describe("Sessions RowOps", () => {
   it("an ended session can be resumed and deleted", () => {
     ops({ id, live: null });
     expect(screen.getByRole("button", { name: /Resume/ })).toBeTruthy();
-    expect(screen.getByRole("button", { name: /Delete/ }).title).toBe("Delete transcript and file history");
+    expect(screen.getByRole("button", { name: /Delete/ }).disabled).toBe(false); // what it removes, the confirmation says
   });
 
   it("a running session whose turn finished offers Reply and Delete, not Resume", () => {
     ops({ id, live: { pid: 42, status: "idle" } }, { waitingItem: "item-1", waiting: "idle", status: "idle" });
     expect(screen.getByRole("link", { name: /Reply/ })).toBeTruthy();
     expect(screen.queryByRole("button", { name: /Resume/ })).toBeNull();
-    expect(screen.getByRole("button", { name: /Delete/ }).title).toMatch(/^End the running session/);
+    expect(screen.getByRole("button", { name: /Delete/ }).disabled).toBe(false);
   });
 
   it("a session working on a turn cannot be deleted", () => {

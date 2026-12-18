@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Table, TableHead, TableRow, TableCell } from "@/components/ui/table";
 import { ConfirmDialog } from "@/components/ui/dialog";
 import { RegionState, RefreshFailed, regionStatus } from "@/components/ui/region-state";
-import { AgentChip, EmptyState, ErrorLine, useTick } from "@/components/common";
+import { AgentChip, EmptyState, ErrorLine, Why, useTick } from "@/components/common";
 import { SidePanel, Facts } from "@/components/panel";
 import { ModelsSection } from "@/components/models";
 import { api, SignedOut } from "@/lib/api";
@@ -48,7 +48,7 @@ function sessionsOf(activity, agent) {
 function confirmFor(op, svc, activity, services) {
   const all = (activity?.agents || []).reduce((n, a) => n + (a.sessions?.length || 0), 0);
   const ends = (n, agent) => (n
-    ? <> {n === 1 ? "The" : "All"} <b className="text-fg">{plural(n, "running session")}</b> on {agent} and {n === 1 ? "its" : "their"} tmux windows end; the login stays.</>
+    ? <> {n === 1 ? "The" : "All"} <b className="text-fg">{plural(n, "running session")}</b> on {agent} and {n === 1 ? "its" : "their"} terminal windows close; the login stays.</>
     : <> No session runs on {agent} right now.</>);
   const names = (xs) => xs.map((x) => x.name).join(", ");
   switch (op) {
@@ -124,11 +124,12 @@ export function ContainersPage({ activity, admin, jobId, onSignedOut }) {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Button onClick={() => run("check")} disabled={disabled || report?.checking} title={why}>
+          <Button onClick={() => run("check")} disabled={disabled || report?.checking} aria-describedby={why ? "ops-why" : undefined}>
             {report?.checking ? <LoaderCircle className="animate-spin" /> : <Search />}{report?.checking ? "Checking…" : "Check for updates"}
           </Button>
-          <Button onClick={() => request("apply")} disabled={disabled} title={why}><Settings2 />Apply configuration</Button>
-          <Button variant={updates ? "primary" : "default"} onClick={() => request("update_all")} disabled={disabled} title={why}><ArrowUpCircle />Update all</Button>
+          <Button onClick={() => request("apply")} disabled={disabled} aria-describedby={why ? "ops-why" : undefined}><Settings2 />Apply configuration</Button>
+          <Button variant={updates ? "primary" : "default"} onClick={() => request("update_all")} disabled={disabled} aria-describedby={why ? "ops-why" : undefined}><ArrowUpCircle />Update all</Button>
+          {why && <Why id="ops-why" className="basis-full text-right">Operations are off. {why}.</Why>}
         </div>
       </header>
 
@@ -241,10 +242,15 @@ const needsUpdate = (s) => ["Update available", "Old image: recreate", "Not buil
 function Ops({ s, needs, disabled, why, request, run, className = "" }) {
   return (
     <span className={`flex flex-wrap gap-1.5 ${className}`}>
-      <Button size="sm" variant={needs ? "primary" : "default"} disabled={disabled || s.orphan} title={why || (s.orphan ? "Not in the selected profile: apply the configuration" : undefined)}
+      <Button size="sm" variant={needs ? "primary" : "default"} disabled={disabled || s.orphan} aria-describedby={why ? "ops-why" : s.orphan ? `why-${s.name}` : undefined}
         onClick={() => request("update", s)}><ArrowUpCircle />Update</Button>
-      <Button size="sm" disabled={disabled || !s.running} title={why || (!s.running ? "Not running" : undefined)} onClick={() => request("restart", s)}><RotateCw />Restart</Button>
-      <Button size="sm" variant="ghost" disabled={disabled} title={why} onClick={() => run("logs", s)}><FileText />Logs</Button>
+      <Button size="sm" disabled={disabled || !s.running} aria-describedby={why ? "ops-why" : !s.running ? `why-${s.name}` : undefined} onClick={() => request("restart", s)}><RotateCw />Restart</Button>
+      <Button size="sm" variant="ghost" disabled={disabled} aria-describedby={why ? "ops-why" : undefined} onClick={() => run("logs", s)}><FileText />Logs</Button>
+      {!why && (s.orphan || !s.running) && (
+        <Why id={`why-${s.name}`} className="basis-full">
+          {[s.orphan && "Not in the selected profile: apply the configuration to update it.", !s.running && "Restart: it is not running."].filter(Boolean).join(" ")}
+        </Why>
+      )}
     </span>
   );
 }

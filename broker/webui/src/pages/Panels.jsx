@@ -19,20 +19,25 @@ export async function sendAction(surfaceId, b) {
     timestamp: new Date().toISOString(), context: b.context() } });
 }
 
-// SessionLinks: the request's session as a conversation and in tmux. Always in
-// the flyout's footer; a link that cannot work (no session id yet, a
-// local-model agent without tmux) is there but off, and says why.
+// SessionLinks: the request's session as a conversation and in its terminal.
+// Always in the flyout's footer; a link that cannot work (no session id yet, a
+// local-model agent without a terminal) is there but off, and says why under it.
 export function SessionLinks({ item }) {
   const back = `/#/inbox/r/${item.id}`;
-  const noTmux = isLocalAgent(item.agent) ? "A local-model agent has no tmux" : !item.pane ? "The session's tmux pane is not known" : "";
+  const noChat = item.sessionId ? "" : "The conversation opens once the session has reported its id.";
+  const noTerm = isLocalAgent(item.agent) ? "A local-model agent has no terminal." : !item.pane ? "The session's terminal window is not known." : "";
+  const why = `links-why-${item.id}`;
   return (
-    <span className="ml-auto flex flex-wrap items-center gap-2">
-      {item.sessionId
-        ? <Button asChild><a href={chatHash(item.agent, item.sessionId)}><MessagesSquare />Open chat</a></Button>
-        : <Button disabled title="The session's id is not known yet"><MessagesSquare />Open chat</Button>}
-      {noTmux
-        ? <Button disabled title={noTmux}><SquareTerminal />tmux</Button>
-        : <Button asChild><a href={termLink(item.agent, item.pane, back)}><SquareTerminal />tmux</a></Button>}
+    <span className="ml-auto flex flex-col items-end gap-1">
+      <span className="flex flex-wrap items-center justify-end gap-2">
+        {noChat
+          ? <Button disabled aria-describedby={why}><MessagesSquare />Conversation</Button>
+          : <Button asChild><a href={chatHash(item.agent, item.sessionId)}><MessagesSquare />Conversation</a></Button>}
+        {noTerm
+          ? <Button disabled aria-describedby={why}><SquareTerminal />Terminal</Button>
+          : <Button asChild><a href={termLink(item.agent, item.pane, back)}><SquareTerminal />Terminal</a></Button>}
+      </span>
+      {(noChat || noTerm) && <span id={why} className="text-right text-caption text-muted">{[noChat, noTerm].filter(Boolean).join(" ")}</span>}
     </span>
   );
 }
@@ -43,7 +48,7 @@ export function ItemPanel({ item, onClose, onDone, onReplied, onSignedOut }) {
   const [busy, setBusy] = useState(null);
   const [error, setError] = useState("");
   useEffect(() => {
-    if (item?.status === "failed") setError(`Not delivered: ${item.error}. Reply in the terminal or try again.`);
+    if (item?.status === "failed") setError(`Not sent: ${item.error}. Reply in the terminal or try again.`);
   }, [item?.status, item?.error]);
 
   if (!item) {
@@ -73,13 +78,14 @@ export function ItemPanel({ item, onClose, onDone, onReplied, onSignedOut }) {
   };
   const panel = ({ body, buttons }) => (
     <SidePanel onClose={onClose} title={item.summary || "Request"}
+      discard={{ title: "Discard your answer?", text: "It has not been sent. The request stays in the inbox." }}
       head={<><KindBadge kind={item.kind} background={item.background} open={item.openItems?.length} /><AgentChip agent={item.agent} /></>}
       foot={<>
         {buttons.length > 0 && <FootButtons buttons={buttons} busy={busy || (item.status === "sending" ? "reply" : null)} onAct={onAct} />}
         <SessionLinks item={item} />
         {error && <ErrorLine>{error}</ErrorLine>}
       </>}>
-      <Facts rows={[["Session", item.sessionTitle || ""], ["Folder", shortPath(item.cwd), true], ["Tmux pane", item.pane, true],
+      <Facts rows={[["Session", item.sessionTitle || ""], ["Folder", shortPath(item.cwd), true],
         ["Waiting", `${rel(created)} (since ${absFmt.format(created)})`],
         item.kind === "ask"
           ? ["Open until", item.deadline ? `${absFmt.format(new Date(item.deadline))} (${untilLong(item.deadline)})` : ""]
@@ -92,7 +98,7 @@ export function ItemPanel({ item, onClose, onDone, onReplied, onSignedOut }) {
       {body}
     </SidePanel>
   );
-  // A request without a form (an older relay, a kind this page has no form
+  // A request without a form (an older agent image, a kind this page has no form
   // for) still shows its facts and the links to its session.
   if (!(item.a2ui || []).some((m) => m.createSurface)) {
     return panel({ buttons: [], body: (

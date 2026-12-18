@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 // History for layers (Mobile 3.3): the browser's and the phone's Back closes
 // the topmost layer first (popover sheet, dialog, command palette, More sheet,
@@ -19,6 +19,7 @@ const open = new Map(); // key of an open layer's entry -> its close()
 let seq = 0;
 let installed = false;
 let settling = false;
+let guard = null; // { key, ask }: the entry a typed, unsent text holds (useLeaveGuard)
 
 const newKey = () => `${Date.now().toString(36)}.${++seq}`;
 const stateOf = () => (history.state && typeof history.state === "object" ? history.state : {});
@@ -35,16 +36,36 @@ function sync() {
     i = at + 1;
   }
   const dir = Math.sign(i - at);
+  // Back past an entry a typed text holds: the entry comes back at once (the
+  // page stays, its router reads the address it is restored to) and its
+  // holder asks whether to discard the text.
+  const held = guard && dir < 0 ? entries.findIndex((e) => e.key === guard.key) : -1;
+  if (held > i) {
+    closeAbove(held);
+    const g = guard;
+    const back = entries[held];
+    g.key = newKey();
+    history.pushState({ [KEY]: g.key }, "", back.hash || location.pathname + location.search);
+    entries.splice(i + 1, Infinity, { key: g.key, hash: back.hash, layer: false });
+    at = i + 1;
+    g.ask();
+    return;
+  }
   at = i;
   entries[i].hash = location.hash;
   // Back past open layers closes them, topmost first.
+  closeAbove(i);
+  // The entry of a layer that is gone (closed while a page was opened from it)
+  // is passed over in the direction of travel.
+  if (dir && entries[i].layer && !open.has(entries[i].key)) history.go(dir);
+}
+
+// closeAbove(i): close the open layers above entry i, topmost first.
+function closeAbove(i) {
   for (let j = entries.length - 1; j > i; j--) {
     const close = open.get(entries[j].key);
     if (close) { open.delete(entries[j].key); close(); }
   }
-  // The entry of a layer that is gone (closed while a page was opened from it)
-  // is passed over in the direction of travel.
-  if (dir && entries[i].layer && !open.has(entries[i].key)) history.go(dir);
 }
 
 export function trackHistory() {
@@ -120,8 +141,46 @@ export function leaveTo(hash) {
   const prev = entries[base - 1];
   const path = (h) => (h || "").split("?")[0];
   // The page's own query (filters, the tab) may have changed since; it is still that page.
-  if (prev && !prev.layer && path(prev.hash) === path(hash)) history.go(-(at - base + 1));
-  else replaceHash(hash);
+  if (prev && !prev.layer && path(prev.hash) === path(hash)) {
+    // The layers gone back over are closed now, so their own closing does
+    // not take an entry back a second time.
+    closeAbove(base - 1);
+    history.go(-(at - base + 1));
+  } else replaceHash(hash);
+}
+
+// leaveBack(): what Back does from the page under the open layers: closes
+// them and goes to the entry before the page (after "Discard" from a Back
+// that a typed text held).
+export function leaveBack() {
+  trackHistory();
+  sync();
+  let base = at;
+  while (base > 0 && entries[base].layer) base--;
+  closeAbove(base - 1);
+  history.go(-(at - base + 1));
+}
+
+// useLeaveGuard(on, ask): while on, the page's entry is held: Back that would
+// leave it comes back to it and calls ask() (the holder asks whether to
+// discard its typed text). Returns release(), which lets go at once (before
+// the holder's own Discard, or once the text is sent).
+export function useLeaveGuard(on, ask) {
+  const latest = useRef(ask);
+  latest.current = ask;
+  const mine = useRef(null);
+  useEffect(() => {
+    if (!on) return undefined;
+    trackHistory();
+    let base = at;
+    while (base > 0 && entries[base]?.layer) base--;
+    if (!entries[base]) return undefined;
+    const g = { key: entries[base].key, ask: () => latest.current?.() };
+    guard = g;
+    mine.current = g;
+    return () => { if (guard === g) guard = null; mine.current = null; };
+  }, [on]);
+  return useCallback(() => { if (mine.current && guard === mine.current) guard = null; }, []);
 }
 
 // backClick(hash): the click handler of a child page's Back link (its href is
@@ -158,6 +217,6 @@ export const isPhone = () => typeof matchMedia === "function" && matchMedia(PHON
 
 // For tests: forget what this page has seen.
 export function resetHistoryForTests() {
-  entries.length = 0; at = -1; open.clear(); settling = false;
+  entries.length = 0; at = -1; open.clear(); settling = false; guard = null;
   if (installed) { window.removeEventListener("popstate", sync); window.removeEventListener("hashchange", sync); installed = false; }
 }
