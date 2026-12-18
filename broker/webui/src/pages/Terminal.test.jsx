@@ -184,6 +184,17 @@ describe("TerminalPage", () => {
     expect(got).toBeUndefined();
   });
 
+  it("the key row is 44px on touch screens, spaced 8px apart, and 36px with a mouse", () => {
+    render(<TerminalPage agent="claude-1" pane="%4" back="/#/agents" standalone />);
+    const row = screen.getByRole("navigation", { name: "Keys" });
+    expect(row.className).toMatch(/(^| )pointer-coarse:gap-2( |$)/);
+    for (const b of row.querySelectorAll("button")) {
+      expect(b.className).toMatch(/(^| )pointer-coarse:h-target-touch( |$)/);
+      expect(b.className).toMatch(/(^| )h-9( |$)/);
+      expect(b.className).toMatch(/(^| )min-w-target-touch( |$)/);
+    }
+  });
+
   it("matched switch keys are not forwarded", () => {
     render(<TerminalPage agent="claude-1" pane="%4" back="/#/agents" keyHandler={(e) => e.altKey && e.code === "Backquote"} standalone />);
     expect(last().keyFn({ type: "keydown", altKey: true, code: "Backquote", key: "`" })).toBe(false);
