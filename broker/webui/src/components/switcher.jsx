@@ -5,6 +5,7 @@ import { orderByMru, readMru } from "@/lib/sessions";
 import { createSwitchKeys } from "@/lib/switchkeys";
 import { spawnedTask } from "@/lib/teams";
 import { CommandDialog, CommandEmpty, CommandFooter, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
+import { NARROW, useBackLayer, useMedia } from "@/lib/history";
 
 // The session switcher: a rail on the left (collapsed to dots, expanded to
 // titles; a mouse opens it by resting on it, a finger by tapping »; every
@@ -40,6 +41,9 @@ export function SessionRail({ sessions, current, onPick, onAgent, termHref, team
   const hover = useRef(0);
   const box = useRef(null);
   const expanded = open || pinned;
+  // On a phone the open list lies over the conversation: Back closes it.
+  const narrow = useMedia(NARROW);
+  useBackLayer(open && !pinned && narrow, () => setOpen(false));
 
   useEffect(() => {
     if (!expanded || pinned) return undefined;
@@ -147,6 +151,8 @@ export function SessionList({ sessions, current, expanded, onPick, onAgent, term
 // Switcher draws the recently-used list and the search overlay; its key
 // handler is handed out through keyTarget.current so the terminal can call
 // it before xterm and the main app from a window listener.
+export const FIND_SESSION = "marathon-find-session";
+
 export function Switcher({ sessions, current, onPick, keyTarget }) {
   const [cycle, setCycle] = useState(null); // {list, index}
   const [search, setSearch] = useState(false);
@@ -177,6 +183,13 @@ export function Switcher({ sessions, current, onPick, keyTarget }) {
       live.current.onPick(all[(at + delta + all.length) % all.length]);
     },
   }, () => live.current.sessions.length), []);
+
+  // The phone's top bar opens the finder with this event (it has no Alt+K).
+  useEffect(() => {
+    const open = () => setSearch(true);
+    window.addEventListener(FIND_SESSION, open);
+    return () => window.removeEventListener(FIND_SESSION, open);
+  }, []);
 
   useEffect(() => {
     keyTarget.current = keys.handle;

@@ -26,7 +26,7 @@ function takeSsoError() {
   const code = q.get("signin_error");
   if (!code) return "";
   q.delete("signin_error");
-  history.replaceState(null, "", location.pathname + (q.size ? `?${q}` : "") + location.hash);
+  history.replaceState(history.state, "", location.pathname + (q.size ? `?${q}` : "") + location.hash);
   return ssoErrors[code] || "The sign-in did not work. Try again.";
 }
 

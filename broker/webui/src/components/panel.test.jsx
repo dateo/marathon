@@ -1,5 +1,5 @@
-import { describe, it, expect, afterEach } from "vitest";
-import { render, cleanup, act } from "@testing-library/react";
+import { describe, it, expect, afterEach, vi } from "vitest";
+import { render, cleanup, act, fireEvent } from "@testing-library/react";
 import { SidePanel } from "@/components/panel";
 
 afterEach(cleanup);
@@ -61,5 +61,37 @@ describe("SidePanel safe areas", () => {
     const { getByText } = render(<SidePanel title="New session" onClose={() => {}}><p>Loading</p></SidePanel>);
     const body = getByText("Loading").parentElement;
     expect(body.className).toMatch(/(^| )pb-safe-5( |$)/);
+  });
+});
+
+// F02: Escape must not throw away an answer being typed (SideSheetStates).
+describe("SidePanel and Escape", () => {
+  it("closes on Escape from an empty field or the panel itself", () => {
+    const close = vi.fn();
+    const { getByLabelText } = render(<SidePanel title="Request" onClose={close}><textarea aria-label="Answer" /></SidePanel>);
+    fireEvent.keyDown(getByLabelText("Answer"), { key: "Escape" });
+    expect(close).toHaveBeenCalledTimes(1);
+  });
+  it("stays open on Escape while an answer is typed, so the text is kept", () => {
+    const close = vi.fn();
+    const { getByLabelText } = render(<SidePanel title="Request" onClose={close}><textarea aria-label="Answer" /><input aria-label="Reason" /></SidePanel>);
+    fireEvent.change(getByLabelText("Answer"), { target: { value: "Use the staging database" } });
+    fireEvent.keyDown(getByLabelText("Answer"), { key: "Escape" });
+    fireEvent.change(getByLabelText("Reason"), { target: { value: "x" } });
+    fireEvent.keyDown(getByLabelText("Reason"), { key: "Escape" });
+    expect(close).not.toHaveBeenCalled();
+    expect(getByLabelText("Answer").value).toBe("Use the staging database");
+  });
+  it("leaves Escape to a dialog open above the panel", () => {
+    const close = vi.fn();
+    render(<SidePanel title="Request" onClose={close}><dialog open aria-label="Confirm" /></SidePanel>);
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(close).not.toHaveBeenCalled();
+  });
+  it("on phones starts with Back, which closes it", () => {
+    const close = vi.fn();
+    const { getByRole } = render(<SidePanel title="Request" onClose={close}>x</SidePanel>);
+    fireEvent.click(getByRole("button", { name: "Back" }));
+    expect(close).toHaveBeenCalled();
   });
 });

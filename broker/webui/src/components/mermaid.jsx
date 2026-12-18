@@ -4,6 +4,7 @@ import { CodeBlock } from "@/components/code";
 import { Button } from "@/components/ui/button";
 import { Tip } from "@/components/ui/tooltip";
 import { LayerContext } from "@/components/ui/dialog";
+import { useBackLayer } from "@/lib/history";
 
 // A ```mermaid fence as a diagram. Mermaid is loaded on the first diagram, so
 // pages without one never fetch it. Its SVG carries a <style> element, which
@@ -60,6 +61,7 @@ export function DiagramViewer({ src, onClose }) {
   const pinch = useRef(null);
   const drag = useRef(null);
 
+  useBackLayer(!!src, onClose); // Back closes it (Mobile 3.3)
   useEffect(() => {
     const d = ref.current;
     if (d && src && !d.open) d.showModal?.();
@@ -140,7 +142,7 @@ export function DiagramViewer({ src, onClose }) {
 
   return (
     <dialog ref={ref} aria-label="Diagram" onCancel={(e) => { e.preventDefault(); onClose(); }} onKeyDown={onKey}
-      className="m-0 h-dvh max-h-none w-screen max-w-none border-0 bg-surface p-0 text-fg backdrop:bg-[color-mix(in_srgb,var(--nav-bg)_70%,transparent)]">
+      className="m-0 h-dvh max-h-none w-screen max-w-none border-0 bg-surface p-0 pt-safe-top text-fg backdrop:bg-[color-mix(in_srgb,var(--nav-bg)_70%,transparent)]">
       {src && (
         <LayerContext value={ref.current}>
         <div className="flex h-full flex-col">

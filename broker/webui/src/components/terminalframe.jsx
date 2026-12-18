@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { isLocalAgent } from "@/lib/agentlooks";
 import { termLink, terminalFrame } from "@/lib/format";
+import { replaceHash } from "@/lib/history";
 
 // TerminalFrame: an agent's tmux on #/terminal/<agent>, beside the navigation.
 // The terminal is its own document (/terminal.html, the one page whose CSP
@@ -21,14 +22,14 @@ export function TerminalFrame({ agent, pane, back, mode, at, onShown }) {
   }, [agent, pane, at]);
   useEffect(() => {
     // A local-model agent has no terminal: back to where the link came from.
-    if (isLocalAgent(agent)) location.replace(back.startsWith("#") ? back : "#/agents");
+    if (isLocalAgent(agent)) replaceHash(back.startsWith("#") ? back : "#/agents");
   }, [agent, back]);
   useEffect(() => {
     const on = (e) => {
       if (e.origin !== location.origin || e.source !== frame.current?.contentWindow || e.data?.type !== "marathon-terminal") return;
       const { agent: a, pane: p } = e.data;
       if (typeof a !== "string" || typeof p !== "string") return;
-      history.replaceState(null, "", termLink(a, p, back, mode));
+      history.replaceState(history.state, "", termLink(a, p, back, mode));
       onShown?.({ agent: a, pane: p });
     };
     window.addEventListener("message", on);

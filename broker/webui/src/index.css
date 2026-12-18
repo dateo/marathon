@@ -184,6 +184,11 @@
    pr-safe-5 and so on. */
 @utility pb-safe { padding-bottom: max(--spacing(3), env(safe-area-inset-bottom)); }
 @utility pb-safe-* { padding-bottom: max(--spacing(--value(integer)), env(safe-area-inset-bottom)); }
+/* The status bar above (a home-screen web app with viewport-fit=cover): a top
+   bar or a full-screen layer's header keeps its spacing below the inset, so
+   these add the inset instead of taking the larger: pt-safe-top, pt-safe-top-2. */
+@utility pt-safe-top { padding-top: env(safe-area-inset-top); }
+@utility pt-safe-top-* { padding-top: calc(--spacing(--value(integer)) + env(safe-area-inset-top)); }
 /* mb-safe-4: a bottom sheet or a phone dialog keeps its margin above the home indicator. */
 @utility mb-safe-* { margin-bottom: max(--spacing(--value(integer)), env(safe-area-inset-bottom)); }
 @utility pl-safe-* { padding-left: max(--spacing(--value(integer)), env(safe-area-inset-left)); }
@@ -246,12 +251,18 @@
   html[data-side-panel] #toasts { right: calc(var(--side-panel-w) + 1rem); }
 }
 
-/* The top bar is the phone's only (topbar-h); from 640px the side navigation
+/* --top-h: what the top of the screen takes, the status bar's inset included.
+   The top bar is the phone's only (topbar-h); from 640px the side navigation
    (components/sidenav.jsx, data-nav) replaces it, so full-height views and
-   panels start at the top and toasts sit right of the navigation. */
-:root { --top-h: var(--topbar-h); --nav-w: 0px; }
+   panels start below the status bar and toasts sit right of the navigation.
+   On a phone's child page that draws its own top bar (the conversation,
+   data-topbar="own"), only the inset is left. */
+:root { --top-h: calc(var(--topbar-h) + env(safe-area-inset-top)); --nav-w: 0px; }
+@media (max-width: 639.98px) {
+  html[data-topbar="own"] { --top-h: env(safe-area-inset-top); }
+}
 @media (min-width: 640px) {
   /* In landscape the navigation also covers the notch's inset on the left. */
-  html[data-nav] { --top-h: 0px; --nav-w: calc(var(--sidebar-w) + env(safe-area-inset-left)); }
+  html[data-nav] { --top-h: env(safe-area-inset-top); --nav-w: calc(var(--sidebar-w) + env(safe-area-inset-left)); }
   html[data-nav="collapsed"] { --nav-w: calc(56px + env(safe-area-inset-left)); }
 }

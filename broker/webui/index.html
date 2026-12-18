@@ -3,7 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
-<meta name="theme-color" content="#f4f6f9">
+<!-- The bars' colour: the phone's top bar (nav-bg) below 640px, else the page (bg-page); App.jsx sets both per theme from the tokens. The first that matches wins. -->
+<meta name="theme-color" media="(max-width: 639.98px)" content="#0f1724" data-ground="nav">
+<meta name="theme-color" content="#f4f6f9" data-ground="page">
 <meta name="referrer" content="no-referrer">
 <link rel="icon" href="/brand/favicon.svg" type="image/svg+xml">
 <link rel="icon" href="/brand/favicon-32.png" sizes="32x32" type="image/png">
