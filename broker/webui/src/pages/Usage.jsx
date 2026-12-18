@@ -72,11 +72,11 @@ function Segmented({ label, options, value, href }) {
   );
 }
 
-function Kpi({ icon: Icon, label, value, unit, foot, title }) {
+function Kpi({ icon: Icon, label, value, unit, foot }) {
   return (
     <Card className="col-span-6 flex min-h-[118px] flex-col gap-1.5 p-4 lg:col-span-3">
       <span className="flex items-center gap-1.5 text-label text-muted"><Icon className="size-4" aria-hidden />{label}</span>
-      <span className="text-kpi tabular-nums text-fg" title={title}>
+      <span className="text-kpi tabular-nums text-fg">
         {value}{unit && <small className="ml-1 text-table font-normal tracking-normal text-faint">{unit}</small>}
       </span>
       <span className="mt-auto flex flex-wrap items-center gap-x-2 text-caption text-faint">{foot}</span>
@@ -104,6 +104,12 @@ export function UsagePage({ range: rangeIn, metric: metricIn, onSignedOut }) {
   const [asTable, setAsTable] = useState(false);
   const [allSessions, setAllSessions] = useState(false);
   const [allTasks, setAllTasks] = useState(false);
+  // Exact figures: every rounded number and relative time on the page in full
+  // (1,234,567 for 1.2M, the date for "2 h ago"), instead of in tooltips.
+  const [exact, setExact] = useState(false);
+  const num = (x) => (exact ? x.toLocaleString() : compact(x));
+  const money = (x) => (exact ? usdExact(x) : usd(x));
+  const ago = (d) => (exact ? absFmt.format(d) : `${rel(d)} ago`);
   const href = (r, m) => `#/usage?range=${r}&metric=${m}`;
 
   const v = useMemo(() => {
@@ -183,12 +189,13 @@ export function UsagePage({ range: rangeIn, metric: metricIn, onSignedOut }) {
           <p className="m-0 text-table text-muted">
             {!data ? ""
               : noData ? "No reports yet"
-              : <>Tokens of {plural(data.agents.length, "account")} and what they would cost at API prices. <span title={absFmt.format(v.latest)}>Updated {timeFmt.format(v.latest)}</span>, every minute.</>}
+              : <>Tokens of {plural(data.agents.length, "account")} and what they would cost at API prices. Updated {exact ? absFmt.format(v.latest) : timeFmt.format(v.latest)}, every minute.</>}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Segmented label="Time range" options={RANGES} value={range} href={(r) => href(r, metric)} />
           <Segmented label="Measure" options={METRICS} value={metric} href={(m) => href(range, m)} />
+          <Button size="sm" variant={exact ? "primary" : "default"} aria-pressed={exact} onClick={() => setExact((x) => !x)}>Exact figures</Button>
         </div>
       </header>
 
@@ -198,22 +205,22 @@ export function UsagePage({ range: rangeIn, metric: metricIn, onSignedOut }) {
       {!data && <RegionState status={regionStatus(data, error)} object="usage figures" error={error} onRetry={reload} skeleton={<UsageSkeleton />} />}
       {noData && (
         <Card><EmptyState icon={ChartColumn} title="No usage reports yet">
-          The inbox relay in each agent reports its token use every minute. It is part of the agent image: rebuild the agents once (stackctl, Containers, u).
+          Each agent reports its token use every minute once its image is new enough: rebuild the agents once (stackctl, Containers, u).
         </EmptyState></Card>
       )}
 
       {v && !noData && (
         <div className={`grid grid-cols-12 gap-4 transition-opacity duration-in ${loading ? "opacity-80" : ""}`}>
-          <Kpi icon={Coins} label="Cost at API prices" value={usd(v.total.cost)} title={usdExact(v.total.cost)}
+          <Kpi icon={Coins} label="Cost at API prices" value={money(v.total.cost)}
             foot={range === "30d" ? <span>{usd(v.total.cost / 30)} per day on average</span>
               : <Delta now={v.total.cost} before={v.prev.cost} what={range === "today" ? "whole of yesterday" : "7 days before"} />} />
-          <Kpi icon={Zap} label="Output tokens" value={compact(v.total.out)} title={v.total.out.toLocaleString()}
+          <Kpi icon={Zap} label="Output tokens" value={num(v.total.out)}
             foot={<span>{plural(v.total.n, "API call")}</span>} />
           <Kpi icon={DatabaseZap} label="Input from the cache" value={pct(v.total.input ? v.total.cr / v.total.input : 0)}
             foot={<span>of {compact(v.total.input)} input tokens</span>} />
           <Kpi icon={Gauge} label="Highest 5-hour plan use" value={v.busiest ? pct(v.busiest.l.utilization / 100) : "—"}
             foot={v.busiest
-              ? <><AgentChip agent={v.busiest.agent} />{v.busiest.l.resets_at && <span title={absFmt.format(new Date(v.busiest.l.resets_at))}>resets in {untilLong(v.busiest.l.resets_at)}</span>}</>
+              ? <><AgentChip agent={v.busiest.agent} />{v.busiest.l.resets_at && <span>resets {exact ? absFmt.format(new Date(v.busiest.l.resets_at)) : `in ${untilLong(v.busiest.l.resets_at)}`}</span>}</>
               : <span>No plan limits reported</span>} />
 
           {/* Plan limits: what each subscription allows right now, independent of the range. */}
@@ -228,10 +235,10 @@ export function UsagePage({ range: rangeIn, metric: metricIn, onSignedOut }) {
                   <div className="flex flex-wrap items-center gap-2">
                     <AgentChip agent={a.agent} />
                     {a.plan?.subscriptionType && <Badge tone="neutral">{PLAN[a.plan.subscriptionType] || a.plan.subscriptionType}</Badge>}
-                    <span className="min-w-0 flex-1 truncate text-caption text-faint" title={a.identity?.email}>{a.identity?.email}</span>
+                    <span className="min-w-0 flex-1 break-all text-caption text-faint">{a.identity?.email}</span>
                   </div>
                   <Limits a={a} />
-                  {a.limitsAt > 0 && <span className="text-caption text-faint" title={absFmt.format(new Date(a.limitsAt * 1000))}>Checked {rel(new Date(a.limitsAt * 1000))} ago</span>}
+                  {a.limitsAt > 0 && <span className="text-caption text-faint">Checked {ago(new Date(a.limitsAt * 1000))}</span>}
                 </section>
               ))}
             </CardContent>
@@ -294,10 +301,10 @@ export function UsagePage({ range: rangeIn, metric: metricIn, onSignedOut }) {
                         </span>
                       </TableCell>
                       <TableCell className="text-right tabular-nums">{(t.sessions || 0).toLocaleString()}</TableCell>
-                      <TableCell className="text-right tabular-nums" title={t.out.toLocaleString()}>{compact(t.out)}</TableCell>
-                      <TableCell className="text-right tabular-nums" title={t.input.toLocaleString()}>{compact(t.input)}</TableCell>
+                      <TableCell className="text-right tabular-nums" >{num(t.out)}</TableCell>
+                      <TableCell className="text-right tabular-nums" >{num(t.input)}</TableCell>
                       <TableCell className="text-right tabular-nums">{cacheShare(t) == null ? "—" : pct(cacheShare(t))}</TableCell>
-                      <TableCell className="text-right font-medium tabular-nums" title={usdExact(t.cost)}>{usd(t.cost)}</TableCell>
+                      <TableCell className="text-right font-medium tabular-nums" >{money(t.cost)}</TableCell>
                     </TableRow>
                   );
                 })}
@@ -305,7 +312,7 @@ export function UsagePage({ range: rangeIn, metric: metricIn, onSignedOut }) {
             </Table>
           </Card>
 
-          <Comparisons list={v.tasks.comparisons} during={DURING[range]} />
+          <Comparisons list={v.tasks.comparisons} during={DURING[range]} exact={exact} />
 
           {/* Team tasks: the sessions of each phei task together, and what a done task costs. */}
           {(v.tasks.tasks.length > 0 || data.tasksError) && (
@@ -318,7 +325,7 @@ export function UsagePage({ range: rangeIn, metric: metricIn, onSignedOut }) {
                 <dl className="m-0 grid grid-cols-2 gap-3 sm:grid-cols-4">
                   <div><dt className="text-caption text-muted">Cost per done task</dt>
                     <dd className="m-0 text-table font-medium tabular-nums">{v.tasks.perDone == null ? "—" : usd(v.tasks.perDone)}</dd></div>
-                  <div title="Done and failed tasks together, divided by the done ones"><dt className="text-caption text-muted">With the failed ones</dt>
+                  <div><dt className="text-caption text-muted">With the failed ones <span className="text-faint">(all their cost, per done task)</span></dt>
                     <dd className="m-0 text-table font-medium tabular-nums">{v.tasks.perDoneAll == null ? "—" : usd(v.tasks.perDoneAll)}</dd></div>
                   <div><dt className="text-caption text-muted">Spent on failed tasks</dt>
                     <dd className="m-0 text-table font-medium tabular-nums">{usd(v.tasks.failedCost)} <span className="text-caption font-normal text-faint">{plural(v.tasks.failed, "task")}</span></dd></div>
@@ -364,16 +371,16 @@ export function UsagePage({ range: rangeIn, metric: metricIn, onSignedOut }) {
                         return (
                           <TableRow key={t.id} className="cursor-default">
                             <TableCell className="max-w-[360px]">
-                              <span className="block truncate" title={t.title || t.id}>{t.title || "Task phei no longer has"}</span>
+                              <span className="block break-words">{t.title || "Task phei no longer has"}</span>
                               <span className="block text-data text-faint" translate="no">{t.team ? `${t.team} · ` : ""}{t.id}{t.tier !== "default" ? ` · ${t.tier} tier` : ""}{t.escalatedFrom ? ` · retry of ${t.escalatedFrom}` : ""}{t.attempts > 1 ? ` · ${t.attempts} attempts` : ""}{t.budget > 0 ? ` · ${budgetWords(t)}` : ""}</span>
                             </TableCell>
                             <TableCell><Badge tone={st.tone}>{st.word}</Badge></TableCell>
                             <TableCell><span className="flex flex-wrap gap-1">{t.agents.map((a) => <AgentChip key={a} agent={a} />)}</span></TableCell>
                             <TableCell className="text-right tabular-nums">{t.sessions}</TableCell>
                             <TableCell className="text-right tabular-nums">{t.t.n.toLocaleString()}</TableCell>
-                            <TableCell className="text-right tabular-nums" title={t.t.out.toLocaleString()}>{compact(t.t.out)}</TableCell>
+                            <TableCell className="text-right tabular-nums" >{num(t.t.out)}</TableCell>
                             <TableCell className="text-right tabular-nums">{pct(t.t.input ? t.t.cr / t.t.input : 0)}</TableCell>
-                            <TableCell className="text-right font-medium tabular-nums" title={usdExact(t.t.cost)}>{usd(t.t.cost)}</TableCell>
+                            <TableCell className="text-right font-medium tabular-nums" >{money(t.t.cost)}</TableCell>
                           </TableRow>
                         );
                       })}
@@ -409,14 +416,14 @@ export function UsagePage({ range: rangeIn, metric: metricIn, onSignedOut }) {
                       <TableRow key={`${s.agent}/${s.id}`} className="cursor-default">
                         <TableCell><AgentChip agent={s.agent} /></TableCell>
                         <TableCell className="max-w-[320px]">
-                          <span className="block truncate" title={s.title || s.id}>{s.title || "Untitled session"}</span>
+                          <span className="block break-words">{s.title || "Untitled session"}</span>
                           <span className="block text-data text-faint" translate="no">{s.id.slice(0, 8)}</span>
                         </TableCell>
-                        <TableCell className="max-w-[220px] truncate text-data text-muted" translate="no" title={s.cwd}>{s.cwd ? shortPath(s.cwd) : "—"}</TableCell>
+                        <TableCell className="max-w-[220px] break-all text-data text-muted" translate="no">{s.cwd ? shortPath(s.cwd) : "—"}</TableCell>
                         <TableCell className="whitespace-nowrap">{s.model || "—"}</TableCell>
-                        <TableCell className="whitespace-nowrap" title={absFmt.format(new Date(Math.min(s.last * 1000, Date.now())))}>{rel(new Date(Math.min(s.last * 1000, Date.now())))} ago</TableCell>
+                        <TableCell className="whitespace-nowrap">{ago(new Date(Math.min(s.last * 1000, Date.now())))}</TableCell>
                         <TableCell className="text-right tabular-nums">{s.t.n.toLocaleString()}</TableCell>
-                        <TableCell className="text-right tabular-nums" title={s.t.out.toLocaleString()}>{compact(s.t.out)}</TableCell>
+                        <TableCell className="text-right tabular-nums" >{num(s.t.out)}</TableCell>
                         <TableCell className="text-right tabular-nums">
                           {lowCache(s, v.byAgent)
                             ? <Popover>
@@ -427,7 +434,7 @@ export function UsagePage({ range: rangeIn, metric: metricIn, onSignedOut }) {
                               </Popover>
                             : pct(s.t.input ? s.t.cr / s.t.input : 0)}
                         </TableCell>
-                        <TableCell className="text-right font-medium tabular-nums" title={usdExact(s.t.cost)}>{usd(s.t.cost)}</TableCell>
+                        <TableCell className="text-right font-medium tabular-nums" >{money(s.t.cost)}</TableCell>
                       </TableRow>
                     ))}
                   </tbody>
@@ -461,7 +468,7 @@ export function UsagePage({ range: rangeIn, metric: metricIn, onSignedOut }) {
 function Limits({ a }) {
   const entries = Object.entries(a.limits || {}).sort(([x], [y]) => (x === "five_hour" ? -1 : y === "five_hour" ? 1 : x.localeCompare(y)));
   if (!entries.length) {
-    return <p className="m-0 text-caption text-faint">{a.limitsError ? `Not available: ${a.limitsError}. Log in again from stackctl, Accounts.` : "Not reported yet: the agent's relay sends them within 5 minutes of starting."}</p>;
+    return <p className="m-0 text-caption text-faint">{a.limitsError ? `Not available: ${a.limitsError}. Log in again from stackctl, Accounts.` : "Not reported yet: the agent sends them within 5 minutes of starting."}</p>;
   }
   return (
     <ul className="m-0 flex list-none flex-col gap-2.5 p-0">
@@ -474,8 +481,8 @@ function Limits({ a }) {
               <span className="tabular-nums font-medium text-fg">{pct(l.utilization / 100)}</span>
             </div>
             <Meter value={l.utilization} label={`${limitName(k)} limit`} />
-            <span className="text-caption text-faint" title={reset ? absFmt.format(reset) : undefined}>
-              {reset && reset > new Date() ? `Resets in ${untilLong(reset)}` : k === "five_hour" && !l.utilization ? "No window running" : "Resets soon"}
+            <span className="text-caption text-faint">
+              {reset && reset > new Date() ? `Resets in ${untilLong(reset)} (${absFmt.format(reset)})` : k === "five_hour" && !l.utilization ? "No window running" : "Resets soon"}
             </span>
           </li>
         );

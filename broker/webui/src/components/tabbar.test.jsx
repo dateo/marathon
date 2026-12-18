@@ -33,7 +33,7 @@ describe("TabBar", () => {
     const sheet = screen.getByRole("dialog", { name: "More pages" });
     const pages = within(sheet).getByRole("navigation", { name: "All pages" });
     expect(within(pages).getAllByRole("link").map((a) => a.textContent)).toEqual(
-      ["Agents", "Sessions", "claude-1tmux", "Inbox2", "Usage", "Containers", "MCP", "Teams", "Artifacts", "Channels"]);
+      ["Agents", "Sessions", "claude-1Terminal", "Inbox2", "Usage", "Containers", "MCP", "Teams", "Artifacts", "Channels"]);
     expect(within(pages).getByRole("link", { name: "Usage" }).getAttribute("aria-current")).toBe("page");
     expect(within(sheet).getByRole("heading", { name: "Running sessions" })).toBeTruthy();
     expect(within(sheet).getByRole("link", { name: /^Fix the login.*waiting$/ }).getAttribute("href")).toMatch(/^#\/chat\/claude-1\/s1/);
@@ -55,7 +55,7 @@ describe("TabBar", () => {
     history.back();
     await settle();
     expect(screen.queryByRole("dialog", { name: "More pages" })).toBeNull();
-    expect(document.querySelector("dialog[aria-label=\"More pages\"]").open).toBe(false);
+    expect(document.querySelector("dialog[aria-labelledby=\"more-title\"]").open).toBe(false);
     expect(location.hash).toBe("#/agents");
   });
   it("Close takes the sheet's history entry with it: Back then leaves the page", async () => {

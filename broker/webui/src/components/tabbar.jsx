@@ -38,7 +38,7 @@ export function TabBar({ page, waiting, admin, connected, onSignOut, activity })
           <Menu className="size-5" aria-hidden />More
         </button>
       </nav>
-      <Dialog open={more} onClose={() => setMore(false)} variant="sheet" aria-label="More pages" className="border-nav-line bg-nav text-nav-fg">
+      <Dialog open={more} onClose={() => setMore(false)} variant="sheet" aria-labelledby="more-title" className="border-nav-line bg-nav text-nav-fg">
         <MoreSheet page={page} waiting={waiting} admin={admin} connected={connected} activity={activity}
           onClose={() => setMore(false)} onSignOut={onSignOut} />
       </Dialog>
@@ -48,7 +48,7 @@ export function TabBar({ page, waiting, admin, connected, onSignOut, activity })
 
 // MoreSheet: the side navigation as a bottom sheet (Mobile 3.2, AppShell menu
 // sheet) on nav-bg: the same pages in the same order with their icons (the
-// tab bar's too, so it is the complete map), the agents' tmux under Sessions,
+// tab bar's too, so it is the complete map), the agents' terminals under Sessions,
 // the running sessions, then the connection and Sign out. Rows row-h-touch.
 // Esc, the scrim, Close, Back and a chosen entry close it.
 function MoreSheet({ page, waiting, admin, connected, activity, onClose, onSignOut }) {
@@ -59,6 +59,8 @@ function MoreSheet({ page, waiting, admin, connected, activity, onClose, onSignO
   const idle = "text-nav-fg hover:bg-nav-hover hover:text-nav-active";
   return (
     <div className="flex max-h-[90dvh] flex-col">
+      {/* The sheet's title, as a dialog's is (h2); its sections are h3. */}
+      <h2 id="more-title" className="sr-only">More pages</h2>
       <div className="flex shrink-0 items-center justify-between border-b border-nav-line pr-safe-2 pl-safe-4">
         <span className="flex items-center gap-1.5 text-caption">
           <i className={`size-2 rounded-full ${connected ? "bg-success" : "bg-danger"}`} aria-hidden />{connected ? "Connected" : "Not connected"}
@@ -85,7 +87,7 @@ function MoreSheet({ page, waiting, admin, connected, activity, onClose, onSignO
                         <a href={termLink(a, "", back)} className={`${row} ${idle}`}>
                           <SquareTerminal className="size-4 shrink-0" aria-hidden />
                           <span className="min-w-0 flex-1 truncate" translate="no">{a}</span>
-                          <span className="text-caption text-nav-section">tmux</span>
+                          <span className="text-caption text-nav-section">Terminal</span>
                         </a>
                       </li>
                     ))}
@@ -113,7 +115,7 @@ function RunningSessions({ activity, back, row, idle }) {
   if (!sessions.length) return null;
   return (
     <section aria-labelledby="more-sessions" className="border-t border-nav-line pt-2">
-      <h2 id="more-sessions" className="m-0 px-3 py-1 text-caption font-medium text-nav-section">Running sessions</h2>
+      <h3 id="more-sessions" className="m-0 px-3 py-1 text-caption font-medium text-nav-section">Running sessions</h3>
       <ul className="m-0 flex list-none flex-col gap-0.5 p-0">
         {sessions.map((s) => (
           <li key={s.key} className="flex items-center gap-1">

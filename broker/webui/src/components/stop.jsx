@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react";
 import { LoaderCircle, Square } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Tip } from "@/components/ui/tooltip";
 import { ErrorLine } from "@/components/common";
 import { api } from "@/lib/api";
 
 // Stop: what Esc does in the terminal. Claude ends the current turn and waits
-// for the next prompt; the conversation and the tmux session stay. The button
+// for the next prompt; the conversation and the terminal stay. The button
 // says "Stopping…" at once and keeps saying it until the session reports that
 // it no longer works (the button goes away then), at most STOP_WAIT_MS. It is
 // danger-outline (dateo ConversationThread); in the composer it is an icon
@@ -29,12 +30,16 @@ export function StopButton({ agent, session, size = "sm", icon = false, onError,
   };
   const busy = state !== "";
   const label = busy ? "Stopping…" : "Stop";
-  const button = (
+  const plain = (
     <Button size={icon ? "icon" : size} variant="danger" disabled={busy} onClick={stop} className={className}
-      aria-label={icon ? label : undefined} title={busy ? "The agent ends its current step" : "Stop what the agent is doing (Esc in the terminal)"}>
+      aria-label={icon ? label : undefined}>
       {busy ? <LoaderCircle className="animate-spin" aria-hidden /> : <Square className="fill-current" aria-hidden />}{!icon && label}
     </Button>
   );
+  // The icon button is named by a tip; while it is off, why is said beside it.
+  const button = !icon ? plain : busy
+    ? <span className="flex items-center gap-1.5"><span role="status" className="text-caption text-muted">Stopping…</span>{plain}</span>
+    : <Tip label="Stop what the agent is doing">{plain}</Tip>;
   if (onError || !error) return button;
   return <>{button}<ErrorLine>{error}</ErrorLine></>;
 }

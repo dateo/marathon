@@ -103,7 +103,7 @@ function Line({ m, names, focus }) {
         <Badge tone={KIND_TONE[m.kind] || "neutral"}>{KIND_LABEL[m.kind] || m.kind}</Badge>
         <span className="flex-1" />
         {m.delivered
-          ? <span className="inline-flex items-center gap-0.5 text-faint" title={`Delivered ${absFmt.format(new Date(m.delivered))}`}><Check className="size-3.5" aria-hidden />delivered</span>
+          ? <span className="inline-flex items-center gap-0.5 text-faint"><Check className="size-3.5" aria-hidden />received</span>
           : <span className="text-warning">waiting</span>}
         <time className="text-faint" dateTime={m.created} title={absFmt.format(new Date(m.created))}>{rel(m.created)} ago</time>
       </div>

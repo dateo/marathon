@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Bot, Cpu, LoaderCircle, Minus, Plus } from "lucide-react";
 import { Card, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { ErrorLine, toast } from "@/components/common";
+import { ErrorLine, Why, toast } from "@/components/common";
 import { api, SignedOut } from "@/lib/api";
 import { saveEnv } from "@/pages/Settings";
 
@@ -54,6 +54,7 @@ export function AgentCountCard({ disabled, why, sessionsOf, onSignedOut }) {
       <CardHeader><CardTitle>Agents</CardTitle><span className="text-caption text-faint">Adding or removing one applies the configuration</span></CardHeader>
       <div className="flex flex-col gap-3 px-4 pb-4">
         {failure && <ErrorLine>{failure}</ErrorLine>}
+        {why && <Why id="agents-why">Adding and removing are off. {why}.</Why>}
         {!rows && !failure && <p className="m-0 text-table text-muted">Asking the host…</p>}
         {rows && KINDS.map((kind) => {
           const n = countOf(rows, kind);
@@ -67,11 +68,11 @@ export function AgentCountCard({ disabled, why, sessionsOf, onSignedOut }) {
                   <div className="text-table font-medium">{kind.label}: <span className="text-data">{n}</span></div>
                   <div className="text-caption text-faint">{n ? `${kind.name(1)} … ${kind.name(n)}` : "none"} · {kind.note}</div>
                 </div>
-                <Button type="button" size="sm" variant="ghost" disabled={disabled || !!busy || n === 0} title={why}
+                <Button type="button" size="sm" variant="ghost" disabled={disabled || !!busy || n === 0} aria-describedby={why ? "agents-why" : undefined}
                   aria-label={n ? `Remove ${kind.name(n)}` : `Remove an agent (${kind.label})`} onClick={() => setAsk(kind)}>
                   <Minus />Remove
                 </Button>
-                <Button type="button" size="sm" disabled={disabled || !!busy || n >= 64} title={why}
+                <Button type="button" size="sm" disabled={disabled || !!busy || n >= 64} aria-describedby={why ? "agents-why" : undefined}
                   aria-label={`Add ${kind.name(n + 1)}`} onClick={() => change(kind, 1)}>
                   {busy === kind.key ? <LoaderCircle className="animate-spin" /> : <Plus />}Add
                 </Button>

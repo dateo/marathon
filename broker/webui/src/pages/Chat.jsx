@@ -16,6 +16,7 @@ import { currentStep, toolFor, toolWords } from "@/lib/sessions";
 import { RenameTitle } from "@/components/rename";
 import { StopButton } from "@/components/stop";
 import { DictateButton } from "@/components/dictate";
+import { useDiscard } from "@/components/discard";
 import { PaneResizer } from "@/components/resize";
 import { sendAction, DONE } from "@/pages/Panels";
 import { isLocalAgent } from "@/lib/agentlooks";
@@ -276,6 +277,7 @@ export function Composer({ live, act, onSend, onUpload, canUpload = false, dropR
   const [files, setFiles] = useState([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [micWhy, setMicWhy] = useState(""); // why dictation cannot work here, if it is on
   const box = useRef(null);
   const picker = useRef(null);
   useLayoutEffect(() => { // two lines empty, growing to eight
@@ -291,7 +293,7 @@ export function Composer({ live, act, onSend, onUpload, canUpload = false, dropR
 
   const patch = (id, change) => setFiles((xs) => xs.map((f) => (f.id === id ? { ...f, ...change } : f)));
   const addFiles = (list) => {
-    if (!uploads) { if (list.length) setError(outside ? "This session runs outside tmux; files cannot go to it from here." : "This agent cannot take files yet: rebuild its image once (Containers, Update)."); return; }
+    if (!uploads) { if (list.length) setError(outside ? "This session runs outside marathon's terminal; files cannot go to it from here." : "This agent cannot take files yet: rebuild its image once (Containers, Update)."); return; }
     setError("");
     const room = MAX_FILES - files.length;
     if (list.length > room) setError(`At most ${MAX_FILES} files per message.`);
@@ -314,6 +316,9 @@ export function Composer({ live, act, onSend, onUpload, canUpload = false, dropR
   const uploading = files.some((f) => f.state === "uploading");
   const ready = files.filter((f) => f.state === "ready");
   const canSend = !busy && !outside && !uploading && (!!text.trim() || ready.length > 0);
+  // Back with a message typed and not sent asks first (Keep editing, Discard).
+  const { dialog } = useDiscard(!busy && (!!text.trim() || ready.length > 0), () => {},
+    { title: "Discard your message?", text: "It has not been sent to the agent and is lost when you leave." });
   const send = async () => {
     if (!canSend) return;
     setBusy(true); setError("");
@@ -325,8 +330,12 @@ export function Composer({ live, act, onSend, onUpload, canUpload = false, dropR
       if (r?.how === "resumed") toast("Session resumed with your message.");
     } catch (e) { setError(e.message); } finally { setBusy(false); box.current?.focus(); }
   };
-  const hint = outside ? "This session runs outside tmux; write in its terminal."
-    : live ? `Goes to tmux ${act?.window || act?.pane} as if typed there.` : "The agent continues this conversation in a new tmux window.";
+  const hint = outside ? "This session runs outside marathon's terminal; write in its own terminal."
+    : live ? "Goes to the session's terminal as if typed there." : "The agent continues this conversation in a new terminal window.";
+  // Why a control is off, said in the line under the box (a tooltip cannot
+  // show on a disabled button, nor on a phone).
+  const why = uploading ? "Send waits until the files are uploaded."
+    : files.length >= MAX_FILES ? `At most ${MAX_FILES} files per message.` : "";
   return (
     <div className="flex flex-col gap-1.5">
       <div className="flex flex-col gap-2 rounded-lg border border-line-strong bg-surface p-2 shadow-sm focus-within:focus-ring">
@@ -336,10 +345,10 @@ export function Composer({ live, act, onSend, onUpload, canUpload = false, dropR
             <>
               <input ref={picker} type="file" multiple hidden data-testid="file-input"
                 onChange={(e) => { addFiles([...(e.target.files || [])]); e.target.value = ""; }} />
-              <Button size="icon" variant="ghost" aria-label="Add photos or files" title={`Add photos or files (up to ${UPLOAD_MAX_WORDS} each); you can also drop or paste them`}
+              <Tip label="Add photos or files"><Button size="icon" variant="ghost" aria-label="Add photos or files" aria-describedby="chat-hint"
                 disabled={busy || files.length >= MAX_FILES} onClick={() => picker.current?.click()}>
                 <Paperclip />
-              </Button>
+              </Button></Tip>
             </>
           )}
           <label htmlFor="chat-box" className="sr-only">Message to the agent</label>
@@ -353,20 +362,26 @@ export function Composer({ live, act, onSend, onUpload, canUpload = false, dropR
               if (e.ctrlKey || e.metaKey || !touch) { e.preventDefault(); send(); }
             }}
             className="min-h-12 flex-1 resize-none border-0 bg-transparent px-1.5 py-1 text-body text-fg outline-none placeholder:text-faint" />
-          <DictateButton disabled={outside || busy} onError={setError}
+          <DictateButton disabled={outside || busy} onError={setError} onProblem={setMicWhy} describedBy="chat-hint"
             onText={(t) => { setText((cur) => (cur.trim() ? `${cur.replace(/\s+$/, "")} ${t}` : t)); box.current?.focus(); }} />
           {stop && !busy && !uploading && !text.trim() && !files.length
             ? <StopButton agent={stop.agent} session={stop.session} icon onError={setError} />
             : (
-              <Button variant="primary" size="icon" aria-label={live ? "Send" : "Resume and send"} title={uploading ? "Waiting for the files to upload" : live ? "Send (Enter or Ctrl+Enter)" : "Resume and send (Enter or Ctrl+Enter)"}
+              <Tip label={live ? "Send" : "Resume and send"} kbd={touch ? "Ctrl+Enter" : "Enter"}><Button variant="primary" size="icon" aria-label={live ? "Send" : "Resume and send"} aria-describedby="chat-hint"
                 disabled={!canSend} onClick={send}>
                 {busy || uploading ? <LoaderCircle className="animate-spin" /> : <ArrowUp />}
-              </Button>
+              </Button></Tip>
             )}
         </div>
       </div>
       {error ? <p role="alert" className="m-0 flex items-start gap-1.5 text-caption text-danger"><CircleX className="mt-px size-3.5 shrink-0" aria-hidden />{error}</p>
-        : <p className="m-0 text-caption text-faint">{hint}{touch ? " Ctrl+Enter sends." : " Enter or Ctrl+Enter sends, Shift+Enter starts a new line."}{uploads && !touch ? " Drop or paste files to add them." : ""}</p>}
+        : <p id="chat-hint" className="m-0 text-caption text-faint">
+          {why && <span className="text-muted">{why} </span>}
+          {hint}{touch ? " Ctrl+Enter sends." : " Enter or Ctrl+Enter sends, Shift+Enter starts a new line."}
+          {uploads ? ` Files up to ${UPLOAD_MAX_WORDS} each${touch ? "" : "; drop or paste them to add them"}.` : ""}
+          {micWhy && ` Dictation is off here: ${micWhy}`}
+        </p>}
+      {dialog}
     </div>
   );
 }

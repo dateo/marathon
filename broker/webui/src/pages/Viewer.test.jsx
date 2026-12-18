@@ -39,7 +39,7 @@ describe("Viewer", () => {
     fireEvent.click(screen.getByRole("radio", { name: /Code/ }));
     expect(container.querySelector("iframe")).toBeNull();
     expect(container.querySelector("#L1").textContent).toContain("<h1>secret</h1>");
-    expect(container.querySelector("h1")).toBeNull();
+    expect([...container.querySelectorAll("h1")].map((h) => h.textContent)).toEqual(["claude-1 /tmp/index.html"]); // only the viewer's own
   });
 
   it("shows a PDF from its grant, sandboxed by the broker and not by the frame", async () => {

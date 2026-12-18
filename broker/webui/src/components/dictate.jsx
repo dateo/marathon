@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { LoaderCircle, Mic, Square } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Tip } from "@/components/ui/tooltip";
 import { api } from "@/lib/api";
 import { MAX_SECONDS, micProblem, toBase64, toWav16k } from "@/lib/dictation";
 
@@ -16,7 +17,9 @@ export function speechInfo() {
 }
 export function resetSpeechInfo() { infoOnce = null; } // tests
 
-export function DictateButton({ onText, onError, disabled }) {
+// onProblem: gets why dictation cannot work in this browser ("" when it can),
+// for the caller to show next to it; describedBy: that text's id.
+export function DictateButton({ onText, onError, disabled, onProblem, describedBy }) {
   const [on, setOn] = useState(false);
   const [state, setState] = useState("idle"); // idle | recording | working
   const [secs, setSecs] = useState(0);
@@ -26,8 +29,9 @@ export function DictateButton({ onText, onError, disabled }) {
     rec.current?.stream?.getTracks().forEach((t) => t.stop());
     clearInterval(rec.current?.timer);
   }, []);
+  const problem = on ? micProblem() : "";
+  useEffect(() => { onProblem?.(problem); }, [problem, onProblem]);
   if (!on) return null;
-  const problem = micProblem();
 
   const start = async () => {
     onError?.("");
@@ -68,21 +72,21 @@ export function DictateButton({ onText, onError, disabled }) {
     return (
       <span className="flex items-center gap-1.5">
         <span className="flex items-center gap-1 text-caption tabular-nums text-danger" aria-live="off">
-          <span className="size-2 rounded-full bg-danger" aria-hidden />{clock}
+          <span className="size-2 rounded-full bg-danger" aria-hidden />{clock}<span className="text-faint">/ {MAX_SECONDS / 60}:00</span>
         </span>
-        <Button variant="danger" size="icon" onClick={stop} aria-label={`Stop recording (${clock})`}
-          title={`Stop and turn into text (it stops by itself at ${MAX_SECONDS / 60} minutes)`}>
+        <Tip label="Stop and turn into text"><Button variant="danger" size="icon" onClick={stop} aria-label={`Stop recording (${clock} of ${MAX_SECONDS / 60} minutes)`}>
           <Square className="size-3.5 fill-current" aria-hidden />
-        </Button>
+        </Button></Tip>
       </span>
     );
   }
   return (
-    <Button variant="ghost" size="icon" onClick={start} disabled={disabled || !!problem || state === "working"}
-      aria-label={state === "working" ? "Turning the recording into text" : "Dictate"}
-      title={problem || (state === "working" ? "Turning the recording into text…" : "Dictate: speech to text on your stack")}>
-      {state === "working" ? <LoaderCircle className="animate-spin" /> : <Mic />}
-    </Button>
+    <Tip label={state === "working" ? "Turning the recording into text…" : "Dictate: speech to text on your stack"}>
+      <Button variant="ghost" size="icon" onClick={start} disabled={disabled || !!problem || state === "working"}
+        aria-label={state === "working" ? "Turning the recording into text" : "Dictate"} aria-describedby={problem ? describedBy : undefined}>
+        {state === "working" ? <LoaderCircle className="animate-spin" /> : <Mic />}
+      </Button>
+    </Tip>
   );
 }
 

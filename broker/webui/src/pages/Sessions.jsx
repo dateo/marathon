@@ -7,7 +7,7 @@ import { Table, TableHead, TableRow, TableCell } from "@/components/ui/table";
 import { ConfirmDialog } from "@/components/ui/dialog";
 import { Segment, SegmentedControl } from "@/components/ui/toggle-group";
 import { RegionState, RefreshFailed, regionStatus } from "@/components/ui/region-state";
-import { AgentChip, StateBadge, EmptyState, ErrorLine, hideToast, showToast, toast, useTick } from "@/components/common";
+import { AgentChip, StateBadge, EmptyState, ErrorLine, Why, hideToast, showToast, toast, useTick } from "@/components/common";
 import { currentStep, toolFor, toolWords } from "@/lib/sessions";
 import { cacheShare } from "@/lib/cacheshare";
 import { sessionState } from "@/lib/sessionstate";
@@ -140,6 +140,7 @@ export function SessionsPage({ activity, query, open, onSignedOut }) {
           </p>
         </div>
         <Button asChild variant="primary"><a href={`#/sessions/new${agent ? `?agent=${encodeURIComponent(agent)}` : ""}`}><Plus />New session</a></Button>
+        {why && <Why id="ops-why" className="basis-full">Resume and Delete are off. {why}.</Why>}
       </header>
 
       {failure && <div className="flex"><ErrorLine>{failure}</ErrorLine></div>}
@@ -171,8 +172,8 @@ export function SessionsPage({ activity, query, open, onSignedOut }) {
             <a href={href({ live: liveOnly ? "" : "1" })} aria-pressed={liveOnly} role="button"
               className={`flex items-center rounded-md border px-3 py-1.5 text-label no-underline pointer-coarse:min-h-target-touch ${liveOnly ? "border-brand bg-brand-soft text-brand" : "border-line bg-surface text-muted hover:bg-hover"}`}>Running only</a>
             {/* Input, cache and context tokens: for a closer look; the side panel has them too. */}
-            <a href={href({ tokens: tokens ? "" : "1" })} aria-pressed={tokens} role="button" title="Show input, cached and context tokens"
-              className={`flex items-center rounded-md border px-3 py-1.5 text-label no-underline pointer-coarse:min-h-target-touch max-sm:hidden ${tokens ? "border-brand bg-brand-soft text-brand" : "border-line bg-surface text-muted hover:bg-hover"}`}>All tokens</a>
+            <a href={href({ tokens: tokens ? "" : "1" })} aria-pressed={tokens} role="button"
+              className={`flex items-center rounded-md border px-3 py-1.5 text-label no-underline pointer-coarse:min-h-target-touch max-sm:hidden ${tokens ? "border-brand bg-brand-soft text-brand" : "border-line bg-surface text-muted hover:bg-hover"}`}>Input and cache tokens</a>
             <SegmentedControl aria-label="Sort" value={byUsage ? "usage" : "recent"} onValueChange={(k) => { location.href = href({ sort: k === "usage" ? "usage" : "" }); }}>
               <Segment value="recent">Recent</Segment>
               <Segment value="usage">Most output</Segment>
@@ -223,7 +224,7 @@ export function SessionsPage({ activity, query, open, onSignedOut }) {
                             <TableCell><AgentChip agent={s.agent} /></TableCell>
                             <TableCell>
                               <StateBadge st={st} />
-                              {s.live?.tmux && <span className="block text-caption text-faint" translate="no">tmux {s.live.tmux}</span>}
+                              {s.live?.tmux && <span className="block text-caption text-faint" translate="no">Terminal {s.live.tmux}</span>}
                             </TableCell>
                             <TableCell className="max-w-[360px]">
                               <span className="block truncate font-medium" title={labelOf(s)}>{labelOf(s)}</span>
@@ -281,7 +282,7 @@ export function SessionsPage({ activity, query, open, onSignedOut }) {
 
       <ConfirmDialog open={!!ask} title={ask ? `Delete “${labelOf(ask).slice(0, 60)}”?` : ""} action="Delete session" tone="danger"
         onCancel={() => setAsk(null)} onConfirm={() => { const s = ask; setAsk(null); op("session_delete", s); }}>
-        {ask && <>{ask.live && <>The session is still running: its agent process is ended and its tmux pane closed. </>}The transcript and file history of this session on {ask.agent} are removed for good; it can no longer be resumed.</>}
+        {ask && <>{ask.live && <>The session is still running: the agent stops it and its terminal window closes. </>}The transcript and file history of this session on {ask.agent} are removed for good; it can no longer be resumed.</>}
       </ConfirmDialog>
     </main>
   );
@@ -292,7 +293,7 @@ export function SessionsPage({ activity, query, open, onSignedOut }) {
 function doingText({ action, s }) {
   const name = `“${labelOf(s).slice(0, 60)}” on ${s.agent}`;
   if (action === "session_delete") return s.live ? `Ending ${name}, then deleting it…` : `Deleting ${name}…`;
-  if (action === "session_resume") return `Resuming ${name} in a new tmux window…`;
+  if (action === "session_resume") return `Resuming ${name} in a new terminal window…`;
   return `Working on ${name}…`;
 }
 
@@ -305,13 +306,12 @@ export function RowOps({ s, act, why, busy, op, onDelete, big }) {
     <Button asChild size={size} variant="primary"><a href={`#/inbox/r/${act.waitingItem}`}><MessagesSquare />{act.waiting === "interrupted" ? "Continue" : act.waiting === "idle" && !act.waitingOpen ? "Reply" : "Answer"}</a></Button>
   );
   const resume = !s.live && s.id && (
-    <Button size={size} variant="default" disabled={!!why || !!busy} title={why || "Continue it in a new tmux window"} onClick={() => op("session_resume", s)}>
+    <Button size={size} variant="default" disabled={!!why || !!busy} aria-describedby={why ? "ops-why" : undefined} onClick={() => op("session_resume", s)}>
       {running("session_resume") ? <LoaderCircle className="animate-spin" /> : <Play />}Resume
     </Button>
   );
   const del = s.id && !working && (
-    <Button size={size} variant={big ? "danger" : "ghost"} disabled={!!why || !!busy}
-      title={why || (s.live ? "End the running session, then delete transcript and file history" : "Delete transcript and file history")} onClick={onDelete}
+    <Button size={size} variant={big ? "danger" : "ghost"} disabled={!!why || !!busy} aria-describedby={why ? "ops-why" : undefined} onClick={onDelete}
       aria-label={big ? undefined : `Delete ${labelOf(s)}`}>
       {running("session_delete") ? <LoaderCircle className="animate-spin" /> : <Trash2 />}{running("session_delete") ? (s.live ? "Ending…" : "Deleting…") : big ? "Delete" : ""}
     </Button>
@@ -330,7 +330,7 @@ export function SessionPanel({ s, act, why, busy, op, onDelete, onClose }) {
     <SidePanel title={s.id ? <RenameTitle agent={s.agent} session={s.id} title={labelOf(s)} /> : labelOf(s)} titleKey={`${s.agent}/${sid(s)}`} head={<><AgentChip agent={s.agent} /><StateBadge st={st} /></>} onClose={onClose}
       foot={<>
         {s.id && <Button asChild variant="primary"><a href={chatHash(s.agent, s.id)}><MessagesSquare />Open conversation</a></Button>}
-        {s.live && act?.pane && !isLocalAgent(s.agent) && <Button asChild variant={s.id ? "default" : "primary"}><a href={termLink(s.agent, act.pane, `/#/sessions/s/${s.agent}/${sid(s)}`)}><SquareTerminal />Open tmux</a></Button>}
+        {s.live && act?.pane && !isLocalAgent(s.agent) && <Button asChild variant={s.id ? "default" : "primary"}><a href={termLink(s.agent, act.pane, `/#/sessions/s/${s.agent}/${sid(s)}`)}><SquareTerminal />Open the terminal</a></Button>}
         <RowOps s={s} act={act} why={why} busy={busy} op={op} onDelete={onDelete} big />
         <Button asChild><a href={`#/sessions/new?agent=${encodeURIComponent(s.agent)}`}><Plus />New session on {s.agent}</a></Button>
       </>}>
@@ -344,7 +344,7 @@ export function SessionPanel({ s, act, why, busy, op, onDelete, onClose }) {
         ["Session ID", s.id, true],
         ["Folder", s.cwd, true],
         ["Branch", s.gitBranch, true],
-        ["Running", s.live ? `pid ${s.live.pid}${s.live.tmux ? `, tmux ${s.live.tmux}` : ", outside tmux"}` : "No"],
+        ["Running", s.live ? `Yes, ${s.live.tmux ? `terminal window ${s.live.tmux}` : "outside marathon's terminal"} (process ${s.live.pid})` : "No"],
         ["Model", s.model],
         ["Started", s.started ? absFmt.format(new Date(s.started * 1000)) : ""],
         ["Last active", `${rel(new Date(s.lastActivity * 1000))} ago (${absFmt.format(new Date(s.lastActivity * 1000))})`],
@@ -383,8 +383,8 @@ export function SessionPanel({ s, act, why, busy, op, onDelete, onClose }) {
           </ul>
         )}
       </section>
-      {s.pending && !act?.waitingItem && <p className="m-0 text-caption text-faint">This session has no prompt yet. If Claude Code shows a question at start (for example whether to trust the folder), it appears in the inbox; otherwise open its tmux to see the screen.</p>}
-      {!s.live && <p className="m-0 text-caption text-faint">Resume continues this conversation with <code className="text-data">claude --resume</code> in a new window of {s.agent}'s tmux; it then appears on the Agents page and asks through the inbox.</p>}
+      {s.pending && !act?.waitingItem && <p className="m-0 text-caption text-faint">This session has no prompt yet. If Claude Code shows a question at start (for example whether to trust the folder), it appears in the inbox; otherwise open its terminal to see the screen.</p>}
+      {!s.live && <p className="m-0 text-caption text-faint">Resume continues this conversation with <code className="text-data">claude --resume</code> in a new window of {s.agent}'s terminal; it then appears on the Agents page and asks through the inbox.</p>}
     </SidePanel>
   );
 }

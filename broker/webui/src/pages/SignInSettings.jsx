@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/dialog";
 import { Field, Input } from "@/components/ui/input";
 import { CheckItem } from "@/components/ui/choice";
-import { ErrorLine, toast } from "@/components/common";
+import { ErrorLine, Why, toast } from "@/components/common";
 import { api, SignedOut, sleep } from "@/lib/api";
 import { PhoneCard } from "@/pages/Settings";
 
@@ -114,6 +114,7 @@ export function SignInSettingsPage({ onSignedOut }) {
   const s = data?.settings;
   const worker = data?.hostWorker && !data?.workerOutdated;
   const busy = !!saving;
+  const workerWhy = !data ? "" : !data.hostWorker ? "No host worker is connected." : data.workerOutdated ? "The host worker is too old: rebuild and restart stackctl." : "";
   const noList = !`${form.allowRoles}${form.allowGroups}${form.allowEmails}`.trim();
 
   return (
@@ -227,7 +228,7 @@ export function SignInSettingsPage({ onSignedOut }) {
         </Card>
 
         <div className="flex flex-wrap items-center gap-2">
-          <Button type="submit" variant="primary" disabled={busy || !worker || noList || !form.issuer || !form.clientId} title={!data?.hostWorker ? "No host worker is connected" : data?.workerOutdated ? "The host worker is too old: rebuild and restart stackctl" : undefined}>
+          <Button type="submit" variant="primary" disabled={busy || !worker || noList || !form.issuer || !form.clientId} aria-describedby={workerWhy ? "signin-why" : undefined}>
             {saving === "save" ? <LoaderCircle className="animate-spin" /> : <KeyRound />}Save and restart the broker
           </Button>
           {data?.active && (
@@ -236,6 +237,7 @@ export function SignInSettingsPage({ onSignedOut }) {
             </Button>
           )}
           <span className="text-caption text-faint">The broker restarts; open pages reconnect within seconds. Changing who may sign in ends existing SSO sessions.</span>
+          {workerWhy && <Why id="signin-why" className="basis-full">Saving is off. {workerWhy}</Why>}
         </div>
       </form>
 

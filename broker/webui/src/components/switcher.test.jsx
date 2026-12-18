@@ -24,10 +24,12 @@ describe("SessionRail", () => {
     expect(container.querySelector('[data-session="claude-1/a2"]').dataset.status).toBe("waiting");
     expect(screen.queryByText("Spec freeze")).toBeNull(); // collapsed: no titles
   });
-  it("the expanded rail shows each session's current step, the dot's tooltip too", () => {
+  it("the expanded rail shows each session's current step; collapsed, the dot names it", () => {
     const withStep = [S("claude-1", "a1", "Spec freeze", { step: "Running tests" })];
     const { container } = render(<SessionRail sessions={withStep} current="" onPick={() => {}} onAgent={() => {}} />);
-    expect(container.querySelector('[data-session="claude-1/a1"]').getAttribute("title")).toContain("Running tests");
+    const dot = container.querySelector('[data-session="claude-1/a1"]');
+    expect(dot.getAttribute("title")).toBeNull();
+    expect(dot.getAttribute("aria-label")).toContain("Running tests");
     fireEvent.click(screen.getByRole("button", { name: "Expand sessions" }));
     expect(screen.getByText("Running tests")).toBeTruthy();
   });
@@ -68,7 +70,7 @@ describe("SessionRail", () => {
   it("the agent button calls onAgent with the agent", () => {
     const onAgent = vi.fn();
     render(<SessionRail sessions={sessions} current="" onPick={() => {}} onAgent={onAgent} />);
-    fireEvent.click(screen.getByRole("button", { name: "Open claude-2's tmux" }));
+    fireEvent.click(screen.getByRole("button", { name: "Open claude-2's terminal" }));
     expect(onAgent).toHaveBeenCalledWith("claude-2");
   });
   it("renders with a current key that is not in the list", () => {

@@ -97,7 +97,7 @@ function BrowserTab({ agent, session, media, live }) {
           {shots.length > 0 && " Below: the screenshots it took."}
         </p>
       )}
-      {page?.url && <p className="m-0 truncate text-data text-faint" translate="no" title={page.url}>{page.title ? `${page.title} · ` : ""}{page.url}</p>}
+      {page?.url && <p className="m-0 break-all text-data text-faint" translate="no">{page.title ? `${page.title} · ` : ""}{page.url}</p>}
       {shots.length > 0 && (
         <section aria-label="Screenshots of the session" className="flex flex-col gap-1">
           <div className="flex items-center gap-2">
@@ -294,7 +294,7 @@ function TreeNode({ node, depth = 0, agent, cwd }) {
   const f = node.file;
   const path = absPath(f.path, cwd);
   return (
-    <li className="flex items-center gap-1.5 py-0.5 text-table" title={path}>
+    <li className="flex items-center gap-1.5 py-0.5 text-table">
       <File className="size-3.5 shrink-0 text-faint" aria-hidden />
       {path.startsWith("/")
         ? <a href={viewerHref(agent, path)} target="_blank" rel="noopener noreferrer" aria-label={`Open ${node.name}`}
@@ -332,10 +332,10 @@ function WorkItem({ item: w }) {
   // "viewed" is the default and "linked" is said by "from you": neither gets a badge.
   const badges = w.actions.filter((a) => a !== "viewed" && a !== "linked");
   return (
-    <li className="flex items-center gap-2 text-table" title={`${label} ${ref}${w.title ? `: ${w.title}` : ""}`}>
+    <li className="flex items-center gap-2 text-table">
       {merged ? <GitMerge className="size-4 shrink-0 text-faint" aria-hidden /> : <Icon className="size-4 shrink-0 text-faint" aria-hidden />}
       <span className="sr-only">{label} </span>
-      <span className="min-w-0 flex-1 truncate">
+      <span className="min-w-0 flex-1 break-words">
         {url ? <a href={url} target="_blank" rel="noopener noreferrer" className="text-brand underline decoration-brand/40 underline-offset-2 hover:decoration-brand">{name}</a> : name}
       </span>
       {badges.map((a) => <Badge key={a} tone={WORK_ACTION_TONE[a]}>{a}</Badge>)}
@@ -361,10 +361,10 @@ function SessionTab({ agent, session, media, cwd }) {
         <ul className="m-0 grid list-none grid-cols-3 gap-1.5 p-0">
           {media.pictures.map((p) => (
             <li key={p.ref}>
-              <button type="button" className="block w-full overflow-hidden rounded-sm border border-line bg-subtle p-0" title={p.caption}
+              <Tip label={p.caption}><button type="button" className="block w-full overflow-hidden rounded-sm border border-line bg-subtle p-0"
                 aria-label={`Show large: ${p.caption}`} onClick={() => setBig(p)}>
                 <img src={imageURL(agent, session, p.ref)} alt="" loading="lazy" className="aspect-[4/3] w-full object-cover object-top" />
-              </button>
+              </button></Tip>
             </li>
           ))}
         </ul>
@@ -375,7 +375,7 @@ function SessionTab({ agent, session, media, cwd }) {
       {group("Pages", Globe, media.pages.length, media.pages.length === 0 ? <p className="m-0 text-caption text-muted">No pages visited.</p> : (
         <ul className="m-0 flex list-none flex-col gap-1 p-0">
           {media.pages.map((p, i) => (
-            <li key={`${p.url}-${i}`} className="truncate text-data" translate="no" title={p.url}>
+            <li key={`${p.url}-${i}`} className="break-all text-data" translate="no">
               {publicURL(p.url)
                 ? <a href={p.url} target="_blank" rel="noopener noreferrer" className="text-brand underline decoration-brand/40 underline-offset-2 hover:decoration-brand">{p.title ? `${p.title} · ` : ""}{p.url}</a>
                 : <>{p.title ? `${p.title} · ` : ""}{p.url}</>}
@@ -397,7 +397,7 @@ function SessionTab({ agent, session, media, cwd }) {
         <ul className="m-0 flex list-none flex-col gap-1 p-0">
           {media.skills.map((k) => (
             <li key={k.name} className="flex items-center gap-2 text-table">
-              <span className="min-w-0 flex-1 truncate" translate="no" title={k.name}>{k.name}</span>
+              <span className="min-w-0 flex-1 break-words" translate="no">{k.name}</span>
               {k.by.includes("you") && <Badge tone="info">by you</Badge>}
               <span className="text-caption tabular-nums text-faint">{k.uses}×</span>
             </li>
@@ -409,7 +409,7 @@ function SessionTab({ agent, session, media, cwd }) {
           {media.mcps.map((m) => (
             <li key={m.server} className="flex flex-col gap-0.5">
               <div className="flex items-center gap-2 text-table">
-                <span className="min-w-0 flex-1 truncate font-medium" translate="no" title={m.server}>{m.server}</span>
+                <span className="min-w-0 flex-1 break-words font-medium" translate="no">{m.server}</span>
                 {m.errors > 0 && <Badge tone="danger">{m.errors} failed</Badge>}
                 <span className="text-caption tabular-nums text-faint">{m.calls} {m.calls === 1 ? "call" : "calls"}</span>
               </div>
@@ -441,14 +441,15 @@ export function LivePane({ agent, session, entries, live, cwd, onClose }) {
   const tabs = [["browser", "Browser", MonitorPlay], ["vm", "VM", Server], ["docker", "Docker", Container], ["session", "Session", Images]];
   return (
     <Tabs value={tab} onValueChange={setTab} asChild className="h-full min-h-0 gap-0 bg-surface">
-    <aside aria-label="Live view and session">
+    <aside aria-labelledby="livepane-title">
+      <h2 id="livepane-title" className="sr-only">Live view and session</h2>
       <div className="flex items-center gap-2 border-b border-line pl-3 pr-1.5">
         <TabsList aria-label="View" className="flex-1 shadow-none">
           {tabs.map(([id, label, Icon]) => (
             <TabsTrigger key={id} value={id}><Icon aria-hidden />{label}</TabsTrigger>
           ))}
         </TabsList>
-        <Tip label="Close the pane"><Button variant="ghost" size="icon" aria-label="Close the pane" onClick={onClose}><X /></Button></Tip>
+        <Tip label="Close the live view"><Button variant="ghost" size="icon" aria-label="Close the live view" onClick={onClose}><X /></Button></Tip>
       </div>
       <TabsContent value={tab} className="min-h-0 flex-1 overflow-y-auto p-3">
         {tab === "browser" && <BrowserTab agent={agent} session={session} media={media} live={live} />}

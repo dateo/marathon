@@ -41,7 +41,7 @@ The design system's own audit of 2026-12-08 (`audit/change-requests.md`, CR-mara
 - **Rule**: SideSheetStates (Esc leaves edit, asks before discarding); Mobile §3.3 (Back closes the topmost layer; each open layer is a history entry); Interface rules › Forms (unsaved edits warn).
 - **Seen**: the window-level `keydown` listener calls `onClose` for every Escape, also from a filled `<textarea>`. The More sheet opens with `showModal()` and no `pushState`, so the phone's Back leaves the page instead of closing the sheet.
 - **Fix**: ignore Escape from a field with content (or ask "Discard your answer?"); push a history entry when the More sheet opens and close it on `popstate`.
-- **Status**: Fixed in #133 (theme 5): Escape from a field with text keeps the panel; every open layer (dialog, command palette, popover sheet, More sheet, lightbox, diagram, live pane) is a history entry that Back closes (`src/lib/history.js`); closing a panel goes back instead of pushing its page again. Back with a typed answer still closes without asking.
+- **Status**: Fixed in #133 (theme 5): Escape from a field with text keeps the panel; every open layer (dialog, command palette, popover sheet, More sheet, lightbox, diagram, live pane) is a history entry that Back closes (`src/lib/history.js`); closing a panel goes back instead of pushing its page again. Back with a typed answer still closes without asking; since #134 (theme 6) Back, Close or Escape with an unsent answer asks "Discard your answer?" (Keep editing, Discard) and Keep editing restores the history entry.
 
 #### F03. Tabs have `role="tab"` but no arrow-key navigation
 - **Where**: New session form `src/components/a2ui.jsx:92-94`; Teams `src/pages/Teams.jsx:97,168`; live pane `src/components/livepane.jsx:443-445`
@@ -108,6 +108,7 @@ The design system's own audit of 2026-12-08 (`audit/change-requests.md`, CR-mara
 - **Where**: e.g. absolute times `src/pages/Inbox.jsx:26,45,84`, the full session title `Inbox.jsx:83`, the agent id `src/components/common.jsx:14`, session rows `switcher.jsx:88`, disabled-button reasons `src/pages/Panels.jsx:31,33`
 - **Rule**: Mobile §4.2 and Review gate › Mobile ("no `title`-only text"); Tooltip card (never the only place). Icon-only buttons need a real Tooltip, not `title`.
 - **Fix**: shadcn `Tooltip` for icon buttons (with `aria-label` kept), tap-to-reveal `Popover` for truncated values on touch, the reason for a disabled button as text next to it.
+- **Status**: Fixed in #134 (theme 6): disabled reasons are text next to their control with `aria-describedby` (Send, Add photos or files, Dictate, Stop, the request panel's links, Containers, Sessions, MCP, Sign-in, agent count, Artifacts); side navigation and session list use `Tip` and labelled dots; Usage has an Exact figures switch; the live view wraps long values. Left: titles that repeat text shown elsewhere (request times and session titles in the panel, the agent id on the Agents page), and title-only values in tables, chat file chips, message times and a few badges (tables in theme 7).
 
 #### F13. The More sheet and the tab bar differ from Mobile §3.2
 - **Where**: `src/components/tabbar.jsx:27-83`
@@ -142,6 +143,7 @@ The design system's own audit of 2026-12-08 (`audit/change-requests.md`, CR-mara
 - **Rule**: Vocabulary; the marathon product entry ("never hooks, panes, deliveries or relays in the interface").
 - **Seen**: `ui-audit/inbox-request-phone.png`, `ui-audit/chat-phone.png`.
 - **Fix**: "Terminal window 5" (or drop the row), "Goes to the session's terminal as if typed there", "the agent image is too old", "Not sent".
+- **Status**: Fixed in #134 (theme 6): Terminal instead of tmux and panes, the agent image instead of the relay, Not sent, received; the pane row is gone from the request facts. The terminal's key legend still names tmux keys (^b), as expert help.
 
 #### F18. Stop is a separate default button on the running line (CR-marathon-21)
 - **Where**: `src/pages/Chat.jsx:524`, `src/components/stop.jsx:27`
@@ -167,6 +169,7 @@ The design system's own audit of 2026-12-08 (`audit/change-requests.md`, CR-mara
 - **Rule**: Interface rules › Accessibility (one `h1` per page, headings in order).
 - **Seen**: `ui-audit/inbox-phone.png`.
 - **Fix**: `h1` "Inbox" (visible from 640px, `sr-only` on phones), the card title as `h2`.
+- **Status**: Fixed in #134 (theme 6): one `h1` per page (Inbox, terminal, file viewer added), card titles `h2`, no heading in the side navigation before the `h1`, More sheet `h2` with `h3` sections; `src/headings.test.jsx` checks every page.
 
 #### F22. `theme-color` is `bg-page` while the phone's top bar is `nav-bg` (CR-marathon-19)
 - **Where**: `index.html:6`, `src/App.jsx:83-86`
