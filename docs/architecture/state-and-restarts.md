@@ -4,7 +4,7 @@ title: "State and restarts"
 description: "Where the stack keeps its state, what survives a broker redeploy or an agent recreation, and how finished turns, interrupted tasks, sessions stopped by a restart and MCP sessions are recovered."
 tags: [architecture, state, volumes, restarts, session-broker]
 status: stable
-generated: {by: claude-code/opus-5-5, at: "2026-12-04T11:50:00Z"}
+generated: {by: claude-code/opus-5-5, at: "2026-12-18T14:40:00Z"}
 sources:
   - {id: compose, resource: ../../compose.yaml, title: "The volumes, bind mounts and phei's state and env file"}
   - {id: restore, resource: ../../broker/restore.go, title: "Restoring finished turns"}
@@ -46,7 +46,7 @@ matters.
 | `ask_user` questions and runs | Broker memory | not affected | **no** |
 | Web sign-in | Cookie signed with `BROKER_TOKEN` (30 days)[^web] | not affected | yes; ends when the token changes |
 | Push devices of the iOS app | Broker volume `broker_state` (`/var/lib/session-broker/push-devices.json`)[^push] | not affected | yes |
-| Web Push subscriptions of browsers | Broker volume `broker_state` (`/var/lib/session-broker/webpush-subscriptions.json`)[^webpush] | not affected | yes; dropped when `BROKER_WEBPUSH_PRIVATE_KEY` changes (the browsers subscribe again) |
+| Web Push subscriptions of browsers | Broker volume `broker_state` (`/var/lib/session-broker/webpush-subscriptions.json`)[^webpush] | not affected | yes; dropped when `BROKER_WEBPUSH_PRIVATE_KEY` changes (the browsers subscribe again); a start without a valid key leaves the file as it is |
 | Agents' names and icons | Broker volume `broker_state` (`/var/lib/session-broker/agent-looks.json`)[^agentlook] | not affected | yes |
 | Local agents' model choice | Broker volume `broker_state` (`/var/lib/session-broker/llm.json`)[^llm] | not affected | yes |
 | Artifact library (copies of the accounts' claude.ai artifacts) | Broker volume `broker_state` (`/var/lib/session-broker/artifacts/`)[^artifacts] | not affected | yes |

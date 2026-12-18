@@ -1,7 +1,7 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 // The web app manifest (Mobile 6): colours from the tokens, the kit's icons at
 // the sizes it names, linked from the page. And the service worker caches
@@ -54,5 +54,38 @@ describe("service worker", () => {
   });
   it("sits at the root, so its scope is the whole web UI", () => {
     expect(readdirSync(PUBLIC)).toContain("sw.js");
+  });
+
+  // Runs sw.js against a fake worker scope and fires pushsubscriptionchange.
+  async function subscriptionChange(event, existing = null) {
+    const on = {}, calls = [];
+    const fresh = { toJSON: () => ({ endpoint: "https://fcm.googleapis.com/fcm/send/new", keys: { p256dh: "p", auth: "a" } }) };
+    const pushManager = { getSubscription: async () => existing, subscribe: vi.fn(async () => fresh) };
+    const self = { addEventListener: (type, fn) => { on[type] = fn; }, registration: { pushManager } };
+    const fetch = async (path, opts = {}) => {
+      calls.push({ path, opts });
+      return { ok: true, json: async () => ({ enabled: true, publicKey: "BAEC" }) };
+    };
+    new Function("self", "fetch", "atob", sw)(self, fetch, atob);
+    let done;
+    on.pushsubscriptionchange({ ...event, waitUntil: (p) => { done = p; } });
+    await done;
+    return { calls, pushManager };
+  }
+
+  it("re-subscribes on pushsubscriptionchange with the stack's key and tells the broker, same-origin JSON", async () => {
+    const { calls, pushManager } = await subscriptionChange({ oldSubscription: { endpoint: "https://fcm.googleapis.com/fcm/send/old" } });
+    expect(pushManager.subscribe).toHaveBeenCalledWith({ userVisibleOnly: true, applicationServerKey: Uint8Array.from([4, 1, 2]) });
+    expect(calls.map((c) => c.path)).toEqual(["/api/webpush", "/api/webpush/subscribe"]);
+    const post = calls[1].opts;
+    expect(post).toMatchObject({ method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" } });
+    expect(JSON.parse(post.body)).toEqual({ endpoint: "https://fcm.googleapis.com/fcm/send/new", keys: { p256dh: "p", auth: "a" },
+      oldEndpoint: "https://fcm.googleapis.com/fcm/send/old" });
+  });
+  it("uses the browser's new subscription when it hands one over", async () => {
+    const given = { toJSON: () => ({ endpoint: "https://updates.push.services.mozilla.com/wpush/v2/x" }) };
+    const { calls, pushManager } = await subscriptionChange({ newSubscription: given });
+    expect(pushManager.subscribe).not.toHaveBeenCalled();
+    expect(JSON.parse(calls[1].opts.body)).toEqual({ endpoint: "https://updates.push.services.mozilla.com/wpush/v2/x", oldEndpoint: "" });
   });
 });

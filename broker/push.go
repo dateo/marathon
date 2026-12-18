@@ -433,7 +433,9 @@ type queuedPush struct {
 }
 
 // run sends queued items to every device and browser, one item at a time,
-// each once it has waited p.settle and only if it is still open then.
+// each once it has waited p.settle and only if it is still open then. Web
+// pushes go out in their own goroutine, so a slow push service never delays
+// the iOS devices.
 func (p *pusher) run() {
 	for q := range p.queue {
 		it := q.it
@@ -443,7 +445,7 @@ func (p *pusher) run() {
 			continue
 		}
 		if p.web.enabled() {
-			p.web.sendAll(it)
+			go p.web.sendAll(it) // beside APNs, never before it (webpush.go)
 		}
 		if !p.enabled() {
 			continue

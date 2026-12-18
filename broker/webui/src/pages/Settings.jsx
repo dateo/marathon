@@ -1,15 +1,18 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Bell, BellOff, BellRing, ChevronRight, Copy, Eye, EyeOff, LoaderCircle, Play, Save, Search, TriangleAlert, Undo2 } from "lucide-react";
+import { Bell, BellOff, BellRing, ChevronRight, Copy, Eye, EyeOff, LoaderCircle, Play, Save, Search, Trash2, TriangleAlert, Undo2 } from "lucide-react";
 import { Card, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Tip } from "@/components/ui/tooltip";
 import { Input, Select } from "@/components/ui/input";
 import { Switch } from "@/components/ui/choice";
+import { ConfirmDialog } from "@/components/ui/dialog";
+import { DataTable } from "@/components/ui/table";
 import { ErrorLine, toast } from "@/components/common";
 import { api, SignedOut, sleep } from "@/lib/api";
 import { copyText } from "@/lib/clipboard";
 import { groupRows, managedElsewhere } from "@/lib/envgroups";
+import { absFmt, rel } from "@/lib/format";
 import { disablePush, enablePush, pushState, testPush } from "@/lib/webpush";
 
 // Settings: notifications on this device, for everyone signed in; for admins
@@ -407,18 +410,87 @@ export function NotificationsCard({ onSignedOut }) {
   );
 }
 
+// When: a relative time with the absolute one on hover; "never" without one.
+function When({ at, never = "never" }) {
+  if (!at) return <span className="text-faint">{never}</span>;
+  return <span title={absFmt.format(new Date(at))}>{rel(at)} ago</span>;
+}
+
+// PushDevicesCard: every browser with notifications on, for admins
+// (broker/webpush.go: GET and DELETE /api/webpush/subscriptions). Shows who and
+// which device, never the push address or keys. Remove ends one, for example a
+// device of someone who left; the browser stays subscribed at its push service
+// but gets nothing more from this stack.
+export function PushDevicesCard({ onSignedOut }) {
+  const [subs, setSubs] = useState(null);
+  const [failure, setFailure] = useState("");
+  const [ask, setAsk] = useState(null);
+  const [busy, setBusy] = useState("");
+  const fail = useCallback((e) => { if (e instanceof SignedOut) onSignedOut(); else setFailure(e.message || "no answer"); }, [onSignedOut]);
+  const load = useCallback(() => {
+    setFailure("");
+    return api("/api/webpush/subscriptions").then((d) => setSubs(d.subscriptions || [])).catch(fail);
+  }, [fail]);
+  useEffect(() => { load(); }, [load]);
+
+  const remove = async () => {
+    const s = ask;
+    setAsk(null); setBusy(s.id); setFailure("");
+    try {
+      await api(`/api/webpush/subscriptions/${encodeURIComponent(s.id)}`, undefined, "DELETE");
+      toast(`Notifications on ${s.device || "the device"} of ${s.user || "the inbox token"} are off.`);
+      await load();
+    } catch (e) { fail(e); } finally { setBusy(""); }
+  };
+
+  const columns = [
+    { key: "device", header: "Device", card: "title", cell: (s) => s.device || <span className="text-faint">unnamed</span> },
+    { key: "user", header: "User", cell: (s) => s.user || <span className="text-muted">inbox token</span> },
+    { key: "created", header: "Since", cell: (s) => <When at={s.created} /> },
+    { key: "lastOK", header: "Last delivered", cell: (s) => <When at={s.lastOK} never="not since the broker started" /> },
+    { key: "lastError", header: "Last error", card: "body", className: "text-muted", cell: (s) => (s.lastError
+      ? <span className="text-warning">{s.lastError}{s.failures > 1 ? ` (${s.failures} times in a row)` : ""}</span>
+      : <span className="text-faint">none</span>) },
+    { key: "remove", header: "Remove", label: "Remove", headClassName: "text-right", card: "body", className: "text-right",
+      cell: (s) => (
+        <Button type="button" size="sm" variant="ghost" disabled={!!busy} aria-label={`Remove ${s.device || "device"} of ${s.user || "the inbox token"}`} onClick={() => setAsk(s)}>
+          {busy === s.id ? <LoaderCircle className="animate-spin" /> : <Trash2 />}Remove
+        </Button>
+      ) },
+  ];
+  return (
+    <Card className="min-w-0">
+      <CardHeader>
+        <CardTitle>Devices with notifications</CardTitle>
+        {subs && <span className="text-caption text-faint">{subs.length === 1 ? "1 device" : `${subs.length} devices`}</span>}
+      </CardHeader>
+      <div className="flex flex-col gap-3 pb-4">
+        <p className="m-0 px-4 text-table text-muted">Every browser that turned notifications on, and who did. A device that fails five times in a row, or for three days, is dropped by itself; so is one whose user may no longer sign in.</p>
+        {failure && <div className="px-4"><ErrorLine>{failure}</ErrorLine></div>}
+        <DataTable columns={columns} rows={subs || []} rowKey={(s) => s.id} label="Devices with notifications" object="devices"
+          status={subs ? "ready" : failure ? "error" : "loading"} error={failure} onRetry={load}
+          empty={<p className="m-0 px-4 text-table text-muted">No device has notifications on.</p>} />
+      </div>
+      <ConfirmDialog open={!!ask} tone="danger" title={`Remove ${ask?.device || "this device"}?`} action="Remove" onConfirm={remove} onCancel={() => setAsk(null)}>
+        {ask && `${ask.user || "The inbox token"}'s ${ask.device || "device"} gets no more notifications from this stack. They can turn them on again in Settings while they may sign in.`}
+      </ConfirmDialog>
+    </Card>
+  );
+}
+
 export function SettingsPage({ admin, onSignedOut }) {
   return (
     <main id="main" className="flex w-full max-w-[960px] flex-col gap-4 p-3 sm:p-6">
       <header>
         <h1 className="m-0 text-page-title">Settings</h1>
-        <p className="m-0 text-table text-muted">{admin ? "Notifications on this device, connecting a phone and the stack's configuration." : "Notifications on this device."}</p>
+        <p className="m-0 text-table text-muted">{admin ? "Notifications on this device and who has them on, connecting a phone and the stack's configuration." : "Notifications on this device."}</p>
       </header>
       <NotificationsCard onSignedOut={onSignedOut} />
       {admin === undefined && <p className="m-0 text-table text-muted">Checking your rights…</p>}
       {admin === false && <p className="m-0 text-table text-muted">Connecting a phone and the stack's configuration are for admins: sign in with the inbox token, or ask an admin to add you to BROKER_OIDC_ADMIN_EMAILS, BROKER_OIDC_ADMIN_GROUPS or BROKER_OIDC_ADMIN_ROLES.</p>}
       {admin && (
         <>
+          <PushDevicesCard onSignedOut={onSignedOut} />
           <PhoneCard onSignedOut={onSignedOut} />
           <EnvCard onSignedOut={onSignedOut} />
         </>
