@@ -6,6 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Table, TableHead, TableRow, TableCell } from "@/components/ui/table";
 import { ConfirmDialog } from "@/components/ui/dialog";
+import { RegionState, RefreshFailed, regionStatus } from "@/components/ui/region-state";
 import { AgentChip, EmptyState, ErrorLine, useTick } from "@/components/common";
 import { SidePanel, Facts } from "@/components/panel";
 import { ModelsSection } from "@/components/models";
@@ -116,7 +117,7 @@ export function ContainersPage({ activity, admin, jobId, onSignedOut }) {
         <div className="min-w-0 flex-1">
           <h1 className="m-0 text-page-title">Containers</h1>
           <p className="m-0 text-table text-muted">
-            {!data ? "Asking the host…"
+            {!data ? ""
               : worker?.connected && !reported ? "The host worker is connected; waiting for its first report…"
               : worker?.connected ? <>Reported by stackctl {worker.mode === "serve" ? "(service)" : "(terminal UI)"} on {report.host || "the host"}, <span title={absFmt.format(new Date(data.reportAt))}>{rel(data.reportAt)} ago</span>.</>
               : "No host worker is connected."}
@@ -132,7 +133,7 @@ export function ContainersPage({ activity, admin, jobId, onSignedOut }) {
       </header>
 
       {failure && <div className="flex"><ErrorLine>{failure}</ErrorLine></div>}
-      {error && <ErrorLine>The broker did not answer ({error}). The page retries every few seconds.</ErrorLine>}
+      {data ? <RefreshFailed error={error} /> : <RegionState status={regionStatus(data, error)} object="containers" error={error} onRetry={reload} />}
 
       {data && !worker?.connected && (
         <Card><EmptyState icon={Server} title={report ? "The host worker is not connected" : "No host worker yet"}>

@@ -144,16 +144,38 @@
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { animation: none !important; transition: none !important; }
-}
-
 /* Trace "running": the words shimmer (dateo Trace, the skeleton's 1.4s cycle). */
 @keyframes trace-shimmer { from { background-position: 100% 0; } to { background-position: -100% 0; } }
 @utility shimmer {
   background: linear-gradient(90deg, var(--fg-muted) 30%, var(--fg) 50%, var(--fg-muted) 70%) 0 0 / 200% 100%;
   -webkit-background-clip: text; background-clip: text; color: transparent;
   animation: trace-shimmer 1.4s linear infinite;
+}
+
+/* Skeleton (dateo LoadingStates): blocks in the final shape, bg-subtle to
+   bg-sunken over the 1.4s cycle. */
+@utility skel {
+  background: linear-gradient(90deg, var(--bg-subtle) 30%, var(--bg-sunken) 50%, var(--bg-subtle) 70%) 0 0 / 200% 100%;
+  animation: trace-shimmer 1.4s linear infinite;
+}
+
+/* Toast in: opacity and 8px up from the bottom over duration-panel. */
+@keyframes toast-in { from { opacity: 0; transform: translateY(8px); } }
+@keyframes fade-in { from { opacity: 0; } }
+@utility toast-in { animation: toast-in var(--duration-panel) var(--ease-ui); }
+
+/* Reduced motion (Interface rules > Motion and feedback, last column): nothing
+   moves, colour and opacity still change. Spinners and shimmers stand still (a
+   static icon beside its busy label, plain text, a plain bg-subtle block),
+   transitions keep only colour and opacity, a toast only fades in, scrolling
+   jumps. */
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  *, *::before, *::after { transition-property: color, background-color, border-color, outline-color, text-decoration-color, fill, stroke, opacity !important; }
+  .animate-spin, .animate-pulse, .animate-bounce, .animate-ping { animation: none; }
+  .skel { animation: none; background: var(--bg-subtle); }
+  .shimmer { animation: none; background: none; color: inherit; }
+  .toast-in { animation-name: fade-in; }
 }
 
 /* Safe areas (Mobile 4.5): the home indicator below, the notch and rounded

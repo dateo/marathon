@@ -3,7 +3,9 @@ import { ArrowDown, ArrowUp, Check, ChevronDown, ChevronLeft, CircleX, Clock, Fi
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Tip } from "@/components/ui/tooltip";
-import { AgentChip, KindBadge, StateBadge, toast, useTick } from "@/components/common";
+import { AgentChip, KindBadge, StateBadge, toast, useTick, useToastDock } from "@/components/common";
+import { BrokerBanner } from "@/components/brokerbanner";
+import { RegionState, RefreshFailed } from "@/components/ui/region-state";
 import { sessionState } from "@/lib/sessionstate";
 import { Markdown, Surface, FootButtons } from "@/components/a2ui";
 import { CodeBlock } from "@/components/code";
@@ -265,7 +267,10 @@ function FileChip({ f, onRemove }) {
   );
 }
 
-export function Composer({ live, act, onSend, onUpload, canUpload = false, dropRef }) {
+// stop: {agent, session} while the agent works and can be stopped: Send
+// becomes Stop while the box is empty (dateo ConversationThread); a message
+// typed meanwhile still goes with Send (Claude Code queues it).
+export function Composer({ live, act, onSend, onUpload, canUpload = false, dropRef, stop = null }) {
   const [text, setText] = useState("");
   const [files, setFiles] = useState([]);
   const [busy, setBusy] = useState(false);
@@ -349,10 +354,14 @@ export function Composer({ live, act, onSend, onUpload, canUpload = false, dropR
             className="min-h-12 flex-1 resize-none border-0 bg-transparent px-1.5 py-1 text-body text-fg outline-none placeholder:text-faint" />
           <DictateButton disabled={outside || busy} onError={setError}
             onText={(t) => { setText((cur) => (cur.trim() ? `${cur.replace(/\s+$/, "")} ${t}` : t)); box.current?.focus(); }} />
-          <Button variant="primary" size="icon" aria-label={live ? "Send" : "Resume and send"} title={uploading ? "Waiting for the files to upload" : live ? "Send (Enter or Ctrl+Enter)" : "Resume and send (Enter or Ctrl+Enter)"}
-            disabled={!canSend} onClick={send}>
-            {busy || uploading ? <LoaderCircle className="animate-spin" /> : <ArrowUp />}
-          </Button>
+          {stop && !busy && !uploading && !text.trim() && !files.length
+            ? <StopButton agent={stop.agent} session={stop.session} icon onError={setError} />
+            : (
+              <Button variant="primary" size="icon" aria-label={live ? "Send" : "Resume and send"} title={uploading ? "Waiting for the files to upload" : live ? "Send (Enter or Ctrl+Enter)" : "Resume and send (Enter or Ctrl+Enter)"}
+                disabled={!canSend} onClick={send}>
+                {busy || uploading ? <LoaderCircle className="animate-spin" /> : <ArrowUp />}
+              </Button>
+            )}
         </div>
       </div>
       {error ? <p role="alert" className="m-0 flex items-start gap-1.5 text-caption text-danger"><CircleX className="mt-px size-3.5 shrink-0" aria-hidden />{error}</p>
@@ -435,6 +444,7 @@ export function ChatPage({ agent, session, from, activity, inbox, onSignedOut })
   }, [entries, waiting.length, pending.length, loaded, atEnd]);
   const onScroll = () => { const el = scroller.current; setAtEnd(el.scrollHeight - el.scrollTop - el.clientHeight < 40); };
 
+  const toastDock = useToastDock(); // toasts sit above the composer, never over it
   const canUpload = !!agentAct?.features?.includes("uploads"); // relays from before uploads cannot
   const onUpload = async (file) => api("/api/chat/upload", { agent, session, name: file.name || "file", data: await fileToBase64(file) });
   // Files dropped anywhere on the conversation go to the composer.
@@ -497,32 +507,28 @@ export function ChatPage({ agent, session, from, activity, inbox, onSignedOut })
         <Tip label="Live view and session: browser, VM, pictures, files"><Button size="icon" variant={pane ? "primary" : "ghost"} className="relative shrink-0" aria-pressed={pane} aria-label="Live view and session"
           onClick={() => togglePane(!pane)}>
           <PanelRight />
-          {liveTools && !pane && <span className="absolute right-1 top-1 size-2 animate-pulse rounded-full bg-success" aria-hidden />}
+          {liveTools && !pane && <span className="absolute right-1 top-1 size-2 rounded-full bg-success" aria-hidden />}
         </Button></Tip>
         {act?.cwd && <span className="basis-full truncate text-data text-faint max-sm:hidden" translate="no">{shortPath(act.cwd)}</span>}
       </header>
 
+      <BrokerBanner className="mx-3 mt-2 sm:mx-6" />
       <BrowserBar agent={agent} session={session} state={browser} live={live} />
 
       <div className="relative min-h-0 flex-1">
         <div ref={scroller} onScroll={onScroll} tabIndex={0} role="region" aria-label="Conversation" className="h-full overflow-y-auto px-3 py-4 sm:px-6">
           <div role="log" aria-live="polite" aria-relevant="additions" aria-busy={busy || undefined} className="flex flex-col gap-5">
-            {!loaded && <p className="m-0 text-table text-muted">Reading the conversation…</p>}
-            {error && (
-              <div role="alert" className="flex items-start gap-2.5 rounded-md bg-danger-soft px-3 py-2.5 text-table">
-                <CircleX className="mt-px size-4 shrink-0 text-danger" aria-hidden /><p className="m-0">{error}</p>
-              </div>
-            )}
+            {!loaded && <RegionState status="loading" object="messages" />}
+            {error && (entries.length ? <RefreshFailed error={error} /> : <RegionState status="error" object="messages" error={error} onRetry={refresh} />)}
             {loaded && !error && entries.length === 0 && <p className="m-0 text-table text-muted">No messages yet. Write the first one below.</p>}
             {more && <Marker text={LIMIT_NOTE} />}
             {turns.map((t, i) => t.kind === "user" ? <UserTurn key={t.id} e={t} agent={agent} session={session} />
               : t.kind === "marker" ? <Marker key={t.id} text={t.text} />
               : <AnswerTurn key={t.id} turn={t} live={live && busy} ongoing={live && busy && i === turns.length - 1} agent={agent} session={session} />)}
-            {live && busy && !waiting.length && (
+            {live && busy && !waiting.length && !(error && !entries.length) && (
               <div className="flex items-center gap-2 text-caption text-muted">
                 <LoaderCircle className="size-3.5 shrink-0 animate-spin text-brand" aria-hidden />
                 <span className="shimmer min-w-0 flex-1 truncate">{act.tool ? `${toolWords(act.tool)}…${toolFor(act.tool, now) ? ` ${toolFor(act.tool, now)}` : ""}` : act.shells > 0 ? "Waiting for background shells…" : "Thinking…"}</span>
-                {canStop && act.status === "busy" && act.pane && <StopButton agent={agent} session={session} className="shrink-0" />}
               </div>
             )}
             {pending.map((m) => <SentTurn key={m.id} m={m} busy={live && busy} now={now} agent={agent} />)}
@@ -551,8 +557,9 @@ export function ChatPage({ agent, session, from, activity, inbox, onSignedOut })
         </div>
       </div>
 
-      <div className="border-t border-line px-safe-3 pt-3 pb-safe sm:px-6">
-        <Composer live={live} act={act} onSend={onSend} onUpload={onUpload} canUpload={canUpload} dropRef={dropRef} />
+      <div ref={toastDock} className="relative border-t border-line px-safe-3 pt-3 pb-safe sm:px-6">
+        <Composer live={live} act={act} onSend={onSend} onUpload={onUpload} canUpload={canUpload} dropRef={dropRef}
+          stop={canStop && act?.status === "busy" && act.pane ? { agent, session } : null} />
         {act?.since && <p className="m-0 mt-1 text-right text-caption text-faint max-sm:hidden">Last activity {rel(new Date(act.since * 1000))} ago</p>}
       </div>
      </div>

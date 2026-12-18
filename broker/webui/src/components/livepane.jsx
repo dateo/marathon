@@ -85,7 +85,7 @@ function BrowserTab({ agent, session, media, live }) {
       {info?.live && (
         <section aria-label="Browser, live" className="flex flex-col gap-1">
           <h3 className="m-0 flex items-center gap-2 text-table font-semibold">
-            <span className="size-2 animate-pulse rounded-full bg-success" aria-hidden />
+            <span className="size-2 rounded-full bg-success" aria-hidden />
             {info.backend === "playwright" ? "Playwright" : "Chrome DevTools"}, live
           </h3>
           <LivePicture url={`/api/live/browser?${new URLSearchParams({ agent, session })}`} alt="The session's browser, live" />
@@ -256,7 +256,7 @@ function DockerLogs({ id, name, running }) {
   return (
     <section aria-label={`Log of ${name}`} className="flex flex-col gap-1">
       <h3 className="m-0 flex items-center gap-2 text-table font-semibold">
-        {running && <span className="size-2 animate-pulse rounded-full bg-success" aria-hidden />}
+        {running && <span className="size-2 rounded-full bg-success" aria-hidden />}
         Log{running ? ", live" : ""}
       </h3>
       {error && <p className="m-0 text-caption text-danger">{error}</p>}

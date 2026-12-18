@@ -6,6 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Table, TableHead, TableRow, TableCell } from "@/components/ui/table";
 import { ConfirmDialog } from "@/components/ui/dialog";
 import { Segment, SegmentedControl } from "@/components/ui/toggle-group";
+import { RegionState, RefreshFailed, regionStatus } from "@/components/ui/region-state";
 import { AgentChip, StateBadge, EmptyState, ErrorLine, hideToast, showToast, toast, useTick } from "@/components/common";
 import { currentStep, toolFor, toolWords } from "@/lib/sessions";
 import { cacheShare } from "@/lib/cacheshare";
@@ -134,7 +135,7 @@ export function SessionsPage({ activity, query, open, onSignedOut }) {
         <div className="min-w-0 flex-1">
           <h1 className="m-0 text-page-title">Sessions</h1>
           <p className="m-0 text-table text-muted">
-            {!data ? "Asking the host…" : !reported ? (worker?.connected ? "Waiting for the host worker's first list…" : "No host worker is connected.")
+            {!data ? "" : !reported ? (worker?.connected ? "Waiting for the host worker's first list…" : "No host worker is connected.")
               : <>{plural(all.length, "session")} on {plural(agents.length, "agent")}, {running} running. <span title={absFmt.format(new Date(data.reportAt))}>Listed {rel(data.reportAt)} ago</span>, every 30&nbsp;s.</>}
           </p>
         </div>
@@ -142,7 +143,7 @@ export function SessionsPage({ activity, query, open, onSignedOut }) {
       </header>
 
       {failure && <div className="flex"><ErrorLine>{failure}</ErrorLine></div>}
-      {error && <ErrorLine>The broker did not answer ({error}). The page retries every few seconds.</ErrorLine>}
+      {data ? <RefreshFailed error={error} /> : <RegionState status={regionStatus(data, error)} object="sessions" error={error} onRetry={reload} />}
       {data && !worker?.connected && (
         <Card><EmptyState icon={Server} title={reported ? "The host worker is not connected" : "No host worker yet"}>
           The session list and Resume and Delete come from stackctl on the host. Keep stackctl open there, or run

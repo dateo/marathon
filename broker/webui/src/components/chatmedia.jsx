@@ -125,7 +125,7 @@ export function BrowserBar({ agent, session, state, live, now = Date.now() }) {
     <section aria-label="Browser in use" className="flex items-center gap-3 border-b border-line bg-surface px-3 py-2 sm:px-6">
       <span className="relative flex size-8 shrink-0 items-center justify-center rounded-md bg-brand-soft text-brand">
         <Globe className="size-4" aria-hidden />
-        {state.running && <span className="absolute -right-0.5 -top-0.5 size-2.5 animate-pulse rounded-full bg-success ring-2 ring-surface" aria-hidden />}
+        {state.running && <span className="absolute -right-0.5 -top-0.5 size-2.5 rounded-full bg-success ring-2 ring-surface" aria-hidden />}
       </span>
       <div className="flex min-w-0 flex-1 flex-col">
         <span className="flex min-w-0 items-center gap-1.5 text-caption">

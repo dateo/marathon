@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { LogOut } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Toaster, hideToast, kindWord, showToast, toast } from "@/components/common";
+import { Toaster, requestWord, toast } from "@/components/common";
+import { BrokerBanner } from "@/components/brokerbanner";
+import { onRetry, setConnected as storeConnected } from "@/lib/connection";
 import { AgentsPage } from "@/pages/Agents";
 import { InboxPage } from "@/pages/Inbox";
 import { ItemPanel, NewSessionPanel } from "@/pages/Panels";
@@ -38,7 +40,7 @@ export async function openChatWhenReady({ agent, pane }, from, tries = 30, wait 
   toast(`The session on ${agent} started; open it from the Agents page when it shows.`);
   return false;
 }
-import { isLocalAgent, setAgentLooks } from "@/lib/agentlooks";
+import { agentName, isLocalAgent, setAgentLooks } from "@/lib/agentlooks";
 import { api, signIn, sleep, SignedOut } from "@/lib/api";
 
 // BROKER_GRACE: how long the broker may fail to answer before the page says so.
@@ -140,6 +142,7 @@ export default function App() {
       let failingSince = 0;
       let retryNow = () => {};
       const wake = () => retryNow();
+      onRetry(wake);
       window.addEventListener("online", wake);
       document.addEventListener("visibilitychange", wake);
       cleanup = () => { window.removeEventListener("online", wake); document.removeEventListener("visibilitychange", wake); };
@@ -156,11 +159,13 @@ export default function App() {
             if (!seen.current.has(it.id)) {
               seen.current.add(it.id);
               if (!first) {
-                setLive(`New request from ${it.agent}: ${kindWord(it.kind)}. ${it.summary}`);
+                // The agent's given name and the inbox's word for the request (Decision, Question, 2 open points).
+                const text = `${requestWord(it)} from ${agentName(it.agent)}${it.summary ? `: ${it.summary}` : ""}`;
+                setLive(`New request. ${text}`);
                 // Visible too, unless you are already where it shows.
                 const r = routeNow.current;
                 const here = r.page === "inbox" || (r.page === "chat" && r.chat?.id === it.sessionId);
-                if (!here) toast(`${it.agent} waits for you: ${it.summary || kindWord(it.kind)}`.slice(0, 140), { href: `#/inbox/r/${it.id}`, label: "Open" });
+                if (!here) toast(text.length > 140 ? `${text.slice(0, 139)}…` : text, { href: `#/inbox/r/${it.id}`, label: "Open" });
               }
             }
           }
@@ -180,10 +185,14 @@ export default function App() {
     return () => { stop = true; cleanup(); };
   }, [auth.state, signedOut]);
 
-  // The broker not answering: a toast that stays until it answers again.
+  // The broker not answering: the banner (BrokerBanner) and every region read
+  // it from the connection store; a short toast says when it answers again.
+  const wasDown = useRef(false);
   useEffect(() => {
-    if (auth.state === "in" && !connected) showToast("broker", { tone: "danger", text: "The session broker does not answer. Requests still appear in the agents' terminals; this page retries every few seconds." });
-    else hideToast("broker");
+    const down = auth.state === "in" && !connected;
+    storeConnected(!down);
+    if (!down && wasDown.current) toast("The session broker answers again.");
+    wasDown.current = down;
   }, [connected, auth.state]);
   const loadActivity = useRef(() => {});
   useEvent("activity", () => loadActivity.current(), 250);
@@ -276,7 +285,8 @@ export default function App() {
           <SideNav page={route.page} chat={route.chat || null} terminal={route.page === "terminal" ? termShown || route.terminal : null} activity={activity} waiting={waiting} admin={!!me?.admin} connected={connected} onSignOut={signOut} />
           {/* In landscape the notch's inset on the right keeps the pages clear of it (Mobile 4.5); the side navigation takes the left one. */}
           <div className="min-w-0 flex-1 sm:pr-[env(safe-area-inset-right)]">
-          {route.page !== "chat" && route.page !== "terminal" && <HostJobBar page={route.page} />}
+          {route.page !== "chat" && route.page !== "terminal" && <HostJobBar page={route.page} className="mx-3 mt-3 sm:mx-6 sm:mt-6" />}
+          {route.page !== "chat" && route.page !== "terminal" && <BrokerBanner className="mx-3 mt-3 sm:mx-6 sm:mt-6" />}
           {route.page === "agents" && <AgentsPage activity={activity} theme={theme} admin={!!me?.admin} />}
           {route.page === "inbox" && <InboxPage items={inbox.items} updated={inbox.updated} openId={route.panel?.id} panelOpen={!!route.panel} />}
           {route.page === "usage" && <UsagePage range={route.range} metric={route.metric} onSignedOut={signedOut} />}
@@ -311,7 +321,7 @@ export default function App() {
           <TabBar page={route.page} waiting={waiting} admin={!!me?.admin} connected={connected} onSignOut={signOut} activity={activity} />
         </>
       )}
-      <Toaster />
+      <Toaster aboveNav={tabBar} />
       <div aria-live="polite" className="sr-only">{live}</div>
     </>
   );

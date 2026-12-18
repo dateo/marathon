@@ -1,13 +1,16 @@
-import { Inbox as InboxIcon } from "lucide-react";
+import { Inbox as InboxIcon, TriangleAlert } from "lucide-react";
 import { Card, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Table, TableHead, TableRow, TableCell } from "@/components/ui/table";
 import { AgentChip, KindBadge, EmptyState, useTick } from "@/components/common";
+import { RegionState } from "@/components/ui/region-state";
+import { useConnected } from "@/lib/connection";
 import { absFmt, rel, shortPath, timeFmt } from "@/lib/format";
 
 export function InboxPage({ items, updated, openId, panelOpen }) {
   useTick(30000);
+  const connected = useConnected();
   // The Session column needs room: from 1024 px, and not beside an open flyout.
   const col = panelOpen ? "hidden" : "max-lg:hidden";
   const under = panelOpen ? "" : "lg:hidden";
@@ -23,11 +26,12 @@ export function InboxPage({ items, updated, openId, panelOpen }) {
             </Badge>
           )}
           <span className="flex-1" />
-          {updated && <span className="text-caption text-faint" title={absFmt.format(updated)}>Updated {timeFmt.format(updated)}</span>}
+          {/* The list follows the broker live; only a stale list says how old it is. */}
+          {updated && !connected && <span className="flex items-center gap-1 text-caption text-muted" title={absFmt.format(updated)}><TriangleAlert className="size-3.5 text-warning" aria-hidden />Last updated {timeFmt.format(updated)} · Not connected</span>}
           <Button asChild variant="primary" size="sm"><a href="#/inbox/new">New session</a></Button>
         </CardHeader>
         {!updated ? (
-          <p className="m-0 px-4 py-6 text-table text-muted" role="status">Asking the broker for the requests…</p>
+          <RegionState status="loading" object="waiting requests" className="px-4 pb-4" />
         ) : items.length === 0 ? (
           <EmptyState icon={InboxIcon} title="No waiting requests">
             Permission prompts, questions and finished sessions with their “Still open:” points from all agents appear here.

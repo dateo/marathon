@@ -44,14 +44,15 @@ function Row({ a }) {
 function Import({ agents, onSignedOut }) {
   const [ask, setAsk] = useState(null);
   const [busy, setBusy] = useState("");
+  const [failed, setFailed] = useState("");
   const start = async (agent) => {
     setAsk(null);
-    setBusy(agent);
+    setBusy(agent); setFailed("");
     try {
       await api("/api/artifacts/import", { agent });
       toast(`${agent} is reading its account's artifacts in a new session; they appear here as it goes.`);
     } catch (e) {
-      if (e instanceof SignedOut) onSignedOut(); else toast(e.message || "no answer");
+      if (e instanceof SignedOut) onSignedOut(); else setFailed(`${agent} could not start the session: ${String(e.message || "no answer").replace(/\.$/, "")}.`);
     } finally { setBusy(""); }
   };
   if (!agents.length) return null;
@@ -75,6 +76,7 @@ function Import({ agents, onSignedOut }) {
             </li>
           ))}
         </ul>
+        {failed && <ErrorLine>{failed}</ErrorLine>}
       </CardContent>
       <ConfirmDialog open={!!ask} title={`Read ${ask?.account || ask?.agent || ""}'s artifacts?`} action="Start the session"
         onConfirm={() => start(ask.agent)} onCancel={() => setAsk(null)}>
@@ -89,6 +91,7 @@ function Detail({ slug, admin, onSignedOut }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
   const [forget, setForget] = useState(false);
+  const [failed, setFailed] = useState("");
   const load = useCallback(async () => {
     try { setData(await api(`/api/artifacts/${encodeURIComponent(slug)}`)); setError(""); } catch (e) {
       if (e instanceof SignedOut) onSignedOut(); else setError(e.message || "no answer");
@@ -98,13 +101,13 @@ function Detail({ slug, admin, onSignedOut }) {
   useEvent("artifacts", load, 1000);
 
   const remove = async () => {
-    setForget(false);
+    setForget(false); setFailed("");
     try {
       await api(`/api/artifacts/${encodeURIComponent(slug)}`, undefined, "DELETE");
       toast("The local copy is gone; the artifact on claude.ai stays as it is.");
       location.hash = "#/artifacts";
     } catch (e) {
-      if (e instanceof SignedOut) onSignedOut(); else toast(e.message || "no answer");
+      if (e instanceof SignedOut) onSignedOut(); else setFailed(`The local copy could not be removed: ${String(e.message || "no answer").replace(/\.$/, "")}.`);
     }
   };
 
@@ -113,6 +116,7 @@ function Detail({ slug, admin, onSignedOut }) {
     <main id="main" className="mx-auto flex w-full max-w-[1400px] flex-col gap-4 p-3 sm:p-6">
       <a href="#/artifacts" className="flex items-center gap-1 self-start text-table"><ArrowLeft className="size-4" aria-hidden />All artifacts</a>
       {error && <ErrorLine>{error}</ErrorLine>}
+      {failed && <ErrorLine>{failed}</ErrorLine>}
       {!a && !error && <p className="m-0 text-table text-muted">Loading…</p>}
       {a && (
         <>

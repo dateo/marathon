@@ -43,6 +43,7 @@ export function PhoneCard({ onSignedOut }) {
   const [failure, setFailure] = useState("");
   const [pick, setPick] = useState("");
   const [shown, setShown] = useState(false);
+  const [copyFailed, setCopyFailed] = useState(false);
 
   useEffect(() => {
     api("/api/phone").then(setD).catch((e) => { if (e instanceof SignedOut) onSignedOut(); else setFailure(e.message); });
@@ -53,7 +54,8 @@ export function PhoneCard({ onSignedOut }) {
 
   const copy = async () => {
     const ok = await copyText(code.url);
-    toast(!ok ? "Could not copy the link." : code.id === "token"
+    setCopyFailed(!ok);
+    if (ok) toast(code.id === "token"
       ? "Sign-in link copied. It contains the inbox token: share it only with your own devices." : "Address copied.");
   };
 
@@ -94,6 +96,7 @@ export function PhoneCard({ onSignedOut }) {
                     {shown ? <EyeOff /> : <Eye />}{shown ? "Hide the code" : "Show the QR code"}
                   </Button>
                   <Button type="button" variant="ghost" onClick={copy}><Copy />{code.id === "token" ? "Copy sign-in link" : "Copy address"}</Button>
+                  {copyFailed && <ErrorLine>This browser did not allow copying. Select the address above and copy it by hand.</ErrorLine>}
                 </div>
               </>
             )}

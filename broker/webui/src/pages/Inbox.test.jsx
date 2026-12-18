@@ -1,8 +1,9 @@
 import { describe, it, expect, afterEach } from "vitest";
-import { render, screen, cleanup } from "@testing-library/react";
+import { render, screen, cleanup, act } from "@testing-library/react";
 import { InboxPage } from "@/pages/Inbox";
+import { setConnected } from "@/lib/connection";
 
-afterEach(cleanup);
+afterEach(() => { cleanup(); act(() => setConnected(true)); });
 
 const now = new Date().toISOString();
 const items = [
@@ -23,5 +24,12 @@ describe("InboxPage", () => {
     render(<InboxPage items={items} updated={new Date()} openId="1" panelOpen />);
     expect(screen.getByRole("columnheader", { name: "Session", hidden: true }).className).toContain("hidden");
     expect(document.querySelector("[data-session-under]").className).not.toContain("lg:hidden");
+  });
+
+  it("says how old the list is only while it is stale", () => {
+    render(<InboxPage items={items} updated={new Date()} openId="" panelOpen={false} />);
+    expect(screen.queryByText(/Updated|Last updated/)).toBeNull();
+    act(() => setConnected(false));
+    expect(screen.getByText(/Last updated .* · Not connected/)).toBeTruthy();
   });
 });

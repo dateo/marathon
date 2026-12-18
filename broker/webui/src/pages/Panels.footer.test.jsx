@@ -43,4 +43,12 @@ describe("ItemPanel footer", () => {
     unmount();
     expect(document.documentElement.dataset.sidePanel).toBeUndefined();
   });
+
+  it("shows the request's facts and session links when it has no form, never a blank panel", () => {
+    show(item({ a2ui: undefined, sessionTitle: "Checkout payment retries" }));
+    expect(screen.getByRole("heading", { name: "Done" })).toBeTruthy();
+    expect(screen.getByText("Checkout payment retries")).toBeTruthy();
+    expect(screen.getByText("No form for this request here.")).toBeTruthy();
+    expect(within(footer()).getByRole("link", { name: /Open chat/ })).toBeTruthy();
+  });
 });

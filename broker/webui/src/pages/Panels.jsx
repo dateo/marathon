@@ -7,6 +7,7 @@ import { AgentChip, KindBadge, EmptyState, ErrorLine, toast } from "@/components
 import { api, SignedOut } from "@/lib/api";
 import { absFmt, chatHash, rel, termLink, until, untilLong, shortPath } from "@/lib/format";
 import { isLocalAgent } from "@/lib/agentlooks";
+import { RegionState } from "@/components/ui/region-state";
 
 export const DONE = { allow: "Allowed", allow_always: "Allowed, and the agent remembers the rule", deny: "Denied",
   answer: "Answer sent", release: "Question handed to the terminal", reply: "Reply sent", continue: "Sent: continue the task", choose: "Answered", dismiss: "Dismissed" };
@@ -70,29 +71,38 @@ export function ItemPanel({ item, onClose, onDone, onReplied, onSignedOut }) {
       setBusy(null);
     }
   };
+  const panel = ({ body, buttons }) => (
+    <SidePanel onClose={onClose} title={item.summary || "Request"}
+      head={<><KindBadge kind={item.kind} background={item.background} open={item.openItems?.length} /><AgentChip agent={item.agent} /></>}
+      foot={<>
+        {buttons.length > 0 && <FootButtons buttons={buttons} busy={busy || (item.status === "sending" ? "reply" : null)} onAct={onAct} />}
+        <SessionLinks item={item} />
+        {error && <ErrorLine>{error}</ErrorLine>}
+      </>}>
+      <Facts rows={[["Session", item.sessionTitle || ""], ["Folder", shortPath(item.cwd), true], ["Tmux pane", item.pane, true],
+        ["Waiting", `${rel(created)} (since ${absFmt.format(created)})`],
+        item.kind === "ask"
+          ? ["Open until", item.deadline ? `${absFmt.format(new Date(item.deadline))} (${untilLong(item.deadline)})` : ""]
+          : item.kind === "dialog" && item.deadline ? ["Answered", `“${item.defaultChoice}” in ${until(item.deadline)} if nobody answers here`]
+          : item.deadline ? ["Terminal asks", `in ${until(item.deadline)} if nobody answers here`] : ["", ""],
+        item.kind === "ask" ? ["Asked through", item.source === "phei"
+          ? "phei (also answerable in its channels and at the terminal)"
+          : "the stack MCP server (ask_user)"] : ["", ""]]} />
+      <hr className="m-0 border-0 border-t border-line" />
+      {body}
+    </SidePanel>
+  );
+  // A request without a form (an older relay, a kind this page has no form
+  // for) still shows its facts and the links to its session.
+  if (!(item.a2ui || []).some((m) => m.createSurface)) {
+    return panel({ buttons: [], body: (
+      <RegionState status="none" size="inline" title="No form for this request here."
+        text="Answer it in the conversation or the terminal (the links below)." />
+    ) });
+  }
   return (
     <Surface key={item.id} id={item.id} messages={item.a2ui} agent={item.agent}>
-      {({ body, buttons }) => (
-        <SidePanel onClose={onClose} title={item.summary || "Request"}
-          head={<><KindBadge kind={item.kind} background={item.background} open={item.openItems?.length} /><AgentChip agent={item.agent} /></>}
-          foot={<>
-            {buttons.length > 0 && <FootButtons buttons={buttons} busy={busy || (item.status === "sending" ? "reply" : null)} onAct={onAct} />}
-            <SessionLinks item={item} />
-            {error && <ErrorLine>{error}</ErrorLine>}
-          </>}>
-          <Facts rows={[["Session", item.sessionTitle || ""], ["Folder", shortPath(item.cwd), true], ["Tmux pane", item.pane, true],
-            ["Waiting", `${rel(created)} (since ${absFmt.format(created)})`],
-            item.kind === "ask"
-              ? ["Open until", item.deadline ? `${absFmt.format(new Date(item.deadline))} (${untilLong(item.deadline)})` : ""]
-              : item.kind === "dialog" && item.deadline ? ["Answered", `“${item.defaultChoice}” in ${until(item.deadline)} if nobody answers here`]
-              : item.deadline ? ["Terminal asks", `in ${until(item.deadline)} if nobody answers here`] : ["", ""],
-            item.kind === "ask" ? ["Asked through", item.source === "phei"
-              ? "phei (also answerable in its channels and at the terminal)"
-              : "the stack MCP server (ask_user)"] : ["", ""]]} />
-          <hr className="m-0 border-0 border-t border-line" />
-          {body}
-        </SidePanel>
-      )}
+      {panel}
     </Surface>
   );
 }
