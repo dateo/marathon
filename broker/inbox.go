@@ -248,6 +248,17 @@ func (s *Store) Get(id string) *entry {
 	return s.items[id]
 }
 
+// Item returns a copy of item id, taken under the lock; false when it is gone.
+// Get hands out the live entry, whose fields other goroutines change.
+func (s *Store) Item(id string) (Item, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if e := s.items[id]; e != nil {
+		return e.Item, true
+	}
+	return Item{}, false
+}
+
 // claimReply marks item id as being answered ("sending") if it waits for an
 // answer (pending, or failed and tried again); false when an answer is on its
 // way already, so a turn answered twice gets one reply.
