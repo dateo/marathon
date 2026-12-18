@@ -301,11 +301,11 @@ export function TerminalPage({ agent, pane, back, mode, standalone, embedded, ke
         <p className="m-0 font-mono text-caption break-all text-fg" data-link-target>{linkAsk}</p>
       </ConfirmDialog>
 
-      <nav aria-label="Keys" className="flex gap-1 overflow-x-auto border-t border-nav-line px-2 pt-1.5 pb-safe [scrollbar-width:none]">
+      <nav aria-label="Keys" className="flex gap-1 pointer-coarse:gap-2 overflow-x-auto border-t border-nav-line px-2 pt-1.5 pb-safe [scrollbar-width:none]">
         {KEYS.map(([label, seq]) => (
           <button key={label} type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => key(seq)}
             aria-pressed={seq === null ? ctrl : undefined}
-            className={`h-9 min-w-11 shrink-0 rounded-md border px-2 text-data ${seq === null && ctrl ? "border-brand bg-brand text-brand-ink" : "border-nav-line bg-nav-hover text-nav-active hover:bg-nav-line"}`}>
+            className={`h-9 min-w-target-touch shrink-0 rounded-md pointer-coarse:h-target-touch border px-2 text-data ${seq === null && ctrl ? "border-brand bg-brand text-brand-ink" : "border-nav-line bg-nav-hover text-nav-active hover:bg-nav-line"}`}>
             {label}
           </button>
         ))}
