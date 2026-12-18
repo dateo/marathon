@@ -3,6 +3,7 @@ import { ArrowRight, Check, CornerDownRight, Crown, LoaderCircle, MessagesSquare
 import { Card, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Tip } from "@/components/ui/tooltip";
 import { Textarea } from "@/components/ui/input";
 import { AgentChip, ErrorLine, toast, useTick } from "@/components/common";
 import { KIND_LABEL, teamMatch } from "@/components/conversation";
@@ -57,7 +58,7 @@ function SessionRow({ r, selected, onSelect, onLead }) {
             <Badge tone={r.role === "leader" ? "success" : "neutral"}>{r.spawned ? "spawned" : r.role}</Badge>
             <span className="text-caption text-muted">{st.word}</span>
           </button>
-          {r.live && <Button asChild size="icon" variant="ghost" className="size-7"><a href={chatHash(r.agent, r.uuid)} aria-label={`Open the chat of ${r.agent}`} title="Open the chat"><MessagesSquare /></a></Button>}
+          {r.live && <Tip label="Open the chat"><Button asChild size="icon" variant="ghost" className="size-7"><a href={chatHash(r.agent, r.uuid)} aria-label={`Open the chat of ${r.agent}`}><MessagesSquare /></a></Button></Tip>}
           {canLead && <Button size="sm" variant="ghost" onClick={() => onLead(r.sid)}
             aria-label={`Make ${r.agent} ${r.title || shortId(r.sid)} the leader`} title="Make this session the team's leader (it stays leader)"><Crown />Make leader</Button>}
         </div>

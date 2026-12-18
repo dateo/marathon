@@ -89,7 +89,7 @@ describe("NewSessionPanel", () => {
   });
   it("continues an earlier session from its tab, with the tab's own button", async () => {
     render(<NewSessionPanel agent="claude-1" onClose={() => {}} onSignedOut={() => {}} />);
-    fireEvent.click(await screen.findByRole("tab", { name: "Continue earlier" }));
+    fireEvent.mouseDown(await screen.findByRole("tab", { name: "Continue earlier" }));
     expect(screen.queryByRole("button", { name: "Start" })).toBeNull();
     fireEvent.change(screen.getByRole("searchbox", { name: "Search: Earlier session" }), { target: { value: "docs" } });
     expect(screen.queryByRole("radio", { name: /Fix the login/ })).toBeTruthy(); // the chosen one stays

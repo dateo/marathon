@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { ArrowDown, ArrowUp, Check, ChevronDown, ChevronLeft, CircleX, Clock, FileText, MessageSquareText, LoaderCircle, PanelRight, Paperclip, SquareTerminal, TriangleAlert, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Tip } from "@/components/ui/tooltip";
 import { AgentChip, KindBadge, StateBadge, toast, useTick } from "@/components/common";
 import { sessionState } from "@/lib/sessionstate";
 import { Markdown, Surface, FootButtons } from "@/components/a2ui";
@@ -259,7 +260,7 @@ function FileChip({ f, onRemove }) {
         </span>
       </span>
       {f.state === "uploading" ? <LoaderCircle className="size-4 shrink-0 animate-spin text-brand" aria-hidden />
-        : <Button size="icon" variant="ghost" aria-label={`Remove ${f.name}`} title="Remove" className="size-6 shrink-0" onClick={onRemove}><X /></Button>}
+        : <Tip label="Remove"><Button size="icon" variant="ghost" aria-label={`Remove ${f.name}`} className="size-6 shrink-0" onClick={onRemove}><X /></Button></Tip>}
     </li>
   );
 }
@@ -472,10 +473,10 @@ export function ChatPage({ agent, session, from, activity, inbox, onSignedOut })
         </div>
       )}
       <header className="flex items-center gap-2 border-b border-line px-2 py-1.5 sm:flex-wrap sm:gap-x-3 sm:gap-y-1 sm:px-6 sm:py-2.5">
-        <Button asChild variant="ghost" size="icon" className="shrink-0">
-          {/* Back to where the conversation was opened from; without that, its session's details. */}
-          <a href={from || `#/sessions/s/${agent}/${session}`} aria-label={from ? "Back" : "Session details"} title={from ? "Back" : "Session details"}><ChevronLeft /></a>
-        </Button>
+        {/* Back to where the conversation was opened from; without that, its session's details. */}
+        <Tip label={from ? "Back" : "Session details"}><Button asChild variant="ghost" size="icon" className="shrink-0">
+          <a href={from || `#/sessions/s/${agent}/${session}`} aria-label={from ? "Back" : "Session details"}><ChevronLeft /></a>
+        </Button></Tip>
         <div className="flex min-w-0 flex-1 flex-col sm:flex-row sm:items-center sm:gap-3">
           <h1 className="m-0 flex min-w-0 flex-col text-table font-semibold sm:order-2 sm:flex-1 sm:text-section">
             <RenameTitle agent={agent} session={session} title={title} />
@@ -488,16 +489,16 @@ export function ChatPage({ agent, session, from, activity, inbox, onSignedOut })
         </div>
         <StateBadge st={state} compact className="shrink-0" />
         {act?.pane && !isLocalAgent(agent) && (
-          <Button asChild size="icon" variant="ghost" className="shrink-0 sm:hidden"><a href={termLink(agent, act.pane, `/${chatHash(agent, session, from)}`)} aria-label="Terminal" title="Terminal"><SquareTerminal /></a></Button>
+          <Tip label="Terminal"><Button asChild size="icon" variant="ghost" className="shrink-0 sm:hidden"><a href={termLink(agent, act.pane, `/${chatHash(agent, session, from)}`)} aria-label="Terminal"><SquareTerminal /></a></Button></Tip>
         )}
         {act?.pane && !isLocalAgent(agent) && (
           <Button asChild size="sm" className="shrink-0 max-sm:hidden"><a href={termLink(agent, act.pane, `/${chatHash(agent, session, from)}`)}><SquareTerminal />Terminal</a></Button>
         )}
-        <Button size="icon" variant={pane ? "primary" : "ghost"} className="relative shrink-0" aria-pressed={pane} aria-label="Live view and session" title="Live view and session: browser, VM, pictures, files"
+        <Tip label="Live view and session: browser, VM, pictures, files"><Button size="icon" variant={pane ? "primary" : "ghost"} className="relative shrink-0" aria-pressed={pane} aria-label="Live view and session"
           onClick={() => togglePane(!pane)}>
           <PanelRight />
           {liveTools && !pane && <span className="absolute right-1 top-1 size-2 animate-pulse rounded-full bg-success" aria-hidden />}
-        </Button>
+        </Button></Tip>
         {act?.cwd && <span className="basis-full truncate text-data text-faint max-sm:hidden" translate="no">{shortPath(act.cwd)}</span>}
       </header>
 
@@ -530,7 +531,7 @@ export function ChatPage({ agent, session, from, activity, inbox, onSignedOut })
         </div>
         <div className="absolute bottom-3 right-3 flex flex-col gap-2 sm:right-6">
           {/* Back to your previous message (above what is on screen), and down to the latest. */}
-          {turns.filter((t) => t.kind === "user").length > 1 && <Button size="icon" aria-label="Your previous message" title="Your previous message"
+          {turns.filter((t) => t.kind === "user").length > 1 && <Tip label="Your previous message" side="left"><Button size="icon" aria-label="Your previous message"
             className="rounded-md bg-surface shadow-md" onClick={() => {
               const el = scroller.current;
               const top = el.scrollTop + el.offsetTop - 8;
@@ -539,13 +540,13 @@ export function ChatPage({ agent, session, from, activity, inbox, onSignedOut })
               if (prev) el.scrollTop = Math.max(0, prev.offsetTop - el.offsetTop - 16);
             }}>
             <MessageSquareText />
-          </Button>}
+          </Button></Tip>}
           {!atEnd && (
-            <Button size="icon" aria-label="Jump to the latest message" title="Jump to the latest message"
+            <Tip label="Jump to the latest message" side="left"><Button size="icon" aria-label="Jump to the latest message"
               className="rounded-md bg-surface shadow-md"
               onClick={() => { const el = scroller.current; el.scrollTop = el.scrollHeight; }}>
               <ArrowDown />
-            </Button>
+            </Button></Tip>
           )}
         </div>
       </div>

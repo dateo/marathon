@@ -35,8 +35,8 @@ describe("Viewer", () => {
     expect(f.getAttribute("src")).toBe("/files/tok/index.html");
     expect(f.getAttribute("sandbox")).toBe("allow-scripts allow-forms allow-popups");
     expect(container.textContent).not.toContain("secret"); // never rendered on the UI's origin
-    expect(screen.getByRole("button", { name: /Preview/ }).getAttribute("aria-pressed")).toBe("true");
-    fireEvent.click(screen.getByRole("button", { name: /Code/ }));
+    expect(screen.getByRole("radio", { name: /Preview/ }).getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(screen.getByRole("radio", { name: /Code/ }));
     expect(container.querySelector("iframe")).toBeNull();
     expect(container.querySelector("#L1").textContent).toContain("<h1>secret</h1>");
     expect(container.querySelector("h1")).toBeNull();
@@ -102,7 +102,7 @@ describe("Viewer", () => {
     expect((await screen.findByRole("heading", { name: "Title" })).tagName).toBe("H1");
     expect(container.querySelector("strong").textContent).toBe("bold");
     expect(container.querySelector("tr")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: /Code/ }));
+    fireEvent.click(screen.getByRole("radio", { name: /Code/ }));
     expect(container.querySelectorAll("tr")).toHaveLength(3);
     expect(container.querySelector("#L1").textContent).toContain("# Title");
   });
@@ -112,14 +112,14 @@ describe("Viewer", () => {
     const { container } = render(<Viewer agent="claude-1" path="/r/notes.md" line={2} />);
     await waitFor(() => expect(container.querySelector("#L2")).not.toBeNull());
     expect(container.querySelector("#L2").getAttribute("aria-current")).toBe("true");
-    expect(screen.getByRole("button", { name: /Code/ }).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByRole("radio", { name: /Code/ }).getAttribute("aria-checked")).toBe("true");
   });
 
   it("has no Preview for plain text", async () => {
     serve(reply(200, "x\n", { "content-type": "text/plain; charset=utf-8" }));
     const { container } = render(<Viewer agent="claude-1" path="/r/a.go" line={0} />);
     await waitFor(() => expect(container.querySelector("#L1")).not.toBeNull());
-    expect(screen.queryByRole("button", { name: /Preview/ })).toBeNull();
+    expect(screen.queryByRole("radio", { name: /Preview/ })).toBeNull();
   });
 
   it("says what is wrong when the host worker is missing", async () => {

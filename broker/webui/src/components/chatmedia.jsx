@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { Download, Globe, ImageOff, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Tip } from "@/components/ui/tooltip";
+import { LayerContext } from "@/components/ui/dialog";
 import { absFmt, rel } from "@/lib/format";
 
 // Pictures in a conversation: the screenshots tools return (Playwright, Chrome
@@ -30,14 +32,16 @@ export function Lightbox({ src, alt, caption, onClose }) {
       onClick={(e) => { if (e.target === ref.current) onClose(); }}
       className="m-auto max-h-[calc(100dvh-24px)] max-w-[calc(100vw-24px)] rounded-lg border border-line bg-surface p-0 text-fg shadow-lg backdrop:bg-scrim">
       {src && (
+        <LayerContext value={ref.current}>
         <figure className="m-0 flex flex-col">
           <div className="flex items-center gap-2 border-b border-line px-3 py-1.5">
             <figcaption className="min-w-0 flex-1 truncate text-caption text-muted">{caption || alt}</figcaption>
-            <Button asChild size="icon" variant="ghost"><a href={src} download aria-label="Download" title="Download"><Download /></a></Button>
-            <Button size="icon" variant="ghost" aria-label="Close" title="Close (Esc)" onClick={onClose}><X /></Button>
+            <Tip label="Download"><Button asChild size="icon" variant="ghost"><a href={src} download aria-label="Download"><Download /></a></Button></Tip>
+            <Tip label="Close" kbd="Esc"><Button size="icon" variant="ghost" aria-label="Close" onClick={onClose}><X /></Button></Tip>
           </div>
           <img src={src} alt={alt} className="block max-h-[calc(100dvh-80px)] max-w-full object-contain" />
         </figure>
+        </LayerContext>
       )}
     </dialog>
   );

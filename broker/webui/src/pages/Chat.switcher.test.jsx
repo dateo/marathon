@@ -14,6 +14,11 @@ const activity = { agents: [
 
 beforeEach(() => { location.hash = "#/agents"; });
 afterEach(() => { cleanup(); localStorage.clear(); });
+// jsdom has no modal dialogs, ResizeObserver or scrollIntoView (the finder's cmdk uses both).
+HTMLDialogElement.prototype.showModal ||= function showModal() { this.open = true; };
+HTMLDialogElement.prototype.close ||= function close() { this.open = false; };
+globalThis.ResizeObserver ||= class { observe() {} unobserve() {} disconnect() {} };
+Element.prototype.scrollIntoView ||= function scrollIntoView() {};
 
 describe("ChatRail", () => {
   it("the chat view shows the rail with the current session marked", () => {
@@ -57,13 +62,13 @@ describe("AppSwitcher", () => {
   it("Alt+K on window opens the search on any page", () => {
     render(<AppSwitcher activity={activity} page="usage" chat={null} />);
     act(() => { fireEvent.keyDown(window, { code: "KeyK", key: "k", altKey: true }); });
-    expect(screen.getByRole("searchbox", { name: "Find a session" })).toBeTruthy();
+    expect(screen.getByRole("combobox", { name: "Find a session" })).toBeTruthy();
   });
   it("keys without Alt are left to the page", () => {
     render(<AppSwitcher activity={activity} page="inbox" chat={null} />);
     const e = new KeyboardEvent("keydown", { code: "KeyN", key: "n", cancelable: true });
     act(() => { window.dispatchEvent(e); });
     expect(e.defaultPrevented).toBe(false);
-    expect(screen.queryByRole("searchbox")).toBeNull();
+    expect(screen.queryByRole("combobox", { name: "Find a session" })).toBeNull();
   });
 });

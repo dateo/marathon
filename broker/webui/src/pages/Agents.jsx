@@ -5,6 +5,7 @@ import { Hand, LoaderCircle, LogIn, Pencil, Plus, PlugZap, Bot, SquareTerminal, 
 import { Card, CardHeader, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Tip } from "@/components/ui/tooltip";
 import { AgentChip, EmptyState, toast, useTick } from "@/components/common";
 import { StopButton } from "@/components/stop";
 import { AgentLookDialog } from "@/components/agentlook";
@@ -205,8 +206,8 @@ function Room({ a, theme, admin }) {
         <AgentChip agent={a.agent} className="text-section" />
         {a.look?.name && <span className="font-mono text-caption text-faint" translate="no">{a.agent}</span>}
         {admin && (
-          <Button variant="ghost" size="icon" className="size-7 text-muted" aria-label={`Name and icon of ${a.agent}`} title="Name and icon"
-            onClick={() => setEditing(true)}><Pencil className="size-3.5" /></Button>
+          <Tip label="Name and icon"><Button variant="ghost" size="icon" className="size-7 text-muted" aria-label={`Name and icon of ${a.agent}`}
+            onClick={() => setEditing(true)}><Pencil className="size-3.5" /></Button></Tip>
         )}
         {a.identity?.email && !a.local && <Badge tone="neutral" className="min-w-0 max-w-full" title="Logged in to Anthropic with this account"><span className="truncate">Anthropic · {a.identity.email}</span></Badge>}
         {/* A local agent runs on our vLLM through the broker: no Claude login. */}

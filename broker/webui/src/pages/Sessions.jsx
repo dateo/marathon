@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Table, TableHead, TableRow, TableCell } from "@/components/ui/table";
 import { ConfirmDialog } from "@/components/ui/dialog";
+import { Segment, SegmentedControl } from "@/components/ui/toggle-group";
 import { AgentChip, StateBadge, EmptyState, ErrorLine, hideToast, showToast, toast, useTick } from "@/components/common";
 import { currentStep, toolFor, toolWords } from "@/lib/sessions";
 import { cacheShare } from "@/lib/cacheshare";
@@ -159,25 +160,22 @@ export function SessionsPage({ activity, query, open, onSignedOut }) {
               <Input className="pl-8" type="search" placeholder="Title, prompt, folder, ID…" defaultValue={q}
                 onChange={(e) => setSearch(href({ q: e.target.value }))} />
             </label>
-            <nav aria-label="Agent" className="inline-flex flex-wrap rounded-md border border-line bg-surface p-0.5">
+            <SegmentedControl aria-label="Agent" value={agent || "*"} onValueChange={(a) => { location.href = href({ agent: a === "*" ? "" : a }); }} className="flex-wrap">
               {["", ...agents].map((a) => (
-                <a key={a || "all"} href={href({ agent: a })} aria-current={a === agent ? "true" : undefined}
-                  className={`flex items-center gap-1.5 rounded-[5px] px-3 py-1 text-label no-underline pointer-coarse:min-h-target-touch ${a === agent ? "bg-brand-soft text-brand" : "text-muted hover:bg-hover hover:text-fg"}`}>
+                <Segment key={a || "all"} value={a || "*"}>
                   {a ? <><i className="size-2 rounded-[2px]" style={{ background: `var(--chart-${agentNumber(a)})` }} aria-hidden />{a}</> : "All agents"}
-                </a>
+                </Segment>
               ))}
-            </nav>
+            </SegmentedControl>
             <a href={href({ live: liveOnly ? "" : "1" })} aria-pressed={liveOnly} role="button"
               className={`flex items-center rounded-md border px-3 py-1.5 text-label no-underline pointer-coarse:min-h-target-touch ${liveOnly ? "border-brand bg-brand-soft text-brand" : "border-line bg-surface text-muted hover:bg-hover"}`}>Running only</a>
             {/* Input, cache and context tokens: for a closer look; the side panel has them too. */}
             <a href={href({ tokens: tokens ? "" : "1" })} aria-pressed={tokens} role="button" title="Show input, cached and context tokens"
               className={`flex items-center rounded-md border px-3 py-1.5 text-label no-underline pointer-coarse:min-h-target-touch max-sm:hidden ${tokens ? "border-brand bg-brand-soft text-brand" : "border-line bg-surface text-muted hover:bg-hover"}`}>All tokens</a>
-            <nav aria-label="Sort" className="inline-flex rounded-md border border-line bg-surface p-0.5">
-              {[["", "Recent"], ["usage", "Most output"]].map(([k, v]) => (
-                <a key={v} href={href({ sort: k })} aria-current={(k === "usage") === byUsage ? "true" : undefined}
-                  className={`flex items-center rounded-[5px] px-3 py-1 text-label no-underline pointer-coarse:min-h-target-touch ${(k === "usage") === byUsage ? "bg-brand-soft text-brand" : "text-muted hover:bg-hover hover:text-fg"}`}>{v}</a>
-              ))}
-            </nav>
+            <SegmentedControl aria-label="Sort" value={byUsage ? "usage" : "recent"} onValueChange={(k) => { location.href = href({ sort: k === "usage" ? "usage" : "" }); }}>
+              <Segment value="recent">Recent</Segment>
+              <Segment value="usage">Most output</Segment>
+            </SegmentedControl>
           </div>
 
           {Object.keys(data.report.errors || {}).length > 0 && (

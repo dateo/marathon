@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Plus, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/dialog";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Field, Input } from "@/components/ui/input";
 import { CheckItem } from "@/components/ui/choice";
 import { AgentChip, EmptyState, ErrorLine, toast } from "@/components/common";
@@ -90,15 +91,14 @@ function TeamForm({ team, agents, onClose, onSaved, onSignedOut }) {
 
 const ALL = "*all";
 
-function TeamTab({ v, label, on, onClick }) {
+function TeamTab({ v, value, label }) {
   const members = v?.team.members || [];
   const working = v ? (v.peers || []).filter((p) => p.info?.state === "working").length : 0;
   return (
-    <button type="button" role="tab" aria-selected={on} onClick={onClick}
-      className={`-mb-px flex items-center gap-2 border-b-2 px-3 py-2 text-label ${on ? "border-brand text-fg" : "border-transparent text-muted hover:text-fg"}`}>
+    <TabsTrigger value={value}>
       {label || v.team.name}
-      {v && <span className="text-caption text-faint">{members.length} {members.length === 1 ? "session" : "sessions"}{working ? `, ${working} working` : ""}</span>}
-    </button>
+      {v && <span className="text-caption font-normal text-faint">{members.length} {members.length === 1 ? "session" : "sessions"}{working ? `, ${working} working` : ""}</span>}
+    </TabsTrigger>
   );
 }
 
@@ -165,14 +165,16 @@ export function TeamsPage({ activity, admin, onSignedOut }) {
       {!views && !error && <p className="m-0 text-table text-muted" role="status">Asking phei for the teams…</p>}
       {views && views.length === 0 && <EmptyState icon={Users} title="No teams">{admin ? "Make one from your agents with New team." : "An admin makes them from the agents."}</EmptyState>}
       {views && views.length > 0 && (
-        <div role="tablist" aria-label="Teams" className="flex flex-wrap gap-1 border-b border-line">
-          {views.map((v) => <TeamTab key={v.team.id} v={v} on={shownView?.team.id === v.team.id} onClick={() => pick(v.team.id)} />)}
-          <TeamTab label="All messages" on={tab === ALL} onClick={() => pick(ALL)} />
-        </div>
+        <Tabs value={tab === ALL ? ALL : shownView?.team.id} onValueChange={pick} className="gap-4">
+          <TabsList aria-label="Teams">
+            {views.map((v) => <TeamTab key={v.team.id} v={v} value={v.team.id} />)}
+            <TeamTab label="All messages" value={ALL} />
+          </TabsList>
+          {shownView && <TabsContent value={shownView.team.id}><TeamBoard key={shownView.team.id} view={shownView} activity={activity} conversation={conversation}
+            onReload={loadConversation} admin={admin} onEdit={() => setForm({ team: shownView.team })} onDelete={() => setDoomed(shownView.team)} onLead={lead} onSignedOut={onSignedOut} /></TabsContent>}
+          {!error && tab === ALL && <TabsContent value={ALL}><ConversationCard views={views} onSignedOut={onSignedOut} /></TabsContent>}
+        </Tabs>
       )}
-      {shownView && <TeamBoard key={shownView.team.id} view={shownView} activity={activity} conversation={conversation}
-        onReload={loadConversation} admin={admin} onEdit={() => setForm({ team: shownView.team })} onDelete={() => setDoomed(shownView.team)} onLead={lead} onSignedOut={onSignedOut} />}
-      {!error && views && tab === ALL && <ConversationCard views={views} onSignedOut={onSignedOut} />}
       {admin && form && <TeamForm team={form.team} agents={agents} onClose={() => setForm(null)} onSaved={() => { setForm(null); load(); }} onSignedOut={onSignedOut} />}
       <ConfirmDialog open={!!doomed} title={`Delete team ${doomed?.name || ""}?`} action="Delete team" tone="danger" onConfirm={remove} onCancel={() => setDoomed(null)}>
         Its sessions leave the team and are told; its open tasks are dropped. The agents keep working on their own.
