@@ -37,6 +37,23 @@ describe("SessionRail", () => {
     fireEvent.keyDown(window, { key: "Escape" });
     expect(screen.queryByText("Spec freeze")).toBeNull();
   });
+  it("a mouse resting on the rail opens it; a finger does not (it taps »)", () => {
+    vi.useFakeTimers();
+    try {
+      render(<SessionRail sessions={sessions} current="" onPick={() => {}} onAgent={() => {}} />);
+      const rail = screen.getByRole("navigation", { name: "Sessions" });
+      fireEvent.pointerEnter(rail, { pointerType: "touch" });
+      act(() => vi.advanceTimersByTime(400));
+      expect(screen.queryByText("Spec freeze")).toBeNull();
+      fireEvent.pointerEnter(rail, { pointerType: "mouse" });
+      act(() => vi.advanceTimersByTime(400));
+      expect(screen.getByText("Spec freeze")).toBeTruthy();
+      fireEvent.pointerLeave(rail, { pointerType: "mouse" });
+      expect(screen.queryByText("Spec freeze")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
   it("clicking a session calls onPick with it", () => {
     const onPick = vi.fn();
     const { container } = render(<SessionRail sessions={sessions} current="" onPick={onPick} onAgent={() => {}} />);

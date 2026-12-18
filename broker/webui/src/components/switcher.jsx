@@ -6,7 +6,8 @@ import { createSwitchKeys } from "@/lib/switchkeys";
 import { spawnedTask } from "@/lib/teams";
 
 // The session switcher: a rail on the left (collapsed to dots, expanded to
-// titles) and, through the keys in lib/switchkeys.js, a recently-used list
+// titles; a mouse opens it by resting on it, a finger by tapping »; every
+// target is target-touch, 44px, on a touch screen) and, through the keys in lib/switchkeys.js, a recently-used list
 // (Alt+`) and a search overlay (Alt+K). Sessions come from lib/sessions.js.
 
 const PIN_KEY = "stack.rail.pinned";
@@ -52,16 +53,17 @@ export function SessionRail({ sessions, current, onPick, onAgent, termHref, team
 
   return (
     <nav ref={box} aria-label="Sessions"
-      onMouseEnter={() => { clearTimeout(hover.current); hover.current = setTimeout(() => setOpen(true), 300); }}
-      onMouseLeave={() => { clearTimeout(hover.current); if (!pinned) setOpen(false); }}
-      className={`absolute inset-y-0 left-0 z-frame flex flex-col gap-2 overflow-y-auto border-r border-nav-line bg-nav py-2 text-nav-fg transition-[width] duration-panel ${expanded ? "w-[260px] px-2 shadow-lg" : "w-[44px] items-center"}`}>
+      onPointerEnter={(e) => { if (e.pointerType !== "mouse") return; clearTimeout(hover.current); hover.current = setTimeout(() => setOpen(true), 300); }}
+      onPointerLeave={(e) => { if (e.pointerType !== "mouse") return; clearTimeout(hover.current); if (!pinned) setOpen(false); }}
+      className={`absolute inset-y-0 left-0 z-frame flex flex-col gap-2 overflow-y-auto bg-nav py-2 text-nav-fg transition-[width] duration-panel ${expanded ? "w-[260px] border-r border-nav-line px-2 shadow-lg" : "w-target-touch items-center shadow-[inset_-1px_0_0_var(--color-nav-line)]"}`}>
+      {/* Collapsed, the rail is target-touch wide; its edge is an inset line, so a 44px target fits. */}
       {expanded ? (
-        <button type="button" onClick={pin} className="flex items-center gap-1.5 self-end rounded-sm px-1.5 py-0.5 text-caption text-nav-fg hover:bg-nav-hover"
+        <button type="button" onClick={pin} className="flex min-h-control-h-sm items-center gap-1.5 self-end rounded-sm px-1.5 text-caption text-nav-fg hover:bg-nav-hover pointer-coarse:min-h-target-touch"
           aria-label={pinned ? "Unpin the session list" : "Keep the session list open"}>
           {pinned ? <PinOff className="size-3.5" aria-hidden /> : <Pin className="size-3.5" aria-hidden />}{pinned ? "Unpin" : "Pin"}
         </button>
       ) : (
-        <button type="button" onClick={() => setOpen(true)} aria-label="Expand sessions" className="rounded-sm px-1 text-caption text-nav-fg hover:bg-nav-hover">»</button>
+        <button type="button" onClick={() => setOpen(true)} aria-label="Expand sessions" className="grid h-control-h-sm w-full shrink-0 place-items-center rounded-sm text-caption text-nav-fg hover:bg-nav-hover pointer-coarse:h-target-touch">»</button>
       )}
       <SessionList sessions={sessions} current={current} expanded={expanded} onPick={onPick} onAgent={onAgent} termHref={termHref}
         teams={teams} onAddToTeam={onAddToTeam} onLeaveTeam={onLeaveTeam} teamError={teamError} />
@@ -79,7 +81,7 @@ export function SessionList({ sessions, current, expanded, onPick, onAgent, term
       {byAgent(sessions).map(([agent, list]) => (
         <div key={agent} className={`flex flex-col gap-1 ${expanded ? "" : "items-center"}`}>
           <button type="button" onClick={() => onAgent(agent)} aria-label={`Open ${agent}'s tmux`} title={`${agent}: whole tmux session`}
-            className="flex items-center gap-1.5 rounded-sm px-1 py-0.5 text-caption text-nav-fg hover:bg-nav-hover">
+            className={`flex min-h-control-h-sm shrink-0 items-center gap-1.5 rounded-sm px-1 text-caption text-nav-fg hover:bg-nav-hover pointer-coarse:min-h-target-touch ${expanded ? "" : "w-full max-w-target-touch justify-center"}`}>
             <i className="size-2.5 shrink-0 rounded-[2px]" style={{ background: `var(--chart-${agentNumber(agent)})` }} />
             {expanded ? <><span className="font-medium" translate="no">{agent}</span><SquareTerminal className="ml-auto size-3.5" aria-hidden /></> : <span translate="no">{agentNumber(agent)}</span>}
           </button>
@@ -91,9 +93,12 @@ export function SessionList({ sessions, current, expanded, onPick, onAgent, term
               <button key={s.key} type="button" data-session={s.key} data-status={st} aria-current={here ? "true" : undefined}
                 title={`${s.title}${s.step ? ` · ${s.step}` : ""} (${st})`} onClick={() => onPick(s)}
                 className={expanded
-                  ? `flex w-full items-center gap-2 rounded-sm px-2 py-1 text-left text-caption ${here ? "bg-nav-hover text-nav-active" : "hover:bg-nav-hover"}`
-                  : `grid size-6 place-items-center rounded-full ${here ? "ring-2 ring-nav-active" : ""}`}>
-                <i className={`size-2 shrink-0 rounded-full ${DOT[st] || DOT.idle}`} />
+                  ? `flex min-h-control-h-sm w-full items-center gap-2 rounded-sm px-2 py-1 text-left text-caption pointer-coarse:min-h-target-touch ${here ? "bg-nav-hover text-nav-active" : "hover:bg-nav-hover"}`
+                  : "group/dot grid size-6 shrink-0 place-items-center rounded-full pointer-coarse:size-target-touch"}>
+                {/* Collapsed, the dot is drawn 24px (its ring marks the current session); the button around it is the target. */}
+                {expanded
+                  ? <i className={`size-2 shrink-0 rounded-full ${DOT[st] || DOT.idle}`} />
+                  : <span className={`grid size-6 place-items-center rounded-full group-hover/dot:bg-nav-hover ${here ? "ring-2 ring-nav-active" : ""}`}><i className={`size-2 rounded-full ${DOT[st] || DOT.idle}`} /></span>}
                 {expanded && (
                   <span className="flex min-w-0 flex-1 flex-col">
                     <span className="truncate">{s.title}</span>
@@ -113,18 +118,18 @@ export function SessionList({ sessions, current, expanded, onPick, onAgent, term
                 <div className="flex items-center gap-1">
                   <div className="min-w-0 flex-1">{row}</div>
                   {term && <a href={term} aria-label={`${s.title} in the terminal`} title="Open in the terminal"
-                    className="grid size-6 shrink-0 place-items-center rounded-sm text-nav-fg hover:bg-nav-hover"><SquareTerminal className="size-3.5" aria-hidden /></a>}
+                    className="grid size-control-h-sm shrink-0 place-items-center rounded-sm text-nav-fg hover:bg-nav-hover pointer-coarse:size-target-touch"><SquareTerminal className="size-3.5" aria-hidden /></a>}
                 </div>
                 {inTeam && onLeaveTeam && (
                   <div className="flex items-center gap-1.5 pl-6 text-caption text-nav-fg">
                     <span className="truncate">team {inTeam.name}{spawned ? `, spawned: ${spawned.title}` : ""}</span>
                     <button type="button" onClick={() => onLeaveTeam(s, inTeam.id)} aria-label={`Leave team ${inTeam.name}`}
-                      className="rounded-sm px-1 underline-offset-2 hover:underline">leave</button>
+                      className="min-h-target-min rounded-sm px-1 underline-offset-2 hover:underline pointer-coarse:min-h-target-touch">leave</button>
                   </div>
                 )}
                 {offer.length > 0 && onAddToTeam && (
                   <select aria-label={`Add ${s.title} to a team`} value="" onChange={(e) => e.target.value && onAddToTeam(s, e.target.value)}
-                    className="ml-6 rounded-sm border border-nav-line bg-nav px-1 py-0.5 text-caption text-nav-fg">
+                    className="ml-6 min-h-control-h-sm rounded-sm border border-nav-line bg-nav px-1 text-caption text-nav-fg pointer-coarse:min-h-target-touch">
                     <option value="">Add to team…</option>
                     {offer.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
                   </select>

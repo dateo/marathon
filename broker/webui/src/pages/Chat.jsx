@@ -122,7 +122,7 @@ function Steps({ steps, live, agent, session }) {
   return (
     <div className="flex flex-col gap-1">
       <button type="button" aria-expanded={open || (live && running)} aria-controls={id} onClick={() => setOpen((o) => !o)}
-        className="flex min-h-7 items-center gap-2 self-start rounded-sm text-left text-caption text-muted hover:text-fg pointer-coarse:min-h-11">
+        className="flex min-h-7 items-center gap-2 self-start rounded-sm text-left text-caption text-muted hover:text-fg pointer-coarse:min-h-target-touch">
         {running && live ? <LoaderCircle className="size-3.5 shrink-0 animate-spin text-brand" aria-hidden />
           : failed ? <TriangleAlert className="size-3.5 shrink-0 text-danger" aria-hidden /> : <Check className="size-3.5 shrink-0 text-success" aria-hidden />}
         <span className={running && live ? "shimmer" : ""}>{summary}</span>
@@ -133,7 +133,7 @@ function Steps({ steps, live, agent, session }) {
         <ul id={id} className="m-0 ml-1.5 flex list-none flex-col gap-1 border-l border-line p-0 pl-3">
           {steps.map((s) => (
             <li key={s.id} className="flex flex-col gap-1">
-              <button type="button" className="flex items-start gap-2 text-left text-caption text-muted hover:text-fg pointer-coarse:min-h-10 pointer-coarse:items-center" aria-expanded={detail === s.id}
+              <button type="button" className="flex items-start gap-2 text-left text-caption text-muted hover:text-fg pointer-coarse:min-h-target-touch pointer-coarse:items-center" aria-expanded={detail === s.id}
                 onClick={() => setDetail((d) => (d === s.id ? null : s.id))}>
                 <StepIcon step={s} />
                 <span className={`min-w-0 break-words ${!s.result && live ? "shimmer" : ""}`}>{s.title}</span>
@@ -165,7 +165,7 @@ function AnswerTurn({ turn, live, ongoing, agent, session }) {
       {(turn.model || turn.tokens.out > 0) && (
         <div>
           <button type="button" aria-expanded={details} onClick={() => setDetails((d) => !d)}
-            className="flex items-center gap-1.5 text-caption text-faint hover:text-muted pointer-coarse:min-h-10">
+            className="flex items-center gap-1.5 text-caption text-faint hover:text-muted pointer-coarse:min-h-target-touch">
             {took(turn) && !ongoing ? `Took ${took(turn)} · ` : ""}Details <ChevronDown className={`size-3 transition-transform ${details ? "rotate-180" : ""}`} aria-hidden />
           </button>
           {details && (
@@ -550,7 +550,7 @@ export function ChatPage({ agent, session, from, activity, inbox, onSignedOut })
         </div>
       </div>
 
-      <div className="border-t border-line px-3 pt-3 pb-safe sm:px-6">
+      <div className="border-t border-line px-safe-3 pt-3 pb-safe sm:px-6">
         <Composer live={live} act={act} onSend={onSend} onUpload={onUpload} canUpload={canUpload} dropRef={dropRef} />
         {act?.since && <p className="m-0 mt-1 text-right text-caption text-faint max-sm:hidden">Last activity {rel(new Date(act.since * 1000))} ago</p>}
       </div>
