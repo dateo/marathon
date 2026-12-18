@@ -4,11 +4,11 @@ import { Card, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Tip } from "@/components/ui/tooltip";
-import { Table, TableHead, TableRow, TableCell } from "@/components/ui/table";
+import { DataTable } from "@/components/ui/table";
 import { ConfirmDialog } from "@/components/ui/dialog";
 import { Field, Input, Textarea } from "@/components/ui/input";
 import { RadioGroup, RadioItem, CheckItem } from "@/components/ui/choice";
-import { RegionState, RefreshFailed, regionStatus } from "@/components/ui/region-state";
+import { RefreshFailed, regionStatus } from "@/components/ui/region-state";
 import { AgentChip, EmptyState, ErrorLine, Why, toast, useTick } from "@/components/common";
 import { SidePanel } from "@/components/panel";
 import { api, SignedOut, sleep } from "@/lib/api";
@@ -230,6 +230,41 @@ export function MCPPage({ onSignedOut }) {
   const why = !worker ? "No host worker is connected" : !config ? "The host worker has not reported the list yet" : config.error || undefined;
   const lastCheck = agents.reduce((t, a) => Math.max(t, a.checkedAt || 0), 0);
 
+  const setOn = (i) => (x) => canEdit && save(servers.map((y, j) => (j === i ? { ...y, enabled: !!x } : y)));
+  const off = !canEdit ? "mcp-why" : undefined;
+  const serverColumns = [
+    { key: "server", header: "Server", card: "title", cell: (s) => <>
+      <span className="block font-medium text-fg" translate="no">{s.name}</span>
+      {s.description && <span className="block text-caption font-normal text-muted">{s.description}</span>}
+    </> },
+    { key: "type", header: "Type", cell: (s) => TYPES[s.config?.type] || s.config?.type },
+    { key: "target", header: "Target", cardLabel: false, className: "max-w-[340px] truncate text-data", cell: (s) => <span title={target(s.config)} translate="no">{target(s.config)}</span> },
+    { key: "on", header: "On", card: "status", cell: (s) => (
+      <CheckItem id={`on-${s.name}`} checked={s.enabled} label={<><span className="dt-cards-only">On</span><span className="dt-table-only sr-only">Enabled</span></>}
+        onCheckedChange={setOn(servers.indexOf(s))} />
+    ) },
+    { key: "tools", header: "Tools", cell: (s) => <ToolSize size={toolSize(agents, s.name)} /> },
+    { key: "status", header: "Status per agent", card: "body", cell: (s) => <AgentStatuses rows={statusOf(agents, s.name, s.enabled)} /> },
+    { key: "ops", header: "Operations", headClassName: "text-right", card: "body", cell: (s) => (
+      <span className="flex justify-end gap-1.5 @max-[560px]:justify-start">
+        <Button size="sm" onClick={() => setEdit({ server: s, index: servers.indexOf(s) })} disabled={!canEdit} aria-describedby={off}><Pencil />Edit</Button>
+        <Tip label="Delete from the list"><Button size="sm" variant="ghost" aria-label={`Delete ${s.name}`} disabled={!canEdit} aria-describedby={off}
+          onClick={() => setAsk({ kind: "delete", index: servers.indexOf(s), name: s.name })}><Trash2 /><span className="dt-cards-only">Delete</span></Button></Tip>
+      </span>
+    ) },
+  ];
+  const SOURCES = { agent: "Added in the agent", plugin: "Plugin", "claude.ai": "claude.ai connector", project: "Project" };
+  const ownColumns = [
+    { key: "agent", header: "Agent", cardLabel: false, cell: (s) => <AgentChip agent={s.agent} /> },
+    { key: "server", header: "Server", card: "title", className: "text-data", cell: (s) => <span translate="no">{s.name}</span> },
+    { key: "source", header: "Source", cardLabel: false, className: "text-muted", cell: (s) => SOURCES[s.source] || s.source },
+    { key: "target", header: "Target", card: "hide", headClassName: "max-md:hidden", className: "max-w-[320px] truncate text-data text-faint max-md:hidden", cell: (s) => <span title={s.target} translate="no">{s.target}</span> },
+    { key: "status", header: "Status", card: "status", cell: (s) => <StatusBadge s={s} /> },
+    { key: "ops", header: <span className="sr-only">Operations</span>, label: "Operations", headClassName: "text-right", className: "text-right", card: "body", cell: (s) => (
+      s.source === "agent" && <Button size="sm" variant="ghost" onClick={() => setAsk({ kind: "remove", agent: s.agent, name: s.name })}><Trash2 />Remove</Button>
+    ) },
+  ];
+
   return (
     <main id="main" className={`mx-auto flex w-full max-w-[1600px] flex-col gap-4 p-3 sm:p-6`}>
       <header className="flex flex-wrap items-end gap-x-6 gap-y-3">
@@ -266,86 +301,15 @@ export function MCPPage({ onSignedOut }) {
           when they are loaded whole: with <code className="text-data">ENABLE_TOOL_SEARCH=false</code>, or a server set to
           <code className="text-data">alwaysLoad</code>, they are part of every request.
         </p>
-        {!data ? (
-          <RegionState status={regionStatus(data, error)} object="MCP servers" error={error} onRetry={reload} className="mx-4 mb-4" />
-        ) : servers.length === 0 ? (
-          <EmptyState icon={Plug} title="No MCP servers in the list">Add one; every agent gets it within seconds.</EmptyState>
-        ) : (
-          <>
-            <div className="max-md:hidden">
-              <Table>
-                <thead><tr>
-                  <TableHead>Server</TableHead><TableHead>Type</TableHead><TableHead>Target</TableHead>
-                  <TableHead>On</TableHead><TableHead>Tools</TableHead><TableHead>Status per agent</TableHead><TableHead className="text-right">Operations</TableHead>
-                </tr></thead>
-                <tbody>
-                  {servers.map((s, i) => (
-                    <TableRow key={s.name} className="cursor-default">
-                      <TableCell><span className="block font-medium text-fg" translate="no">{s.name}</span>{s.description && <span className="block text-caption text-muted">{s.description}</span>}</TableCell>
-                      <TableCell>{TYPES[s.config?.type] || s.config?.type}</TableCell>
-                      <TableCell className="max-w-[340px] truncate text-data" title={target(s.config)} translate="no">{target(s.config)}</TableCell>
-                      <TableCell>
-                        <CheckItem id={`on-${s.name}`} checked={s.enabled} label={<span className="sr-only">Enabled</span>}
-                          onCheckedChange={(x) => canEdit && save(servers.map((y, j) => (j === i ? { ...y, enabled: !!x } : y)))} />
-                      </TableCell>
-                      <TableCell><ToolSize size={toolSize(agents, s.name)} /></TableCell>
-                      <TableCell><AgentStatuses rows={statusOf(agents, s.name, s.enabled)} /></TableCell>
-                      <TableCell>
-                        <span className="flex justify-end gap-1.5">
-                          <Button size="sm" onClick={() => setEdit({ server: s, index: i })} disabled={!canEdit} aria-describedby={!canEdit ? "mcp-why" : undefined}><Pencil />Edit</Button>
-                          <Tip label="Delete from the list"><Button size="sm" variant="ghost" aria-label={`Delete ${s.name}`} disabled={!canEdit} aria-describedby={!canEdit ? "mcp-why" : undefined} onClick={() => setAsk({ kind: "delete", index: i, name: s.name })}><Trash2 /></Button></Tip>
-                        </span>
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </tbody>
-              </Table>
-            </div>
-            <ul className="m-0 flex list-none flex-col divide-y divide-line p-0 md:hidden">
-              {servers.map((s, i) => (
-                <li key={s.name} className="flex flex-col gap-2 px-4 py-3">
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <span className="block font-medium text-fg" translate="no">{s.name} <span className="text-caption font-normal text-faint">{TYPES[s.config?.type]}</span></span>
-                      {s.description && <span className="block text-caption text-muted">{s.description}</span>}
-                    </div>
-                    <CheckItem id={`on-m-${s.name}`} checked={s.enabled} label="On"
-                      onCheckedChange={(x) => canEdit && save(servers.map((y, j) => (j === i ? { ...y, enabled: !!x } : y)))} />
-                  </div>
-                  <span className="truncate text-data text-faint" translate="no">{target(s.config)}</span>
-                  {toolSize(agents, s.name) && <span className="text-caption text-muted"><ToolSize size={toolSize(agents, s.name)} /></span>}
-                  <AgentStatuses rows={statusOf(agents, s.name, s.enabled)} />
-                  <span className="flex gap-2">
-                    <Button size="sm" onClick={() => setEdit({ server: s, index: i })} disabled={!canEdit}><Pencil />Edit</Button>
-                    <Button size="sm" variant="ghost" disabled={!canEdit} onClick={() => setAsk({ kind: "delete", index: i, name: s.name })}><Trash2 />Delete</Button>
-                  </span>
-                </li>
-              ))}
-            </ul>
-          </>
-        )}
+        <DataTable columns={serverColumns} rows={servers} rowKey={(s) => s.name} label="Stack servers"
+          status={regionStatus(data, error)} object="MCP servers" error={error} onRetry={reload}
+          empty={<EmptyState icon={Plug} title="No MCP servers in the list">Add one; every agent gets it within seconds.</EmptyState>} />
       </Card>
 
       {own.length > 0 && (
         <Card className="min-w-0">
           <CardHeader><CardTitle>Added inside agents</CardTitle><span className="text-caption text-faint">Not part of the stack list</span></CardHeader>
-          <Table>
-            <thead><tr><TableHead>Agent</TableHead><TableHead>Server</TableHead><TableHead>Source</TableHead><TableHead className="max-md:hidden">Target</TableHead><TableHead>Status</TableHead><TableHead className="text-right"><span className="sr-only">Operations</span></TableHead></tr></thead>
-            <tbody>
-              {own.map((s) => (
-                <TableRow key={`${s.agent}/${s.name}`} className="cursor-default">
-                  <TableCell><AgentChip agent={s.agent} /></TableCell>
-                  <TableCell className="text-data" translate="no">{s.name}</TableCell>
-                  <TableCell className="text-muted">{{ agent: "Added in the agent", plugin: "Plugin", "claude.ai": "claude.ai connector", project: "Project" }[s.source] || s.source}</TableCell>
-                  <TableCell className="max-w-[320px] truncate text-data text-faint max-md:hidden" title={s.target} translate="no">{s.target}</TableCell>
-                  <TableCell><StatusBadge s={s} /></TableCell>
-                  <TableCell className="text-right">
-                    {s.source === "agent" && <Button size="sm" variant="ghost" onClick={() => setAsk({ kind: "remove", agent: s.agent, name: s.name })}><Trash2 />Remove</Button>}
-                  </TableCell>
-                </TableRow>
-              ))}
-            </tbody>
-          </Table>
+          <DataTable columns={ownColumns} rows={own} rowKey={(s) => `${s.agent}/${s.name}`} label="Added inside agents" />
         </Card>
       )}
 

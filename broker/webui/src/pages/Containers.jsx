@@ -4,7 +4,7 @@ import { ArrowUpCircle, CircleCheck, CircleX, FileText, LoaderCircle, RotateCw, 
 import { Card, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Table, TableHead, TableRow, TableCell } from "@/components/ui/table";
+import { DataTable } from "@/components/ui/table";
 import { ConfirmDialog } from "@/components/ui/dialog";
 import { RegionState, RefreshFailed, regionStatus } from "@/components/ui/region-state";
 import { AgentChip, EmptyState, ErrorLine, Why, useTick } from "@/components/common";
@@ -111,6 +111,29 @@ export function ContainersPage({ activity, admin, jobId, onSignedOut }) {
   const disabled = !worker?.connected || !!active;
   const why = !worker?.connected ? "No host worker is connected" : active ? `“${active.title}” is running` : undefined;
 
+  // Phones: one card per service, its operations always in view.
+  const serviceColumns = [
+    { key: "service", header: "Service", card: "title", cell: (s) => <>
+      {s.agent ? <AgentChip agent={s.name} /> : <span translate="no">{s.name}</span>}
+      <span className="dt-table-only block max-w-[260px] truncate text-data font-normal text-faint" title={s.image} translate="no">{s.image}</span>
+    </> },
+    { key: "state", header: "State", card: "status", cell: (s) => <StatusBadge b={s.state} /> },
+    { key: "image", header: "Image", cell: (s) => <>
+      <StatusBadge b={s.imageState} />
+      {s.notes?.length > 0 && <span className="mt-0.5 block max-w-[320px] text-caption text-faint">{s.notes.join(" · ")}</span>}
+    </> },
+    { key: "config", header: "Configuration", cell: (s) => <StatusBadge b={s.config} /> },
+    { key: "status", header: "Docker status", card: "hide", className: "whitespace-nowrap text-muted", cell: (s) => s.status || "—" },
+    { key: "ops", header: "Operations", headClassName: "text-right", card: "body",
+      cell: (s) => <Ops s={s} needs={needsUpdate(s)} disabled={disabled} why={why} request={request} run={run} className="justify-end @max-[560px]:justify-start" /> },
+  ];
+  const jobColumns = [
+    { key: "op", header: "Operation", card: "title", cell: ({ job: j }) => <a href={`#/containers/job/${j.id}`} data-row-link className="text-fg no-underline hover:underline">{j.title}</a> },
+    { key: "result", header: "Result", card: "status", cell: ({ job: j }) => <JobBadge state={j.state} /> },
+    { key: "started", header: "Started", cell: ({ job: j }) => <span title={absFmt.format(new Date(j.created))}>{rel(j.created)} ago</span> },
+    { key: "output", header: "Output", align: "right", className: "text-muted", cell: ({ lines }) => plural(lines, "line") },
+  ];
+
   return (
     <main id="main" className={`mx-auto flex w-full max-w-[1600px] flex-col gap-4 p-3 sm:p-6`}>
       <header className="flex flex-wrap items-end gap-x-6 gap-y-3">
@@ -163,66 +186,15 @@ export function ContainersPage({ activity, admin, jobId, onSignedOut }) {
             </span>
           </CardHeader>
           {report.error && <p className="m-0 px-4 pb-3 text-table text-danger">Docker Compose answered: {report.error}</p>}
-          {/* Phones: one card per service, the operations always in view. */}
-          <ul className="m-0 flex list-none flex-col p-0 sm:hidden">
-            {services.map((s) => (
-              <li key={s.name} className="flex flex-col gap-2 border-t border-line px-4 py-3">
-                <div className="flex items-center justify-between gap-2">
-                  {s.agent ? <AgentChip agent={s.name} /> : <span className="font-medium" translate="no">{s.name}</span>}
-                  <StatusBadge b={s.state} />
-                </div>
-                <div className="flex flex-wrap gap-1.5"><StatusBadge b={s.imageState} /><StatusBadge b={s.config} /></div>
-                {s.notes?.length > 0 && <span className="text-caption text-faint">{s.notes.join(" · ")}</span>}
-                <Ops s={s} needs={needsUpdate(s)} disabled={disabled} why={why} request={request} run={run} />
-              </li>
-            ))}
-          </ul>
-          <div className="max-sm:hidden"><Table>
-            <thead><tr>
-              <TableHead>Service</TableHead><TableHead>State</TableHead><TableHead>Image</TableHead>
-              <TableHead>Configuration</TableHead><TableHead>Docker status</TableHead><TableHead className="text-right">Operations</TableHead>
-            </tr></thead>
-            <tbody>
-              {services.map((s) => {
-                const needs = needsUpdate(s);
-                return (
-                  <TableRow key={s.name} className="cursor-default">
-                    <TableCell>
-                      {s.agent ? <AgentChip agent={s.name} /> : <span translate="no">{s.name}</span>}
-                      <span className="block max-w-[260px] truncate text-data text-faint" title={s.image} translate="no">{s.image}</span>
-                    </TableCell>
-                    <TableCell><StatusBadge b={s.state} /></TableCell>
-                    <TableCell>
-                      <StatusBadge b={s.imageState} />
-                      {s.notes?.length > 0 && <span className="mt-0.5 block max-w-[320px] text-caption text-faint">{s.notes.join(" · ")}</span>}
-                    </TableCell>
-                    <TableCell><StatusBadge b={s.config} /></TableCell>
-                    <TableCell className="whitespace-nowrap text-muted">{s.status || "—"}</TableCell>
-                    <TableCell><Ops s={s} needs={needs} disabled={disabled} why={why} request={request} run={run} className="justify-end" /></TableCell>
-                  </TableRow>
-                );
-              })}
-            </tbody>
-          </Table></div>
+          <DataTable columns={serviceColumns} rows={services} rowKey={(s) => s.name} label="Services" />
         </Card>
       )}
 
       {data?.jobs?.length > 0 && (
         <Card className="min-w-0">
           <CardHeader><CardTitle>Recent operations</CardTitle><span className="text-caption text-faint">The broker keeps the last 20, until it restarts.</span></CardHeader>
-          <Table>
-            <thead><tr><TableHead>Operation</TableHead><TableHead>Result</TableHead><TableHead>Started</TableHead><TableHead className="text-right">Output</TableHead></tr></thead>
-            <tbody>
-              {data.jobs.map(({ job: j, lines }) => (
-                <TableRow key={j.id} selected={j.id === jobId} onClick={() => { location.hash = `#/containers/job/${j.id}`; }}>
-                  <TableCell><a href={`#/containers/job/${j.id}`} className="text-fg no-underline hover:underline">{j.title}</a></TableCell>
-                  <TableCell><JobBadge state={j.state} /></TableCell>
-                  <TableCell title={absFmt.format(new Date(j.created))}>{rel(j.created)} ago</TableCell>
-                  <TableCell className="text-right tabular-nums text-muted">{plural(lines, "line")}</TableCell>
-                </TableRow>
-              ))}
-            </tbody>
-          </Table>
+          <DataTable columns={jobColumns} rows={data.jobs} rowKey={(j) => j.job.id} label="Recent operations"
+            selected={(j) => j.job.id === jobId} onRowClick={(j) => { location.hash = `#/containers/job/${j.job.id}`; }} />
         </Card>
       )}
 

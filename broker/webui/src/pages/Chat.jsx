@@ -493,9 +493,10 @@ export function ChatPage({ agent, session, from, activity, inbox, onSignedOut })
   // The inbox may know of a request before the next activity report does.
   const state = sessionState(act && !act.waiting && waiting.length ? { ...act, waiting: waiting[0].kind, waitingOpen: waiting[0].openItems?.length || 0 } : act, { live });
 
+  // A reading column of 960px that starts at the page's left edge, like every page (F28).
   return (
-    <main id="main" className={`mx-auto flex h-[calc(100dvh-var(--top-h))] w-full ${pane ? "max-w-[1760px]" : "max-w-[960px]"}`}>
-     <div className="relative mx-auto flex h-full min-w-0 max-w-[960px] flex-1 flex-col" {...drag}>
+    <main id="main" className={`flex h-[calc(100dvh-var(--top-h))] w-full ${pane ? "max-w-[1760px]" : "max-w-[960px]"}`}>
+     <div className="relative flex h-full min-w-0 max-w-[960px] flex-1 flex-col" {...drag}>
       {dragging && (
         <div aria-hidden className="pointer-events-none absolute inset-2 z-overlay flex items-center justify-center rounded-lg border-2 border-dashed border-brand bg-brand-soft/80 text-section text-brand">
           {canUpload && (!live || act?.pane) ? "Drop to add to your message" : "This session cannot take files"}

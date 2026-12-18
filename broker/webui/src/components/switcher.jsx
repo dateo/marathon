@@ -7,6 +7,7 @@ import { spawnedTask } from "@/lib/teams";
 import { Tip } from "@/components/ui/tooltip";
 import { CommandDialog, CommandEmpty, CommandFooter, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { NARROW, useBackLayer, useMedia } from "@/lib/history";
+import { AgentSwatch } from "@/components/ui/agent-swatch";
 
 // The session switcher: a rail on the left (collapsed to dots, expanded to
 // titles; a mouse opens it by resting on it, a finger by tapping »; every
@@ -92,7 +93,7 @@ export function SessionList({ sessions, current, expanded, onPick, onAgent, term
           <Tip label={`${agent}'s whole terminal`} side="right">
           <button type="button" onClick={() => onAgent(agent)} aria-label={`Open ${agent}'s terminal`}
             className={`flex min-h-control-h-sm shrink-0 items-center gap-1.5 rounded-sm px-1 text-caption text-nav-fg hover:bg-nav-hover pointer-coarse:min-h-target-touch ${expanded ? "" : "w-full max-w-target-touch justify-center"}`}>
-            <i className="size-2.5 shrink-0 rounded-[2px]" style={{ background: `var(--chart-${agentNumber(agent)})` }} />
+            <AgentSwatch agent={agent} />
             {expanded ? <><span className="font-medium" translate="no">{agent}</span><SquareTerminal className="ml-auto size-3.5" aria-hidden /></> : <span translate="no">{agentNumber(agent)}</span>}
           </button>
           </Tip>

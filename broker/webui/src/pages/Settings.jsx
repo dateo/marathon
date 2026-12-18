@@ -19,7 +19,7 @@ import { groupRows, managedElsewhere } from "@/lib/envgroups";
 
 export function AdminOnly() {
   return (
-    <main id="main" className="mx-auto w-full max-w-[960px] p-3 sm:p-6">
+    <main id="main" className="w-full max-w-[960px] p-3 sm:p-6">
       <ErrorLine>This page is for admins. Sign in with the inbox token, or ask an admin to add you to BROKER_OIDC_ADMIN_EMAILS, BROKER_OIDC_ADMIN_GROUPS or BROKER_OIDC_ADMIN_ROLES.</ErrorLine>
     </main>
   );
@@ -327,7 +327,7 @@ export function EnvCard({ onSignedOut }) {
 export function SettingsPage({ admin, onSignedOut }) {
   if (admin === false) return <AdminOnly />;
   return (
-    <main id="main" className="mx-auto flex w-full max-w-[960px] flex-col gap-4 p-3 sm:p-6">
+    <main id="main" className="flex w-full max-w-[960px] flex-col gap-4 p-3 sm:p-6">
       <header>
         <h1 className="m-0 text-page-title">Settings</h1>
         <p className="m-0 text-table text-muted">Connect a phone and change the stack's configuration. For admins only.</p>

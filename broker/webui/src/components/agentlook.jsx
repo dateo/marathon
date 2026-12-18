@@ -5,8 +5,8 @@ import { Dialog, DialogFooter, DialogTitle } from "@/components/ui/dialog";
 import { Field, Input } from "@/components/ui/input";
 import { BrandIcon, toast } from "@/components/common";
 import { BRAND_ICONS } from "@/lib/brandicons";
-import { agentNumber } from "@/lib/format";
 import { api } from "@/lib/api";
+import { AgentSwatch } from "@/components/ui/agent-swatch";
 
 // AgentLookDialog: an admin names an agent and picks its icon (broker
 // agentlook.go). An empty name goes back to AGENT_N_LABEL from .env, or the id.
@@ -42,7 +42,7 @@ export function AgentLookDialog({ agent, look, open, onClose }) {
               {choices.map(([k, title]) => (
                 <label key={k || "none"} className={`flex min-h-16 cursor-pointer flex-col items-center justify-center gap-1 rounded-md border text-caption ${icon === k ? "border-brand bg-brand-soft text-brand" : "border-line hover:bg-hover"}`}>
                   <input type="radio" name={`${id}-i`} value={k} checked={icon === k} onChange={() => setIcon(k)} className="sr-only" />
-                  {k ? <BrandIcon id={k} className="size-6" /> : <i className="size-4 rounded-[3px]" style={{ background: `var(--chart-${agentNumber(agent)})` }} aria-hidden />}
+                  {k ? <BrandIcon id={k} className="size-6" /> : <AgentSwatch agent={agent} size="lg" />}
                   {title}
                 </label>
               ))}

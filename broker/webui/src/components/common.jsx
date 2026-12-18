@@ -2,9 +2,9 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { Clock, Hand, Sparkles, Hourglass, ListChecks, LoaderCircle, MessageCircleQuestion, CircleX, CircleCheck, Info, Unplug, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
-import { agentNumber } from "@/lib/format";
 import { useAgentLook } from "@/lib/agentlooks";
 import { BRAND_ICONS } from "@/lib/brandicons";
+import { AgentSwatch } from "@/components/ui/agent-swatch";
 
 // AgentChip: an agent as its colour and name, or its icon and the name set on
 // the Agents page (or AGENT_N_LABEL); the id (claude-1) is then the tooltip.
@@ -14,7 +14,7 @@ export function AgentChip({ agent, className = "" }) {
   return (
     <span className={`inline-flex items-center gap-1.5 whitespace-nowrap ${className}`} translate="no" title={look.name ? agent : undefined}>
       {icon ? <BrandIcon id={look.icon} className="size-[1.1em] shrink-0" />
-        : <i className="size-2.5 shrink-0 rounded-[2px]" style={{ background: `var(--chart-${agentNumber(agent)})` }} />}
+        : <AgentSwatch agent={agent} />}
       <span className="text-fg">{look.name || agent}</span>
     </span>
   );
