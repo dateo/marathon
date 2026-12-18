@@ -28,7 +28,7 @@ export function Lightbox({ src, alt, caption, onClose }) {
   return (
     <dialog ref={ref} aria-label={alt} onCancel={(e) => { e.preventDefault(); onClose(); }}
       onClick={(e) => { if (e.target === ref.current) onClose(); }}
-      className="m-auto max-h-[calc(100dvh-24px)] max-w-[calc(100vw-24px)] rounded-lg border border-line bg-surface p-0 text-fg shadow-lg backdrop:bg-[color-mix(in_srgb,var(--nav-bg)_70%,transparent)]">
+      className="m-auto max-h-[calc(100dvh-24px)] max-w-[calc(100vw-24px)] rounded-lg border border-line bg-surface p-0 text-fg shadow-lg backdrop:bg-scrim">
       {src && (
         <figure className="m-0 flex flex-col">
           <div className="flex items-center gap-2 border-b border-line px-3 py-1.5">
@@ -55,7 +55,7 @@ function Thumb({ src, alt, caption, onOpen, className = "" }) {
   }
   return (
     <button type="button" onClick={() => onOpen({ src, alt, caption })} title={caption || alt}
-      className={`group block overflow-hidden rounded-md border border-line bg-subtle hover:border-line-strong focus-visible:outline-2 focus-visible:outline-brand ${className}`}>
+      className={`group block overflow-hidden rounded-md border border-line bg-subtle hover:border-line-strong ${className}`}>
       <img src={src} alt={alt} loading="lazy" decoding="async" onError={() => setFailed(true)}
         className="block h-full max-h-36 w-auto max-w-full object-contain transition-opacity group-hover:opacity-90 sm:max-h-44" />
     </button>

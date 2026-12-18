@@ -158,7 +158,7 @@ export function Surface({ id, messages, children, onChange, modelRef, agent }) {
                   return (
                     <button key={o.value} type="button" role={multi ? "checkbox" : "radio"} aria-checked={on}
                       onClick={() => (multi ? toggle(o.value, !on) : store(on ? offNone : [o.value]))}
-                      className={`min-h-9 rounded-md border px-3 py-1.5 text-left text-table transition-colors duration-150 pointer-coarse:min-h-11 ${on ? "border-brand bg-brand-soft font-medium text-brand" : "border-line-strong bg-surface text-fg hover:bg-hover"}`}>
+                      className={`min-h-9 rounded-md border px-3 py-1.5 text-left text-table transition-colors duration-in pointer-coarse:min-h-11 ${on ? "border-brand bg-brand-soft font-medium text-brand" : "border-line-strong bg-surface text-fg hover:bg-hover"}`}>
                       {o.label}
                     </button>
                   );

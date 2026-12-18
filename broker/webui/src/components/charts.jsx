@@ -100,7 +100,7 @@ export function StackedColumns({ buckets, agents, fmt, tick, height = 236, summa
           {ticks.map((t) => (
             <g key={t}>
               <line x1={left} x2={width - 4} y1={Math.round(y(t)) + 0.5} y2={Math.round(y(t)) + 0.5} style={{ stroke: "var(--chart-grid)" }} strokeWidth={1} />
-              <text x={left - 8} y={y(t)} dy="0.32em" textAnchor="end" className="fill-faint text-[11px]">{tick(t)}</text>
+              <text x={left - 8} y={y(t)} dy="0.32em" textAnchor="end" className="fill-faint text-caption">{tick(t)}</text>
             </g>
           ))}
           {buckets.map((b, i) => {
@@ -109,7 +109,7 @@ export function StackedColumns({ buckets, agents, fmt, tick, height = 236, summa
             const segs = agents.filter((a) => b.values[a] > 0);
             const dim = active !== null && active !== i;
             return (
-              <g key={b.key} opacity={dim ? 0.45 : 1} className="transition-opacity duration-150">
+              <g key={b.key} opacity={dim ? 0.45 : 1} className="transition-opacity duration-in">
                 {segs.map((a, j) => {
                   const v = b.values[a];
                   const y0 = y(acc), y1 = y(acc + v);
@@ -123,10 +123,10 @@ export function StackedColumns({ buckets, agents, fmt, tick, height = 236, summa
                     : <rect key={a} x={x} y={y1} width={barW} height={h} style={{ fill: series(a) }} />;
                 })}
                 {i % every === (n - 1) % every && (
-                  <text x={x + barW / 2} y={height - 6} textAnchor="middle" className="fill-faint text-[11px]">{b.label}</text>
+                  <text x={x + barW / 2} y={height - 6} textAnchor="middle" className="fill-faint text-caption">{b.label}</text>
                 )}
                 {i === peak && max > 0 && active === null && (
-                  <text x={x + barW / 2} y={y(totals[i]) - 6} textAnchor="middle" className="fill-muted text-[11px] font-medium">{fmt(totals[i])}</text>
+                  <text x={x + barW / 2} y={y(totals[i]) - 6} textAnchor="middle" className="fill-muted text-caption font-medium">{fmt(totals[i])}</text>
                 )}
                 <rect x={left + slot * i} y={padTop} width={slot} height={plotH} fill="transparent"
                   onPointerEnter={() => setActive(i)} onPointerDown={() => setActive(i)} />
@@ -136,7 +136,7 @@ export function StackedColumns({ buckets, agents, fmt, tick, height = 236, summa
         </svg>
       )}
       {active !== null && buckets[active] && (
-        <div role="status" className="pointer-events-none absolute top-1 z-10 w-[184px] rounded-md border border-line bg-surface px-3 py-2 text-caption shadow-md"
+        <div role="status" className="pointer-events-none absolute top-1 z-popover w-[184px] rounded-md border border-line bg-surface px-3 py-2 text-caption shadow-md"
           style={{ left: tipLeft + slot / 2 + 192 <= width ? tipLeft + slot / 2 + 4 : Math.max(0, tipLeft - slot / 2 - 188) }}>
           <p className="m-0 mb-1 font-medium text-muted">{buckets[active].title}</p>
           {[...agents].reverse().filter((a) => buckets[active].values[a] > 0).map((a) => (

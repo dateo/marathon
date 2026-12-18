@@ -246,10 +246,10 @@ export default function App() {
   const tabBar = auth.state === "in" && route.page !== "chat" && route.page !== "terminal" && !route.panel;
   return (
     <>
-      <a href="#main" className="absolute -top-24 left-2 z-50 rounded-md bg-surface px-3 py-2 text-fg focus:top-2">Skip to the content</a>
+      <a href="#main" className="absolute -top-24 left-2 z-toast rounded-md bg-surface px-3 py-2 text-fg focus:top-2">Skip to the content</a>
       {auth.state !== "out" && (
-      <header className={`sticky top-0 z-30 flex h-[52px] items-center gap-1 bg-nav px-3 text-nav-fg sm:gap-2 sm:px-4 ${auth.state === "in" ? "sm:hidden" : ""}`}>
-        <a href="#/" className="mr-2 flex shrink-0 items-center rounded-md p-1 focus-visible:outline-2 focus-visible:outline-brand sm:mr-3" aria-label="marathon, Agents" title="marathon">
+      <header className={`sticky top-0 z-topbar flex h-topbar-h items-center gap-1 bg-nav px-3 text-nav-fg sm:gap-2 sm:px-4 ${auth.state === "in" ? "sm:hidden" : ""}`}>
+        <a href="#/" className="mr-2 flex shrink-0 items-center rounded-md p-1 sm:mr-3" aria-label="marathon, Agents" title="marathon">
           <img src="/brand/marathon-wordmark-dark.svg" alt="" width="119" height="22" className="h-[22px] w-auto max-sm:hidden" />
           <img src="/brand/marathon-symbol-small-dark.svg" alt="" width="28" height="28" className="size-7 sm:hidden" />
         </a>

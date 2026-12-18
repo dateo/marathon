@@ -50,7 +50,7 @@ function SessionRow({ r, selected, onSelect, onLead }) {
         style={agentBar(r.agent)} data-session={r.sid}>
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           <button type="button" onClick={onSelect} aria-pressed={selected}
-            className="flex min-w-0 flex-1 items-center gap-2 rounded text-left focus-visible:outline-2 focus-visible:outline-brand"
+            className="flex min-w-0 flex-1 items-center gap-2 rounded text-left"
             title={selected ? "Show the whole conversation" : "Show only this session's messages"}>
             <i className={`size-2.5 shrink-0 rounded-full ${st.dot}`} aria-hidden />
             <AgentChip agent={r.agent} />

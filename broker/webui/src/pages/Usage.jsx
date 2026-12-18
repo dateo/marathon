@@ -63,7 +63,7 @@ function Segmented({ label, options, value, href }) {
     <nav aria-label={label} className="inline-flex rounded-md border border-line bg-surface p-0.5">
       {Object.entries(options).map(([k, v]) => (
         <a key={k} href={href(k)} aria-current={k === value ? "true" : undefined}
-          className={`flex items-center rounded-[5px] px-3 py-1 text-label no-underline transition-colors duration-150 pointer-coarse:min-h-10 ${k === value ? "bg-brand-soft text-brand" : "text-muted hover:bg-hover hover:text-fg"}`}>
+          className={`flex items-center rounded-[5px] px-3 py-1 text-label no-underline transition-colors duration-in pointer-coarse:min-h-10 ${k === value ? "bg-brand-soft text-brand" : "text-muted hover:bg-hover hover:text-fg"}`}>
           {v}
         </a>
       ))}
@@ -75,7 +75,7 @@ function Kpi({ icon: Icon, label, value, unit, foot, title }) {
   return (
     <Card className="col-span-6 flex min-h-[118px] flex-col gap-1.5 p-4 lg:col-span-3">
       <span className="flex items-center gap-1.5 text-label text-muted"><Icon className="size-4" aria-hidden />{label}</span>
-      <span className="text-[28px] leading-8 font-semibold tracking-[-0.02em] tabular-nums text-fg" title={title}>
+      <span className="text-kpi tabular-nums text-fg" title={title}>
         {value}{unit && <small className="ml-1 text-table font-normal tracking-normal text-faint">{unit}</small>}
       </span>
       <span className="mt-auto flex flex-wrap items-center gap-x-2 text-caption text-faint">{foot}</span>
@@ -205,7 +205,7 @@ export function UsagePage({ range: rangeIn, metric: metricIn, onSignedOut }) {
       )}
 
       {v && !noData && (
-        <div className={`grid grid-cols-12 gap-4 transition-opacity duration-150 ${loading ? "opacity-80" : ""}`}>
+        <div className={`grid grid-cols-12 gap-4 transition-opacity duration-in ${loading ? "opacity-80" : ""}`}>
           <Kpi icon={Coins} label="Cost at API prices" value={usd(v.total.cost)} title={usdExact(v.total.cost)}
             foot={range === "30d" ? <span>{usd(v.total.cost / 30)} per day on average</span>
               : <Delta now={v.total.cost} before={v.prev.cost} what={range === "today" ? "whole of yesterday" : "7 days before"} />} />

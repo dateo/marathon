@@ -41,7 +41,7 @@ export function SidePanel({ title, titleKey = title, head, onClose, children, fo
   }, [onClose]);
   return (
     <aside ref={asideRef} aria-labelledby="panel-title"
-      className="fixed right-0 left-(--nav-w) bottom-0 top-(--top-h) z-20 flex flex-col overscroll-contain border-l border-line bg-surface shadow-lg min-[900px]:left-auto min-[900px]:w-(--side-panel-w)">
+      className="fixed right-0 left-(--nav-w) bottom-0 top-(--top-h) z-sheet flex flex-col overscroll-contain border-l border-line bg-surface shadow-lg min-[900px]:left-auto min-[900px]:w-(--side-panel-w)">
       <PaneResizer label="Resize the panel" cssVar="--side-panel-w" storageKey="marathon.panel.width" className="max-[899px]:hidden" />
       <div className="flex flex-col gap-2 border-b border-line px-5 pb-4 pt-4">
         <div className="flex items-center justify-between gap-2">

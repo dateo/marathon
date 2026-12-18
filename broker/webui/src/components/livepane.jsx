@@ -169,7 +169,7 @@ function VMConsole({ name }) {
   return (
     <section aria-label={`Serial console of ${name}`} className="flex flex-col gap-1">
       <h3 className="m-0 text-table font-semibold">Serial console</h3>
-      <pre ref={box} className="m-0 max-h-64 overflow-auto rounded-sm bg-[var(--nav-bg)] p-2 font-mono text-[11.5px] leading-snug text-[#e6edf3]" translate="no">{text || "(nothing yet)"}</pre>
+      <pre ref={box} className="m-0 max-h-64 overflow-auto rounded-sm bg-nav p-2 text-data text-nav-fg" translate="no">{text || "(nothing yet)"}</pre>
     </section>
   );
 }
@@ -258,7 +258,7 @@ function DockerLogs({ id, name, running }) {
         Log{running ? ", live" : ""}
       </h3>
       {error && <p className="m-0 text-caption text-danger">{error}</p>}
-      <pre ref={box} className="m-0 max-h-96 overflow-auto rounded-sm bg-[var(--nav-bg)] p-2 font-mono text-[11.5px] leading-snug text-[#e6edf3] whitespace-pre-wrap break-all" translate="no">{text === null ? "Loading…" : text || "(no output yet)"}</pre>
+      <pre ref={box} className="m-0 max-h-96 overflow-auto rounded-sm bg-nav p-2 text-data text-nav-fg whitespace-pre-wrap break-all" translate="no">{text === null ? "Loading…" : text || "(no output yet)"}</pre>
     </section>
   );
 }

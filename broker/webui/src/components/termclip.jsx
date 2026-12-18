@@ -38,7 +38,7 @@ export function ClipSheet({ mode, text, offered, onSend, onClose }) {
   return (
     <section role="dialog" aria-label={title}
       onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); onClose(); } }}
-      className="absolute inset-x-0 bottom-0 z-40 flex max-h-[80%] flex-col gap-2 border-t border-white/15 bg-nav p-3 text-nav-fg shadow-lg">
+      className="absolute inset-x-0 bottom-0 z-overlay flex max-h-[80%] flex-col gap-2 border-t border-nav-line bg-nav p-3 text-nav-fg shadow-lg">
       <div className="flex items-center gap-2">
         <h2 className="m-0 flex-1 text-label text-nav-active">{title}</h2>
         <Button size="icon" variant="ghost" className="text-nav-fg hover:bg-nav-hover hover:text-nav-active" aria-label="Close" onClick={onClose}><X /></Button>
@@ -51,7 +51,7 @@ export function ClipSheet({ mode, text, offered, onSend, onClose }) {
       <textarea ref={ref} value={paste ? value : text} readOnly={!paste} onChange={(e) => setValue(e.target.value)}
         aria-label={paste ? "Text to paste" : "Text on the screen"} spellCheck={false} autoCapitalize="off" autoCorrect="off"
         rows={paste ? 4 : 12}
-        className="min-h-0 w-full flex-1 resize-none rounded-md border border-white/15 bg-white/5 p-2 font-mono text-[12.5px] text-nav-active" />
+        className="min-h-0 w-full flex-1 resize-none rounded-md border border-nav-line bg-nav-hover p-2 text-data text-nav-active" />
       <div className="flex justify-end gap-2">
         {paste
           ? <Button size="sm" variant="primary" disabled={!value} onClick={send}>Send</Button>

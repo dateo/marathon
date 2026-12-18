@@ -24,7 +24,7 @@ function Endpoint({ label, value }) {
   return (
     <div className="grid grid-cols-[6.5rem_1fr] gap-2 text-table">
       <span className="text-muted">{label}</span>
-      <span className="min-w-0 break-all font-mono text-[12.5px]" translate="no">{value}</span>
+      <span className="min-w-0 break-all text-data" translate="no">{value}</span>
     </div>
   );
 }
@@ -123,7 +123,7 @@ export function SignInSettingsPage({ onSignedOut }) {
           <h1 className="m-0 text-page-title">Sign-in</h1>
           <p className="m-0 text-table text-muted">
             {!data ? "Asking the broker…" : data.active
-              ? <>Signing in through <span className="font-mono text-[12.5px]" translate="no">{s.issuer}</span>{s.only ? ", SSO only." : ", and with the inbox token."}</>
+              ? <>Signing in through <span className="text-data" translate="no">{s.issuer}</span>{s.only ? ", SSO only." : ", and with the inbox token."}</>
               : "Only the inbox token signs in. Import an OpenID provider such as Keycloak to sign in with SSO."}
           </p>
         </div>

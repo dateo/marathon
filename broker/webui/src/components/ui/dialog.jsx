@@ -18,7 +18,7 @@ export function ConfirmDialog({ open, title, children, action, tone = "primary",
   return (
     <dialog ref={ref} aria-labelledby={`${id}-t`} aria-describedby={`${id}-d`} onCancel={(e) => { e.preventDefault(); onCancel(); }}
       onClick={(e) => { if (e.target === ref.current) onCancel(); }}
-      className="m-auto w-[min(480px,calc(100vw-32px))] rounded-lg border border-line bg-surface p-0 text-fg shadow-lg backdrop:bg-[color-mix(in_srgb,var(--nav-bg)_45%,transparent)]">
+      className="m-auto w-[min(480px,calc(100vw-32px))] rounded-lg border border-line bg-surface p-0 text-fg shadow-lg backdrop:bg-scrim">
       {open && (
         <div className="flex flex-col gap-3 p-5">
           <h2 id={`${id}-t`} className="m-0 text-section text-balance">{title}</h2>

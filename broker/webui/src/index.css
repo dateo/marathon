@@ -48,24 +48,91 @@
   --shadow-sm: var(--shadow-sm);
   --shadow-md: var(--shadow-md);
   --shadow-lg: var(--shadow-lg);
-  --ease-ui: cubic-bezier(0.2, 0.8, 0.2, 1);
+  /* Grounds that are the same in both themes: figures and QR codes stay white,
+     the scrim dims what lies behind a dialog or sheet. */
+  --color-figure-ground: var(--figure-ground);
+  --color-qr-ground: var(--qr-ground);
+  --color-scrim: var(--scrim);
+  --color-focus: var(--focus);
+  --color-nav-section: var(--nav-section);
+  /* Lines on the navigation's ground (no token of their own): the active ink at 10%. */
+  --color-nav-line: color-mix(in srgb, var(--nav-fg-active) 10%, transparent);
+
+  /* Type (textMetrics): text-page-title, text-section, text-object, text-kpi, text-body,
+     text-table, text-label, text-caption; text-data (mono) is a utility below. */
+  --text-page-title: var(--font-size-page-title);
+  --text-page-title--line-height: var(--line-height-page-title);
+  --text-page-title--font-weight: 600;
+  --text-page-title--letter-spacing: -0.01em;
+  --text-section: var(--font-size-section-title);
+  --text-section--line-height: var(--line-height-section-title);
+  --text-section--font-weight: 600;
+  --text-object: var(--font-size-object-title);
+  --text-object--line-height: var(--line-height-object-title);
+  --text-object--font-weight: 600;
+  --text-kpi: var(--font-size-kpi);
+  --text-kpi--line-height: var(--line-height-kpi);
+  --text-kpi--font-weight: 600;
+  --text-kpi--letter-spacing: -0.02em;
+  --text-body: var(--font-size-body);
+  --text-body--line-height: var(--line-height-body);
+  --text-table: var(--font-size-table);
+  --text-table--line-height: var(--line-height-table);
+  --text-label: var(--font-size-label);
+  --text-label--line-height: var(--line-height-label);
+  --text-label--font-weight: 500;
+  --text-caption: var(--font-size-caption);
+  --text-caption--line-height: var(--line-height-caption);
+
+  /* Stacking (Interface rules > Stacking): z-sticky, z-frame, z-topbar, z-sheet,
+     z-overlay, z-popover, z-toast. Never a raw z-index. */
+  --z-index-sticky: var(--layer-sticky);
+  --z-index-frame: var(--layer-frame);
+  --z-index-topbar: var(--layer-topbar);
+  --z-index-sheet: var(--layer-sheet);
+  --z-index-overlay: var(--layer-overlay);
+  --z-index-popover: var(--layer-popover);
+  --z-index-toast: var(--layer-toast);
+
+  /* Motion (Interface rules > Motion and feedback): duration-in, -out, -press,
+     -panel, -slide, -change with ease-ui; a bare transition-* uses duration-in. */
+  --transition-duration-in: var(--duration-in);
+  --transition-duration-out: var(--duration-out);
+  --transition-duration-press: var(--duration-press);
+  --transition-duration-panel: var(--duration-panel);
+  --transition-duration-slide: var(--duration-slide);
+  --transition-duration-change: var(--duration-change);
+  --ease-ui: var(--ease-ui);
+  --default-transition-duration: var(--duration-in);
+  --default-transition-timing-function: var(--ease-ui);
+
+  /* Sizes: h-control-h, min-h-target-touch, w-sidebar-w, h-topbar-h and so on. */
+  --spacing-control-h: var(--control-h);
+  --spacing-control-h-sm: var(--control-h-sm);
+  --spacing-row-h: var(--row-h);
+  --spacing-row-h-compact: var(--row-h-compact);
+  --spacing-row-h-touch: var(--row-h-touch);
+  --spacing-target-min: var(--target-min);
+  --spacing-target-touch: var(--target-touch);
+  --spacing-topbar-h: var(--topbar-h);
+  --spacing-bottomnav-h: var(--bottomnav-h);
+  --spacing-sidebar-w: var(--sidebar-w);
+  --spacing-marker-w: var(--marker-w);
 }
 
-/* Type styles of the design system (textMetrics). */
-@utility text-page-title { font-size: 22px; line-height: 28px; font-weight: 600; letter-spacing: -0.01em; }
-@utility text-section { font-size: 16px; line-height: 24px; font-weight: 600; }
-@utility text-object { font-size: 18px; line-height: 24px; font-weight: 600; }
-@utility text-body { font-size: 14px; line-height: 20px; }
-@utility text-table { font-size: 13px; line-height: 18px; }
-@utility text-label { font-size: 13px; line-height: 18px; font-weight: 500; }
-@utility text-caption { font-size: 12px; line-height: 16px; }
-@utility text-data { font-family: var(--font-mono); font-size: 12.5px; line-height: 18px; }
+/* text-data: the mono style for ids, paths and values. */
+@utility text-data { font-family: var(--font-mono); font-size: var(--font-size-data); line-height: var(--line-height-data); }
+
+/* The focus ring (Interface rules > Focus): focus colour, 2px, 2px offset. Every
+   :focus-visible gets it from the base layer; focus-ring is for a group that marks
+   itself with focus-within. A control on an inverted ground (a toast) sets --focus. */
+@utility focus-ring { outline: 2px solid var(--focus); outline-offset: 2px; }
 
 @layer base {
   :root { color-scheme: light; }
   [data-theme=dark] { color-scheme: dark; }
   html, body, #root { height: 100%; }
-  body { margin: 0; background: var(--bg-page); color: var(--fg); font-family: var(--font-sans); font-size: 14px; line-height: 20px; -webkit-font-smoothing: antialiased; }
+  body { margin: 0; background: var(--bg-page); color: var(--fg); font-family: var(--font-sans); font-size: var(--font-size-body); line-height: var(--line-height-body); -webkit-font-smoothing: antialiased; }
   :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
   [hidden] { display: none !important; }
   /* Phones: iOS Safari zooms into any text field under 16px when it gets focus,
@@ -73,7 +140,7 @@
      stays allowed (Interface rules: never user-scalable=no). */
   @media (pointer: coarse) {
     input:not([type=checkbox]):not([type=radio]), textarea, select,
-    .xterm .xterm-helper-textarea { font-size: 16px !important; }
+    .xterm .xterm-helper-textarea { font-size: var(--font-size-input-touch) !important; }
   }
 }
 
@@ -135,11 +202,11 @@
   html[data-side-panel] #toasts { right: calc(var(--side-panel-w) + 1rem); }
 }
 
-/* The top bar is the phone's only (52px); from 640px the side navigation
+/* The top bar is the phone's only (topbar-h); from 640px the side navigation
    (components/sidenav.jsx, data-nav) replaces it, so full-height views and
    panels start at the top and toasts sit right of the navigation. */
-:root { --top-h: 52px; --nav-w: 0px; }
+:root { --top-h: var(--topbar-h); --nav-w: 0px; }
 @media (min-width: 640px) {
-  html[data-nav] { --top-h: 0px; --nav-w: 240px; }
+  html[data-nav] { --top-h: 0px; --nav-w: var(--sidebar-w); }
   html[data-nav="collapsed"] { --nav-w: 56px; }
 }

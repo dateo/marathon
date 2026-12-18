@@ -100,7 +100,7 @@ export function CodeBlock({ code, lang, compact = false }) {
       <figcaption className="flex items-center justify-between gap-2 border-b border-line py-0.5 pl-3 pr-1 text-caption text-muted">
         <span className="font-mono" translate="no">{label}</span>
         <button type="button" onClick={copy} aria-label={`Copy the ${label} code`}
-          className="inline-flex items-center gap-1 rounded-sm px-2 py-1 text-caption text-muted hover:bg-hover hover:text-fg focus-visible:outline-2 focus-visible:outline-focus pointer-coarse:min-h-10">
+          className="inline-flex items-center gap-1 rounded-sm px-2 py-1 text-caption text-muted hover:bg-hover hover:text-fg pointer-coarse:min-h-10">
           {copied === "ok" ? <Check className="size-3.5 text-success" aria-hidden /> : <Copy className="size-3.5" aria-hidden />}
           <span aria-live="polite">{copied === "ok" ? "Copied" : copied === "failed" ? "Select and copy" : "Copy"}</span>
         </button>
