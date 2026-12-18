@@ -35,6 +35,7 @@ The design system's own audit of 2026-12-08 (`audit/change-requests.md`, CR-mara
 - **Rule**: Mobile §4.5 (`env(safe-area-inset-bottom)` on every fixed footer); Review gate › Mobile "Safe areas respected".
 - **Seen**: `ui-audit/inbox-request-phone.png`, `ui-audit/new-session-phone.png`. The footer is `py-3` only; the panel is fixed to `bottom-0`. Allow, Deny and Start are the phone's most-used buttons.
 - **Fix**: `pb-safe` on the footer (and on the body when there is no footer) below 900px.
+- **Status**: Fixed in #129 (theme 2): the panel footer is `pb-safe`, a panel without a footer pads its body; the inset falls away while the keyboard is open.
 
 #### F02. Escape closes the request panel and loses a typed answer; the More sheet is not a history entry (CR-marathon-11)
 - **Where**: `src/components/panel.jsx:37-41`; `src/components/tabbar.jsx:17-24`
@@ -48,24 +49,28 @@ The design system's own audit of 2026-12-08 (`audit/change-requests.md`, CR-mara
 - **Rule**: Tabs card (WAI-ARIA tabs: arrows move, one tab stop); Review gate › Familiar interactions; Interface rules › Accessibility.
 - **Seen**: `ui-audit/new-session-desktop.png`. None of the three tablists handles ArrowLeft/ArrowRight/Home/End, and every tab is its own tab stop. Three tab looks and two segmented controls (`src/pages/Usage.jsx:61-70`, `src/pages/Sessions.jsx:165-178`, `src/pages/Viewer.jsx:124-127`) are drawn by hand (CR-marathon-17).
 - **Fix**: add shadcn `Tabs` (Radix) themed per the Tabs card and a `SegmentedControl` (`ToggleGroup`), and use them in all five places.
+- **Status**: Fixed in #131 (theme 3): `ui/tabs.jsx` (one tab stop, arrows, Home/End) in the New session form, Teams and the live pane; `SegmentedControl` (`ui/toggle-group.jsx`) for Usage, Sessions and the Viewer.
 
 #### F04. The Alt+K session finder and the team picker are not dialogs
 - **Where**: `src/components/switcher.jsx:185` (team picker), `src/components/switcher.jsx:203-234` (`SearchOverlay`)
 - **Rule**: CommandPalette card; Interface rules › Focus (visible 2px ring, never `outline: none` without replacement) and › Stacking (`layer-overlay`, `scrim`).
 - **Seen**: plain `div`s with `fixed inset-0 z-50 bg-black/30`: no `role="dialog"`, no `aria-modal`, no focus trap (Tab leaves the overlay into the page behind), no listbox semantics for the results (`aria-activedescendant`), and the search field uses `outline-none` with only a 1px border colour change as focus.
 - **Fix**: shadcn `CommandDialog` (cmdk in a Radix Dialog) themed per CommandPalette, full screen on phones (Mobile §5).
+- **Status**: Fixed in #131 (theme 3): the Alt+K finder is a `CommandDialog` (modal, focus kept inside, combobox with `aria-activedescendant`, full screen on phones). Left: the hold-Alt recent list stays a non-modal listbox, since a dialog would take the keys from the terminal.
 
 #### F05. Sidebar text fails contrast in the light theme
 - **Where**: `src/components/sidenav.jsx:112,125,127`; session rows in `src/components/switcher.jsx` (step line, "waiting")
 - **Rule**: Review gate › Visual "text 4.5:1".
 - **Seen**: measured on `#/agents` and `#/inbox/r/r1` (`ui-audit/agents-desktop.png`): "Running sessions", "tmux", the session's step and "1 waiting" are `text-faint` (3.28:1) and `text-warning` (3.23:1) on `nav-bg`. The navigation is dark in both themes, but these classes take the light theme's ink. Dark theme passes.
 - **Fix**: on `nav-bg` use only the `nav-*` tokens (`nav-fg`, `nav-fg-active`) and a warning ink that holds 4.5:1 on `nav-bg`; add a contrast check to the Playwright walk.
+- **Status**: Fixed in #128 (theme 1): only `nav-*` inks on `nav-bg`; the waiting counts are pills that hold 4.5:1.
 
 #### F06. The phone's session rail is 24px dots and a 16 × 20px "»" that opens on hover (CR-marathon-05)
 - **Where**: conversation and terminal on phones; `src/components/switcher.jsx:54-60,88`
 - **Rule**: Mobile §4.1 (`target-touch` 44px), §4.2 (nothing only on hover).
 - **Seen**: `ui-audit/chat-phone.png`, `ui-audit/terminal-phone.png`. It is the only session switcher inside a conversation.
 - **Fix**: 44px rail buttons with a coarse pointer, or a "Sessions" button in the conversation header that opens the list as a bottom sheet.
+- **Status**: Fixed in #129 (theme 2): the rail opens on hover for a mouse only and on tap for a finger; every rail control is `target-touch` with a coarse pointer.
 
 #### F07. Errors appear as toasts that vanish; toasts are not held on hover or focus (CR-marathon-06)
 - **Where**: `src/components/common.jsx:84-126`; error toasts in `src/components/stop.jsx:23`, `src/pages/Artifacts.jsx:54,107`; the broker outage as a toast in `src/App.jsx:183-187`
@@ -92,23 +97,26 @@ The design system's own audit of 2026-12-08 (`audit/change-requests.md`, CR-mara
   - 30 arbitrary font sizes `text-[Npx]` (most in `markdown.jsx` 7, `Settings.jsx` 6, `Login.jsx` 4); the type utilities in `index.css:54-61` repeat sizes the tokens have as `--font-size-*`.
   - Side navigation 240px wide with a 2px inset marker (`sidenav.jsx:70,91`, `index.css:143`) instead of `sidebar-w` (248) and `marker-w` (CR-marathon-14).
 - **Fix**: map these tokens in `@theme inline` (`--z-*`/utilities for layers, `--duration-*`, `--spacing-target-touch` …), then replace the raw values; add a lint (grep in `npm test`) that fails on `z-\d`, `z-\[`, `duration-\d`, `text-\[\d+px\]`, `bg-black`, `bg-white`.
+- **Status**: Fixed in #128 (theme 1): layer, duration, size, scrim, focus and type tokens in `@theme inline`; raw values replaced; `src/tokens.lint.test.js` rejects raw z-index, durations, easing, px font sizes, black/white and hex.
 
 #### F10. Coarse-pointer targets at 40px or less (CR-marathon-08)
 - **Where**: 9 × `pointer-coarse:min-h-10` (`Chat.jsx:136,168`, `Viewer.jsx:127`, `Usage.jsx:66`, `code.jsx:103` Copy, `Sessions.jsx:165,171,174,178`); Switch 20px high (`ui/choice.jsx:35`); toast close 24px (`common.jsx:107`); the terminal page's key row at 36px (`Terminal.jsx:308`)
 - **Rule**: Mobile §4.1 (`target-touch` 44px, `space-2` apart); Review gate › Mobile.
 - **Fix**: `pointer-coarse:min-h-11` (or the mapped `target-touch`) everywhere; the Switch gets a 44px hit area through its label row; the lint from F09 rejects `min-h-10` after `pointer-coarse:`. The terminal key row is in `Terminal.jsx` (React, not xterm); ask before changing it.
+- **Status**: Fixed in #129 (theme 2) and #130: `pointer-coarse:min-h-target-touch` everywhere, `touch-hit` for the Switch and the toast close, 44px terminal keys; the lint rejects raw coarse-pointer sizes.
 
 #### F11. Desktop targets under 24px in the side navigation
 - **Where**: `src/components/sidenav.jsx:109` (agent tmux links, 20px high), `src/components/switcher.jsx:85-95` (session rows, 17px high)
 - **Rule**: Interface rules › Touch, pointer and layout (`target-min` 24px, WCAG 2.2); UX laws › Fitts.
 - **Seen**: measured at 1440px on every page (`ui-audit/agents-desktop.png`, left column).
 - **Fix**: rows at least `control-h-sm` (28px).
+- **Status**: Fixed in #129 (theme 2): session rows, agent buttons and terminal links in the side navigation are at least `control-h-sm` (28px).
 
 #### F12. Information only in `title` tooltips: 194 `title=` attributes (CR-marathon-15, was 166)
 - **Where**: e.g. absolute times `src/pages/Inbox.jsx:26,45,84`, the full session title `Inbox.jsx:83`, the agent id `src/components/common.jsx:14`, session rows `switcher.jsx:88`, disabled-button reasons `src/pages/Panels.jsx:31,33`
 - **Rule**: Mobile §4.2 and Review gate › Mobile ("no `title`-only text"); Tooltip card (never the only place). Icon-only buttons need a real Tooltip, not `title`.
 - **Fix**: shadcn `Tooltip` for icon buttons (with `aria-label` kept), tap-to-reveal `Popover` for truncated values on touch, the reason for a disabled button as text next to it.
-- **Status**: Fixed in #134 (theme 6): disabled reasons are text next to their control with `aria-describedby` (Send, Add photos or files, Dictate, Stop, the request panel's links, Containers, Sessions, MCP, Sign-in, agent count, Artifacts); side navigation and session list use `Tip` and labelled dots; Usage has an Exact figures switch; the live view wraps long values. Left: titles that repeat text shown elsewhere (request times and session titles in the panel, the agent id on the Agents page), and title-only values in tables, chat file chips, message times and a few badges (tables in theme 7).
+- **Status**: Fixed in #134 (theme 6): disabled reasons are text next to their control with `aria-describedby` (Send, Add photos or files, Dictate, Stop, the request panel's links, Containers, Sessions, MCP, Sign-in, agent count, Artifacts); side navigation and session list use `Tip` and labelled dots; Usage has an Exact figures switch; the live view wraps long values. Left: titles that repeat text shown elsewhere (request times and session titles in the panel, the agent id on the Agents page), and title-only values in tables, chat file chips, message times and a few badges (tables in theme 7). Since #135 the tables' hover titles only repeat values shown elsewhere (the session's panel, the conversation).
 
 #### F13. The More sheet and the tab bar differ from Mobile §3.2
 - **Where**: `src/components/tabbar.jsx:27-83`
@@ -163,6 +171,7 @@ The design system's own audit of 2026-12-08 (`audit/change-requests.md`, CR-mara
 - **Fix**: shadcn `Dialog`/`AlertDialog` themed per the card (keep the native-dialog CSP reason in mind: Radix injects no `<style>` tags), with the phone layout.
 
 ### P3
+- **Status**: Fixed in #131 (theme 3): shadcn's Dialog parts and `ConfirmDialog` as the AlertDialog on the native `<dialog>` (CSP), bottom-aligned on phones with stacked full-width actions.
 
 #### F21. Inbox, request panel, terminal and viewer have no `h1` (CR-marathon-18)
 - **Where**: `src/pages/Inbox.jsx:16-19` (its title "Waiting requests" is an `h3` via `CardTitle`), `src/pages/Terminal.jsx`, `src/pages/Viewer.jsx`
@@ -182,34 +191,40 @@ The design system's own audit of 2026-12-08 (`audit/change-requests.md`, CR-mara
 - **Where**: `src/App.jsx:251`, `src/components/tabbar.jsx:37`, the composer in `src/pages/Chat.jsx`
 - **Rule**: Mobile §4.5.
 - **Fix**: `max(…, env(safe-area-inset-left/right))` padding on the top bar, tab bar and composer.
+- **Status**: Fixed in #129 (theme 2): `px-safe-*`, `pl-safe-*`, `pr-safe-*` on the top bar, tab bar, composer, side panel and side navigation.
 
 #### F24. The agent cards overflow their card at 320px (CR-marathon-23)
 - **Where**: `src/pages/Agents.jsx:241` (`minmax(280px,1fr)`)
 - **Rule**: Mobile §2 (nothing overflows from 320px); Taste › Equal edges.
 - **Seen**: `ui-audit/agents-320.png`: the inner cards run into the outer card's right edge.
 - **Fix**: `minmax(min(100%,280px),1fr)`.
+- **Status**: Fixed in #129 (theme 2): `minmax(min(100%,280px),1fr)`.
 
 #### F25. Four hand-rolled phone card lists and tables without sorting semantics (CR-marathon-16)
 - **Where**: `src/pages/Inbox.jsx:38`, `src/pages/Sessions.jsx:192`, `src/pages/Containers.jsx:165`, `src/pages/MCP.jsx:299` (MCP switches at 768px, the rest at 640px); sort links without `aria-sort` `src/pages/Sessions.jsx:177`; clickable rows `src/components/ui/table.jsx:22`
 - **Rule**: DataTable card (card mode from column metadata, one breakpoint); Interface rules › Accessibility (`aria-sort`).
 - **Seen**: `ui-audit/inbox-phone.png`, `ui-audit/inbox-desktop.png`.
 - **Fix**: a `DataTable` with a card variant below a 560px container, used by the four pages.
+- **Status**: Fixed in #135 (theme 7): one `DataTable` (`ui/table.jsx`) with sortable headers and `aria-sort`, RegionState for loading and error, an empty slot, and per-column card metadata; below a 560px container the same rows become cards (`index.css`, `.dt`). Every table in Sessions, Inbox, Containers, MCP and Usage uses it; the four phone lists and MCP's 768px switch are gone. Not built: toolbar, bulk bar, row menu, keyboard row navigation and paging (marathon's tables have no selection or bulk actions).
 
 #### F26. The agent swatch is written by hand five times (CR-marathon-24)
 - **Where**: `src/components/common.jsx:16`, `src/components/tabbar.jsx:87`, `src/components/switcher.jsx:85`, `src/components/charts.jsx`, `src/pages/Sessions.jsx`
 - **Rule**: ObjectPill; Taste › One system.
 - **Fix**: one `AgentSwatch`, used by `AgentChip` and the lists.
+- **Status**: Fixed in #135 (theme 7): `AgentSwatch` (`ui/agent-swatch.jsx`) in AgentChip, the More sheet, the session rail, the Sessions agent filter, the chart legend and the agent icon picker; the lint rejects an inline `var(--chart-N)` background.
 
 #### F27. Focus rings in four colours
 - **Where**: `outline-brand` (`sidenav.jsx:73`, `App.jsx:252`, `Chat.jsx:325`, `ui/choice.jsx:35`), `outline-brand/30` with offset 0 (`Login.jsx:132`), `outline-surface` (`common.jsx:107`); the base rule uses `--focus` (`index.css:69`)
 - **Rule**: Interface rules › Focus (`focus` token, 2px, 2px offset).
 - **Fix**: one `focus-visible` utility on `--focus`; remove the overrides.
+- **Status**: Fixed in #128 (theme 1): one `:focus-visible` rule on `--focus` (2px, 2px offset); the overrides are gone and the lint rejects `outline-brand`/`outline-surface`.
 
 #### F28. Settings and the conversation use a centred column; other pages are full width
 - **Where**: `src/pages/Settings.jsx`, `src/pages/Chat.jsx`
 - **Rule**: Taste › Equal edges (left and right content edges match on every page).
 - **Seen**: `ui-audit/settings-desktop.png` against `ui-audit/containers-desktop.png`.
 - **Fix**: decide per page type (form pages may keep a max width) and record it in the AppShell card; otherwise align to the page edges.
+- **Status**: Fixed in #135 (theme 7). Decision per page type: list pages use the content width (`content-max`, 1600px); form pages (Settings, Sign-in) and the conversation keep a 960px column that starts at the page's left content edge, so the left edges match on every page. Recorded here; the AppShell card in the design system is not changed by this repository.
 
 #### F29. The inbox always shows "Updated" with seconds, also when nothing is stale
 - **Where**: `src/pages/Inbox.jsx:26` ("Updated 9:16:09 AM")
@@ -221,6 +236,7 @@ The design system's own audit of 2026-12-08 (`audit/change-requests.md`, CR-mara
 - **Where**: `index.html:4-13`; `broker/push.go`
 - **Rule**: Mobile §6.
 - **Note**: needs the broker (service worker route, Web Push keys) and so the Go code; left out of the UI themes below unless you want it as its own change.
+- **Status**: Left: it needs the broker's Go code (a service worker route and Web Push keys), outside the UI themes; to be its own change if wanted.
 
 ## What already follows the guide
 
