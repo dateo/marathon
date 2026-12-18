@@ -9,6 +9,7 @@ generated: {by: claude-code/opus-5-5, at: "2026-12-11T17:55:00Z"}
 sources:
   - {id: access, resource: ../../broker/access.go, title: "Who may reach the web UI (BROKER_ALLOW)"}
   - {id: web, resource: ../../broker/web.go, title: "The web UI's sign-in, cookie and pages"}
+  - {id: webpush, resource: ../../broker/webpush.go, title: "Web Push for the web UI's browsers"}
   - {id: oidc, resource: ../../broker/oidc.go, title: "Sign-in through an OpenID Connect provider"}
   - {id: webpanel, resource: ../../tui/webpanel.go, title: "stackctl's web panel with address, sign-in link and QR code"}
   - {id: wizard, resource: ../../tui/wizard.go, title: "The setup step Web inbox access that writes .env"}

@@ -15,6 +15,7 @@ sources:
   - {id: llm, resource: ../../broker/llm.go, title: "The local-model gateway and its settings"}
   - {id: live, resource: ../../broker/live.go, title: "The browser MCP proxy and the live views"}
   - {id: web, resource: ../../broker/web.go, title: "Sign-in, the cookie and the browser checks"}
+  - {id: webpush, resource: ../../broker/webpush.go, title: "Web Push: subscriptions, encryption, VAPID"}
   - {id: admin, resource: ../../broker/admin.go, title: "Who is an admin"}
   - {id: a2ui, resource: ../../broker/a2ui.go, title: "The New session form, its team choice and the ask surface"}
   - {id: activity, resource: ../../broker/activity.go, title: "The relays' activity reports"}
