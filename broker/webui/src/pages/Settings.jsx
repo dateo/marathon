@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ChevronRight, Copy, Eye, EyeOff, LoaderCircle, Play, Save, Search, TriangleAlert, Undo2 } from "lucide-react";
+import { Bell, BellOff, BellRing, ChevronRight, Copy, Eye, EyeOff, LoaderCircle, Play, Save, Search, TriangleAlert, Undo2 } from "lucide-react";
 import { Card, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -10,8 +10,10 @@ import { ErrorLine, toast } from "@/components/common";
 import { api, SignedOut, sleep } from "@/lib/api";
 import { copyText } from "@/lib/clipboard";
 import { groupRows, managedElsewhere } from "@/lib/envgroups";
+import { disablePush, enablePush, pushState, testPush } from "@/lib/webpush";
 
-// Settings, for admins (broker/admin.go): the phone sign-in codes (SSO, and the
+// Settings: notifications on this device, for everyone signed in; for admins
+// (broker/admin.go) also the phone sign-in codes (SSO, and the
 // token link as stackctl's Inbox tab, w) and the stack's .env (as stackctl's Env tab). The broker cannot
 // read .env: the host worker reports it, secrets only as set or not set, and
 // writes a change (broker/envadmin.go). A saved .env reaches the containers when
@@ -324,15 +326,98 @@ export function EnvCard({ onSignedOut }) {
   );
 }
 
+// NOTIFY_STATUS: the badge per state of this browser (lib/webpush.js).
+const NOTIFY_STATUS = {
+  on: ["success", "On"], off: ["neutral", "Off"], denied: ["warning", "Blocked"],
+  unsupported: ["neutral", "Not available"], unavailable: ["neutral", "Not available"],
+};
+
+// NotificationsCard: Web Push on this device (Mobile 6): what waits for you
+// (questions, permissions, finished turns) as a notification that opens the
+// item. The browser asks for the permission only after the click on Turn on.
+export function NotificationsCard({ onSignedOut }) {
+  const [s, setS] = useState(null); // { state, reason, publicKey, endpoint }
+  const [busy, setBusy] = useState("");
+  const [failure, setFailure] = useState("");
+  const fail = useCallback((e) => { if (e instanceof SignedOut) onSignedOut(); else setFailure(e.message || "no answer"); }, [onSignedOut]);
+
+  useEffect(() => { pushState().then(setS).catch(fail); }, [fail]);
+
+  const run = (what, fn) => async () => {
+    setBusy(what); setFailure("");
+    try {
+      const next = await fn();
+      if (next) setS((x) => ({ ...x, reason: "", ...next }));
+    } catch (e) { fail(e); } finally { setBusy(""); }
+  };
+  const turnOn = run("on", async () => {
+    const next = await enablePush(s.publicKey);
+    if (next.state === "denied") next.reason = "Notifications are blocked for this site. Allow them in the browser's site settings, then reload this page.";
+    if (next.state === "off") next.reason = "The browser did not allow notifications. Turn them on again to be asked once more.";
+    if (next.state === "on") toast("Notifications are on for this device.");
+    return next;
+  });
+  const turnOff = run("off", async () => {
+    const next = await disablePush();
+    toast("Notifications are off for this device.");
+    return next;
+  });
+  const sendTest = run("test", async () => {
+    const r = await testPush(s.endpoint);
+    if (!r.ok) throw new Error(`The push service refused the test: ${r.status} ${r.reason || ""}`.trim());
+    toast("Test sent. It should arrive within a few seconds.");
+  });
+
+  const [tone, label] = NOTIFY_STATUS[s?.state] || ["neutral", "Checking"];
+  return (
+    <Card className="min-w-0">
+      <CardHeader>
+        <CardTitle>Notifications on this device</CardTitle>
+        <Badge tone={tone} data-testid="notify-state">{label}</Badge>
+      </CardHeader>
+      <div className="flex flex-col gap-3 px-4 pb-4">
+        <p className="m-0 text-table text-muted">A notification when something waits for you: a question, a permission, a finished turn. A tap opens it. Only for this browser; turn it on on each device you use.</p>
+        {failure && <ErrorLine>{failure}</ErrorLine>}
+        {!s && !failure && <p className="m-0 text-table text-muted">Checking this browser…</p>}
+        {s?.reason && (
+          <p className="m-0 flex items-start gap-1.5 text-table text-muted" data-testid="notify-reason">
+            <TriangleAlert className="mt-0.5 size-4 shrink-0 text-warning" aria-hidden />{s.reason}
+          </p>
+        )}
+        {(s?.state === "off" || s?.state === "on") && (
+          <div className="flex flex-wrap gap-2">
+            {s.state === "off" ? (
+              <Button type="button" variant="primary" disabled={!!busy} onClick={turnOn}>
+                {busy === "on" ? <LoaderCircle className="animate-spin" /> : <Bell />}Turn on
+              </Button>
+            ) : (
+              <>
+                <Button type="button" variant="ghost" disabled={!!busy} onClick={sendTest}>
+                  {busy === "test" ? <LoaderCircle className="animate-spin" /> : <BellRing />}Send a test
+                </Button>
+                <Button type="button" variant="ghost" disabled={!!busy} onClick={turnOff}>
+                  {busy === "off" ? <LoaderCircle className="animate-spin" /> : <BellOff />}Turn off
+                </Button>
+              </>
+            )}
+          </div>
+        )}
+      </div>
+    </Card>
+  );
+}
+
 export function SettingsPage({ admin, onSignedOut }) {
-  if (admin === false) return <AdminOnly />;
   return (
     <main id="main" className="flex w-full max-w-[960px] flex-col gap-4 p-3 sm:p-6">
       <header>
         <h1 className="m-0 text-page-title">Settings</h1>
-        <p className="m-0 text-table text-muted">Connect a phone and change the stack's configuration. For admins only.</p>
+        <p className="m-0 text-table text-muted">{admin ? "Notifications on this device, connecting a phone and the stack's configuration." : "Notifications on this device."}</p>
       </header>
-      {admin === undefined ? <p className="m-0 text-table text-muted">Checking your rights…</p> : (
+      <NotificationsCard onSignedOut={onSignedOut} />
+      {admin === undefined && <p className="m-0 text-table text-muted">Checking your rights…</p>}
+      {admin === false && <p className="m-0 text-table text-muted">Connecting a phone and the stack's configuration are for admins: sign in with the inbox token, or ask an admin to add you to BROKER_OIDC_ADMIN_EMAILS, BROKER_OIDC_ADMIN_GROUPS or BROKER_OIDC_ADMIN_ROLES.</p>}
+      {admin && (
         <>
           <PhoneCard onSignedOut={onSignedOut} />
           <EnvCard onSignedOut={onSignedOut} />

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Bot, History, Inbox, LogOut, Menu, SquareTerminal, X } from "lucide-react";
 import { Dialog } from "@/components/ui/dialog";
-import { ADMIN_NAV_PAGES, CountBadge, NAV_PAGES, terminalAgents } from "@/components/sidenav";
+import { CountBadge, navPages, terminalAgents } from "@/components/sidenav";
 import { flattenSessions } from "@/lib/sessions";
 import { chatHash, termLink } from "@/lib/format";
 import { isLocalAgent } from "@/lib/agentlooks";
@@ -53,7 +53,7 @@ export function TabBar({ page, waiting, admin, connected, onSignOut, activity })
 // the running sessions, then the connection and Sign out. Rows row-h-touch.
 // Esc, the scrim, Close, Back and a chosen entry close it.
 function MoreSheet({ page, waiting, admin, connected, activity, onClose, onSignOut }) {
-  const pages = admin ? [...NAV_PAGES, ...ADMIN_NAV_PAGES] : NAV_PAGES;
+  const pages = navPages(admin);
   const terminals = terminalAgents(activity);
   const back = `/${location.hash || "#/agents"}`;
   const row = "flex min-h-row-h-touch items-center gap-3 rounded-md px-3 text-body no-underline";

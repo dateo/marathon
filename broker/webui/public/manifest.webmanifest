@@ -1,0 +1,16 @@
+{
+  "id": "/",
+  "name": "marathon",
+  "short_name": "marathon",
+  "description": "Your Claude agents: what they ask, what they finished, and their sessions.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "theme_color": "#0f1724",
+  "background_color": "#f4f6f9",
+  "icons": [
+    { "src": "/brand/marathon-icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/brand/marathon-icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/brand/marathon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

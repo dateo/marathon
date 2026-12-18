@@ -20,6 +20,8 @@ vi.mock("@/lib/api", () => ({
   }),
 }));
 vi.mock("@/lib/clipboard", () => ({ copyText: vi.fn(async () => true) }));
+// Notifications on this device: Settings.notify.test.jsx.
+vi.mock("@/lib/webpush", () => ({ pushState: async () => ({ state: "unsupported", reason: "not in tests" }) }));
 
 const { SettingsPage, EnvCard, PhoneCard, changes, rowStatus } = await import("@/pages/Settings");
 const { copyText } = await import("@/lib/clipboard");
@@ -205,9 +207,10 @@ describe("PhoneCard with SSO", () => {
 });
 
 describe("SettingsPage", () => {
-  it("is for admins only", () => {
+  it("shows a non-admin only the notifications", () => {
     render(<SettingsPage admin={false} onSignedOut={() => {}} />);
-    expect(screen.getByText(/This page is for admins/)).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Notifications on this device" })).toBeTruthy();
+    expect(screen.getByText(/are for admins/)).toBeTruthy();
     expect(calls).toEqual([]);
   });
   it("loads both cards for an admin", async () => {

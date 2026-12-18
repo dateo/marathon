@@ -33,7 +33,10 @@ export const NAV_PAGES = [
   ["agents", "Agents", Bot], ["sessions", "Sessions", History], ["inbox", "Inbox", Inbox], ["usage", "Usage", ChartColumn],
   ["containers", "Containers", Container], ["mcp", "MCP", Plug], ["teams", "Teams", Users], ["artifacts", "Artifacts", Library], ["channels", "Channels", Radio],
 ];
-export const ADMIN_NAV_PAGES = [["signin", "Sign-in", KeyRound], ["settings", "Settings", Settings]];
+export const ADMIN_NAV_PAGES = [["signin", "Sign-in", KeyRound]];
+// Settings is everyone's (notifications on this device); its admin cards are the admins'.
+const SETTINGS_PAGE = ["settings", "Settings", Settings];
+export const navPages = (admin) => [...NAV_PAGES, ...(admin ? ADMIN_NAV_PAGES : []), SETTINGS_PAGE];
 
 // CountBadge: an attention count (what waits for you), never a total
 // (Mobile 3.2): danger ground, brand-ink text, a pill, at most "99+".
@@ -73,7 +76,7 @@ export function SideNav({ page, chat, terminal, activity, waiting, admin, connec
     const b = new URLSearchParams(h.split("?")[1] || "").get("back") || "";
     return `/${b.startsWith("#/") ? b : "#/agents"}`;
   };
-  const pages = admin ? [...NAV_PAGES, ...ADMIN_NAV_PAGES] : NAV_PAGES;
+  const pages = navPages(admin);
   const waitingSessions = sessions.filter((s) => s.waiting).length;
 
   return (

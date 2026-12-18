@@ -236,7 +236,7 @@ The design system's own audit of 2026-12-08 (`audit/change-requests.md`, CR-mara
 - **Where**: `index.html:4-13`; `broker/push.go`
 - **Rule**: Mobile §6.
 - **Note**: needs the broker (service worker route, Web Push keys) and so the Go code; left out of the UI themes below unless you want it as its own change.
-- **Status**: Left: it needs the broker's Go code (a service worker route and Web Push keys), outside the UI themes; to be its own change if wanted.
+- **Status**: Fixed in its own change (branch `f30-web-push`): `public/manifest.webmanifest` (name, short_name, start_url and scope `/`, standalone, `theme_color` nav-bg and `background_color` bg-page from the tokens, the kit's 192, 512 and maskable 512 icons) linked from `index.html` and served as `application/manifest+json`; `public/sw.js` shows the notification and opens `#/inbox/r/<id>` (no fetch handler, nothing cached); Web Push in `broker/webpush.go` with the VAPID key `BROKER_WEBPUSH_PRIVATE_KEY` that `make up` writes, on the iOS app's events; Settings › Notifications on this device, for everyone signed in.
 
 ## What already follows the guide
 
@@ -254,7 +254,7 @@ The design system's own audit of 2026-12-08 (`audit/change-requests.md`, CR-mara
 6. **Content and headings** (F17, F21, F12 for the remaining `title` text): vocabulary, `h1` per page, information out of tooltips.
 7. **One table and one swatch** (F25, F26, F28): DataTable with a card variant and `AgentSwatch`; the largest change, last.
 
-F30 (manifest and Web Push) needs the broker's Go code and is not in these themes.
+F30 (manifest and Web Push) needed the broker's Go code and came as its own change after these themes.
 
 ## Setup notes
 

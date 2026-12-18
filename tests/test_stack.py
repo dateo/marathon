@@ -610,6 +610,23 @@ class LocalAgentComposeTests(unittest.TestCase):
             self.assertEqual(env.stat().st_mode & 0o777, 0o600)
             self.assertTrue(repos.is_dir())
 
+    def test_agents_config_writes_the_web_push_key_once(self):
+        # broker/webpush.go reads a P-256 private key: 32 bytes, base64url, 1 <= k < n.
+        import base64
+        order = 0xFFFFFFFF00000000FFFFFFFFFFFFFFFFBCE6FAADA7179E84F3B9CAC2FC632551
+        with tempfile.TemporaryDirectory() as tmp:
+            env = Path(tmp) / '.env'
+            env.write_text(f'USER_NAME=dev\nAGENT_COUNT=1\nLOCAL_AGENT_COUNT=0\nBROKER_WEBPUSH_PRIVATE_KEY=\n')
+            for _ in range(2):
+                subprocess.run(['python3', str(ROOT / 'scripts/agents-config.py'), str(env)], check=True, capture_output=True)
+            keys = re.findall(r'(?m)^BROKER_WEBPUSH_PRIVATE_KEY=([A-Za-z0-9_-]{43})$', env.read_text())
+            self.assertEqual(len(keys), 1)  # filled in where the empty line was, kept on the second run
+            raw = base64.urlsafe_b64decode(keys[0] + '=')
+            self.assertEqual(len(raw), 32)
+            self.assertTrue(0 < int.from_bytes(raw, 'big') < order)
+        up = (ROOT / 'scripts/up.sh').read_text()
+        self.assertIn('BROKER_WEBPUSH_PRIVATE_KEY', up[up.index('generated_keys=('):up.index(')', up.index('generated_keys=('))])
+
     def test_agents_config_gives_each_agent_its_own_hook_token(self):
         import hashlib
         import hmac
