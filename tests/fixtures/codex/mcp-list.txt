@@ -1,0 +1,5 @@
+Name      Command    Args   Env  Cwd  Status   Auth       
+marathon  spike-mcp  stdio  -    -    enabled  Unsupported
+
+Name       Url                         Bearer Token Env Var  Status   Auth   
+spikehttp  http://127.0.0.1:18765/mcp  -                     enabled  Unknown

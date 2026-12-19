@@ -1,0 +1,10 @@
+{
+  "session_id": "01a28e6f-2c66-7141-97e8-04b730a117cc",
+  "turn_id": "01a28e6f-2d03-73c2-a2b5-5739f9374999",
+  "transcript_path": "/home/developer/.codex/sessions/2026/12/19/rollout-2026-12-19T13-13-00-01a28e6f-2c66-7141-97e8-04b730a117cc.jsonl",
+  "cwd": "/home/developer",
+  "hook_event_name": "UserPromptSubmit",
+  "model": "gpt-6.1-sol",
+  "permission_mode": "default",
+  "prompt": "say hi"
+}

@@ -1,0 +1,38 @@
+[
+  {
+    "name": "marathon",
+    "enabled": true,
+    "disabled_reason": null,
+    "transport": {
+      "type": "stdio",
+      "command": "spike-mcp",
+      "args": [
+        "stdio"
+      ],
+      "env": null,
+      "env_vars": [],
+      "cwd": null
+    },
+    "startup_timeout_sec": null,
+    "tool_timeout_sec": null,
+    "auth_status": "unsupported"
+  },
+  {
+    "name": "spikehttp",
+    "enabled": true,
+    "disabled_reason": null,
+    "transport": {
+      "type": "streamable_http",
+      "url": "http://127.0.0.1:18765/mcp",
+      "bearer_token_env_var": null,
+      "http_headers": {
+        "X-Static": "static-value"
+      },
+      "env_http_headers": null,
+      "http_headers_helper": "<redacted>"
+    },
+    "startup_timeout_sec": null,
+    "tool_timeout_sec": null,
+    "auth_status": "unknown"
+  }
+]
