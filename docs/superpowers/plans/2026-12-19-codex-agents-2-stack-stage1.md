@@ -112,9 +112,20 @@ constants these findings set.
      Escape interrupts a running turn.
   10. **`http_headers_helper`.** Whether it takes a string command or an argv
       array, and whether `phei mcp-headers` run from it sees the `codex` process
-      as its parent.
+      as its parent, and what output shape it expects (a JSON object of
+      headers?). If the parent is not `codex`, a Codex member's `team_*` and
+      `ask_user` calls act as the MCP connection's own session, not the `cx-`
+      hook session that joined the team.
   11. **Device-code login.** `codex login --device-auth` completes inside
       `docker compose exec -it`.
+  12. **Stop continuations.** Does Codex cap consecutive `{"decision":"block"}`
+      Stop answers? phei caps them at eight in a row for Codex (Claude Code caps
+      itself). Record whether Codex's own cap, if any, comes first.
+  13. **Hook coverage against `examples/codex-hooks.json` in phei.** Whether
+      matcher `"*"` on `PreToolUse`/`PostToolUse` fires for every tool or only
+      shell. Whether `PreCompact` accepts a matcher. Whether Codex honours
+      `hookSpecificOutput.additionalContext` on `PreToolUse` and `SessionStart`.
+      How it treats empty stdout on `Stop`.
 - [ ] **Step 3: Save the fixtures** under `tests/fixtures/codex/` (one hook payload
   per event, the `mcp list` output, a short rollout), with tokens and e-mail
   addresses scrubbed.
