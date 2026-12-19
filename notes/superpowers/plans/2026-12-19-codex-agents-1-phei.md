@@ -16,7 +16,7 @@ there.
 
 **Tech Stack:** Go (phei module `github.com/dateo/phei`), cobra, net/http.
 
-**Spec:** `docs/superpowers/specs/2026-12-19-codex-agents-design.md` in the stack
+**Spec:** `notes/superpowers/specs/2026-12-19-codex-agents-design.md` in the stack
 repo (/home/czeumer/claude-compose-stack-v3). All paths below are in the phei
 repo: /home/czeumer/src/github.com/dateo/phei.
 

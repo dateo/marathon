@@ -25,7 +25,7 @@ from the web UI and by team leaders.
 **Tech Stack:** Python 3 (stdlib, `tomllib` for tests), Go (broker, tui), Docker
 Compose, Codex CLI 0.167.1.
 
-**Spec:** `docs/superpowers/specs/2026-12-19-codex-agents-design.md`
+**Spec:** `notes/superpowers/specs/2026-12-19-codex-agents-design.md`
 
 ## Global Constraints
 
@@ -79,7 +79,7 @@ This task produces facts and fixtures, not product code. Later tasks name the
 constants these findings set.
 
 **Files:**
-- Create: `docs/superpowers/specs/2026-12-19-codex-spike-findings.md`
+- Create: `notes/superpowers/specs/2026-12-19-codex-spike-findings.md`
 - Create: `tests/fixtures/codex/` containing `hook-<Event>.json` for each event,
   `mcp-list.txt`, and `rollout.jsonl` (secrets scrubbed)
 
@@ -132,7 +132,7 @@ constants these findings set.
 - [ ] **Step 4: Commit**
 
 ```bash
-git add docs/superpowers/specs/2026-12-19-codex-spike-findings.md tests/fixtures/codex
+git add notes/superpowers/specs/2026-12-19-codex-spike-findings.md tests/fixtures/codex
 git commit -m "docs: Codex CLI spike findings and fixtures"
 ```
 
