@@ -3,9 +3,11 @@ import { History, LoaderCircle, MessagesSquare, MoreHorizontal, Play, Plus, Sear
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Table, TableHead, TableRow, TableCell } from "@/components/ui/table";
+import { DataTable, FootCell } from "@/components/ui/table";
 import { ConfirmDialog } from "@/components/ui/dialog";
-import { AgentChip, StateBadge, EmptyState, ErrorLine, hideToast, showToast, toast, useTick } from "@/components/common";
+import { Segment, SegmentedControl } from "@/components/ui/toggle-group";
+import { RegionState, RefreshFailed, regionStatus } from "@/components/ui/region-state";
+import { AgentChip, StateBadge, EmptyState, ErrorLine, Why, hideToast, showToast, toast, useTick } from "@/components/common";
 import { currentStep, toolFor, toolWords } from "@/lib/sessions";
 import { cacheShare } from "@/lib/cacheshare";
 import { sessionState } from "@/lib/sessionstate";
@@ -16,6 +18,7 @@ import { api, SignedOut } from "@/lib/api";
 import { runHostOp } from "@/lib/hostops";
 import { useEvent } from "@/lib/events";
 import { agentNumber, chatHash, compact, rel, absFmt, plural, shortPath, termLink } from "@/lib/format";
+import { AgentSwatch } from "@/components/ui/agent-swatch";
 
 // A session compacted this often keeps outgrowing its context: the page
 // suggests splitting the work (#110).
@@ -55,7 +58,7 @@ function useSessions(onSignedOut) {
 
 // Typing updates the URL in place (no history entry per key) and re-routes.
 function setSearch(hash) {
-  history.replaceState(null, "", hash);
+  history.replaceState(history.state, "", hash);
   window.dispatchEvent(new HashChangeEvent("hashchange"));
 }
 
@@ -66,7 +69,7 @@ export function SessionsPage({ activity, query, open, onSignedOut }) {
   const [busy, setBusy] = useState("");
   const [gone, setGone] = useState({}); // deleted sessions, hidden until the next list no longer has them
   const [failure, setFailure] = useState("");
-  const q = query.get("q") || "", agent = query.get("agent") || "", liveOnly = query.get("live") === "1", byUsage = query.get("sort") === "usage", tokens = query.get("tokens") === "1";
+  const q = query.get("q") || "", agent = query.get("agent") || "", liveOnly = query.get("live") === "1", byUsage = query.get("sort") === "usage", tokens = query.get("tokens") === "1", asc = query.get("dir") === "asc";
   const href = (patch) => {
     const p = new URLSearchParams(query);
     for (const [k, v] of Object.entries(patch)) (v ? p.set(k, v) : p.delete(k));
@@ -101,8 +104,9 @@ export function SessionsPage({ activity, query, open, onSignedOut }) {
     const needle = q.toLowerCase();
     const xs = all.filter((s) => (!agent || s.agent === agent) && (!liveOnly || s.live)
       && (!needle || [s.title, s.firstPrompt, s.cwd, s.id, s.gitBranch, s.agent].some((v) => (v || "").toLowerCase().includes(needle))));
-    return byUsage ? [...xs].sort((a, b) => (b.usage?.output || 0) - (a.usage?.output || 0)) : xs;
-  }, [all, agent, liveOnly, q, byUsage]);
+    const sorted = byUsage ? [...xs].sort((a, b) => (b.usage?.output || 0) - (a.usage?.output || 0)) : xs;
+    return asc ? [...sorted].reverse() : sorted;
+  }, [all, agent, liveOnly, q, byUsage, asc]);
   const tot = list.reduce((t, s) => ({ prompts: t.prompts + (s.prompts || 0), out: t.out + (s.usage?.output || 0), in: t.in + inTokens(s.usage), cr: t.cr + (s.usage?.cacheRead || 0) }), { prompts: 0, out: 0, in: 0, cr: 0 });
   const running = all.filter((s) => s.live).length;
   const worker = data?.worker;
@@ -126,6 +130,40 @@ export function SessionsPage({ activity, query, open, onSignedOut }) {
     } finally { setBusy(""); hideToast("session-op"); }
   };
   const why = !worker?.connected ? "No host worker is connected" : undefined;
+  // Last active (the host's order) or Output; descending unless the address says asc.
+  const sortBy = { key: byUsage ? "output" : "last", dir: query.get("dir") === "asc" ? "asc" : "desc" };
+  const panelHref = (s) => `#/sessions/s/${s.agent}/${sid(s)}`;
+  const columns = [
+    { key: "agent", header: "Agent", cardLabel: false, cell: (s) => <AgentChip agent={s.agent} /> },
+    { key: "state", header: "State", card: "status", cell: (s) => <>
+      <StateBadge st={stateOf(s, acts.get(`${s.agent}/${sid(s)}`))} />
+      {s.live?.tmux && <span className="dt-table-only block text-caption text-faint" translate="no">Terminal {s.live.tmux}</span>}
+    </> },
+    { key: "session", header: "Session", card: "title", className: "max-w-[360px]", cell: (s) => <>
+      {/* The name opens the details; a phone's card opens the conversation, the ⋯ the details. */}
+      <a href={panelHref(s)} className="dt-table-only block truncate font-medium text-fg no-underline hover:text-brand hover:underline">{labelOf(s)}</a>
+      <a href={s.id ? chatHash(s.agent, s.id) : panelHref(s)} data-row-link className="dt-cards-only line-clamp-2 font-medium text-fg no-underline">{labelOf(s)}</a>
+      <span className="dt-table-only block truncate text-data text-faint" translate="no">{[s.id?.slice(0, 8), s.gitBranch].filter(Boolean).join(" · ")}</span>
+    </> },
+    { key: "project", header: "Project", cardLabel: false, className: "max-w-[220px] truncate text-data text-muted", cell: (s) => <span title={s.cwd} translate="no">{shortPath(s.cwd)}</span> },
+    { key: "prompts", header: "Prompts", align: "right", card: "hide", cell: (s) => s.prompts || 0 },
+    { key: "output", header: "Output", align: "right", sort: true, cell: (s) => <span title={(s.usage?.output || 0).toLocaleString()}>{compact(s.usage?.output || 0)}</span> },
+    tokens && { key: "input", header: "Input", align: "right", card: "hide", cell: (s) => compact(inTokens(s.usage)) },
+    tokens && { key: "cached", header: "Cached", align: "right", card: "hide", cell: (s) => compact(s.usage?.cacheRead || 0) },
+    tokens && { key: "context", header: "Context", align: "right", card: "hide", cell: (s) => <>
+      {s.context ? compact(s.context) : "—"}
+      {s.compactions > 0 && <span className={`block text-caption ${s.compactions >= COMPACT_SPLIT ? "text-warning" : "text-faint"}`}>compacted {s.compactions}×</span>}
+    </> },
+    { key: "last", header: "Last active", sort: true, sortFirst: "desc", className: "whitespace-nowrap", cell: (s) => <span title={absFmt.format(new Date(s.lastActivity * 1000))}>{rel(new Date(s.lastActivity * 1000))} ago</span> },
+    { key: "ops", header: "Operations", headClassName: "text-right", card: "hide", cell: (s) => (
+      <RowOps s={s} act={acts.get(`${s.agent}/${sid(s)}`)} why={why} busy={busy} op={op} onDelete={() => setAsk(s)} />
+    ) },
+    // Resume, Delete, the terminal and the details: in the session's panel.
+    { key: "more", header: <span className="sr-only">Details</span>, label: "Details", card: "more", table: false, cell: (s) => (
+      <a href={panelHref(s)} aria-label={`Details and actions for ${labelOf(s)}`}
+        className="grid size-target-touch place-items-center rounded-md text-muted no-underline hover:bg-hover"><MoreHorizontal className="size-5" aria-hidden /></a>
+    ) },
+  ];
 
   return (
     <main id="main" className={`mx-auto flex w-full max-w-[1600px] flex-col gap-4 p-3 sm:p-6`}>
@@ -133,15 +171,16 @@ export function SessionsPage({ activity, query, open, onSignedOut }) {
         <div className="min-w-0 flex-1">
           <h1 className="m-0 text-page-title">Sessions</h1>
           <p className="m-0 text-table text-muted">
-            {!data ? "Asking the host…" : !reported ? (worker?.connected ? "Waiting for the host worker's first list…" : "No host worker is connected.")
+            {!data ? "" : !reported ? (worker?.connected ? "Waiting for the host worker's first list…" : "No host worker is connected.")
               : <>{plural(all.length, "session")} on {plural(agents.length, "agent")}, {running} running. <span title={absFmt.format(new Date(data.reportAt))}>Listed {rel(data.reportAt)} ago</span>, every 30&nbsp;s.</>}
           </p>
         </div>
         <Button asChild variant="primary"><a href={`#/sessions/new${agent ? `?agent=${encodeURIComponent(agent)}` : ""}`}><Plus />New session</a></Button>
+        {why && <Why id="ops-why" className="basis-full">Resume and Delete are off. {why}.</Why>}
       </header>
 
       {failure && <div className="flex"><ErrorLine>{failure}</ErrorLine></div>}
-      {error && <ErrorLine>The broker did not answer ({error}). The page retries every few seconds.</ErrorLine>}
+      {data ? <RefreshFailed error={error} /> : <RegionState status={regionStatus(data, error)} object="sessions" error={error} onRetry={reload} />}
       {data && !worker?.connected && (
         <Card><EmptyState icon={Server} title={reported ? "The host worker is not connected" : "No host worker yet"}>
           The session list and Resume and Delete come from stackctl on the host. Keep stackctl open there, or run
@@ -159,25 +198,22 @@ export function SessionsPage({ activity, query, open, onSignedOut }) {
               <Input className="pl-8" type="search" placeholder="Title, prompt, folder, ID…" defaultValue={q}
                 onChange={(e) => setSearch(href({ q: e.target.value }))} />
             </label>
-            <nav aria-label="Agent" className="inline-flex flex-wrap rounded-md border border-line bg-surface p-0.5">
+            <SegmentedControl aria-label="Agent" value={agent || "*"} onValueChange={(a) => { location.href = href({ agent: a === "*" ? "" : a }); }} className="flex-wrap">
               {["", ...agents].map((a) => (
-                <a key={a || "all"} href={href({ agent: a })} aria-current={a === agent ? "true" : undefined}
-                  className={`flex items-center gap-1.5 rounded-[5px] px-3 py-1 text-label no-underline pointer-coarse:min-h-10 ${a === agent ? "bg-brand-soft text-brand" : "text-muted hover:bg-hover hover:text-fg"}`}>
-                  {a ? <><i className="size-2 rounded-[2px]" style={{ background: `var(--chart-${agentNumber(a)})` }} aria-hidden />{a}</> : "All agents"}
-                </a>
+                <Segment key={a || "all"} value={a || "*"}>
+                  {a ? <><AgentSwatch agent={a} size="sm" />{a}</> : "All agents"}
+                </Segment>
               ))}
-            </nav>
+            </SegmentedControl>
             <a href={href({ live: liveOnly ? "" : "1" })} aria-pressed={liveOnly} role="button"
-              className={`flex items-center rounded-md border px-3 py-1.5 text-label no-underline pointer-coarse:min-h-10 ${liveOnly ? "border-brand bg-brand-soft text-brand" : "border-line bg-surface text-muted hover:bg-hover"}`}>Running only</a>
+              className={`flex items-center rounded-md border px-3 py-1.5 text-label no-underline pointer-coarse:min-h-target-touch ${liveOnly ? "border-brand bg-brand-soft text-brand" : "border-line bg-surface text-muted hover:bg-hover"}`}>Running only</a>
             {/* Input, cache and context tokens: for a closer look; the side panel has them too. */}
-            <a href={href({ tokens: tokens ? "" : "1" })} aria-pressed={tokens} role="button" title="Show input, cached and context tokens"
-              className={`flex items-center rounded-md border px-3 py-1.5 text-label no-underline pointer-coarse:min-h-10 max-sm:hidden ${tokens ? "border-brand bg-brand-soft text-brand" : "border-line bg-surface text-muted hover:bg-hover"}`}>All tokens</a>
-            <nav aria-label="Sort" className="inline-flex rounded-md border border-line bg-surface p-0.5">
-              {[["", "Recent"], ["usage", "Most output"]].map(([k, v]) => (
-                <a key={v} href={href({ sort: k })} aria-current={(k === "usage") === byUsage ? "true" : undefined}
-                  className={`flex items-center rounded-[5px] px-3 py-1 text-label no-underline pointer-coarse:min-h-10 ${(k === "usage") === byUsage ? "bg-brand-soft text-brand" : "text-muted hover:bg-hover hover:text-fg"}`}>{v}</a>
-              ))}
-            </nav>
+            <a href={href({ tokens: tokens ? "" : "1" })} aria-pressed={tokens} role="button"
+              className={`flex items-center rounded-md border px-3 py-1.5 text-label no-underline pointer-coarse:min-h-target-touch max-sm:hidden ${tokens ? "border-brand bg-brand-soft text-brand" : "border-line bg-surface text-muted hover:bg-hover"}`}>Input and cache tokens</a>
+            <SegmentedControl aria-label="Sort" value={byUsage ? "usage" : "recent"} onValueChange={(k) => { location.href = href({ sort: k === "usage" ? "usage" : "", dir: "" }); }}>
+              <Segment value="recent">Recent</Segment>
+              <Segment value="usage">Most output</Segment>
+            </SegmentedControl>
           </div>
 
           {Object.keys(data.report.errors || {}).length > 0 && (
@@ -185,87 +221,23 @@ export function SessionsPage({ activity, query, open, onSignedOut }) {
           )}
 
           <Card className="min-w-0">
-            {list.length === 0 ? (
-              <EmptyState icon={History} title="No sessions match">Clear the search or the filters, or start a new session.</EmptyState>
-            ) : (
-              <>
-                <ul className="m-0 flex list-none flex-col p-0 sm:hidden">
-                  {list.map((s) => {
-                    const st = stateOf(s, acts.get(`${s.agent}/${sid(s)}`));
-                    return (
-                      <li key={keyOf(s)} className="flex items-stretch border-b border-line">
-                        <a href={s.id ? chatHash(s.agent, s.id) : `#/sessions/s/${s.agent}/${sid(s)}`} className="flex min-w-0 flex-1 flex-col gap-1 py-3 pl-4 pr-1 text-fg no-underline">
-                          <span className="flex items-center justify-between gap-2"><AgentChip agent={s.agent} /><StateBadge st={st} /></span>
-                          <span className="line-clamp-2 font-medium">{labelOf(s)}</span>
-                          <span className="text-caption text-faint">{shortPath(s.cwd)} · {rel(new Date(s.lastActivity * 1000))} ago · {compact(s.usage?.output || 0)} out</span>
-                        </a>
-                        {/* Resume, Delete, tmux and the details: in the session's panel. */}
-                        <a href={`#/sessions/s/${s.agent}/${sid(s)}`} aria-label={`Actions for ${labelOf(s)}`} title="Details and actions"
-                          className="grid w-12 shrink-0 place-items-center text-muted no-underline hover:bg-hover"><MoreHorizontal className="size-5" aria-hidden /></a>
-                      </li>
-                    );
-                  })}
-                </ul>
-                <div className="max-sm:hidden">
-                  <Table>
-                    <thead><tr>
-                      <TableHead>Agent</TableHead><TableHead>State</TableHead><TableHead>Session</TableHead><TableHead>Project</TableHead>
-                      <TableHead className="text-right">Prompts</TableHead><TableHead className="text-right">Output</TableHead>
-                      {tokens && <><TableHead className="text-right">Input</TableHead><TableHead className="text-right">Cached</TableHead>
-                      <TableHead className="text-right">Context</TableHead></>}<TableHead>Last active</TableHead><TableHead className="text-right">Operations</TableHead>
-                    </tr></thead>
-                    <tbody>
-                      {list.map((s) => {
-                        const act = acts.get(`${s.agent}/${sid(s)}`);
-                        const st = stateOf(s, act);
-                        const selected = open && s.agent === open.agent && sid(s) === open.id;
-                        return (
-                          <TableRow key={keyOf(s)} selected={selected} onClick={() => { location.hash = `#/sessions/s/${s.agent}/${sid(s)}`; }}>
-                            <TableCell><AgentChip agent={s.agent} /></TableCell>
-                            <TableCell>
-                              <StateBadge st={st} />
-                              {s.live?.tmux && <span className="block text-caption text-faint" translate="no">tmux {s.live.tmux}</span>}
-                            </TableCell>
-                            <TableCell className="max-w-[360px]">
-                              <span className="block truncate font-medium" title={labelOf(s)}>{labelOf(s)}</span>
-                              <span className="block truncate text-data text-faint" translate="no">{[s.id?.slice(0, 8), s.gitBranch].filter(Boolean).join(" · ")}</span>
-                            </TableCell>
-                            <TableCell className="max-w-[220px] truncate text-data text-muted" title={s.cwd} translate="no">{shortPath(s.cwd)}</TableCell>
-                            <TableCell className="text-right tabular-nums">{s.prompts || 0}</TableCell>
-                            <TableCell className="text-right tabular-nums" title={(s.usage?.output || 0).toLocaleString()}>{compact(s.usage?.output || 0)}</TableCell>
-                            {tokens && <>
-                              <TableCell className="text-right tabular-nums">{compact(inTokens(s.usage))}</TableCell>
-                              <TableCell className="text-right tabular-nums">{compact(s.usage?.cacheRead || 0)}</TableCell>
-                              <TableCell className="text-right tabular-nums">
-                                {s.context ? compact(s.context) : "—"}
-                                {s.compactions > 0 && <span className={`block text-caption ${s.compactions >= COMPACT_SPLIT ? "text-warning" : "text-faint"}`}
-                                  title={`Claude Code compacted this session's context ${s.compactions === 1 ? "once" : `${s.compactions} times`}`}>compacted {s.compactions}×</span>}
-                              </TableCell>
-                            </>}
-                            <TableCell className="whitespace-nowrap" title={absFmt.format(new Date(s.lastActivity * 1000))}>{rel(new Date(s.lastActivity * 1000))} ago</TableCell>
-                            <TableCell onClick={(e) => e.stopPropagation()}>
-                              <RowOps s={s} act={act} why={why} busy={busy} op={op} onDelete={() => setAsk(s)} />
-                            </TableCell>
-                          </TableRow>
-                        );
-                      })}
-                    </tbody>
-                    <tfoot>
-                      <tr className="font-medium">
-                        <td className="h-10 border-t border-line px-3" colSpan={4}>Total, {plural(list.length, "session")}</td>
-                        <td className="h-10 border-t border-line px-3 text-right tabular-nums">{tot.prompts.toLocaleString()}</td>
-                        <td className="h-10 border-t border-line px-3 text-right tabular-nums">{compact(tot.out)}</td>
-                        {tokens && <>
-                          <td className="h-10 border-t border-line px-3 text-right tabular-nums">{compact(tot.in)}</td>
-                          <td className="h-10 border-t border-line px-3 text-right tabular-nums">{compact(tot.cr)}</td>
-                        </>}
-                        <td className="h-10 border-t border-line px-3" colSpan={tokens ? 3 : 2} />
-                      </tr>
-                    </tfoot>
-                  </Table>
-                </div>
-              </>
-            )}
+            <DataTable columns={columns} rows={list} rowKey={keyOf} label="Sessions"
+              selected={(s) => !!open && s.agent === open.agent && sid(s) === open.id}
+              onRowClick={(s) => { location.hash = `#/sessions/s/${s.agent}/${sid(s)}`; }}
+              sortBy={sortBy} onSort={(key, dir) => { location.href = href({ sort: key === "output" ? "usage" : "", dir: dir === "asc" ? "asc" : "" }); }}
+              empty={<EmptyState icon={History} title="No sessions match">Clear the search or the filters, or start a new session.</EmptyState>}
+              foot={
+                <tr>
+                  <FootCell colSpan={4}>Total, {plural(list.length, "session")}</FootCell>
+                  <FootCell className="text-right tabular-nums">{tot.prompts.toLocaleString()}<span className="dt-cards-only"> prompts</span></FootCell>
+                  <FootCell className="text-right tabular-nums">{compact(tot.out)}<span className="dt-cards-only"> output</span></FootCell>
+                  {tokens && <>
+                    <FootCell className="text-right tabular-nums">{compact(tot.in)}<span className="dt-cards-only"> input</span></FootCell>
+                    <FootCell className="text-right tabular-nums">{compact(tot.cr)}<span className="dt-cards-only"> cached</span></FootCell>
+                  </>}
+                  <FootCell colSpan={tokens ? 3 : 2} />
+                </tr>
+              } />
           </Card>
           <p className="m-0 text-caption text-faint">
             Input counts fresh input and cache writes; cached is what the cache served. Cost per session is on the Usage page.
@@ -282,7 +254,7 @@ export function SessionsPage({ activity, query, open, onSignedOut }) {
 
       <ConfirmDialog open={!!ask} title={ask ? `Delete “${labelOf(ask).slice(0, 60)}”?` : ""} action="Delete session" tone="danger"
         onCancel={() => setAsk(null)} onConfirm={() => { const s = ask; setAsk(null); op("session_delete", s); }}>
-        {ask && <>{ask.live && <>The session is still running: its agent process is ended and its tmux pane closed. </>}The transcript and file history of this session on {ask.agent} are removed for good; it can no longer be resumed.</>}
+        {ask && <>{ask.live && <>The session is still running: the agent stops it and its terminal window closes. </>}The transcript and file history of this session on {ask.agent} are removed for good; it can no longer be resumed.</>}
       </ConfirmDialog>
     </main>
   );
@@ -293,7 +265,7 @@ export function SessionsPage({ activity, query, open, onSignedOut }) {
 function doingText({ action, s }) {
   const name = `“${labelOf(s).slice(0, 60)}” on ${s.agent}`;
   if (action === "session_delete") return s.live ? `Ending ${name}, then deleting it…` : `Deleting ${name}…`;
-  if (action === "session_resume") return `Resuming ${name} in a new tmux window…`;
+  if (action === "session_resume") return `Resuming ${name} in a new terminal window…`;
   return `Working on ${name}…`;
 }
 
@@ -306,13 +278,12 @@ export function RowOps({ s, act, why, busy, op, onDelete, big }) {
     <Button asChild size={size} variant="primary"><a href={`#/inbox/r/${act.waitingItem}`}><MessagesSquare />{act.waiting === "interrupted" ? "Continue" : act.waiting === "idle" && !act.waitingOpen ? "Reply" : "Answer"}</a></Button>
   );
   const resume = !s.live && s.id && (
-    <Button size={size} variant="default" disabled={!!why || !!busy} title={why || "Continue it in a new tmux window"} onClick={() => op("session_resume", s)}>
+    <Button size={size} variant="default" disabled={!!why || !!busy} aria-describedby={why ? "ops-why" : undefined} onClick={() => op("session_resume", s)}>
       {running("session_resume") ? <LoaderCircle className="animate-spin" /> : <Play />}Resume
     </Button>
   );
   const del = s.id && !working && (
-    <Button size={size} variant={big ? "danger" : "ghost"} disabled={!!why || !!busy}
-      title={why || (s.live ? "End the running session, then delete transcript and file history" : "Delete transcript and file history")} onClick={onDelete}
+    <Button size={size} variant={big ? "danger" : "ghost"} disabled={!!why || !!busy} aria-describedby={why ? "ops-why" : undefined} onClick={onDelete}
       aria-label={big ? undefined : `Delete ${labelOf(s)}`}>
       {running("session_delete") ? <LoaderCircle className="animate-spin" /> : <Trash2 />}{running("session_delete") ? (s.live ? "Ending…" : "Deleting…") : big ? "Delete" : ""}
     </Button>
@@ -331,7 +302,7 @@ export function SessionPanel({ s, act, why, busy, op, onDelete, onClose }) {
     <SidePanel title={s.id ? <RenameTitle agent={s.agent} session={s.id} title={labelOf(s)} /> : labelOf(s)} titleKey={`${s.agent}/${sid(s)}`} head={<><AgentChip agent={s.agent} /><StateBadge st={st} /></>} onClose={onClose}
       foot={<>
         {s.id && <Button asChild variant="primary"><a href={chatHash(s.agent, s.id)}><MessagesSquare />Open conversation</a></Button>}
-        {s.live && act?.pane && !isLocalAgent(s.agent) && <Button asChild variant={s.id ? "default" : "primary"}><a href={termLink(s.agent, act.pane, `/#/sessions/s/${s.agent}/${sid(s)}`)}><SquareTerminal />Open tmux</a></Button>}
+        {s.live && act?.pane && !isLocalAgent(s.agent) && <Button asChild variant={s.id ? "default" : "primary"}><a href={termLink(s.agent, act.pane, `/#/sessions/s/${s.agent}/${sid(s)}`)}><SquareTerminal />Open the terminal</a></Button>}
         <RowOps s={s} act={act} why={why} busy={busy} op={op} onDelete={onDelete} big />
         <Button asChild><a href={`#/sessions/new?agent=${encodeURIComponent(s.agent)}`}><Plus />New session on {s.agent}</a></Button>
       </>}>
@@ -345,7 +316,7 @@ export function SessionPanel({ s, act, why, busy, op, onDelete, onClose }) {
         ["Session ID", s.id, true],
         ["Folder", s.cwd, true],
         ["Branch", s.gitBranch, true],
-        ["Running", s.live ? `pid ${s.live.pid}${s.live.tmux ? `, tmux ${s.live.tmux}` : ", outside tmux"}` : "No"],
+        ["Running", s.live ? `Yes, ${s.live.tmux ? `terminal window ${s.live.tmux}` : "outside marathon's terminal"} (process ${s.live.pid})` : "No"],
         ["Model", s.model],
         ["Started", s.started ? absFmt.format(new Date(s.started * 1000)) : ""],
         ["Last active", `${rel(new Date(s.lastActivity * 1000))} ago (${absFmt.format(new Date(s.lastActivity * 1000))})`],
@@ -384,8 +355,8 @@ export function SessionPanel({ s, act, why, busy, op, onDelete, onClose }) {
           </ul>
         )}
       </section>
-      {s.pending && !act?.waitingItem && <p className="m-0 text-caption text-faint">This session has no prompt yet. If Claude Code shows a question at start (for example whether to trust the folder), it appears in the inbox; otherwise open its tmux to see the screen.</p>}
-      {!s.live && <p className="m-0 text-caption text-faint">Resume continues this conversation with <code className="text-data">claude --resume</code> in a new window of {s.agent}'s tmux; it then appears on the Agents page and asks through the inbox.</p>}
+      {s.pending && !act?.waitingItem && <p className="m-0 text-caption text-faint">This session has no prompt yet. If Claude Code shows a question at start (for example whether to trust the folder), it appears in the inbox; otherwise open its terminal to see the screen.</p>}
+      {!s.live && <p className="m-0 text-caption text-faint">Resume continues this conversation with <code className="text-data">claude --resume</code> in a new window of {s.agent}'s terminal; it then appears on the Agents page and asks through the inbox.</p>}
     </SidePanel>
   );
 }

@@ -5,7 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ConfirmDialog } from "@/components/ui/dialog";
-import { AgentChip, EmptyState, ErrorLine, toast, useTick } from "@/components/common";
+import { AgentChip, EmptyState, ErrorLine, Why, toast, useTick } from "@/components/common";
 import { api, SignedOut } from "@/lib/api";
 import { useEvent } from "@/lib/events";
 import { absFmt, plural, rel } from "@/lib/format";
@@ -26,7 +26,7 @@ function CopyBadge({ a }) {
 function Row({ a }) {
   return (
     <a href={`#/artifacts/${encodeURIComponent(a.slug)}`} data-row data-slug={a.slug}
-      className="flex flex-col gap-1 rounded-lg border border-line bg-surface px-4 py-3 text-fg no-underline hover:border-brand focus-visible:outline-2 focus-visible:outline-brand">
+      className="flex flex-col gap-1 rounded-lg border border-line bg-surface px-4 py-3 text-fg no-underline hover:border-brand">
       <span className="flex flex-wrap items-center gap-2">
         <span className="min-w-0 flex-1 truncate font-medium" data-title>{a.title || a.slug}</span>
         <CopyBadge a={a} />
@@ -44,14 +44,15 @@ function Row({ a }) {
 function Import({ agents, onSignedOut }) {
   const [ask, setAsk] = useState(null);
   const [busy, setBusy] = useState("");
+  const [failed, setFailed] = useState("");
   const start = async (agent) => {
     setAsk(null);
-    setBusy(agent);
+    setBusy(agent); setFailed("");
     try {
       await api("/api/artifacts/import", { agent });
       toast(`${agent} is reading its account's artifacts in a new session; they appear here as it goes.`);
     } catch (e) {
-      if (e instanceof SignedOut) onSignedOut(); else toast(e.message || "no answer");
+      if (e instanceof SignedOut) onSignedOut(); else setFailed(`${agent} could not start the session: ${String(e.message || "no answer").replace(/\.$/, "")}.`);
     } finally { setBusy(""); }
   };
   if (!agents.length) return null;
@@ -68,13 +69,14 @@ function Import({ agents, onSignedOut }) {
             <li key={g.agent} data-agent={g.agent} className="flex flex-wrap items-center gap-2 text-table">
               <AgentChip agent={g.agent} />
               <span className="min-w-0 flex-1 truncate text-muted">{g.account || "not signed in"}</span>
-              <Button size="sm" disabled={!g.ready || !!busy} onClick={() => setAsk(g)}
-                title={g.ready ? "" : "The agent's relay does not report artifacts yet: recreate the agent once."}>
+              <Button size="sm" disabled={!g.ready || !!busy} onClick={() => setAsk(g)} aria-describedby={g.ready ? undefined : `why-${g.agent}`}>
                 {busy === g.agent ? "Starting…" : "Add its artifacts"}
               </Button>
+              {!g.ready && <Why id={`why-${g.agent}`} className="basis-full">The agent image is too old to report artifacts: recreate the agent once.</Why>}
             </li>
           ))}
         </ul>
+        {failed && <ErrorLine>{failed}</ErrorLine>}
       </CardContent>
       <ConfirmDialog open={!!ask} title={`Read ${ask?.account || ask?.agent || ""}'s artifacts?`} action="Start the session"
         onConfirm={() => start(ask.agent)} onCancel={() => setAsk(null)}>
@@ -89,6 +91,7 @@ function Detail({ slug, admin, onSignedOut }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
   const [forget, setForget] = useState(false);
+  const [failed, setFailed] = useState("");
   const load = useCallback(async () => {
     try { setData(await api(`/api/artifacts/${encodeURIComponent(slug)}`)); setError(""); } catch (e) {
       if (e instanceof SignedOut) onSignedOut(); else setError(e.message || "no answer");
@@ -98,13 +101,13 @@ function Detail({ slug, admin, onSignedOut }) {
   useEvent("artifacts", load, 1000);
 
   const remove = async () => {
-    setForget(false);
+    setForget(false); setFailed("");
     try {
       await api(`/api/artifacts/${encodeURIComponent(slug)}`, undefined, "DELETE");
       toast("The local copy is gone; the artifact on claude.ai stays as it is.");
       location.hash = "#/artifacts";
     } catch (e) {
-      if (e instanceof SignedOut) onSignedOut(); else toast(e.message || "no answer");
+      if (e instanceof SignedOut) onSignedOut(); else setFailed(`The local copy could not be removed: ${String(e.message || "no answer").replace(/\.$/, "")}.`);
     }
   };
 
@@ -113,6 +116,7 @@ function Detail({ slug, admin, onSignedOut }) {
     <main id="main" className="mx-auto flex w-full max-w-[1400px] flex-col gap-4 p-3 sm:p-6">
       <a href="#/artifacts" className="flex items-center gap-1 self-start text-table"><ArrowLeft className="size-4" aria-hidden />All artifacts</a>
       {error && <ErrorLine>{error}</ErrorLine>}
+      {failed && <ErrorLine>{failed}</ErrorLine>}
       {!a && !error && <p className="m-0 text-table text-muted">Loading…</p>}
       {a && (
         <>
@@ -137,7 +141,7 @@ function Detail({ slug, admin, onSignedOut }) {
           </p>
           {data.view ? (
             <iframe title={a.title || a.slug} src={data.view} sandbox="allow-scripts allow-popups allow-forms"
-              referrerPolicy="no-referrer" className="h-[75dvh] w-full rounded-lg border border-line bg-white" />
+              referrerPolicy="no-referrer" className="h-[75dvh] w-full rounded-lg border border-line bg-figure-ground" />
           ) : (
             <EmptyState icon={Library} title="No page yet">
               marathon knows this artifact from a list but has not seen its page. An agent of {a.account || "its account"} can read it, or use Add its artifacts.

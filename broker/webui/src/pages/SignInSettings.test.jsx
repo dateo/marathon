@@ -92,7 +92,9 @@ describe("SignInSettingsPage", () => {
   it("cannot save without a host worker", async () => {
     settings = { ...base(), hostWorker: false };
     render(<SignInSettingsPage onSignedOut={() => {}} />);
-    await screen.findByText(/No host worker is connected/);
-    expect(screen.getByRole("button", { name: /Save and restart/ }).disabled).toBe(true);
+    const why = await screen.findByText("Saving is off. No host worker is connected.");
+    const save = screen.getByRole("button", { name: /Save and restart/ });
+    expect(save.disabled).toBe(true);
+    expect(document.getElementById(save.getAttribute("aria-describedby"))).toBe(why); // the reason is text, not a tooltip
   });
 });

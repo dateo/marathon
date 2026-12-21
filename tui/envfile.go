@@ -233,7 +233,7 @@ func expandPath(root, v string) string {
 // Validate returns "" when the value looks fine, otherwise a short problem.
 func Validate(root, key, value string) string {
 	switch {
-	case key == "DOCKER_REGISTRY":
+	case key == "DOCKER_REGISTRY", key == "DIND_REGISTRY" && value != "":
 		if !registryRe.MatchString(value) {
 			return "a registry host, e.g. docker.io"
 		}

@@ -40,7 +40,7 @@ func TestStartupDialog(t *testing.T) {
 	past := time.Now().Add(-time.Second)
 	h.b.store.Update(it.ID, func(x *Item) { x.Deadline = &past })
 	// (The fake relay reports no live processes, which prunes items: answer first.)
-	for i := 0; i < 50 && h.b.store.Get(it.ID).Status != "sending"; i++ {
+	for i := 0; i < 50 && func() bool { x, _ := h.b.store.Item(it.ID); return x.Status != "sending" }(); i++ {
 		time.Sleep(50 * time.Millisecond)
 	}
 	seen := fakeRelay(t, h, "claude-1", func(map[string]any) map[string]any { return map[string]any{"ok": true} })

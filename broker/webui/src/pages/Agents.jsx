@@ -5,6 +5,7 @@ import { Hand, LoaderCircle, LogIn, Pencil, Plus, PlugZap, Bot, SquareTerminal, 
 import { Card, CardHeader, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Tip } from "@/components/ui/tooltip";
 import { AgentChip, EmptyState, toast, useTick } from "@/components/common";
 import { StopButton } from "@/components/stop";
 import { AgentLookDialog } from "@/components/agentlook";
@@ -82,7 +83,7 @@ function Desk({ agent, s, color, canStop }) {
         <div className="relative shrink-0">
           <AgentFace mood={face} color={color} />
           {m === "waiting" && (
-            <span className="absolute -right-1 -top-1 grid size-6 animate-bounce place-items-center rounded-full bg-warning text-surface shadow-sm" aria-hidden>
+            <span className="absolute -right-1 -top-1 grid size-6 place-items-center rounded-full bg-warning text-surface shadow-sm" aria-hidden>
               <Hand className="size-3.5" />
             </span>
           )}
@@ -90,15 +91,15 @@ function Desk({ agent, s, color, canStop }) {
         <Bubble s={s} m={m} />
       </div>
       <div className="flex min-w-0 flex-col gap-0.5">
-        <h4 className="m-0 truncate text-table font-semibold" title={s.title || s.prompt}>
+        <h3 className="m-0 truncate text-table font-semibold">
           {s.sessionId
-            ? <a href={chatHash(agent, s.sessionId)} className="text-fg no-underline hover:underline pointer-coarse:inline-block pointer-coarse:py-2.5">{s.title || s.prompt || "Untitled session"}</a>
+            ? <a href={chatHash(agent, s.sessionId)} className="text-fg no-underline hover:underline pointer-coarse:inline-flex pointer-coarse:min-h-target-touch pointer-coarse:items-center">{s.title || s.prompt || "Untitled session"}</a>
             : s.title || s.prompt || "Untitled session"}
-        </h4>
+        </h3>
         {currentStep(s) && <p className="m-0 truncate text-caption text-muted" title={currentStep(s)}>{currentStep(s)}</p>}
         <p className="m-0 truncate text-data text-faint" translate="no" title={s.cwd}>{shortPath(s.cwd)}</p>
         <p className="m-0 text-caption text-faint" title={absFmt.format(new Date(s.since * 1000))}>
-          {[s.window && `tmux ${s.window}`, s.context ? `context ${compact(s.context)}` : null, s.model && s.model.replace(/^claude-/, "")]
+          {[s.window && `Terminal ${s.window}`, s.context ? `context ${compact(s.context)}` : null, s.model && s.model.replace(/^claude-/, "")]
             .filter(Boolean).join(" · ")}
         </p>
       </div>
@@ -162,7 +163,7 @@ function Restarted({ agent, list }) {
     try {
       await api(`/api/restarted/${verb}`, { agent, session: s.sessionId });
       setGone((g) => new Set(g).add(s.sessionId));
-      toast(verb === "resume" ? `Resuming “${s.title || s.sessionId}” in a new tmux window.` : `Forgot “${s.title || s.sessionId}”.`);
+      toast(verb === "resume" ? `Resuming “${s.title || s.sessionId}” in a new terminal window.` : `Forgot “${s.title || s.sessionId}”.`);
     }
     catch (e) { setErrors((x) => ({ ...x, [s.sessionId]: e.message })); }
     finally { setBusy((b) => ({ ...b, [s.sessionId]: "" })); }
@@ -202,11 +203,11 @@ function Room({ a, theme, admin }) {
   return (
     <Card className="flex flex-col">
       <CardHeader className="border-b border-line">
-        <AgentChip agent={a.agent} className="text-section" />
+        <h2 className="m-0 font-normal"><AgentChip agent={a.agent} className="text-section" /></h2>
         {a.look?.name && <span className="font-mono text-caption text-faint" translate="no">{a.agent}</span>}
         {admin && (
-          <Button variant="ghost" size="icon" className="size-7 text-muted" aria-label={`Name and icon of ${a.agent}`} title="Name and icon"
-            onClick={() => setEditing(true)}><Pencil className="size-3.5" /></Button>
+          <Tip label="Name and icon"><Button variant="ghost" size="icon" className="size-7 text-muted" aria-label={`Name and icon of ${a.agent}`}
+            onClick={() => setEditing(true)}><Pencil className="size-3.5" /></Button></Tip>
         )}
         {a.identity?.email && !a.local && <Badge tone="neutral" className="min-w-0 max-w-full" title="Logged in to Anthropic with this account"><span className="truncate">Anthropic · {a.identity.email}</span></Badge>}
         {/* A local agent runs on our vLLM through the broker: no Claude login. */}
@@ -220,7 +221,7 @@ function Room({ a, theme, admin }) {
         {a.connected
           ? <Badge tone="success">{plural(sessions.length, "session")}</Badge>
           : <Badge tone="neutral">No reports</Badge>}
-        {!a.local && <Button asChild size="sm" variant="ghost"><a href={termLink(a.agent, "", "/#/agents")}><SquareTerminal />tmux</a></Button>}
+        {!a.local && <Button asChild size="sm" variant="ghost"><a href={termLink(a.agent, "", "/#/agents")}><SquareTerminal />Terminal</a></Button>}
         <Button asChild size="sm"><a href={`#/agents/new?agent=${encodeURIComponent(a.agent)}`}><Plus />New session</a></Button>
       </CardHeader>
       {admin && <AgentLookDialog agent={a.agent} look={a.look} open={editing} onClose={() => setEditing(false)} />}
@@ -229,16 +230,16 @@ function Room({ a, theme, admin }) {
         <Runs runs={a.runs} />
         {!a.connected ? (
           <EmptyState icon={PlugZap} title={`No reports from ${a.agent}`}>
-            Its inbox relay is not running, so this page cannot see its sessions. Rebuild the agent image once: stackctl, Containers, u.
+            This page cannot see its sessions: the agent is not running, or its image is too old. Rebuild the agent image once: stackctl, Containers, u.
           </EmptyState>
         ) : sessions.length === 0 ? (
           <div className="flex flex-col items-center gap-2 py-6 text-center">
             <AgentFace key={theme} mood="sleeping" color={color} size={72} />
-            <h4 className="m-0 text-section">No sessions running</h4>
+            <p className="m-0 text-section">No sessions running</p>
             <p className="m-0 text-table text-muted">Start one to give {a.agent} something to do.</p>
           </div>
         ) : (
-          <div className="grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(280px,1fr))]">
+          <div className="grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(min(100%,280px),1fr))]">
             {sessions.map((s) => <Desk key={`${s.pid}-${theme}`} agent={a.agent} s={s} color={color} canStop={!!a.features?.includes("interrupt")} />)}
           </div>
         )}
@@ -270,7 +271,7 @@ export function AgentsPage({ activity, theme, admin = false }) {
       </header>
       {activity && agents.length === 0 && (
         <Card><EmptyState icon={Bot} title="No agents report yet">
-          The inbox relay in each agent sends what its sessions do. It is part of the agent image: rebuild the agents once (stackctl, Containers, u).
+          Each agent reports what its sessions do once its image is new enough: rebuild the agents once (stackctl, Containers, u).
         </EmptyState></Card>
       )}
       <div className="grid gap-4 [grid-template-columns:repeat(auto-fill,minmax(min(100%,620px),1fr))]">

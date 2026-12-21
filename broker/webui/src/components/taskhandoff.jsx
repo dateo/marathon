@@ -67,7 +67,7 @@ export function TaskItem({ k, names }) {
   return (
     <li className="min-w-0">
       <details className="group rounded-md border border-line">
-        <summary className="flex min-w-0 cursor-pointer list-none flex-wrap items-center gap-2 px-2 py-1.5 pointer-coarse:min-h-11 [&::-webkit-details-marker]:hidden">
+        <summary className="flex min-w-0 cursor-pointer list-none flex-wrap items-center gap-2 px-2 py-1.5 pointer-coarse:min-h-target-touch [&::-webkit-details-marker]:hidden">
           <Badge tone={b.tone}>{b.word}</Badge>
           <span className="min-w-0 flex-1 truncate" title={k.title}>{k.title}</span>
           {k.spec && <span className="text-caption text-faint" title="Has a structured spec">spec</span>}

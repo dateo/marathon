@@ -122,7 +122,7 @@ var webEditableKeys = map[string]bool{
 	"QEMU_MAX_VMS": true, "QEMU_MAX_MEMORY_MB": true, "QEMU_MAX_CPUS": true, "QEMU_FORWARD_PORTS": true,
 	"BROKER_TOKEN": true, "BROKER_BIND": true, "BROKER_PORT": true, "BROKER_ALLOW": true,
 	"BROKER_QUESTION_WAIT": true, "BROKER_PUBLIC_URL": true,
-	"BROKER_APNS_KEY_ID": true, "BROKER_APNS_TEAM_ID": true, "BROKER_APNS_TOPIC": true,
+	"BROKER_APNS_KEY_ID": true, "BROKER_APNS_TEAM_ID": true, "BROKER_APNS_TOPIC": true, "BROKER_WEBPUSH_SUBJECT": true,
 	"PHEI_PUBLIC_URL": true,
 	"VLLM_URL":        true, "VLLM_API_KEY": true,
 }

@@ -1,8 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ChevronLeft, ChevronRight, CircleDot, Container, File, Folder, GitMerge, GitPullRequest, Globe, Images, MonitorPlay, Plug, Server, Sparkles, SquareCheck, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, CircleDot, Container, File, Folder, GitMerge, GitPullRequest, Globe, Images, Maximize2, MonitorPlay, PanelRightClose, PanelRightOpen, Plug, Server, Sparkles, SquareCheck, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Tip } from "@/components/ui/tooltip";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { imageURL, Lightbox } from "@/components/chatmedia";
+import { DiagramViewer } from "@/components/mermaid";
+import { PANE_WIDTH, clampWidth, setPaneWidth, storedWidth } from "@/components/resize";
 import { fileTree, sessionMedia } from "@/lib/sessionmedia";
 import { viewerHref } from "@/lib/agentlinks";
 import { absFmt, rel } from "@/lib/format";
@@ -33,6 +37,7 @@ function useVisible() {
 // arrived; the old one stays until the new one is there, so it does not flicker.
 export function LivePicture({ url, every = PICTURE_EVERY, alt, onFail, className = "" }) {
   const [src, setSrc] = useState("");
+  const [full, setFull] = useState(false);
   const [at, setAt] = useState(0);
   const visible = useVisible();
   const fail = useRef(onFail);
@@ -54,8 +59,16 @@ export function LivePicture({ url, every = PICTURE_EVERY, alt, onFail, className
   if (!src) return <p className="m-0 p-4 text-caption text-muted">Loading the picture…</p>;
   return (
     <figure className={`m-0 flex flex-col gap-1 ${className}`}>
-      <img src={src} alt={alt} className="w-full rounded-sm border border-line bg-subtle object-contain" />
-      <figcaption className="text-caption text-faint">Live · {absFmt.format(new Date(at))}</figcaption>
+      <button type="button" onClick={() => setFull(true)} title="Open full screen to zoom" className="block cursor-zoom-in rounded-sm p-0">
+        <img src={src} alt={alt} className="w-full rounded-sm border border-line bg-subtle object-contain" />
+      </button>
+      <figcaption className="flex items-center gap-2 text-caption text-faint">
+        <span className="flex-1">Live · {absFmt.format(new Date(at))}</span>
+        <button type="button" onClick={() => setFull(true)} className="inline-flex items-center gap-1 rounded-sm px-1 text-muted hover:text-fg">
+          <Maximize2 className="size-3.5" aria-hidden />Full screen
+        </button>
+      </figcaption>
+      <DiagramViewer src={full ? src : null} label={alt} onClose={() => setFull(false)} />
     </figure>
   );
 }
@@ -83,7 +96,7 @@ function BrowserTab({ agent, session, media, live }) {
       {info?.live && (
         <section aria-label="Browser, live" className="flex flex-col gap-1">
           <h3 className="m-0 flex items-center gap-2 text-table font-semibold">
-            <span className="size-2 animate-pulse rounded-full bg-success" aria-hidden />
+            <span className="size-2 rounded-full bg-success" aria-hidden />
             {info.backend === "playwright" ? "Playwright" : "Chrome DevTools"}, live
           </h3>
           <LivePicture url={`/api/live/browser?${new URLSearchParams({ agent, session })}`} alt="The session's browser, live" />
@@ -95,7 +108,7 @@ function BrowserTab({ agent, session, media, live }) {
           {shots.length > 0 && " Below: the screenshots it took."}
         </p>
       )}
-      {page?.url && <p className="m-0 truncate text-data text-faint" translate="no" title={page.url}>{page.title ? `${page.title} · ` : ""}{page.url}</p>}
+      {page?.url && <p className="m-0 break-all text-data text-faint" translate="no">{page.title ? `${page.title} · ` : ""}{page.url}</p>}
       {shots.length > 0 && (
         <section aria-label="Screenshots of the session" className="flex flex-col gap-1">
           <div className="flex items-center gap-2">
@@ -169,7 +182,7 @@ function VMConsole({ name }) {
   return (
     <section aria-label={`Serial console of ${name}`} className="flex flex-col gap-1">
       <h3 className="m-0 text-table font-semibold">Serial console</h3>
-      <pre ref={box} className="m-0 max-h-64 overflow-auto rounded-sm bg-[var(--nav-bg)] p-2 font-mono text-[11.5px] leading-snug text-[#e6edf3]" translate="no">{text || "(nothing yet)"}</pre>
+      <pre ref={box} className="m-0 max-h-64 overflow-auto rounded-sm bg-nav p-2 text-data text-nav-fg" translate="no">{text || "(nothing yet)"}</pre>
     </section>
   );
 }
@@ -195,8 +208,8 @@ function DockerTab({ agent, media }) {
   const [id, setId] = useState("");
   const shown = (list || []).find((c) => c.id === id) || (list || [])[0];
   const head = (
-    <label className="flex items-center gap-2 text-caption text-muted">
-      <input type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} className="size-4 pointer-coarse:size-5" />
+    <label className="flex items-center gap-2 text-caption text-muted pointer-coarse:min-h-target-touch">
+      <input type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} className="size-4" />
       All agents' containers
     </label>
   );
@@ -217,7 +230,7 @@ function DockerTab({ agent, media }) {
           {list.map((c) => (
             <li key={c.id}>
               <button type="button" onClick={() => setId(c.id)} aria-pressed={c.id === shown.id}
-                className={`flex w-full flex-col gap-0.5 rounded-md border px-2.5 py-1.5 text-left pointer-coarse:min-h-11 ${c.id === shown.id ? "border-brand bg-brand-soft" : "border-line hover:bg-hover"}`}>
+                className={`flex w-full flex-col gap-0.5 rounded-md border px-2.5 py-1.5 text-left pointer-coarse:min-h-target-touch ${c.id === shown.id ? "border-brand bg-brand-soft" : "border-line hover:bg-hover"}`}>
                 <span className="flex items-center gap-2">
                   <span className="min-w-0 flex-1 truncate text-table font-semibold" translate="no">{c.name || c.id.slice(0, 12)}</span>
                   <Badge tone={stateTone(c.state)}>{c.state}</Badge>
@@ -254,11 +267,11 @@ function DockerLogs({ id, name, running }) {
   return (
     <section aria-label={`Log of ${name}`} className="flex flex-col gap-1">
       <h3 className="m-0 flex items-center gap-2 text-table font-semibold">
-        {running && <span className="size-2 animate-pulse rounded-full bg-success" aria-hidden />}
+        {running && <span className="size-2 rounded-full bg-success" aria-hidden />}
         Log{running ? ", live" : ""}
       </h3>
       {error && <p className="m-0 text-caption text-danger">{error}</p>}
-      <pre ref={box} className="m-0 max-h-96 overflow-auto rounded-sm bg-[var(--nav-bg)] p-2 font-mono text-[11.5px] leading-snug text-[#e6edf3] whitespace-pre-wrap break-all" translate="no">{text === null ? "Loading…" : text || "(no output yet)"}</pre>
+      <pre ref={box} className="m-0 max-h-96 overflow-auto rounded-sm bg-nav p-2 text-data text-nav-fg whitespace-pre-wrap break-all" translate="no">{text === null ? "Loading…" : text || "(no output yet)"}</pre>
     </section>
   );
 }
@@ -292,7 +305,7 @@ function TreeNode({ node, depth = 0, agent, cwd }) {
   const f = node.file;
   const path = absPath(f.path, cwd);
   return (
-    <li className="flex items-center gap-1.5 py-0.5 text-table" title={path}>
+    <li className="flex items-center gap-1.5 py-0.5 text-table">
       <File className="size-3.5 shrink-0 text-faint" aria-hidden />
       {path.startsWith("/")
         ? <a href={viewerHref(agent, path)} target="_blank" rel="noopener noreferrer" aria-label={`Open ${node.name}`}
@@ -330,10 +343,10 @@ function WorkItem({ item: w }) {
   // "viewed" is the default and "linked" is said by "from you": neither gets a badge.
   const badges = w.actions.filter((a) => a !== "viewed" && a !== "linked");
   return (
-    <li className="flex items-center gap-2 text-table" title={`${label} ${ref}${w.title ? `: ${w.title}` : ""}`}>
+    <li className="flex items-center gap-2 text-table">
       {merged ? <GitMerge className="size-4 shrink-0 text-faint" aria-hidden /> : <Icon className="size-4 shrink-0 text-faint" aria-hidden />}
       <span className="sr-only">{label} </span>
-      <span className="min-w-0 flex-1 truncate">
+      <span className="min-w-0 flex-1 break-words">
         {url ? <a href={url} target="_blank" rel="noopener noreferrer" className="text-brand underline decoration-brand/40 underline-offset-2 hover:decoration-brand">{name}</a> : name}
       </span>
       {badges.map((a) => <Badge key={a} tone={WORK_ACTION_TONE[a]}>{a}</Badge>)}
@@ -345,35 +358,42 @@ function WorkItem({ item: w }) {
 function SessionTab({ agent, session, media, cwd }) {
   const tree = useMemo(() => fileTree(media.files, cwd), [media.files, cwd]);
   const [big, setBig] = useState(null);
-  const group = (title, Icon, n, children) => (
-    <details open className="rounded-md border border-line">
-      <summary className="flex cursor-pointer items-center gap-2 px-3 py-2 text-table font-semibold">
-        <Icon className="size-4 text-faint" aria-hidden /><span className="flex-1">{title}</span><span className="text-caption tabular-nums text-faint">{n}</span>
-      </summary>
-      <div className="border-t border-line px-3 py-2">{children}</div>
-    </details>
-  );
+  // A group with nothing in it is only named in one line at the end, so what
+  // the session did is not pushed down by empty boxes. The groups are called
+  // in order as the children below, before that line.
+  const empty = [];
+  const group = (title, Icon, n, children) => {
+    if (!children) { empty.push(title); return null; }
+    return (
+      <details open className="rounded-md border border-line">
+        <summary className="flex cursor-pointer items-center gap-2 px-3 py-2 text-table font-semibold">
+          <Icon className="size-4 text-faint" aria-hidden /><span className="flex-1">{title}</span><span className="text-caption tabular-nums text-faint">{n}</span>
+        </summary>
+        <div className="border-t border-line px-3 py-2">{children}</div>
+      </details>
+    );
+  };
   return (
     <div className="flex flex-col gap-2">
-      {group("Pictures", Images, media.pictures.length, media.pictures.length === 0 ? <p className="m-0 text-caption text-muted">No pictures yet.</p> : (
+      {group("Pictures", Images, media.pictures.length, media.pictures.length === 0 ? null : (
         <ul className="m-0 grid list-none grid-cols-3 gap-1.5 p-0">
           {media.pictures.map((p) => (
             <li key={p.ref}>
-              <button type="button" className="block w-full overflow-hidden rounded-sm border border-line bg-subtle p-0" title={p.caption}
+              <Tip label={p.caption}><button type="button" className="block w-full overflow-hidden rounded-sm border border-line bg-subtle p-0"
                 aria-label={`Show large: ${p.caption}`} onClick={() => setBig(p)}>
                 <img src={imageURL(agent, session, p.ref)} alt="" loading="lazy" className="aspect-[4/3] w-full object-cover object-top" />
-              </button>
+              </button></Tip>
             </li>
           ))}
         </ul>
       ))}
-      {group("Files", Folder, media.files.length, tree.length === 0 ? <p className="m-0 text-caption text-muted">No files read or changed yet.</p> : (
+      {group("Files", Folder, media.files.length, tree.length === 0 ? null : (
         <ul className="m-0 list-none p-0">{tree.map((n) => <TreeNode key={n.path} node={n} agent={agent} cwd={cwd} />)}</ul>
       ))}
-      {group("Pages", Globe, media.pages.length, media.pages.length === 0 ? <p className="m-0 text-caption text-muted">No pages visited.</p> : (
+      {group("Pages", Globe, media.pages.length, media.pages.length === 0 ? null : (
         <ul className="m-0 flex list-none flex-col gap-1 p-0">
           {media.pages.map((p, i) => (
-            <li key={`${p.url}-${i}`} className="truncate text-data" translate="no" title={p.url}>
+            <li key={`${p.url}-${i}`} className="break-all text-data" translate="no">
               {publicURL(p.url)
                 ? <a href={p.url} target="_blank" rel="noopener noreferrer" className="text-brand underline decoration-brand/40 underline-offset-2 hover:decoration-brand">{p.title ? `${p.title} · ` : ""}{p.url}</a>
                 : <>{p.title ? `${p.title} · ` : ""}{p.url}</>}
@@ -381,33 +401,45 @@ function SessionTab({ agent, session, media, cwd }) {
           ))}
         </ul>
       ))}
-      {group("VMs", Server, media.vms.length, media.vms.length === 0 ? <p className="m-0 text-caption text-muted">No VMs started.</p> : (
+      {group("VMs", Server, media.vms.length, media.vms.length === 0 ? null : (
         <ul className="m-0 flex list-none flex-col gap-1 p-0">
           {media.vms.map((v) => <li key={v.name} className="flex items-center gap-2 text-table"><span translate="no">{v.name}</span>{v.ended ? <Badge tone="neutral">stopped</Badge> : <Badge tone="success">started</Badge>}</li>)}
         </ul>
       ))}
-      {group("Issues and merge requests", GitPullRequest, media.work.length, media.work.length === 0 ? <p className="m-0 text-caption text-muted">No issues or merge requests worked on.</p> : (
+      {group("Issues and merge requests", GitPullRequest, media.work.length, media.work.length === 0 ? null : (
         <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
           {media.work.map((w) => <WorkItem key={`${w.kind}|${w.project}|${w.number}`} item={w} />)}
         </ul>
       ))}
-      {group("Skills", Sparkles, media.skills.length, media.skills.length === 0 ? <p className="m-0 text-caption text-muted">No skills used.</p> : (
-        <ul className="m-0 flex list-none flex-col gap-1 p-0">
-          {media.skills.map((k) => (
-            <li key={k.name} className="flex items-center gap-2 text-table">
-              <span className="min-w-0 flex-1 truncate" translate="no" title={k.name}>{k.name}</span>
-              {k.by.includes("you") && <Badge tone="info">by you</Badge>}
-              <span className="text-caption tabular-nums text-faint">{k.uses}×</span>
-            </li>
-          ))}
-        </ul>
+      {group("Skills", Sparkles, media.skills.length, media.skills.length === 0 && media.available.length === 0 ? null : (
+        <div className="flex flex-col gap-2">
+          {media.skills.length === 0 ? <p className="m-0 text-caption text-muted">None used yet.</p> : (
+            <ul className="m-0 flex list-none flex-col gap-1 p-0">
+              {media.skills.map((k) => (
+                <li key={k.name} className="flex items-center gap-2 text-table">
+                  <span className="min-w-0 flex-1 break-words" translate="no">{k.name}</span>
+                  {k.by.includes("you") && <Badge tone="info">by you</Badge>}
+                  <span className="text-caption tabular-nums text-faint">{k.uses}×</span>
+                </li>
+              ))}
+            </ul>
+          )}
+          {media.available.length > 0 && (
+            <details>
+              <summary className="cursor-pointer text-caption text-muted hover:text-fg">{media.available.length} available to the session</summary>
+              <ul className="m-0 mt-1 flex list-none flex-wrap gap-1 p-0" aria-label="Skills the session can use">
+                {media.available.map((n) => <li key={n} className="rounded-sm bg-sunken px-1.5 text-data" translate="no">{n}</li>)}
+              </ul>
+            </details>
+          )}
+        </div>
       ))}
-      {group("MCP servers", Plug, media.mcps.length, media.mcps.length === 0 ? <p className="m-0 text-caption text-muted">No MCP servers called.</p> : (
+      {group("MCP servers", Plug, media.mcps.length, media.mcps.length === 0 ? null : (
         <ul className="m-0 flex list-none flex-col gap-2 p-0">
           {media.mcps.map((m) => (
             <li key={m.server} className="flex flex-col gap-0.5">
               <div className="flex items-center gap-2 text-table">
-                <span className="min-w-0 flex-1 truncate font-medium" translate="no" title={m.server}>{m.server}</span>
+                <span className="min-w-0 flex-1 break-words font-medium" translate="no">{m.server}</span>
                 {m.errors > 0 && <Badge tone="danger">{m.errors} failed</Badge>}
                 <span className="text-caption tabular-nums text-faint">{m.calls} {m.calls === 1 ? "call" : "calls"}</span>
               </div>
@@ -416,6 +448,7 @@ function SessionTab({ agent, session, media, cwd }) {
           ))}
         </ul>
       ))}
+      {empty.length > 0 && <p className="m-0 px-1 text-caption text-faint">Nothing yet: {empty.join(", ")}.</p>}
       <Lightbox src={big ? imageURL(agent, session, big.ref) : null} alt={big?.caption || "Picture"} caption={big ? `${big.caption}${big.ts ? ` · ${absFmt.format(new Date(big.ts))}` : ""}` : ""} onClose={() => setBig(null)} />
     </div>
   );
@@ -430,6 +463,30 @@ export function livePaneTab(media) {
   return "session";
 }
 
+// wideWidth: the pane wide, for a VM's or browser's screen: 70% of the room
+// beside the side navigation, leaving the conversation at least 320px.
+export function wideWidth(room) {
+  return Math.round(Math.min(room * 0.7, room - 320));
+}
+const room = () => document.getElementById("main")?.parentElement?.clientWidth || window.innerWidth;
+
+// WidthToggle: the pane wide, or back at its default width.
+function WidthToggle() {
+  const isWide = () => storedWidth(PANE_WIDTH.storageKey) >= clampWidth(wideWidth(room()), window.innerWidth) - 1;
+  const [wide, setWide] = useState(isWide);
+  const toggle = () => {
+    const next = !isWide();
+    setPaneWidth(PANE_WIDTH.cssVar, PANE_WIDTH.storageKey, next ? wideWidth(room()) : 0);
+    setWide(next);
+  };
+  const label = wide ? "Default width" : "Wider";
+  return (
+    <Tip label={label}><Button variant="ghost" size="icon" aria-label={label} aria-pressed={wide} className="max-lg:hidden" onClick={toggle}>
+      {wide ? <PanelRightClose /> : <PanelRightOpen />}
+    </Button></Tip>
+  );
+}
+
 export function LivePane({ agent, session, entries, live, cwd, onClose }) {
   const media = useMemo(() => sessionMedia(entries), [entries]);
   // Until you pick a tab, it follows what the session did: the conversation
@@ -438,24 +495,25 @@ export function LivePane({ agent, session, entries, live, cwd, onClose }) {
   const tab = picked || livePaneTab(media);
   const tabs = [["browser", "Browser", MonitorPlay], ["vm", "VM", Server], ["docker", "Docker", Container], ["session", "Session", Images]];
   return (
-    <aside aria-label="Live view and session" className="flex h-full min-h-0 flex-col bg-surface">
-      <div className="flex items-center gap-1 border-b border-line px-2 py-1.5">
-        <div role="tablist" aria-label="View" className="flex flex-1 gap-1">
+    <Tabs value={tab} onValueChange={setTab} asChild className="h-full min-h-0 gap-0 bg-surface">
+    <aside aria-labelledby="livepane-title">
+      <h2 id="livepane-title" className="sr-only">Live view and session</h2>
+      <div className="flex items-center gap-2 border-b border-line pl-3 pr-1.5">
+        <TabsList aria-label="View" className="flex-1 shadow-none">
           {tabs.map(([id, label, Icon]) => (
-            <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)}
-              className={`flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-table pointer-coarse:min-h-11 ${tab === id ? "bg-brand-soft text-brand" : "text-muted hover:bg-hover"}`}>
-              <Icon className="size-4" aria-hidden />{label}
-            </button>
+            <TabsTrigger key={id} value={id}><Icon aria-hidden />{label}</TabsTrigger>
           ))}
-        </div>
-        <Button variant="ghost" size="icon" aria-label="Close the pane" title="Close" onClick={onClose}><X /></Button>
+        </TabsList>
+        <WidthToggle />
+        <Tip label="Close the live view"><Button variant="ghost" size="icon" aria-label="Close the live view" onClick={onClose}><X /></Button></Tip>
       </div>
-      <div role="tabpanel" className="min-h-0 flex-1 overflow-y-auto p-3">
+      <TabsContent value={tab} className="min-h-0 flex-1 overflow-y-auto p-3">
         {tab === "browser" && <BrowserTab agent={agent} session={session} media={media} live={live} />}
         {tab === "vm" && <VMTab media={media} />}
         {tab === "docker" && <DockerTab agent={agent} media={media} />}
         {tab === "session" && <SessionTab agent={agent} session={session} media={media} cwd={cwd} />}
-      </div>
+      </TabsContent>
     </aside>
+    </Tabs>
   );
 }

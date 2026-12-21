@@ -106,6 +106,7 @@ type pusher struct {
 	settle  time.Duration        // pushSettle; tests shorten it
 	open    func(id string) bool // whether the item is still in the inbox; nil: always
 	pushed  map[string]time.Time // items with a notification out, for withdrawal (mu)
+	web     *webPusher           // the web UI's browsers (webpush.go)
 
 	mu      sync.Mutex
 	devices map[string]*pushDevice
@@ -123,7 +124,7 @@ func newPusher(cfg apnsConfig, stateDir string) *pusher {
 		cfg.ProductionURL = apnsProductionURL
 	}
 	p := &pusher{cfg: cfg, devices: map[string]*pushDevice{}, started: time.Now(),
-		queue: make(chan queuedPush, pushQueueSize), settle: pushSettle,
+		queue: make(chan queuedPush, pushQueueSize), settle: pushSettle, web: newWebPusher(webPushConfig{}, ""),
 		client: &http.Client{Timeout: apnsSendTimeout, Transport: &http.Transport{ForceAttemptHTTP2: true}}}
 	if stateDir != "" {
 		p.path = filepath.Join(stateDir, pushDevicesFile)
@@ -405,7 +406,7 @@ func (p *pusher) noteResult(token string, res pushResult) {
 
 // itemAdded is called by the store for every new inbox item; it only queues.
 func (p *pusher) itemAdded(it Item) {
-	if !p.enabled() || !p.wants(it) {
+	if (!p.enabled() && !p.web.enabled()) || !p.wants(it) {
 		return
 	}
 	select {
@@ -431,14 +432,22 @@ type queuedPush struct {
 	at time.Time
 }
 
-// run sends queued items to every device, one item at a time, each once it
-// has waited p.settle and only if it is still open then.
+// run sends queued items to every device and browser, one item at a time,
+// each once it has waited p.settle and only if it is still open then. Web
+// pushes go out in their own goroutine, so a slow push service never delays
+// the iOS devices.
 func (p *pusher) run() {
 	for q := range p.queue {
 		it := q.it
 		time.Sleep(time.Until(q.at.Add(p.settle)))
 		if p.open != nil && !p.open(it.ID) {
 			log.Printf("push: %s item %s settled within %s, no push", it.Kind, it.ID, p.settle)
+			continue
+		}
+		if p.web.enabled() {
+			go p.web.sendAll(it) // beside APNs, never before it (webpush.go)
+		}
+		if !p.enabled() {
 			continue
 		}
 		payload := pushPayload(it)

@@ -17,6 +17,21 @@ const saveWidth = (key, w) => {
   try { if (w) localStorage.setItem(key, String(w)); else localStorage.removeItem(key); } catch { /* storage blocked */ }
 };
 
+export const storedWidth = readWidth;
+
+// The live pane beside a chat or terminal: its resizer and its width button.
+export const PANE_WIDTH = { cssVar: "--live-pane-w", storageKey: "marathon.chat.pane.width" };
+
+// setPaneWidth: the pane at width w (clamped, and kept for the next pane), or
+// back at its default with 0. For a button that sets a width without a drag.
+export function setPaneWidth(cssVar, storageKey, w) {
+  const root = document.documentElement;
+  const c = w ? clampWidth(w, window.innerWidth) : 0;
+  if (c) root.style.setProperty(cssVar, `${c}px`); else root.style.removeProperty(cssVar);
+  saveWidth(storageKey, c);
+  return c;
+}
+
 export function PaneResizer({ label, cssVar, storageKey, className = "" }) {
   const ref = useRef(null);
   const root = document.documentElement;
@@ -57,6 +72,9 @@ export function PaneResizer({ label, cssVar, storageKey, className = "" }) {
   return (
     <div ref={ref} role="separator" aria-orientation="vertical" aria-label={label} title={`${label} (double-click: default width)`} tabIndex={0}
       onPointerDown={onPointerDown} onKeyDown={onKeyDown} onDoubleClick={onDoubleClick}
-      className={`absolute inset-y-0 -left-1 z-10 w-2 cursor-col-resize touch-none select-none hover:bg-brand/30 focus-visible:bg-brand/40 focus-visible:outline-none ${className}`} />
+      className={`absolute inset-y-0 -left-1 z-sticky w-2 cursor-col-resize touch-none select-none hover:bg-brand/30 focus-visible:bg-brand/40 focus-visible:outline-none ${className}`}>
+      {/* The grip shows that the edge can be dragged. */}
+      <span aria-hidden className="pointer-events-none absolute top-1/2 left-1/2 h-10 w-1 -translate-x-1/2 -translate-y-1/2 rounded-full bg-line-strong" />
+    </div>
   );
 }

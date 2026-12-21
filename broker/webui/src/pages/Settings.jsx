@@ -1,16 +1,22 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ChevronRight, Copy, Eye, EyeOff, LoaderCircle, Play, Save, Search, TriangleAlert, Undo2 } from "lucide-react";
+import { Bell, BellOff, BellRing, ChevronRight, Copy, Eye, EyeOff, LoaderCircle, Play, Save, Search, Trash2, TriangleAlert, Undo2 } from "lucide-react";
 import { Card, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Tip } from "@/components/ui/tooltip";
 import { Input, Select } from "@/components/ui/input";
 import { Switch } from "@/components/ui/choice";
+import { ConfirmDialog } from "@/components/ui/dialog";
+import { DataTable } from "@/components/ui/table";
 import { ErrorLine, toast } from "@/components/common";
 import { api, SignedOut, sleep } from "@/lib/api";
 import { copyText } from "@/lib/clipboard";
 import { groupRows, managedElsewhere } from "@/lib/envgroups";
+import { absFmt, rel } from "@/lib/format";
+import { disablePush, enablePush, pushState, testPush } from "@/lib/webpush";
 
-// Settings, for admins (broker/admin.go): the phone sign-in codes (SSO, and the
+// Settings: notifications on this device, for everyone signed in; for admins
+// (broker/admin.go) also the phone sign-in codes (SSO, and the
 // token link as stackctl's Inbox tab, w) and the stack's .env (as stackctl's Env tab). The broker cannot
 // read .env: the host worker reports it, secrets only as set or not set, and
 // writes a change (broker/envadmin.go). A saved .env reaches the containers when
@@ -18,7 +24,7 @@ import { groupRows, managedElsewhere } from "@/lib/envgroups";
 
 export function AdminOnly() {
   return (
-    <main id="main" className="mx-auto w-full max-w-[960px] p-3 sm:p-6">
+    <main id="main" className="w-full max-w-[960px] p-3 sm:p-6">
       <ErrorLine>This page is for admins. Sign in with the inbox token, or ask an admin to add you to BROKER_OIDC_ADMIN_EMAILS, BROKER_OIDC_ADMIN_GROUPS or BROKER_OIDC_ADMIN_ROLES.</ErrorLine>
     </main>
   );
@@ -43,6 +49,7 @@ export function PhoneCard({ onSignedOut }) {
   const [failure, setFailure] = useState("");
   const [pick, setPick] = useState("");
   const [shown, setShown] = useState(false);
+  const [copyFailed, setCopyFailed] = useState(false);
 
   useEffect(() => {
     api("/api/phone").then(setD).catch((e) => { if (e instanceof SignedOut) onSignedOut(); else setFailure(e.message); });
@@ -53,7 +60,8 @@ export function PhoneCard({ onSignedOut }) {
 
   const copy = async () => {
     const ok = await copyText(code.url);
-    toast(!ok ? "Could not copy the link." : code.id === "token"
+    setCopyFailed(!ok);
+    if (ok) toast(code.id === "token"
       ? "Sign-in link copied. It contains the inbox token: share it only with your own devices." : "Address copied.");
   };
 
@@ -66,7 +74,7 @@ export function PhoneCard({ onSignedOut }) {
         {d && (
           <>
             <div className="grid grid-cols-[7rem_1fr] gap-x-3 gap-y-1 text-table">
-              <span className="text-muted">Address</span><span className="break-all font-mono text-[12.5px]" translate="no">{d.address}</span>
+              <span className="text-muted">Address</span><span className="break-all text-data" translate="no">{d.address}</span>
               <span className="text-muted">Allowed</span><span>{d.loopback ? "this machine only" : d.allow ? `this machine and ${d.allow}` : "anyone who reaches the address"}</span>
             </div>
             {d.loopback && (
@@ -86,7 +94,7 @@ export function PhoneCard({ onSignedOut }) {
               <>
                 <p className="m-0 text-caption text-faint">{code.note}</p>
                 {shown && (
-                  <img className="size-64 max-w-full rounded-md border border-line bg-white" alt={`QR code: ${code.label}`}
+                  <img className="size-64 max-w-full rounded-md border border-line bg-qr-ground" alt={`QR code: ${code.label}`}
                     src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(code.qr)}`} />
                 )}
                 <div className="flex flex-wrap gap-2">
@@ -94,6 +102,7 @@ export function PhoneCard({ onSignedOut }) {
                     {shown ? <EyeOff /> : <Eye />}{shown ? "Hide the code" : "Show the QR code"}
                   </Button>
                   <Button type="button" variant="ghost" onClick={copy}><Copy />{code.id === "token" ? "Copy sign-in link" : "Copy address"}</Button>
+                  {copyFailed && <ErrorLine>This browser did not allow copying. Select the address above and copy it by hand.</ErrorLine>}
                 </div>
               </>
             )}
@@ -151,9 +160,9 @@ export function EnvField({ row, id, value, invalid, onChange }) {
     if (known) {
       const checked = shown === on;
       return (
-        <span className="flex h-8 items-center gap-2 pointer-coarse:min-h-11">
+        <span className="flex h-8 items-center gap-2 pointer-coarse:min-h-target-touch">
           <Switch id={id} checked={checked} onCheckedChange={(c) => onChange(c ? on : off)} aria-invalid={invalid || undefined} />
-          <span className="font-mono text-[12.5px]" translate="no">{checked ? on : off}</span>
+          <span className="text-data" translate="no">{checked ? on : off}</span>
         </span>
       );
     }
@@ -161,7 +170,7 @@ export function EnvField({ row, id, value, invalid, onChange }) {
   if ((input?.type === "choice" || input?.type === "switch") && input.choices?.length) {
     const listed = input.choices.some((c) => c.value === shown);
     return (
-      <Select id={id} className="min-w-0 flex-1 font-mono text-[12.5px]" translate="no" value={shown} invalid={invalid}
+      <Select id={id} className="min-w-0 flex-1 text-data" translate="no" value={shown} invalid={invalid}
         onChange={(e) => onChange(e.target.value)}>
         {!listed && <option value={shown}>{shown === "" ? "(empty)" : `${shown} (not one of the choices)`}</option>}
         {input.choices.map((c) => <option key={c.value} value={c.value}>{c.label && c.label !== c.value ? `${c.value} · ${c.label}` : c.value}</option>)}
@@ -170,7 +179,7 @@ export function EnvField({ row, id, value, invalid, onChange }) {
   }
   const number = input?.type === "number";
   return (
-    <Input id={id} className={`min-w-0 flex-1 font-mono text-[12.5px] ${number ? "max-w-40" : ""}`} spellCheck={false} translate="no"
+    <Input id={id} className={`min-w-0 flex-1 text-data ${number ? "max-w-40" : ""}`} spellCheck={false} translate="no"
       type={row.secret ? "password" : number ? "number" : input?.type === "url" ? "url" : "text"}
       inputMode={number ? "numeric" : undefined} min={number ? input.min : undefined} max={number ? input.max : undefined} step={number ? 1 : undefined}
       autoComplete={row.secret ? "new-password" : "off"}
@@ -246,7 +255,7 @@ export function EnvCard({ onSignedOut }) {
                 return (
                   <section key={g.id} aria-labelledby={`envg-${g.id}`}>
                     <button type="button" id={`envg-${g.id}`} aria-expanded={isOpen} onClick={() => setOpen((o) => ({ ...o, [g.id]: !isOpen }))}
-                      className="flex w-full items-center gap-2 px-3 py-2.5 text-left hover:bg-hover pointer-coarse:min-h-12">
+                      className="flex w-full items-center gap-2 px-3 py-2.5 text-left hover:bg-hover pointer-coarse:min-h-row-h-touch">
                       <ChevronRight className={`size-4 shrink-0 text-faint transition-transform ${isOpen ? "rotate-90" : ""}`} aria-hidden />
                       <span className="flex min-w-0 flex-1 flex-col">
                         <span className="text-label font-semibold">{g.title}</span>
@@ -267,13 +276,13 @@ export function EnvCard({ onSignedOut }) {
                           return (
                             <li key={r.key} className="flex flex-col gap-1 px-3 py-2.5" data-key={r.key}>
                               <div className="flex flex-wrap items-center gap-2">
-                                <label htmlFor={id} className="font-mono text-[12.5px] font-semibold" translate="no">{r.key}</label>
+                                <label htmlFor={id} className="text-data font-semibold" translate="no">{r.key}</label>
                                 <Badge tone={changed ? "info" : st.tone}>{changed ? "Changed" : st.text}</Badge>
                                 {elsewhere && <span className="text-caption text-faint">{elsewhere}</span>}
                               </div>
                               {r.locked ? (
                                 <>
-                                  <span id={id} className="break-all font-mono text-[12.5px] text-muted" translate="no">
+                                  <span id={id} className="break-all text-data text-muted" translate="no">
                                     {r.secret ? (r.set ? "•••••••• (set)" : "not set") : r.value || (r.missing && r.default) || "(empty)"}
                                   </span>
                                   <p className="m-0 text-caption text-faint">Decides what the host mounts or runs: change it in stackctl on the host.</p>
@@ -283,8 +292,8 @@ export function EnvCard({ onSignedOut }) {
                                 <EnvField row={r} id={id} value={value} invalid={!!r.problem && !changed}
                                   onChange={(v) => setEdits((x) => ({ ...x, [r.key]: v }))} />
                                 {r.key in edits && (
-                                  <Button type="button" variant="ghost" aria-label={`Undo ${r.key}`} title="Undo"
-                                    onClick={() => setEdits((x) => { const y = { ...x }; delete y[r.key]; return y; })}><Undo2 /></Button>
+                                  <Tip label="Undo"><Button type="button" variant="ghost" aria-label={`Undo ${r.key}`}
+                                    onClick={() => setEdits((x) => { const y = { ...x }; delete y[r.key]; return y; })}><Undo2 /></Button></Tip>
                                 )}
                               </div>
                               )}
@@ -310,27 +319,178 @@ export function EnvCard({ onSignedOut }) {
           <Button type="button" variant="primary" disabled={!worker || n === 0 || !!busy} onClick={save}>
             {busy === "save" ? <LoaderCircle className="animate-spin" /> : <Save />}{n ? `Save ${n === 1 ? "1 change" : `${n} changes`}` : "Save"}
           </Button>
-          <Button type="button" variant={saved ? "primary" : "ghost"} disabled={!worker || n > 0 || !!busy} onClick={apply}
-            title="Runs scripts/up.sh: containers whose settings changed are recreated">
+          <Button type="button" variant={saved ? "primary" : "ghost"} disabled={!worker || n > 0 || !!busy} onClick={apply} aria-describedby="env-apply-why">
             {busy === "apply" ? <LoaderCircle className="animate-spin" /> : <Play />}Apply to the containers
           </Button>
-          <span className="text-caption text-faint">Saving writes .env only. Apply recreates the containers whose settings changed; agents end their sessions then. Changing BROKER_BIND, BROKER_ALLOW or BROKER_TOKEN can cut off this page.</span>
+          <span id="env-apply-why" className="text-caption text-faint">{n > 0 && "Save first, then apply. "}Saving writes .env only. Apply recreates the containers whose settings changed; agents end their sessions then. Changing BROKER_BIND, BROKER_ALLOW or BROKER_TOKEN can cut off this page.</span>
         </div>
       </div>
     </Card>
   );
 }
 
-export function SettingsPage({ admin, onSignedOut }) {
-  if (admin === false) return <AdminOnly />;
+// NOTIFY_STATUS: the badge per state of this browser (lib/webpush.js).
+const NOTIFY_STATUS = {
+  on: ["success", "On"], off: ["neutral", "Off"], denied: ["warning", "Blocked"],
+  unsupported: ["neutral", "Not available"], unavailable: ["neutral", "Not available"],
+};
+
+// NotificationsCard: Web Push on this device (Mobile 6): what waits for you
+// (questions, permissions, finished turns) as a notification that opens the
+// item. The browser asks for the permission only after the click on Turn on.
+export function NotificationsCard({ onSignedOut }) {
+  const [s, setS] = useState(null); // { state, reason, publicKey, endpoint }
+  const [busy, setBusy] = useState("");
+  const [failure, setFailure] = useState("");
+  const fail = useCallback((e) => { if (e instanceof SignedOut) onSignedOut(); else setFailure(e.message || "no answer"); }, [onSignedOut]);
+
+  useEffect(() => { pushState().then(setS).catch(fail); }, [fail]);
+
+  const run = (what, fn) => async () => {
+    setBusy(what); setFailure("");
+    try {
+      const next = await fn();
+      if (next) setS((x) => ({ ...x, reason: "", ...next }));
+    } catch (e) { fail(e); } finally { setBusy(""); }
+  };
+  const turnOn = run("on", async () => {
+    const next = await enablePush(s.publicKey);
+    if (next.state === "denied") next.reason = "Notifications are blocked for this site. Allow them in the browser's site settings, then reload this page.";
+    if (next.state === "off") next.reason = "The browser did not allow notifications. Turn them on again to be asked once more.";
+    if (next.state === "on") toast("Notifications are on for this device.");
+    return next;
+  });
+  const turnOff = run("off", async () => {
+    const next = await disablePush();
+    toast("Notifications are off for this device.");
+    return next;
+  });
+  const sendTest = run("test", async () => {
+    const r = await testPush(s.endpoint);
+    if (!r.ok) throw new Error(`The push service refused the test: ${r.status} ${r.reason || ""}`.trim());
+    toast("Test sent. It should arrive within a few seconds.");
+  });
+
+  const [tone, label] = NOTIFY_STATUS[s?.state] || ["neutral", "Checking"];
   return (
-    <main id="main" className="mx-auto flex w-full max-w-[960px] flex-col gap-4 p-3 sm:p-6">
+    <Card className="min-w-0">
+      <CardHeader>
+        <CardTitle>Notifications on this device</CardTitle>
+        <Badge tone={tone} data-testid="notify-state">{label}</Badge>
+      </CardHeader>
+      <div className="flex flex-col gap-3 px-4 pb-4">
+        <p className="m-0 text-table text-muted">A notification when something waits for you: a question, a permission, a finished turn. A tap opens it. Only for this browser; turn it on on each device you use.</p>
+        {failure && <ErrorLine>{failure}</ErrorLine>}
+        {!s && !failure && <p className="m-0 text-table text-muted">Checking this browser…</p>}
+        {s?.reason && (
+          <p className="m-0 flex items-start gap-1.5 text-table text-muted" data-testid="notify-reason">
+            <TriangleAlert className="mt-0.5 size-4 shrink-0 text-warning" aria-hidden />{s.reason}
+          </p>
+        )}
+        {(s?.state === "off" || s?.state === "on") && (
+          <div className="flex flex-wrap gap-2">
+            {s.state === "off" ? (
+              <Button type="button" variant="primary" disabled={!!busy} onClick={turnOn}>
+                {busy === "on" ? <LoaderCircle className="animate-spin" /> : <Bell />}Turn on
+              </Button>
+            ) : (
+              <>
+                <Button type="button" variant="ghost" disabled={!!busy} onClick={sendTest}>
+                  {busy === "test" ? <LoaderCircle className="animate-spin" /> : <BellRing />}Send a test
+                </Button>
+                <Button type="button" variant="ghost" disabled={!!busy} onClick={turnOff}>
+                  {busy === "off" ? <LoaderCircle className="animate-spin" /> : <BellOff />}Turn off
+                </Button>
+              </>
+            )}
+          </div>
+        )}
+      </div>
+    </Card>
+  );
+}
+
+// When: a relative time with the absolute one on hover; "never" without one.
+function When({ at, never = "never" }) {
+  if (!at) return <span className="text-faint">{never}</span>;
+  return <span title={absFmt.format(new Date(at))}>{rel(at)} ago</span>;
+}
+
+// PushDevicesCard: every browser with notifications on, for admins
+// (broker/webpush.go: GET and DELETE /api/webpush/subscriptions). Shows who and
+// which device, never the push address or keys. Remove ends one, for example a
+// device of someone who left; the browser stays subscribed at its push service
+// but gets nothing more from this stack.
+export function PushDevicesCard({ onSignedOut }) {
+  const [subs, setSubs] = useState(null);
+  const [failure, setFailure] = useState("");
+  const [ask, setAsk] = useState(null);
+  const [busy, setBusy] = useState("");
+  const fail = useCallback((e) => { if (e instanceof SignedOut) onSignedOut(); else setFailure(e.message || "no answer"); }, [onSignedOut]);
+  const load = useCallback(() => {
+    setFailure("");
+    return api("/api/webpush/subscriptions").then((d) => setSubs(d.subscriptions || [])).catch(fail);
+  }, [fail]);
+  useEffect(() => { load(); }, [load]);
+
+  const remove = async () => {
+    const s = ask;
+    setAsk(null); setBusy(s.id); setFailure("");
+    try {
+      await api(`/api/webpush/subscriptions/${encodeURIComponent(s.id)}`, undefined, "DELETE");
+      toast(`Notifications on ${s.device || "the device"} of ${s.user || "the inbox token"} are off.`);
+      await load();
+    } catch (e) { fail(e); } finally { setBusy(""); }
+  };
+
+  const columns = [
+    { key: "device", header: "Device", card: "title", cell: (s) => s.device || <span className="text-faint">unnamed</span> },
+    { key: "user", header: "User", cell: (s) => s.user || <span className="text-muted">inbox token</span> },
+    { key: "created", header: "Since", cell: (s) => <When at={s.created} /> },
+    { key: "lastOK", header: "Last delivered", cell: (s) => <When at={s.lastOK} never="not since the broker started" /> },
+    { key: "lastError", header: "Last error", card: "body", className: "text-muted", cell: (s) => (s.lastError
+      ? <span className="text-warning">{s.lastError}{s.failures > 1 ? ` (${s.failures} times in a row)` : ""}</span>
+      : <span className="text-faint">none</span>) },
+    { key: "remove", header: "Remove", label: "Remove", headClassName: "text-right", card: "body", className: "text-right",
+      cell: (s) => (
+        <Button type="button" size="sm" variant="ghost" disabled={!!busy} aria-label={`Remove ${s.device || "device"} of ${s.user || "the inbox token"}`} onClick={() => setAsk(s)}>
+          {busy === s.id ? <LoaderCircle className="animate-spin" /> : <Trash2 />}Remove
+        </Button>
+      ) },
+  ];
+  return (
+    <Card className="min-w-0">
+      <CardHeader>
+        <CardTitle>Devices with notifications</CardTitle>
+        {subs && <span className="text-caption text-faint">{subs.length === 1 ? "1 device" : `${subs.length} devices`}</span>}
+      </CardHeader>
+      <div className="flex flex-col gap-3 pb-4">
+        <p className="m-0 px-4 text-table text-muted">Every browser that turned notifications on, and who did. A device that fails five times in a row, or for three days, is dropped by itself; so is one whose user may no longer sign in.</p>
+        {failure && <div className="px-4"><ErrorLine>{failure}</ErrorLine></div>}
+        <DataTable columns={columns} rows={subs || []} rowKey={(s) => s.id} label="Devices with notifications" object="devices"
+          status={subs ? "ready" : failure ? "error" : "loading"} error={failure} onRetry={load}
+          empty={<p className="m-0 px-4 text-table text-muted">No device has notifications on.</p>} />
+      </div>
+      <ConfirmDialog open={!!ask} tone="danger" title={`Remove ${ask?.device || "this device"}?`} action="Remove" onConfirm={remove} onCancel={() => setAsk(null)}>
+        {ask && `${ask.user || "The inbox token"}'s ${ask.device || "device"} gets no more notifications from this stack. They can turn them on again in Settings while they may sign in.`}
+      </ConfirmDialog>
+    </Card>
+  );
+}
+
+export function SettingsPage({ admin, onSignedOut }) {
+  return (
+    <main id="main" className="flex w-full max-w-[960px] flex-col gap-4 p-3 sm:p-6">
       <header>
         <h1 className="m-0 text-page-title">Settings</h1>
-        <p className="m-0 text-table text-muted">Connect a phone and change the stack's configuration. For admins only.</p>
+        <p className="m-0 text-table text-muted">{admin ? "Notifications on this device and who has them on, connecting a phone and the stack's configuration." : "Notifications on this device."}</p>
       </header>
-      {admin === undefined ? <p className="m-0 text-table text-muted">Checking your rights…</p> : (
+      <NotificationsCard onSignedOut={onSignedOut} />
+      {admin === undefined && <p className="m-0 text-table text-muted">Checking your rights…</p>}
+      {admin === false && <p className="m-0 text-table text-muted">Connecting a phone and the stack's configuration are for admins: sign in with the inbox token, or ask an admin to add you to BROKER_OIDC_ADMIN_EMAILS, BROKER_OIDC_ADMIN_GROUPS or BROKER_OIDC_ADMIN_ROLES.</p>}
+      {admin && (
         <>
+          <PushDevicesCard onSignedOut={onSignedOut} />
           <PhoneCard onSignedOut={onSignedOut} />
           <EnvCard onSignedOut={onSignedOut} />
         </>

@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/dialog";
 import { Field, Input } from "@/components/ui/input";
 import { CheckItem } from "@/components/ui/choice";
-import { ErrorLine, toast } from "@/components/common";
+import { ErrorLine, Why, toast } from "@/components/common";
 import { api, SignedOut, sleep } from "@/lib/api";
 import { PhoneCard } from "@/pages/Settings";
 
@@ -24,7 +24,7 @@ function Endpoint({ label, value }) {
   return (
     <div className="grid grid-cols-[6.5rem_1fr] gap-2 text-table">
       <span className="text-muted">{label}</span>
-      <span className="min-w-0 break-all font-mono text-[12.5px]" translate="no">{value}</span>
+      <span className="min-w-0 break-all text-data" translate="no">{value}</span>
     </div>
   );
 }
@@ -114,16 +114,17 @@ export function SignInSettingsPage({ onSignedOut }) {
   const s = data?.settings;
   const worker = data?.hostWorker && !data?.workerOutdated;
   const busy = !!saving;
+  const workerWhy = !data ? "" : !data.hostWorker ? "No host worker is connected." : data.workerOutdated ? "The host worker is too old: rebuild and restart stackctl." : "";
   const noList = !`${form.allowRoles}${form.allowGroups}${form.allowEmails}`.trim();
 
   return (
-    <main id="main" className="mx-auto flex w-full max-w-[960px] flex-col gap-4 p-3 sm:p-6">
+    <main id="main" className="flex w-full max-w-[960px] flex-col gap-4 p-3 sm:p-6">
       <header className="flex flex-wrap items-end gap-x-6 gap-y-3">
         <div className="min-w-[min(100%,22rem)] flex-1">
           <h1 className="m-0 text-page-title">Sign-in</h1>
           <p className="m-0 text-table text-muted">
             {!data ? "Asking the broker…" : data.active
-              ? <>Signing in through <span className="font-mono text-[12.5px]" translate="no">{s.issuer}</span>{s.only ? ", SSO only." : ", and with the inbox token."}</>
+              ? <>Signing in through <span className="text-data" translate="no">{s.issuer}</span>{s.only ? ", SSO only." : ", and with the inbox token."}</>
               : "Only the inbox token signs in. Import an OpenID provider such as Keycloak to sign in with SSO."}
           </p>
         </div>
@@ -227,7 +228,7 @@ export function SignInSettingsPage({ onSignedOut }) {
         </Card>
 
         <div className="flex flex-wrap items-center gap-2">
-          <Button type="submit" variant="primary" disabled={busy || !worker || noList || !form.issuer || !form.clientId} title={!data?.hostWorker ? "No host worker is connected" : data?.workerOutdated ? "The host worker is too old: rebuild and restart stackctl" : undefined}>
+          <Button type="submit" variant="primary" disabled={busy || !worker || noList || !form.issuer || !form.clientId} aria-describedby={workerWhy ? "signin-why" : undefined}>
             {saving === "save" ? <LoaderCircle className="animate-spin" /> : <KeyRound />}Save and restart the broker
           </Button>
           {data?.active && (
@@ -236,6 +237,7 @@ export function SignInSettingsPage({ onSignedOut }) {
             </Button>
           )}
           <span className="text-caption text-faint">The broker restarts; open pages reconnect within seconds. Changing who may sign in ends existing SSO sessions.</span>
+          {workerWhy && <Why id="signin-why" className="basis-full">Saving is off. {workerWhy}</Why>}
         </div>
       </form>
 

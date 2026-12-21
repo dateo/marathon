@@ -1,10 +1,13 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowDownRight, ArrowUpRight, ChartColumn, Coins, Gauge, Info, Table2, Zap, DatabaseZap } from "lucide-react";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
+import { Segment, SegmentedControl } from "@/components/ui/toggle-group";
+import { HelpPopover, Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Table, TableHead, TableRow, TableCell } from "@/components/ui/table";
+import { DataTable } from "@/components/ui/table";
 import { AgentChip, EmptyState, useTick } from "@/components/common";
+import { RegionState, Skeleton, regionStatus } from "@/components/ui/region-state";
 import { StackedColumns, ChartTable, Legend, Meter, BarRows } from "@/components/charts";
 import { api, SignedOut } from "@/lib/api";
 import { taskCosts, taskStatus } from "@/lib/taskcost";
@@ -37,6 +40,7 @@ function useUsage(onSignedOut) {
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const reload = useRef(async () => {});
   useEffect(() => {
     let stop = false;
     const load = async () => {
@@ -50,32 +54,29 @@ function useUsage(onSignedOut) {
         if (!stop) setError(e.message || "no answer");
       } finally { if (!stop) setLoading(false); }
     };
+    reload.current = load;
     load();
     const t = setInterval(load, 60000);
     document.addEventListener("visibilitychange", load);
     return () => { stop = true; clearInterval(t); document.removeEventListener("visibilitychange", load); };
   }, [onSignedOut]);
-  return { data, error, loading };
+  return { data, error, loading, reload: () => reload.current() };
 }
 
+// Segmented: a SegmentedControl whose choice is in the page's address.
 function Segmented({ label, options, value, href }) {
   return (
-    <nav aria-label={label} className="inline-flex rounded-md border border-line bg-surface p-0.5">
-      {Object.entries(options).map(([k, v]) => (
-        <a key={k} href={href(k)} aria-current={k === value ? "true" : undefined}
-          className={`flex items-center rounded-[5px] px-3 py-1 text-label no-underline transition-colors duration-150 pointer-coarse:min-h-10 ${k === value ? "bg-brand-soft text-brand" : "text-muted hover:bg-hover hover:text-fg"}`}>
-          {v}
-        </a>
-      ))}
-    </nav>
+    <SegmentedControl aria-label={label} value={value} onValueChange={(k) => { location.href = href(k); }}>
+      {Object.entries(options).map(([k, v]) => <Segment key={k} value={k}>{v}</Segment>)}
+    </SegmentedControl>
   );
 }
 
-function Kpi({ icon: Icon, label, value, unit, foot, title }) {
+function Kpi({ icon: Icon, label, value, unit, foot }) {
   return (
     <Card className="col-span-6 flex min-h-[118px] flex-col gap-1.5 p-4 lg:col-span-3">
       <span className="flex items-center gap-1.5 text-label text-muted"><Icon className="size-4" aria-hidden />{label}</span>
-      <span className="text-[28px] leading-8 font-semibold tracking-[-0.02em] tabular-nums text-fg" title={title}>
+      <span className="text-kpi tabular-nums text-fg">
         {value}{unit && <small className="ml-1 text-table font-normal tracking-normal text-faint">{unit}</small>}
       </span>
       <span className="mt-auto flex flex-wrap items-center gap-x-2 text-caption text-faint">{foot}</span>
@@ -99,10 +100,16 @@ export function UsagePage({ range: rangeIn, metric: metricIn, onSignedOut }) {
   useTick(30000);
   const range = RANGES[rangeIn] ? rangeIn : "7d";
   const metric = METRICS[metricIn] ? metricIn : "cost";
-  const { data, error, loading } = useUsage(onSignedOut);
+  const { data, error, loading, reload } = useUsage(onSignedOut);
   const [asTable, setAsTable] = useState(false);
   const [allSessions, setAllSessions] = useState(false);
   const [allTasks, setAllTasks] = useState(false);
+  // Exact figures: every rounded number and relative time on the page in full
+  // (1,234,567 for 1.2M, the date for "2 h ago"), instead of in tooltips.
+  const [exact, setExact] = useState(false);
+  const num = (x) => (exact ? x.toLocaleString() : compact(x));
+  const money = (x) => (exact ? usdExact(x) : usd(x));
+  const ago = (d) => (exact ? absFmt.format(d) : `${rel(d)} ago`);
   const href = (r, m) => `#/usage?range=${r}&metric=${m}`;
 
   const v = useMemo(() => {
@@ -180,42 +187,40 @@ export function UsagePage({ range: rangeIn, metric: metricIn, onSignedOut }) {
         <div className="min-w-0 flex-1">
           <h1 className="m-0 text-page-title text-balance">Usage</h1>
           <p className="m-0 text-table text-muted">
-            {!data ? "Asking the agents…"
+            {!data ? ""
               : noData ? "No reports yet"
-              : <>Tokens of {plural(data.agents.length, "account")} and what they would cost at API prices. <span title={absFmt.format(v.latest)}>Updated {timeFmt.format(v.latest)}</span>, every minute.</>}
+              : <>Tokens of {plural(data.agents.length, "account")} and what they would cost at API prices. Updated {exact ? absFmt.format(v.latest) : timeFmt.format(v.latest)}, every minute.</>}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Segmented label="Time range" options={RANGES} value={range} href={(r) => href(r, metric)} />
           <Segmented label="Measure" options={METRICS} value={metric} href={(m) => href(range, m)} />
+          <Button size="sm" variant={exact ? "primary" : "default"} aria-pressed={exact} onClick={() => setExact((x) => !x)}>Exact figures</Button>
         </div>
       </header>
 
       {error && data && (
         <p role="alert" className="m-0 text-caption text-danger">The broker did not answer the last refresh ({error}). The figures below are from {timeFmt.format(v.latest)}; the page retries every minute.</p>
       )}
-      {!data && error && (
-        <Card><EmptyState icon={Info} title="Usage could not be loaded">The session broker answered: {error}. The page retries every minute.</EmptyState></Card>
-      )}
-      {!data && !error && <Skeleton />}
+      {!data && <RegionState status={regionStatus(data, error)} object="usage figures" error={error} onRetry={reload} skeleton={<UsageSkeleton />} />}
       {noData && (
         <Card><EmptyState icon={ChartColumn} title="No usage reports yet">
-          The inbox relay in each agent reports its token use every minute. It is part of the agent image: rebuild the agents once (stackctl, Containers, u).
+          Each agent reports its token use every minute once its image is new enough: rebuild the agents once (stackctl, Containers, u).
         </EmptyState></Card>
       )}
 
       {v && !noData && (
-        <div className={`grid grid-cols-12 gap-4 transition-opacity duration-150 ${loading ? "opacity-80" : ""}`}>
-          <Kpi icon={Coins} label="Cost at API prices" value={usd(v.total.cost)} title={usdExact(v.total.cost)}
+        <div className={`grid grid-cols-12 gap-4 transition-opacity duration-in ${loading ? "opacity-80" : ""}`}>
+          <Kpi icon={Coins} label="Cost at API prices" value={money(v.total.cost)}
             foot={range === "30d" ? <span>{usd(v.total.cost / 30)} per day on average</span>
               : <Delta now={v.total.cost} before={v.prev.cost} what={range === "today" ? "whole of yesterday" : "7 days before"} />} />
-          <Kpi icon={Zap} label="Output tokens" value={compact(v.total.out)} title={v.total.out.toLocaleString()}
+          <Kpi icon={Zap} label="Output tokens" value={num(v.total.out)}
             foot={<span>{plural(v.total.n, "API call")}</span>} />
           <Kpi icon={DatabaseZap} label="Input from the cache" value={pct(v.total.input ? v.total.cr / v.total.input : 0)}
             foot={<span>of {compact(v.total.input)} input tokens</span>} />
           <Kpi icon={Gauge} label="Highest 5-hour plan use" value={v.busiest ? pct(v.busiest.l.utilization / 100) : "—"}
             foot={v.busiest
-              ? <><AgentChip agent={v.busiest.agent} />{v.busiest.l.resets_at && <span title={absFmt.format(new Date(v.busiest.l.resets_at))}>resets in {untilLong(v.busiest.l.resets_at)}</span>}</>
+              ? <><AgentChip agent={v.busiest.agent} />{v.busiest.l.resets_at && <span>resets {exact ? absFmt.format(new Date(v.busiest.l.resets_at)) : `in ${untilLong(v.busiest.l.resets_at)}`}</span>}</>
               : <span>No plan limits reported</span>} />
 
           {/* Plan limits: what each subscription allows right now, independent of the range. */}
@@ -230,10 +235,10 @@ export function UsagePage({ range: rangeIn, metric: metricIn, onSignedOut }) {
                   <div className="flex flex-wrap items-center gap-2">
                     <AgentChip agent={a.agent} />
                     {a.plan?.subscriptionType && <Badge tone="neutral">{PLAN[a.plan.subscriptionType] || a.plan.subscriptionType}</Badge>}
-                    <span className="min-w-0 flex-1 truncate text-caption text-faint" title={a.identity?.email}>{a.identity?.email}</span>
+                    <span className="min-w-0 flex-1 break-all text-caption text-faint">{a.identity?.email}</span>
                   </div>
                   <Limits a={a} />
-                  {a.limitsAt > 0 && <span className="text-caption text-faint" title={absFmt.format(new Date(a.limitsAt * 1000))}>Checked {rel(new Date(a.limitsAt * 1000))} ago</span>}
+                  {a.limitsAt > 0 && <span className="text-caption text-faint">Checked {ago(new Date(a.limitsAt * 1000))}</span>}
                 </section>
               ))}
             </CardContent>
@@ -271,43 +276,32 @@ export function UsagePage({ range: rangeIn, metric: metricIn, onSignedOut }) {
 
           <Card className="col-span-12 min-w-0">
             <CardHeader><CardTitle>Accounts</CardTitle><span className="text-caption text-faint">Tokens {DURING[range]}</span></CardHeader>
-            <Table>
-              <thead><tr>
-                <TableHead>Agent</TableHead><TableHead>Account</TableHead>
-                <TableHead className="text-right">Sessions</TableHead><TableHead className="text-right">Output</TableHead>
-                <TableHead className="text-right">Input</TableHead>
-                <TableHead className="text-right" title="Share of the input read from the prompt cache">Cache</TableHead><TableHead className="text-right">Cost</TableHead>
-              </tr></thead>
-              <tbody>
-                {v.agents.map((name) => {
-                  const a = data.agents.find((x) => x.agent === name) || {};
-                  const t = v.byAgent[name];
-                  const plan = a.plan?.subscriptionType;
-                  return (
-                    <TableRow key={name} className="cursor-default">
-                      <TableCell><AgentChip agent={name} /></TableCell>
-                      <TableCell>
-                        <span className="flex flex-col">
-                          <span className="truncate">{a.identity?.email || a.identity?.label || "—"}</span>
-                          <span className="flex items-center gap-1.5 text-caption text-faint">
-                            {plan ? <Badge tone="neutral">{PLAN[plan] || plan}</Badge> : null}
-                            {a.connected === false && <span>last report {rel(a.updated)} ago</span>}
-                          </span>
-                        </span>
-                      </TableCell>
-                      <TableCell className="text-right tabular-nums">{(t.sessions || 0).toLocaleString()}</TableCell>
-                      <TableCell className="text-right tabular-nums" title={t.out.toLocaleString()}>{compact(t.out)}</TableCell>
-                      <TableCell className="text-right tabular-nums" title={t.input.toLocaleString()}>{compact(t.input)}</TableCell>
-                      <TableCell className="text-right tabular-nums">{cacheShare(t) == null ? "—" : pct(cacheShare(t))}</TableCell>
-                      <TableCell className="text-right font-medium tabular-nums" title={usdExact(t.cost)}>{usd(t.cost)}</TableCell>
-                    </TableRow>
-                  );
-                })}
-              </tbody>
-            </Table>
+            <DataTable label="Accounts" rows={v.agents} rowKey={(name) => name} columns={[
+              { key: "agent", header: "Agent", card: "title", sort: (name) => name, cell: (name) => <AgentChip agent={name} /> },
+              { key: "account", header: "Account", cardLabel: false, cell: (name) => {
+                const a = data.agents.find((x) => x.agent === name) || {};
+                const plan = a.plan?.subscriptionType;
+                return (
+                  <span className="flex flex-col">
+                    <span className="truncate">{a.identity?.email || a.identity?.label || "—"}</span>
+                    <span className="flex items-center gap-1.5 text-caption text-faint">
+                      {plan ? <Badge tone="neutral">{PLAN[plan] || plan}</Badge> : null}
+                      {a.connected === false && <span>last report {rel(a.updated)} ago</span>}
+                    </span>
+                  </span>
+                );
+              } },
+              { key: "sessions", header: "Sessions", align: "right", sort: (name) => v.byAgent[name].sessions || 0, cell: (name) => (v.byAgent[name].sessions || 0).toLocaleString() },
+              { key: "output", header: "Output", align: "right", sort: (name) => v.byAgent[name].out, cell: (name) => num(v.byAgent[name].out) },
+              { key: "input", header: "Input", align: "right", card: "hide", sort: (name) => v.byAgent[name].input, cell: (name) => num(v.byAgent[name].input) },
+              { key: "cache", header: "Cache", align: "right", sort: (name) => cacheShare(v.byAgent[name]) ?? -1,
+                help: <HelpPopover label="About the cache column">Share of the input read from the prompt cache.</HelpPopover>,
+                cell: (name) => (cacheShare(v.byAgent[name]) == null ? "—" : pct(cacheShare(v.byAgent[name]))) },
+              { key: "cost", header: "Cost", align: "right", card: "status", className: "font-medium", sort: (name) => v.byAgent[name].cost, cell: (name) => money(v.byAgent[name].cost) },
+            ]} />
           </Card>
 
-          <Comparisons list={v.tasks.comparisons} during={DURING[range]} />
+          <Comparisons list={v.tasks.comparisons} during={DURING[range]} exact={exact} />
 
           {/* Team tasks: the sessions of each phei task together, and what a done task costs. */}
           {(v.tasks.tasks.length > 0 || data.tasksError) && (
@@ -320,7 +314,7 @@ export function UsagePage({ range: rangeIn, metric: metricIn, onSignedOut }) {
                 <dl className="m-0 grid grid-cols-2 gap-3 sm:grid-cols-4">
                   <div><dt className="text-caption text-muted">Cost per done task</dt>
                     <dd className="m-0 text-table font-medium tabular-nums">{v.tasks.perDone == null ? "—" : usd(v.tasks.perDone)}</dd></div>
-                  <div title="Done and failed tasks together, divided by the done ones"><dt className="text-caption text-muted">With the failed ones</dt>
+                  <div><dt className="text-caption text-muted">With the failed ones <span className="text-faint">(all their cost, per done task)</span></dt>
                     <dd className="m-0 text-table font-medium tabular-nums">{v.tasks.perDoneAll == null ? "—" : usd(v.tasks.perDoneAll)}</dd></div>
                   <div><dt className="text-caption text-muted">Spent on failed tasks</dt>
                     <dd className="m-0 text-table font-medium tabular-nums">{usd(v.tasks.failedCost)} <span className="text-caption font-normal text-faint">{plural(v.tasks.failed, "task")}</span></dd></div>
@@ -332,55 +326,31 @@ export function UsagePage({ range: rangeIn, metric: metricIn, onSignedOut }) {
                     <span className="text-caption text-muted">
                       By model tier · {plural(v.tasks.escalated, "task")} tried again a tier up{v.tasks.escalationRate != null && ` (${pct(v.tasks.escalationRate)} of the tasks)`}
                     </span>
-                    <Table aria-label="Team tasks by model tier">
-                      <thead><tr>
-                        <TableHead>Tier</TableHead><TableHead className="text-right">Tasks</TableHead>
-                        <TableHead className="text-right">Done of finished</TableHead><TableHead className="text-right">Cost per done task</TableHead>
-                      </tr></thead>
-                      <tbody>
-                        {v.tasks.byTier.map((r) => (
-                          <TableRow key={r.tier} className="cursor-default">
-                            <TableCell className="capitalize">{r.tier}</TableCell>
-                            <TableCell className="text-right tabular-nums">{r.tasks}</TableCell>
-                            <TableCell className="text-right tabular-nums">{r.doneRate == null ? "—" : `${pct(r.doneRate)} (${r.done} of ${r.done + r.failed})`}</TableCell>
-                            <TableCell className="text-right tabular-nums">{r.perDone == null ? "—" : usd(r.perDone)}</TableCell>
-                          </TableRow>
-                        ))}
-                      </tbody>
-                    </Table>
+                    <DataTable label="Team tasks by model tier" rows={v.tasks.byTier} rowKey={(r) => r.tier} columns={[
+                      { key: "tier", header: "Tier", card: "title", className: "capitalize", cell: (r) => r.tier },
+                      { key: "tasks", header: "Tasks", align: "right", cell: (r) => r.tasks },
+                      { key: "done", header: "Done of finished", align: "right", cell: (r) => (r.doneRate == null ? "—" : `${pct(r.doneRate)} (${r.done} of ${r.done + r.failed})`) },
+                      { key: "perDone", header: "Cost per done task", align: "right", cell: (r) => (r.perDone == null ? "—" : usd(r.perDone)) },
+                    ]} />
                   </div>
                 )}
                 {data.tasksError && <p className="m-0 text-caption text-warning">Task titles and states are missing: {data.tasksError}.</p>}
               </CardContent>
               {v.tasks.tasks.length > 0 && (
                 <>
-                  <Table>
-                    <thead><tr>
-                      <TableHead>Task</TableHead><TableHead>State</TableHead><TableHead>Agents</TableHead>
-                      <TableHead className="text-right">Sessions</TableHead><TableHead className="text-right">Calls</TableHead>
-                      <TableHead className="text-right">Output</TableHead><TableHead className="text-right">Cache</TableHead><TableHead className="text-right">Cost</TableHead>
-                    </tr></thead>
-                    <tbody>
-                      {(allTasks ? v.tasks.tasks : v.tasks.tasks.slice(0, 10)).map((t) => {
-                        const st = taskStatus(t.status);
-                        return (
-                          <TableRow key={t.id} className="cursor-default">
-                            <TableCell className="max-w-[360px]">
-                              <span className="block truncate" title={t.title || t.id}>{t.title || "Task phei no longer has"}</span>
-                              <span className="block text-data text-faint" translate="no">{t.team ? `${t.team} · ` : ""}{t.id}{t.tier !== "default" ? ` · ${t.tier} tier` : ""}{t.escalatedFrom ? ` · retry of ${t.escalatedFrom}` : ""}{t.attempts > 1 ? ` · ${t.attempts} attempts` : ""}{t.budget > 0 ? ` · ${budgetWords(t)}` : ""}</span>
-                            </TableCell>
-                            <TableCell><Badge tone={st.tone}>{st.word}</Badge></TableCell>
-                            <TableCell><span className="flex flex-wrap gap-1">{t.agents.map((a) => <AgentChip key={a} agent={a} />)}</span></TableCell>
-                            <TableCell className="text-right tabular-nums">{t.sessions}</TableCell>
-                            <TableCell className="text-right tabular-nums">{t.t.n.toLocaleString()}</TableCell>
-                            <TableCell className="text-right tabular-nums" title={t.t.out.toLocaleString()}>{compact(t.t.out)}</TableCell>
-                            <TableCell className="text-right tabular-nums">{pct(t.t.input ? t.t.cr / t.t.input : 0)}</TableCell>
-                            <TableCell className="text-right font-medium tabular-nums" title={usdExact(t.t.cost)}>{usd(t.t.cost)}</TableCell>
-                          </TableRow>
-                        );
-                      })}
-                    </tbody>
-                  </Table>
+                  <DataTable label="Team tasks" rows={v.tasks.tasks} rowKey={(t) => t.id} limit={allTasks ? null : 10} columns={[
+                    { key: "task", header: "Task", card: "title", className: "max-w-[360px]", cell: (t) => <>
+                      <span className="block break-words">{t.title || "Task phei no longer has"}</span>
+                      <span className="block text-data font-normal text-faint" translate="no">{t.team ? `${t.team} · ` : ""}{t.id}{t.tier !== "default" ? ` · ${t.tier} tier` : ""}{t.escalatedFrom ? ` · retry of ${t.escalatedFrom}` : ""}{t.attempts > 1 ? ` · ${t.attempts} attempts` : ""}{t.budget > 0 ? ` · ${budgetWords(t)}` : ""}</span>
+                    </> },
+                    { key: "state", header: "State", card: "status", cell: (t) => { const st = taskStatus(t.status); return <Badge tone={st.tone}>{st.word}</Badge>; } },
+                    { key: "agents", header: "Agents", cardLabel: false, cell: (t) => <span className="flex flex-wrap gap-1">{t.agents.map((a) => <AgentChip key={a} agent={a} />)}</span> },
+                    { key: "sessions", header: "Sessions", align: "right", card: "hide", sort: (t) => t.sessions, cell: (t) => t.sessions },
+                    { key: "calls", header: "Calls", align: "right", card: "hide", sort: (t) => t.t.n, cell: (t) => t.t.n.toLocaleString() },
+                    { key: "output", header: "Output", align: "right", sort: (t) => t.t.out, cell: (t) => num(t.t.out) },
+                    { key: "cache", header: "Cache", align: "right", sort: (t) => (t.t.input ? t.t.cr / t.t.input : 0), cell: (t) => pct(t.t.input ? t.t.cr / t.t.input : 0) },
+                    { key: "cost", header: "Cost", align: "right", className: "font-medium", sort: (t) => t.t.cost, cell: (t) => money(t.t.cost) },
+                  ]} />
                   {v.tasks.tasks.length > 10 && (
                     <div className="px-4 py-3">
                       <Button variant="ghost" size="sm" onClick={() => setAllTasks((x) => !x)}>
@@ -400,35 +370,27 @@ export function UsagePage({ range: rangeIn, metric: metricIn, onSignedOut }) {
             </CardHeader>
             {v.sessions.length === 0 ? <p className="m-0 px-4 pb-6 text-table text-muted">No sessions in this range.</p> : (
               <>
-                <Table>
-                  <thead><tr>
-                    <TableHead>Agent</TableHead><TableHead>Session</TableHead><TableHead>Project</TableHead><TableHead>Model</TableHead>
-                    <TableHead>Last active</TableHead><TableHead className="text-right">Calls</TableHead><TableHead className="text-right">Output</TableHead>
-                    <TableHead className="text-right">Cache</TableHead><TableHead className="text-right">Cost</TableHead>
-                  </tr></thead>
-                  <tbody>
-                    {(allSessions ? v.sessions : v.sessions.slice(0, 10)).map((s) => (
-                      <TableRow key={`${s.agent}/${s.id}`} className="cursor-default">
-                        <TableCell><AgentChip agent={s.agent} /></TableCell>
-                        <TableCell className="max-w-[320px]">
-                          <span className="block truncate" title={s.title || s.id}>{s.title || "Untitled session"}</span>
-                          <span className="block text-data text-faint" translate="no">{s.id.slice(0, 8)}</span>
-                        </TableCell>
-                        <TableCell className="max-w-[220px] truncate text-data text-muted" translate="no" title={s.cwd}>{s.cwd ? shortPath(s.cwd) : "—"}</TableCell>
-                        <TableCell className="whitespace-nowrap">{s.model || "—"}</TableCell>
-                        <TableCell className="whitespace-nowrap" title={absFmt.format(new Date(Math.min(s.last * 1000, Date.now())))}>{rel(new Date(Math.min(s.last * 1000, Date.now())))} ago</TableCell>
-                        <TableCell className="text-right tabular-nums">{s.t.n.toLocaleString()}</TableCell>
-                        <TableCell className="text-right tabular-nums" title={s.t.out.toLocaleString()}>{compact(s.t.out)}</TableCell>
-                        <TableCell className="text-right tabular-nums">
-                          {lowCache(s, v.byAgent)
-                            ? <span className="text-warning" title={`Far below ${s.agent}'s usual ${pct(cacheShare(v.byAgent[s.agent]))}: something changed the start of its prompt while it ran, such as the MCP servers, the managed instructions or skills, so its prompt was paid for again`}>{pct(cacheShare(s.t))} low</span>
-                            : pct(s.t.input ? s.t.cr / s.t.input : 0)}
-                        </TableCell>
-                        <TableCell className="text-right font-medium tabular-nums" title={usdExact(s.t.cost)}>{usd(s.t.cost)}</TableCell>
-                      </TableRow>
-                    ))}
-                  </tbody>
-                </Table>
+                <DataTable label={`Sessions by ${metric === "cost" ? "cost" : "output"}`} rows={v.sessions} rowKey={(s) => `${s.agent}/${s.id}`} limit={allSessions ? null : 10} columns={[
+                  { key: "agent", header: "Agent", cardLabel: false, cell: (s) => <AgentChip agent={s.agent} /> },
+                  { key: "session", header: "Session", card: "title", className: "max-w-[320px]", cell: (s) => <>
+                    <span className="block break-words">{s.title || "Untitled session"}</span>
+                    <span className="block text-data font-normal text-faint" translate="no">{s.id.slice(0, 8)}</span>
+                  </> },
+                  { key: "project", header: "Project", cardLabel: false, className: "max-w-[220px] break-all text-data text-muted", cell: (s) => <span translate="no">{s.cwd ? shortPath(s.cwd) : "—"}</span> },
+                  { key: "model", header: "Model", card: "hide", className: "whitespace-nowrap", cell: (s) => s.model || "—" },
+                  { key: "last", header: "Last active", className: "whitespace-nowrap", sort: (s) => s.last, sortFirst: "desc", cell: (s) => ago(new Date(Math.min(s.last * 1000, Date.now()))) },
+                  { key: "calls", header: "Calls", align: "right", card: "hide", sort: (s) => s.t.n, cell: (s) => s.t.n.toLocaleString() },
+                  { key: "output", header: "Output", align: "right", sort: (s) => s.t.out, cell: (s) => num(s.t.out) },
+                  { key: "cache", header: "Cache", align: "right", sort: (s) => cacheShare(s.t) ?? -1, cell: (s) => (lowCache(s, v.byAgent)
+                    ? <Popover>
+                        <PopoverTrigger className="touch-hit cursor-pointer rounded-sm border-0 bg-transparent p-0 text-warning underline decoration-dotted underline-offset-2">{pct(cacheShare(s.t))} low</PopoverTrigger>
+                        <PopoverContent variant="help" aria-label="Why the cache share is low" className="text-left">
+                          <p className="m-0 text-pretty">Far below {s.agent}’s usual {pct(cacheShare(v.byAgent[s.agent]))}: something changed the start of its prompt while it ran, such as the MCP servers, the managed instructions or skills, so its prompt was paid for again.</p>
+                        </PopoverContent>
+                      </Popover>
+                    : pct(s.t.input ? s.t.cr / s.t.input : 0)) },
+                  { key: "cost", header: "Cost", align: "right", card: "status", className: "font-medium", sort: (s) => s.t.cost, cell: (s) => money(s.t.cost) },
+                ]} />
                 {v.sessions.length > 10 && (
                   <div className="px-4 py-3">
                     <Button variant="ghost" size="sm" onClick={() => setAllSessions((x) => !x)}>
@@ -458,7 +420,7 @@ export function UsagePage({ range: rangeIn, metric: metricIn, onSignedOut }) {
 function Limits({ a }) {
   const entries = Object.entries(a.limits || {}).sort(([x], [y]) => (x === "five_hour" ? -1 : y === "five_hour" ? 1 : x.localeCompare(y)));
   if (!entries.length) {
-    return <p className="m-0 text-caption text-faint">{a.limitsError ? `Not available: ${a.limitsError}. Log in again from stackctl, Accounts.` : "Not reported yet: the agent's relay sends them within 5 minutes of starting."}</p>;
+    return <p className="m-0 text-caption text-faint">{a.limitsError ? `Not available: ${a.limitsError}. Log in again from stackctl, Accounts.` : "Not reported yet: the agent sends them within 5 minutes of starting."}</p>;
   }
   return (
     <ul className="m-0 flex list-none flex-col gap-2.5 p-0">
@@ -471,8 +433,8 @@ function Limits({ a }) {
               <span className="tabular-nums font-medium text-fg">{pct(l.utilization / 100)}</span>
             </div>
             <Meter value={l.utilization} label={`${limitName(k)} limit`} />
-            <span className="text-caption text-faint" title={reset ? absFmt.format(reset) : undefined}>
-              {reset && reset > new Date() ? `Resets in ${untilLong(reset)}` : k === "five_hour" && !l.utilization ? "No window running" : "Resets soon"}
+            <span className="text-caption text-faint">
+              {reset && reset > new Date() ? `Resets in ${untilLong(reset)} (${absFmt.format(reset)})` : k === "five_hour" && !l.utilization ? "No window running" : "Resets soon"}
             </span>
           </li>
         );
@@ -481,12 +443,13 @@ function Limits({ a }) {
   );
 }
 
-function Skeleton() {
+// The KPI tiles and the two charts, at their height (dateo LoadingStates).
+function UsageSkeleton() {
   return (
-    <div className="grid grid-cols-12 gap-4" aria-busy="true" aria-label="Loading usage">
-      {[0, 1, 2, 3].map((i) => <div key={i} className="col-span-6 h-[118px] animate-pulse rounded-lg bg-subtle lg:col-span-3" />)}
-      <div className="col-span-12 h-[360px] animate-pulse rounded-lg bg-subtle lg:col-span-8" />
-      <div className="col-span-12 h-[360px] animate-pulse rounded-lg bg-subtle lg:col-span-4" />
+    <div className="grid grid-cols-12 gap-4">
+      {[0, 1, 2, 3].map((i) => <Skeleton key={i} className="col-span-6 h-[118px] rounded-lg lg:col-span-3" />)}
+      <Skeleton className="col-span-12 h-[360px] rounded-lg lg:col-span-8" />
+      <Skeleton className="col-span-12 h-[360px] rounded-lg lg:col-span-4" />
     </div>
   );
 }

@@ -35,7 +35,7 @@ function ModelOptions({ servers }) {
   ));
 }
 
-const selectClass = "h-8 min-w-0 max-w-full rounded-md border border-line-strong bg-surface px-2 text-table text-fg pointer-coarse:min-h-11";
+const selectClass = "h-8 min-w-0 max-w-full rounded-md border border-line-strong bg-surface px-2 text-table text-fg pointer-coarse:min-h-target-touch";
 
 function ServerForm({ server, onSave, onCancel, busy }) {
   const [f, setF] = useState({ name: server?.name || "", type: server?.type || "vllm", url: server?.url || "", key: "" });
@@ -55,7 +55,7 @@ function ServerForm({ server, onSave, onCancel, busy }) {
         </label>
       </div>
       <label className="flex flex-col gap-1 text-caption text-muted">URL
-        <Input value={f.url} onChange={set("url")} required placeholder={hint} spellCheck={false} translate="no" className="font-mono text-[12.5px]" />
+        <Input value={f.url} onChange={set("url")} required placeholder={hint} spellCheck={false} translate="no" className="text-data" />
       </label>
       <label className="flex flex-col gap-1 text-caption text-muted">API key
         <Input type="password" autoComplete="new-password" value={f.key} onChange={set("key")}
@@ -184,7 +184,7 @@ export function ModelsSection({ admin, onSignedOut }) {
                         </>
                       )}
                     </div>
-                    <span className="break-all font-mono text-[12.5px] text-faint" translate="no">{s.url}{s.hasKey ? " · key set" : ""}</span>
+                    <span className="break-all text-data text-faint" translate="no">{s.url}{s.hasKey ? " · key set" : ""}</span>
                     {s.error && <span className="text-caption text-danger">{s.error}</span>}
                     {s.fromEnv && admin && <span className="text-caption text-faint">Changed in .env (VLLM_URL, VLLM_API_KEY), on the Settings page.</span>}
                     {removing === s.id && (

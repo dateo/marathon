@@ -8,7 +8,7 @@ export function RadioGroup({ className, ...props }) {
 }
 export function RadioItem({ value, label, id }) {
   return (
-    <label htmlFor={id} className="flex min-h-6 cursor-pointer items-center gap-2 text-body pointer-coarse:min-h-11">
+    <label htmlFor={id} className="flex min-h-6 cursor-pointer items-center gap-2 text-body pointer-coarse:min-h-target-touch">
       <RG.Item id={id} value={value}
         className="grid size-4 shrink-0 place-items-center rounded-full border border-line-strong bg-surface data-[state=checked]:border-brand">
         <RG.Indicator className="size-2 rounded-full bg-brand" />
@@ -19,7 +19,7 @@ export function RadioItem({ value, label, id }) {
 }
 export function CheckItem({ checked, onCheckedChange, label, id }) {
   return (
-    <label htmlFor={id} className="flex min-h-6 cursor-pointer items-center gap-2 text-body pointer-coarse:min-h-11">
+    <label htmlFor={id} className="flex min-h-6 cursor-pointer items-center gap-2 text-body pointer-coarse:min-h-target-touch">
       <CB.Root id={id} checked={checked} onCheckedChange={onCheckedChange}
         className="grid size-4 shrink-0 place-items-center rounded-sm border border-line-strong bg-surface data-[state=checked]:border-brand data-[state=checked]:bg-brand">
         <CB.Indicator><Check className="size-3 text-brand-ink" strokeWidth={3} /></CB.Indicator>
@@ -30,9 +30,11 @@ export function CheckItem({ checked, onCheckedChange, label, id }) {
 }
 
 // Switch: an on/off setting that takes effect when saved (shadcn/ui's Switch).
+// It is drawn 36 × 20px and takes taps on target-touch (44px) around it on a
+// touch screen (touch-hit, index.css).
 export function Switch({ className, ...props }) {
   return (
-    <SW.Root className={cn("inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border border-transparent bg-line-strong p-0.5 transition-colors data-[state=checked]:bg-brand focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:cursor-not-allowed disabled:opacity-50", className)} {...props}>
+    <SW.Root className={cn("touch-hit inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border border-transparent bg-line-strong p-0.5 transition-colors data-[state=checked]:bg-brand disabled:cursor-not-allowed disabled:opacity-50", className)} {...props}>
       <SW.Thumb className="block size-4 rounded-full bg-surface shadow-sm transition-transform data-[state=checked]:translate-x-4" />
     </SW.Root>
   );

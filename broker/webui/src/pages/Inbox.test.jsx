@@ -1,8 +1,9 @@
 import { describe, it, expect, afterEach } from "vitest";
-import { render, screen, cleanup } from "@testing-library/react";
+import { render, screen, cleanup, act } from "@testing-library/react";
 import { InboxPage } from "@/pages/Inbox";
+import { setConnected } from "@/lib/connection";
 
-afterEach(cleanup);
+afterEach(() => { cleanup(); act(() => setConnected(true)); });
 
 const now = new Date().toISOString();
 const items = [
@@ -11,11 +12,11 @@ const items = [
 ];
 
 describe("InboxPage", () => {
-  it("names each request's session in the table and on the cards", () => {
+  it("names each request's session in its column and under the request (the card's line)", () => {
     render(<InboxPage items={items} updated={new Date()} openId="" panelOpen={false} />);
-    const cells = [...document.querySelectorAll("td[data-session]")].map((c) => c.textContent);
+    const cells = [...document.querySelectorAll("[data-session]")].map((c) => c.textContent);
     expect(cells).toEqual(["Checkout payment retries", "–"]);
-    expect([...document.querySelectorAll("span[data-session]")].map((c) => c.textContent)).toEqual(["Checkout payment retries"]);
+    expect([...document.querySelectorAll("[data-session-under]")].map((c) => c.textContent)).toEqual(["Checkout payment retries"]);
     expect(screen.getByRole("columnheader", { name: "Session" }).className).toContain("max-lg:hidden");
   });
 
@@ -23,5 +24,12 @@ describe("InboxPage", () => {
     render(<InboxPage items={items} updated={new Date()} openId="1" panelOpen />);
     expect(screen.getByRole("columnheader", { name: "Session", hidden: true }).className).toContain("hidden");
     expect(document.querySelector("[data-session-under]").className).not.toContain("lg:hidden");
+  });
+
+  it("says how old the list is only while it is stale", () => {
+    render(<InboxPage items={items} updated={new Date()} openId="" panelOpen={false} />);
+    expect(screen.queryByText(/Updated|Last updated/)).toBeNull();
+    act(() => setConnected(false));
+    expect(screen.getByText(/Last updated .* · Not connected/)).toBeTruthy();
   });
 });

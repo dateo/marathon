@@ -1,7 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { Download, Globe, ImageOff, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Tip } from "@/components/ui/tooltip";
+import { LayerContext } from "@/components/ui/dialog";
 import { absFmt, rel } from "@/lib/format";
+import { useBackLayer } from "@/lib/history";
 
 // Pictures in a conversation: the screenshots tools return (Playwright, Chrome
 // DevTools, qemu-mcp) and pictures pasted into a message. The relay lists them
@@ -20,6 +23,7 @@ export const BROWSER_RECENT_MS = 10 * 60 * 1000;
 // Lightbox: the picture at full size in a native <dialog> (focus trap, Escape).
 export function Lightbox({ src, alt, caption, onClose }) {
   const ref = useRef(null);
+  useBackLayer(!!src, onClose); // Back closes it (Mobile 3.3)
   useEffect(() => {
     const d = ref.current;
     if (d && src && !d.open) d.showModal?.();
@@ -28,16 +32,18 @@ export function Lightbox({ src, alt, caption, onClose }) {
   return (
     <dialog ref={ref} aria-label={alt} onCancel={(e) => { e.preventDefault(); onClose(); }}
       onClick={(e) => { if (e.target === ref.current) onClose(); }}
-      className="m-auto max-h-[calc(100dvh-24px)] max-w-[calc(100vw-24px)] rounded-lg border border-line bg-surface p-0 text-fg shadow-lg backdrop:bg-[color-mix(in_srgb,var(--nav-bg)_70%,transparent)]">
+      className="m-auto max-h-[calc(100dvh-24px)] max-w-[calc(100vw-24px)] rounded-lg border border-line bg-surface p-0 text-fg shadow-lg backdrop:bg-scrim">
       {src && (
+        <LayerContext value={ref.current}>
         <figure className="m-0 flex flex-col">
           <div className="flex items-center gap-2 border-b border-line px-3 py-1.5">
             <figcaption className="min-w-0 flex-1 truncate text-caption text-muted">{caption || alt}</figcaption>
-            <Button asChild size="icon" variant="ghost"><a href={src} download aria-label="Download" title="Download"><Download /></a></Button>
-            <Button size="icon" variant="ghost" aria-label="Close" title="Close (Esc)" onClick={onClose}><X /></Button>
+            <Tip label="Download"><Button asChild size="icon" variant="ghost"><a href={src} download aria-label="Download"><Download /></a></Button></Tip>
+            <Tip label="Close" kbd="Esc"><Button size="icon" variant="ghost" aria-label="Close" onClick={onClose}><X /></Button></Tip>
           </div>
           <img src={src} alt={alt} className="block max-h-[calc(100dvh-80px)] max-w-full object-contain" />
         </figure>
+        </LayerContext>
       )}
     </dialog>
   );
@@ -55,7 +61,7 @@ function Thumb({ src, alt, caption, onOpen, className = "" }) {
   }
   return (
     <button type="button" onClick={() => onOpen({ src, alt, caption })} title={caption || alt}
-      className={`group block overflow-hidden rounded-md border border-line bg-subtle hover:border-line-strong focus-visible:outline-2 focus-visible:outline-brand ${className}`}>
+      className={`group block overflow-hidden rounded-md border border-line bg-subtle hover:border-line-strong ${className}`}>
       <img src={src} alt={alt} loading="lazy" decoding="async" onError={() => setFailed(true)}
         className="block h-full max-h-36 w-auto max-w-full object-contain transition-opacity group-hover:opacity-90 sm:max-h-44" />
     </button>
@@ -121,7 +127,7 @@ export function BrowserBar({ agent, session, state, live, now = Date.now() }) {
     <section aria-label="Browser in use" className="flex items-center gap-3 border-b border-line bg-surface px-3 py-2 sm:px-6">
       <span className="relative flex size-8 shrink-0 items-center justify-center rounded-md bg-brand-soft text-brand">
         <Globe className="size-4" aria-hidden />
-        {state.running && <span className="absolute -right-0.5 -top-0.5 size-2.5 animate-pulse rounded-full bg-success ring-2 ring-surface" aria-hidden />}
+        {state.running && <span className="absolute -right-0.5 -top-0.5 size-2.5 rounded-full bg-success ring-2 ring-surface" aria-hidden />}
       </span>
       <div className="flex min-w-0 flex-1 flex-col">
         <span className="flex min-w-0 items-center gap-1.5 text-caption">

@@ -116,7 +116,7 @@ adds `whisper` (see [Dictate in the chat](../how-to/dictate-in-the-chat.md)). `c
 
 # What is inside an agent container?
 
-An agent image is `node:22-bookworm-slim` with Claude Code (`CLAUDE_CODE_VERSION`), tmux, kubectl,
+An agent image is `node:24-bookworm-slim` with Claude Code (`CLAUDE_CODE_VERSION`), tmux, kubectl,
 helm, golangci-lint, the GitHub CLI `gh` (`GH_VERSION`; it signs in with `GH_TOKEN`,
 `GITHUB_TOKEN` or `gh auth login`), Google Chrome with a local `chrome-devtools-mcp`, and the
 stack's own scripts:[^dockerfile]

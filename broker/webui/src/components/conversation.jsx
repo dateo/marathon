@@ -47,7 +47,7 @@ function Message({ m }) {
         <Badge tone={KIND_TONE[m.kind] || "neutral"}>{KIND_LABEL[m.kind] || m.kind}</Badge>
         <span className="flex-1" />
         {m.delivered
-          ? <span className="inline-flex items-center gap-0.5 text-faint" title={`Delivered ${absFmt.format(new Date(m.delivered))}`}><Check className="size-3.5" aria-hidden />delivered</span>
+          ? <span className="inline-flex items-center gap-0.5 text-faint"><Check className="size-3.5" aria-hidden />received</span>
           : <span className="text-faint">waiting</span>}
         <time className="text-faint" dateTime={m.created} title={absFmt.format(new Date(m.created))}>{rel(m.created)} ago</time>
       </div>
@@ -108,7 +108,7 @@ export function ConversationCard({ views, onSignedOut }) {
         <span className="flex-1" />
         {(views || []).length > 0 && (
           <label className="flex items-center gap-2 text-caption text-muted">Team
-            <select className="h-8 rounded-md border border-line-strong bg-surface px-2 text-table text-fg pointer-coarse:min-h-11"
+            <select className="h-8 rounded-md border border-line-strong bg-surface px-2 text-table text-fg pointer-coarse:min-h-target-touch"
               value={team} onChange={(e) => setTeam(e.target.value)}>
               <option value="">All</option>
               {views.map((v) => <option key={v.team.id} value={v.team.id}>{v.team.name}</option>)}
@@ -130,7 +130,7 @@ export function ConversationCard({ views, onSignedOut }) {
         {data && (
           <form aria-label="Write to an agent" onSubmit={send} className="flex flex-col gap-2 border-t border-line pt-3">
             <label className="flex flex-wrap items-center gap-2 text-caption text-muted">To
-              <select className="h-8 min-w-0 rounded-md border border-line-strong bg-surface px-2 text-table text-fg pointer-coarse:min-h-11"
+              <select className="h-8 min-w-0 rounded-md border border-line-strong bg-surface px-2 text-table text-fg pointer-coarse:min-h-target-touch"
                 value={to} onChange={(e) => setTo(e.target.value)} required>
                 <option value="">Choose a session…</option>
                 {sessions.map((s) => <option key={s.id} value={s.id}>{s.agent} · {short(s.id)}</option>)}

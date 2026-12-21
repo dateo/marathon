@@ -201,25 +201,20 @@ services:
 Then `make up`. To pick up a changed CA later, recreate `dind`
 (`docker compose up -d --force-recreate dind`).
 
-The `docker` image of `dind` and `dind-certs` also comes through `DOCKER_REGISTRY`. Some
-pull-through caches only carry the images they were set up for and have no `docker` image;
-`make up` then stops with `artifact …/docker@sha256:… not found` or `repository …/docker not
-found`. Pull both from Docker Hub instead, at the digest `compose.docker.yaml` pins, in
-`compose.override.yaml`:
-
-```yaml
-services:
-  dind:
-    image: docker.io/library/docker:28-dind@sha256:<the digest from compose.docker.yaml>
-  dind-certs:
-    image: docker.io/library/docker:28-dind@sha256:<the digest from compose.docker.yaml>
-```
+The `dind` image itself also comes through `DOCKER_REGISTRY`. Some pull-through caches only
+carry the images they were set up for and have no `docker` image; `make up` (or `docker compose
+pull`) then stops with `…/docker@sha256:… not found` or `repository …/docker not found`. Pull
+`dind` from Docker Hub instead: set `DIND_REGISTRY=docker.io` in `.env` and run `make up`. It
+replaces `DOCKER_REGISTRY` for the `dind` image alone, in both services that run it (`dind`
+and `dind-certs`), and the digest `compose.docker.yaml` pins still applies, so the next update
+of marathon brings its new `dind` as usual.
 
 A Harbor registry usually still has the image, in its Docker Hub proxy project rather than at
 the top: `<registry>/<proxy project>/library/docker:28-dind@sha256:…`, for example
 `registry.example.com/dockerhub/library/docker`. Harbor reads the first part of the path as the
-project, so `<registry>/docker` asks for a project named `docker`. Use that path in both entries
-to keep pulling through your cache.
+project, so `<registry>/docker` asks for a project named `docker`. To keep pulling through your
+cache, set `DIND_REGISTRY` to the path up to `library`, for example
+`DIND_REGISTRY=registry.example.com/dockerhub/library`.
 
 The containers the agents start still pull through `DOCKER_REGISTRY` as a mirror; when the
 cache lacks an image, `dind` falls back to Docker Hub by itself.
@@ -319,7 +314,9 @@ After a change to `agent-mounts.yaml`, run `make up`.
     asks, also in auto mode. docker on its own (`command -v docker &&`, `-- docker | head`) or
     before a path (`ls docker docker/*`) does not, and neither does the text of a quoted heredoc
     that `cat`, `tee`, `git`, `python3` or `node` reads as data, such as a commit message, unless
-    the command names a shell, `eval` or `source` anywhere. The hook never allows anything.[^ask-hook] A command that does not start with
+    the command names a shell, `eval` or `source` anywhere. The hook reads the code of
+    context-mode's `ctx_execute` (in any language) and `ctx_batch` the same way, since that
+    plugin runs code past the Bash rules. The hook never allows anything.[^ask-hook] A command that does not start with
     docker (an obfuscated `sh` pipeline, say) is not covered by `Bash(docker:*)` at all; in auto
     mode the auto-mode classifier decides it instead of a prompt. In
     `bypassPermissions` mode nothing asks, so that mode is not supported with Docker for the
@@ -490,7 +487,7 @@ The volumes carry the compose project's name; `docker volume ls` shows them.
 | A start or restart asks again although you approved the container | It was started more than 5 times in a minute. |
 | `docker-gate only serves the numbered agents` | The request came from somewhere other than a `claude-N` on `docker-net`. |
 | Pulls fail with certificate errors | Mount your CA at `/stack-ca.d/`, see above. |
-| `make up` stops at `dind` or `dind-certs` with `…/docker@sha256:… not found` | Your `DOCKER_REGISTRY` cache has no `docker` image: pull `dind` and `dind-certs` from Docker Hub in `compose.override.yaml`, see above. |
+| `make up` stops at `dind` or `dind-certs` with `…/docker@sha256:… not found` | Your `DOCKER_REGISTRY` cache has no `docker` image: set `DIND_REGISTRY=docker.io` in `.env` (or, for Harbor, the path of its Docker Hub proxy project up to `library`), see above. |
 | `docker: … writes local files only inside the repositories` or `… starts with a dot` | Write into a repository or a folder of `agent-mounts.yaml`, outside `.git` and other dot folders; for a build output, a subfolder rather than the repository's top. |
 | `docker login is not allowed`, or a pull from a private registry fails | The agents' docker keeps no credentials; use public images or `DOCKER_REGISTRY`. |
 

@@ -40,7 +40,7 @@ describe("ConversationCard", () => {
     expect(items.map((li) => li.dataset.message)).toEqual(["m1", "m2", "m3", "m4"]);
     expect(within(items[0]).getByText("Task")).toBeTruthy();
     expect(within(items[0]).getByText("Add an index")).toBeTruthy();
-    expect(within(items[0]).getByText("delivered")).toBeTruthy();
+    expect(within(items[0]).getByText("received")).toBeTruthy();
     expect(within(items[1]).getByText("waiting")).toBeTruthy();
     expect(within(items[3]).getByText("You")).toBeTruthy();
     expect(within(items[3]).getByText("Instruction")).toBeTruthy();

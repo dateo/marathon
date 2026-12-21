@@ -48,24 +48,91 @@
   --shadow-sm: var(--shadow-sm);
   --shadow-md: var(--shadow-md);
   --shadow-lg: var(--shadow-lg);
-  --ease-ui: cubic-bezier(0.2, 0.8, 0.2, 1);
+  /* Grounds that are the same in both themes: figures and QR codes stay white,
+     the scrim dims what lies behind a dialog or sheet. */
+  --color-figure-ground: var(--figure-ground);
+  --color-qr-ground: var(--qr-ground);
+  --color-scrim: var(--scrim);
+  --color-focus: var(--focus);
+  --color-nav-section: var(--nav-section);
+  /* Lines on the navigation's ground (no token of their own): the active ink at 10%. */
+  --color-nav-line: color-mix(in srgb, var(--nav-fg-active) 10%, transparent);
+
+  /* Type (textMetrics): text-page-title, text-section, text-object, text-kpi, text-body,
+     text-table, text-label, text-caption; text-data (mono) is a utility below. */
+  --text-page-title: var(--font-size-page-title);
+  --text-page-title--line-height: var(--line-height-page-title);
+  --text-page-title--font-weight: 600;
+  --text-page-title--letter-spacing: -0.01em;
+  --text-section: var(--font-size-section-title);
+  --text-section--line-height: var(--line-height-section-title);
+  --text-section--font-weight: 600;
+  --text-object: var(--font-size-object-title);
+  --text-object--line-height: var(--line-height-object-title);
+  --text-object--font-weight: 600;
+  --text-kpi: var(--font-size-kpi);
+  --text-kpi--line-height: var(--line-height-kpi);
+  --text-kpi--font-weight: 600;
+  --text-kpi--letter-spacing: -0.02em;
+  --text-body: var(--font-size-body);
+  --text-body--line-height: var(--line-height-body);
+  --text-table: var(--font-size-table);
+  --text-table--line-height: var(--line-height-table);
+  --text-label: var(--font-size-label);
+  --text-label--line-height: var(--line-height-label);
+  --text-label--font-weight: 500;
+  --text-caption: var(--font-size-caption);
+  --text-caption--line-height: var(--line-height-caption);
+
+  /* Stacking (Interface rules > Stacking): z-sticky, z-frame, z-topbar, z-sheet,
+     z-overlay, z-popover, z-toast. Never a raw z-index. */
+  --z-index-sticky: var(--layer-sticky);
+  --z-index-frame: var(--layer-frame);
+  --z-index-topbar: var(--layer-topbar);
+  --z-index-sheet: var(--layer-sheet);
+  --z-index-overlay: var(--layer-overlay);
+  --z-index-popover: var(--layer-popover);
+  --z-index-toast: var(--layer-toast);
+
+  /* Motion (Interface rules > Motion and feedback): duration-in, -out, -press,
+     -panel, -slide, -change with ease-ui; a bare transition-* uses duration-in. */
+  --transition-duration-in: var(--duration-in);
+  --transition-duration-out: var(--duration-out);
+  --transition-duration-press: var(--duration-press);
+  --transition-duration-panel: var(--duration-panel);
+  --transition-duration-slide: var(--duration-slide);
+  --transition-duration-change: var(--duration-change);
+  --ease-ui: var(--ease-ui);
+  --default-transition-duration: var(--duration-in);
+  --default-transition-timing-function: var(--ease-ui);
+
+  /* Sizes: h-control-h, min-h-target-touch, w-sidebar-w, h-topbar-h and so on. */
+  --spacing-control-h: var(--control-h);
+  --spacing-control-h-sm: var(--control-h-sm);
+  --spacing-row-h: var(--row-h);
+  --spacing-row-h-compact: var(--row-h-compact);
+  --spacing-row-h-touch: var(--row-h-touch);
+  --spacing-target-min: var(--target-min);
+  --spacing-target-touch: var(--target-touch);
+  --spacing-topbar-h: var(--topbar-h);
+  --spacing-bottomnav-h: var(--bottomnav-h);
+  --spacing-sidebar-w: var(--sidebar-w);
+  --spacing-marker-w: var(--marker-w);
 }
 
-/* Type styles of the design system (textMetrics). */
-@utility text-page-title { font-size: 22px; line-height: 28px; font-weight: 600; letter-spacing: -0.01em; }
-@utility text-section { font-size: 16px; line-height: 24px; font-weight: 600; }
-@utility text-object { font-size: 18px; line-height: 24px; font-weight: 600; }
-@utility text-body { font-size: 14px; line-height: 20px; }
-@utility text-table { font-size: 13px; line-height: 18px; }
-@utility text-label { font-size: 13px; line-height: 18px; font-weight: 500; }
-@utility text-caption { font-size: 12px; line-height: 16px; }
-@utility text-data { font-family: var(--font-mono); font-size: 12.5px; line-height: 18px; }
+/* text-data: the mono style for ids, paths and values. */
+@utility text-data { font-family: var(--font-mono); font-size: var(--font-size-data); line-height: var(--line-height-data); }
+
+/* The focus ring (Interface rules > Focus): focus colour, 2px, 2px offset. Every
+   :focus-visible gets it from the base layer; focus-ring is for a group that marks
+   itself with focus-within. A control on an inverted ground (a toast) sets --focus. */
+@utility focus-ring { outline: 2px solid var(--focus); outline-offset: 2px; }
 
 @layer base {
   :root { color-scheme: light; }
   [data-theme=dark] { color-scheme: dark; }
   html, body, #root { height: 100%; }
-  body { margin: 0; background: var(--bg-page); color: var(--fg); font-family: var(--font-sans); font-size: 14px; line-height: 20px; -webkit-font-smoothing: antialiased; }
+  body { margin: 0; background: var(--bg-page); color: var(--fg); font-family: var(--font-sans); font-size: var(--font-size-body); line-height: var(--line-height-body); -webkit-font-smoothing: antialiased; }
   :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
   [hidden] { display: none !important; }
   /* Phones: iOS Safari zooms into any text field under 16px when it gets focus,
@@ -73,12 +140,8 @@
      stays allowed (Interface rules: never user-scalable=no). */
   @media (pointer: coarse) {
     input:not([type=checkbox]):not([type=radio]), textarea, select,
-    .xterm .xterm-helper-textarea { font-size: 16px !important; }
+    .xterm .xterm-helper-textarea { font-size: var(--font-size-input-touch) !important; }
   }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { animation: none !important; transition: none !important; }
 }
 
 /* Trace "running": the words shimmer (dateo Trace, the skeleton's 1.4s cycle). */
@@ -89,8 +152,61 @@
   animation: trace-shimmer 1.4s linear infinite;
 }
 
-/* The bottom edge on phones with a home indicator: keep controls above it. */
-@utility pb-safe { padding-bottom: max(0.75rem, env(safe-area-inset-bottom)); }
+/* Skeleton (dateo LoadingStates): blocks in the final shape, bg-subtle to
+   bg-sunken over the 1.4s cycle. */
+@utility skel {
+  background: linear-gradient(90deg, var(--bg-subtle) 30%, var(--bg-sunken) 50%, var(--bg-subtle) 70%) 0 0 / 200% 100%;
+  animation: trace-shimmer 1.4s linear infinite;
+}
+
+/* Toast in: opacity and 8px up from the bottom over duration-panel. */
+@keyframes toast-in { from { opacity: 0; transform: translateY(8px); } }
+@keyframes fade-in { from { opacity: 0; } }
+@utility toast-in { animation: toast-in var(--duration-panel) var(--ease-ui); }
+
+/* Reduced motion (Interface rules > Motion and feedback, last column): nothing
+   moves, colour and opacity still change. Spinners and shimmers stand still (a
+   static icon beside its busy label, plain text, a plain bg-subtle block),
+   transitions keep only colour and opacity, a toast only fades in, scrolling
+   jumps. */
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  *, *::before, *::after { transition-property: color, background-color, border-color, outline-color, text-decoration-color, fill, stroke, opacity !important; }
+  .animate-spin, .animate-pulse, .animate-bounce, .animate-ping { animation: none; }
+  .skel { animation: none; background: var(--bg-subtle); }
+  .shimmer { animation: none; background: none; color: inherit; }
+  .toast-in { animation-name: fade-in; }
+}
+
+/* Safe areas (Mobile 4.5): the home indicator below, the notch and rounded
+   corners left and right in landscape. Each keeps its spacing step and grows to
+   the inset where there is one: pb-safe (3), pb-safe-5, px-safe-3, pl-safe-0,
+   pr-safe-5 and so on. */
+@utility pb-safe { padding-bottom: max(--spacing(3), env(safe-area-inset-bottom)); }
+@utility pb-safe-* { padding-bottom: max(--spacing(--value(integer)), env(safe-area-inset-bottom)); }
+/* The status bar above (a home-screen web app with viewport-fit=cover): a top
+   bar or a full-screen layer's header keeps its spacing below the inset, so
+   these add the inset instead of taking the larger: pt-safe-top, pt-safe-top-2. */
+@utility pt-safe-top { padding-top: env(safe-area-inset-top); }
+@utility pt-safe-top-* { padding-top: calc(--spacing(--value(integer)) + env(safe-area-inset-top)); }
+/* mb-safe-4: a bottom sheet or a phone dialog keeps its margin above the home indicator. */
+@utility mb-safe-* { margin-bottom: max(--spacing(--value(integer)), env(safe-area-inset-bottom)); }
+@utility pl-safe-* { padding-left: max(--spacing(--value(integer)), env(safe-area-inset-left)); }
+@utility pr-safe-* { padding-right: max(--spacing(--value(integer)), env(safe-area-inset-right)); }
+@utility px-safe-* {
+  padding-left: max(--spacing(--value(integer)), env(safe-area-inset-left));
+  padding-right: max(--spacing(--value(integer)), env(safe-area-inset-right));
+}
+
+/* touch-hit: a control drawn smaller than target-touch (a switch, a toast's
+   close button) takes taps on 44 × 44px around its centre on a touch screen,
+   without growing the row it sits in (Mobile 4.1). */
+@utility touch-hit {
+  position: relative;
+  @media (pointer: coarse) {
+    &::after { content: ""; position: absolute; top: 50%; left: 50%; width: var(--target-touch); height: var(--target-touch); translate: -50% -50%; }
+  }
+}
 
 /* Syntax highlighting (highlight.js classes, components/code.jsx): the
    GitHub palette people read code in every day, one set for light and one for
@@ -135,11 +251,57 @@
   html[data-side-panel] #toasts { right: calc(var(--side-panel-w) + 1rem); }
 }
 
-/* The top bar is the phone's only (52px); from 640px the side navigation
+/* --top-h: what the top of the screen takes, the status bar's inset included.
+   The top bar is the phone's only (topbar-h); from 640px the side navigation
    (components/sidenav.jsx, data-nav) replaces it, so full-height views and
-   panels start at the top and toasts sit right of the navigation. */
-:root { --top-h: 52px; --nav-w: 0px; }
+   panels start below the status bar and toasts sit right of the navigation.
+   On a phone's child page that draws its own top bar (the conversation,
+   data-topbar="own"), only the inset is left. */
+:root { --top-h: calc(var(--topbar-h) + env(safe-area-inset-top)); --nav-w: 0px; }
+@media (max-width: 639.98px) {
+  html[data-topbar="own"] { --top-h: env(safe-area-inset-top); }
+}
 @media (min-width: 640px) {
-  html[data-nav] { --top-h: 0px; --nav-w: 240px; }
-  html[data-nav="collapsed"] { --nav-w: 56px; }
+  /* In landscape the navigation also covers the notch's inset on the left. */
+  html[data-nav] { --top-h: env(safe-area-inset-top); --nav-w: calc(var(--sidebar-w) + env(safe-area-inset-left)); }
+  html[data-nav="collapsed"] { --nav-w: calc(56px + env(safe-area-inset-left)); }
+}
+
+/* DataTable (components/ui/table.jsx; dateo DataTable › Mobile, the .tbl-cards
+   rule): below a 560px container the rows of the same <table> become cards.
+   Each cell says its place with data-card: title (first line), status (top
+   right), meta (captions with their data-label, side by side), body (a full
+   line), more (the ⋯ link, bottom right), hide. A link with data-row-link
+   covers the whole card. Unlayered, so these win over the utilities on the cells. */
+.dt { container-type: inline-size; }
+.dt [data-card="break"], .dt [data-table="off"], .dt .dt-cards-only { display: none; }
+@container (width < 560px) {
+  .dt thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .dt table, .dt tbody, .dt tfoot { display: block; }
+  .dt tbody tr { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3);
+    padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--border); }
+  .dt tbody tr:last-child { border-bottom: 0; }
+  .dt tbody tr:has(> [data-card="more"]) { padding-right: calc(var(--target-touch) + var(--space-2)); }
+  .dt tbody tr[data-selected] { background: var(--bg-selected); }
+  .dt tbody tr:has([data-row-link]):active { background: var(--bg-hover); }
+  .dt tbody td { display: block; width: auto; max-width: 100%; height: auto; min-width: 0; padding: 0; border: 0; background: none; text-align: left; order: 4; }
+  .dt [data-table="off"] { display: block; }
+  .dt td[data-card="title"] { order: 1; flex: 1 1 0; font-weight: 500; }
+  .dt td[data-card="status"] { order: 2; flex: none; }
+  .dt td[data-card="break"] { order: 3; display: block; flex-basis: 100%; height: 0; }
+  .dt td[data-card="meta"] { max-width: 100%; font-size: var(--font-size-caption); line-height: var(--line-height-caption); color: var(--fg-muted); }
+  .dt td[data-card="meta"][data-label]::before { content: attr(data-label) " · "; color: var(--fg-subtle); }
+  .dt td[data-card="body"] { flex-basis: 100%; }
+  .dt td[data-card="hide"] { display: none; }
+  .dt td[data-card="more"] { position: absolute; right: var(--space-1); top: 50%; translate: 0 -50%; }
+  /* Controls in a card stay above the card's link (positioned after it). */
+  .dt tbody td :is(a, button, label, input):not([data-row-link]) { position: relative; }
+  .dt td[data-card="title"] [data-row-link] { display: -webkit-box; overflow: hidden; white-space: normal; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+  .dt [data-row-link]::after { content: ""; position: absolute; inset: 0; }
+  .dt .dt-table-only { display: none; }
+  .dt .dt-cards-only { display: revert-layer; }
+  .dt tfoot tr { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); padding: var(--space-3) var(--space-4); border-top: 1px solid var(--border); }
+  .dt tfoot td { display: block; height: auto; padding: 0; border: 0; }
+  .dt tfoot td:empty { display: none; }
+  @media (pointer: coarse) { .dt tbody tr { min-height: var(--row-h-touch); } }
 }

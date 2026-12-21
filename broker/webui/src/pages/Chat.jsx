@@ -2,7 +2,10 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { ArrowDown, ArrowUp, Check, ChevronDown, ChevronLeft, CircleX, Clock, FileText, MessageSquareText, LoaderCircle, PanelRight, Paperclip, SquareTerminal, TriangleAlert, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { AgentChip, KindBadge, StateBadge, toast, useTick } from "@/components/common";
+import { Tip } from "@/components/ui/tooltip";
+import { AgentChip, KindBadge, StateBadge, toast, useTick, useToastDock } from "@/components/common";
+import { BrokerBanner } from "@/components/brokerbanner";
+import { RegionState, RefreshFailed } from "@/components/ui/region-state";
 import { sessionState } from "@/lib/sessionstate";
 import { Markdown, Surface, FootButtons } from "@/components/a2ui";
 import { CodeBlock } from "@/components/code";
@@ -13,7 +16,8 @@ import { currentStep, toolFor, toolWords } from "@/lib/sessions";
 import { RenameTitle } from "@/components/rename";
 import { StopButton } from "@/components/stop";
 import { DictateButton } from "@/components/dictate";
-import { PaneResizer } from "@/components/resize";
+import { useDiscard } from "@/components/discard";
+import { PANE_WIDTH, PaneResizer } from "@/components/resize";
 import { sendAction, DONE } from "@/pages/Panels";
 import { isLocalAgent } from "@/lib/agentlooks";
 import { api, SignedOut } from "@/lib/api";
@@ -22,6 +26,7 @@ import { absFmt, chatHash, compact, rel, shortPath, termLink } from "@/lib/forma
 import { viewerHref } from "@/lib/agentlinks";
 import { bytes } from "@/lib/artifacts";
 import { MAX_FILES, UPLOAD_MAX, UPLOAD_MAX_WORDS, composeMessage, fileToBase64, filesFrom, hasFiles, isImage, splitAttached } from "@/lib/uploads";
+import { backClick, useBackLayer, useMedia } from "@/lib/history";
 
 // One session's conversation (dateo ConversationThread.Page): your messages as
 // brand bubbles on the right, Claude's answers as documents across the width,
@@ -122,7 +127,7 @@ function Steps({ steps, live, agent, session }) {
   return (
     <div className="flex flex-col gap-1">
       <button type="button" aria-expanded={open || (live && running)} aria-controls={id} onClick={() => setOpen((o) => !o)}
-        className="flex min-h-7 items-center gap-2 self-start rounded-sm text-left text-caption text-muted hover:text-fg pointer-coarse:min-h-11">
+        className="flex min-h-7 items-center gap-2 self-start rounded-sm text-left text-caption text-muted hover:text-fg pointer-coarse:min-h-target-touch">
         {running && live ? <LoaderCircle className="size-3.5 shrink-0 animate-spin text-brand" aria-hidden />
           : failed ? <TriangleAlert className="size-3.5 shrink-0 text-danger" aria-hidden /> : <Check className="size-3.5 shrink-0 text-success" aria-hidden />}
         <span className={running && live ? "shimmer" : ""}>{summary}</span>
@@ -133,7 +138,7 @@ function Steps({ steps, live, agent, session }) {
         <ul id={id} className="m-0 ml-1.5 flex list-none flex-col gap-1 border-l border-line p-0 pl-3">
           {steps.map((s) => (
             <li key={s.id} className="flex flex-col gap-1">
-              <button type="button" className="flex items-start gap-2 text-left text-caption text-muted hover:text-fg pointer-coarse:min-h-10 pointer-coarse:items-center" aria-expanded={detail === s.id}
+              <button type="button" className="flex items-start gap-2 text-left text-caption text-muted hover:text-fg pointer-coarse:min-h-target-touch pointer-coarse:items-center" aria-expanded={detail === s.id}
                 onClick={() => setDetail((d) => (d === s.id ? null : s.id))}>
                 <StepIcon step={s} />
                 <span className={`min-w-0 break-words ${!s.result && live ? "shimmer" : ""}`}>{s.title}</span>
@@ -165,7 +170,7 @@ function AnswerTurn({ turn, live, ongoing, agent, session }) {
       {(turn.model || turn.tokens.out > 0) && (
         <div>
           <button type="button" aria-expanded={details} onClick={() => setDetails((d) => !d)}
-            className="flex items-center gap-1.5 text-caption text-faint hover:text-muted pointer-coarse:min-h-10">
+            className="flex items-center gap-1.5 text-caption text-faint hover:text-muted pointer-coarse:min-h-target-touch">
             {took(turn) && !ongoing ? `Took ${took(turn)} · ` : ""}Details <ChevronDown className={`size-3 transition-transform ${details ? "rotate-180" : ""}`} aria-hidden />
           </button>
           {details && (
@@ -259,16 +264,20 @@ function FileChip({ f, onRemove }) {
         </span>
       </span>
       {f.state === "uploading" ? <LoaderCircle className="size-4 shrink-0 animate-spin text-brand" aria-hidden />
-        : <Button size="icon" variant="ghost" aria-label={`Remove ${f.name}`} title="Remove" className="size-6 shrink-0" onClick={onRemove}><X /></Button>}
+        : <Tip label="Remove"><Button size="icon" variant="ghost" aria-label={`Remove ${f.name}`} className="size-6 shrink-0" onClick={onRemove}><X /></Button></Tip>}
     </li>
   );
 }
 
-export function Composer({ live, act, onSend, onUpload, canUpload = false, dropRef }) {
+// stop: {agent, session} while the agent works and can be stopped: Send
+// becomes Stop while the box is empty (dateo ConversationThread); a message
+// typed meanwhile still goes with Send (Claude Code queues it).
+export function Composer({ live, act, onSend, onUpload, canUpload = false, dropRef, stop = null }) {
   const [text, setText] = useState("");
   const [files, setFiles] = useState([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [micWhy, setMicWhy] = useState(""); // why dictation cannot work here, if it is on
   const box = useRef(null);
   const picker = useRef(null);
   useLayoutEffect(() => { // two lines empty, growing to eight
@@ -284,7 +293,7 @@ export function Composer({ live, act, onSend, onUpload, canUpload = false, dropR
 
   const patch = (id, change) => setFiles((xs) => xs.map((f) => (f.id === id ? { ...f, ...change } : f)));
   const addFiles = (list) => {
-    if (!uploads) { if (list.length) setError(outside ? "This session runs outside tmux; files cannot go to it from here." : "This agent cannot take files yet: rebuild its image once (Containers, Update)."); return; }
+    if (!uploads) { if (list.length) setError(outside ? "This session runs outside marathon's terminal; files cannot go to it from here." : "This agent cannot take files yet: rebuild its image once (Containers, Update)."); return; }
     setError("");
     const room = MAX_FILES - files.length;
     if (list.length > room) setError(`At most ${MAX_FILES} files per message.`);
@@ -307,6 +316,9 @@ export function Composer({ live, act, onSend, onUpload, canUpload = false, dropR
   const uploading = files.some((f) => f.state === "uploading");
   const ready = files.filter((f) => f.state === "ready");
   const canSend = !busy && !outside && !uploading && (!!text.trim() || ready.length > 0);
+  // Back with a message typed and not sent asks first (Keep editing, Discard).
+  const { dialog } = useDiscard(!busy && (!!text.trim() || ready.length > 0), () => {},
+    { title: "Discard your message?", text: "It has not been sent to the agent and is lost when you leave." });
   const send = async () => {
     if (!canSend) return;
     setBusy(true); setError("");
@@ -318,21 +330,25 @@ export function Composer({ live, act, onSend, onUpload, canUpload = false, dropR
       if (r?.how === "resumed") toast("Session resumed with your message.");
     } catch (e) { setError(e.message); } finally { setBusy(false); box.current?.focus(); }
   };
-  const hint = outside ? "This session runs outside tmux; write in its terminal."
-    : live ? `Goes to tmux ${act?.window || act?.pane} as if typed there.` : "The agent continues this conversation in a new tmux window.";
+  const hint = outside ? "This session runs outside marathon's terminal; write in its own terminal."
+    : live ? "Goes to the session's terminal as if typed there." : "The agent continues this conversation in a new terminal window.";
+  // Why a control is off, said in the line under the box (a tooltip cannot
+  // show on a disabled button, nor on a phone).
+  const why = uploading ? "Send waits until the files are uploaded."
+    : files.length >= MAX_FILES ? `At most ${MAX_FILES} files per message.` : "";
   return (
     <div className="flex flex-col gap-1.5">
-      <div className="flex flex-col gap-2 rounded-lg border border-line-strong bg-surface p-2 shadow-sm focus-within:outline-2 focus-within:outline-brand">
+      <div className="flex flex-col gap-2 rounded-lg border border-line-strong bg-surface p-2 shadow-sm focus-within:focus-ring">
         {files.length > 0 && <ul aria-label="Files for this message" className="m-0 flex list-none flex-wrap gap-1.5 p-0">{files.map((f) => <FileChip key={f.id} f={f} onRemove={() => remove(f)} />)}</ul>}
         <div className="flex items-end gap-2">
           {uploads && (
             <>
               <input ref={picker} type="file" multiple hidden data-testid="file-input"
                 onChange={(e) => { addFiles([...(e.target.files || [])]); e.target.value = ""; }} />
-              <Button size="icon" variant="ghost" aria-label="Add photos or files" title={`Add photos or files (up to ${UPLOAD_MAX_WORDS} each); you can also drop or paste them`}
+              <Tip label="Add photos or files"><Button size="icon" variant="ghost" aria-label="Add photos or files" aria-describedby="chat-hint"
                 disabled={busy || files.length >= MAX_FILES} onClick={() => picker.current?.click()}>
                 <Paperclip />
-              </Button>
+              </Button></Tip>
             </>
           )}
           <label htmlFor="chat-box" className="sr-only">Message to the agent</label>
@@ -346,16 +362,26 @@ export function Composer({ live, act, onSend, onUpload, canUpload = false, dropR
               if (e.ctrlKey || e.metaKey || !touch) { e.preventDefault(); send(); }
             }}
             className="min-h-12 flex-1 resize-none border-0 bg-transparent px-1.5 py-1 text-body text-fg outline-none placeholder:text-faint" />
-          <DictateButton disabled={outside || busy} onError={setError}
+          <DictateButton disabled={outside || busy} onError={setError} onProblem={setMicWhy} describedBy="chat-hint"
             onText={(t) => { setText((cur) => (cur.trim() ? `${cur.replace(/\s+$/, "")} ${t}` : t)); box.current?.focus(); }} />
-          <Button variant="primary" size="icon" aria-label={live ? "Send" : "Resume and send"} title={uploading ? "Waiting for the files to upload" : live ? "Send (Enter or Ctrl+Enter)" : "Resume and send (Enter or Ctrl+Enter)"}
-            disabled={!canSend} onClick={send}>
-            {busy || uploading ? <LoaderCircle className="animate-spin" /> : <ArrowUp />}
-          </Button>
+          {stop && !busy && !uploading && !text.trim() && !files.length
+            ? <StopButton agent={stop.agent} session={stop.session} icon onError={setError} />
+            : (
+              <Tip label={live ? "Send" : "Resume and send"} kbd={touch ? "Ctrl+Enter" : "Enter"}><Button variant="primary" size="icon" aria-label={live ? "Send" : "Resume and send"} aria-describedby="chat-hint"
+                disabled={!canSend} onClick={send}>
+                {busy || uploading ? <LoaderCircle className="animate-spin" /> : <ArrowUp />}
+              </Button></Tip>
+            )}
         </div>
       </div>
       {error ? <p role="alert" className="m-0 flex items-start gap-1.5 text-caption text-danger"><CircleX className="mt-px size-3.5 shrink-0" aria-hidden />{error}</p>
-        : <p className="m-0 text-caption text-faint">{hint}{touch ? " Ctrl+Enter sends." : " Enter or Ctrl+Enter sends, Shift+Enter starts a new line."}{uploads && !touch ? " Drop or paste files to add them." : ""}</p>}
+        : <p id="chat-hint" className="m-0 text-caption text-faint">
+          {why && <span className="text-muted">{why} </span>}
+          {hint}{touch ? " Ctrl+Enter sends." : " Enter or Ctrl+Enter sends, Shift+Enter starts a new line."}
+          {uploads ? ` Files up to ${UPLOAD_MAX_WORDS} each${touch ? "" : "; drop or paste them to add them"}.` : ""}
+          {micWhy && ` Dictation is off here: ${micWhy}`}
+        </p>}
+      {dialog}
     </div>
   );
 }
@@ -396,6 +422,9 @@ export function ChatPage({ agent, session, from, activity, inbox, onSignedOut })
   // files); open or closed as last time.
   const [pane, setPane] = useState(() => { try { return localStorage.getItem(PANE_KEY) === "1"; } catch { return false; } });
   const togglePane = (on) => { setPane(on); try { localStorage.setItem(PANE_KEY, on ? "1" : "0"); } catch { /* private mode */ } };
+  // Below 1024px the pane lies over the conversation: Back closes it.
+  const paneOver = useMedia("(max-width: 1023.98px)");
+  useBackLayer(pane && paneOver, () => togglePane(false));
   const liveTools = live && !!browser && !browser.closed && busy;
   const title = act?.title || act?.prompt || entries.find((e) => e.kind === "user")?.text?.split("\n")[0] || "Conversation";
   // Your messages, shown at once and until the transcript has them.
@@ -434,6 +463,7 @@ export function ChatPage({ agent, session, from, activity, inbox, onSignedOut })
   }, [entries, waiting.length, pending.length, loaded, atEnd]);
   const onScroll = () => { const el = scroller.current; setAtEnd(el.scrollHeight - el.scrollTop - el.clientHeight < 40); };
 
+  const toastDock = useToastDock(); // toasts sit above the composer, never over it
   const canUpload = !!agentAct?.features?.includes("uploads"); // relays from before uploads cannot
   const onUpload = async (file) => api("/api/chat/upload", { agent, session, name: file.name || "file", data: await fileToBase64(file) });
   // Files dropped anywhere on the conversation go to the composer.
@@ -463,19 +493,20 @@ export function ChatPage({ agent, session, from, activity, inbox, onSignedOut })
   // The inbox may know of a request before the next activity report does.
   const state = sessionState(act && !act.waiting && waiting.length ? { ...act, waiting: waiting[0].kind, waitingOpen: waiting[0].openItems?.length || 0 } : act, { live });
 
+  // A reading column of 960px that starts at the page's left edge, like every page (F28).
   return (
-    <main id="main" className={`mx-auto flex h-[calc(100dvh-var(--top-h))] w-full ${pane ? "max-w-[1760px]" : "max-w-[960px]"}`}>
-     <div className="relative mx-auto flex h-full min-w-0 max-w-[960px] flex-1 flex-col" {...drag}>
+    <main id="main" className={`flex h-[calc(100dvh-var(--top-h))] w-full ${pane ? "max-w-[1760px]" : "max-w-[960px]"}`}>
+     <div className="relative flex h-full min-w-0 max-w-[960px] flex-1 flex-col" {...drag}>
       {dragging && (
-        <div aria-hidden className="pointer-events-none absolute inset-2 z-30 flex items-center justify-center rounded-lg border-2 border-dashed border-brand bg-brand-soft/80 text-section text-brand">
+        <div aria-hidden className="pointer-events-none absolute inset-2 z-overlay flex items-center justify-center rounded-lg border-2 border-dashed border-brand bg-brand-soft/80 text-section text-brand">
           {canUpload && (!live || act?.pane) ? "Drop to add to your message" : "This session cannot take files"}
         </div>
       )}
       <header className="flex items-center gap-2 border-b border-line px-2 py-1.5 sm:flex-wrap sm:gap-x-3 sm:gap-y-1 sm:px-6 sm:py-2.5">
-        <Button asChild variant="ghost" size="icon" className="shrink-0">
-          {/* Back to where the conversation was opened from; without that, its session's details. */}
-          <a href={from || `#/sessions/s/${agent}/${session}`} aria-label={from ? "Back" : "Session details"} title={from ? "Back" : "Session details"}><ChevronLeft /></a>
-        </Button>
+        {/* Back to where the conversation was opened from; without that, its session's details. */}
+        <Tip label={from ? "Back" : "Session details"}><Button asChild variant="ghost" size="icon" className="shrink-0">
+          <a href={from || `#/sessions/s/${agent}/${session}`} onClick={from ? backClick(from) : undefined} aria-label={from ? "Back" : "Session details"}><ChevronLeft /></a>
+        </Button></Tip>
         <div className="flex min-w-0 flex-1 flex-col sm:flex-row sm:items-center sm:gap-3">
           <h1 className="m-0 flex min-w-0 flex-col text-table font-semibold sm:order-2 sm:flex-1 sm:text-section">
             <RenameTitle agent={agent} session={session} title={title} />
@@ -488,40 +519,36 @@ export function ChatPage({ agent, session, from, activity, inbox, onSignedOut })
         </div>
         <StateBadge st={state} compact className="shrink-0" />
         {act?.pane && !isLocalAgent(agent) && (
-          <Button asChild size="icon" variant="ghost" className="shrink-0 sm:hidden"><a href={termLink(agent, act.pane, `/${chatHash(agent, session, from)}`)} aria-label="Terminal" title="Terminal"><SquareTerminal /></a></Button>
+          <Tip label="Terminal"><Button asChild size="icon" variant="ghost" className="shrink-0 sm:hidden"><a href={termLink(agent, act.pane, `/${chatHash(agent, session, from)}`)} aria-label="Terminal"><SquareTerminal /></a></Button></Tip>
         )}
         {act?.pane && !isLocalAgent(agent) && (
           <Button asChild size="sm" className="shrink-0 max-sm:hidden"><a href={termLink(agent, act.pane, `/${chatHash(agent, session, from)}`)}><SquareTerminal />Terminal</a></Button>
         )}
-        <Button size="icon" variant={pane ? "primary" : "ghost"} className="relative shrink-0" aria-pressed={pane} aria-label="Live view and session" title="Live view and session: browser, VM, pictures, files"
+        <Tip label="Live view and session: browser, VM, pictures, files"><Button size="icon" variant={pane ? "primary" : "ghost"} className="relative shrink-0" aria-pressed={pane} aria-label="Live view and session"
           onClick={() => togglePane(!pane)}>
           <PanelRight />
-          {liveTools && !pane && <span className="absolute right-1 top-1 size-2 animate-pulse rounded-full bg-success" aria-hidden />}
-        </Button>
+          {liveTools && !pane && <span className="absolute right-1 top-1 size-2 rounded-full bg-success" aria-hidden />}
+        </Button></Tip>
         {act?.cwd && <span className="basis-full truncate text-data text-faint max-sm:hidden" translate="no">{shortPath(act.cwd)}</span>}
       </header>
 
+      <BrokerBanner className="mx-3 mt-2 sm:mx-6" />
       <BrowserBar agent={agent} session={session} state={browser} live={live} />
 
       <div className="relative min-h-0 flex-1">
         <div ref={scroller} onScroll={onScroll} tabIndex={0} role="region" aria-label="Conversation" className="h-full overflow-y-auto px-3 py-4 sm:px-6">
           <div role="log" aria-live="polite" aria-relevant="additions" aria-busy={busy || undefined} className="flex flex-col gap-5">
-            {!loaded && <p className="m-0 text-table text-muted">Reading the conversation…</p>}
-            {error && (
-              <div role="alert" className="flex items-start gap-2.5 rounded-md bg-danger-soft px-3 py-2.5 text-table">
-                <CircleX className="mt-px size-4 shrink-0 text-danger" aria-hidden /><p className="m-0">{error}</p>
-              </div>
-            )}
+            {!loaded && <RegionState status="loading" object="messages" />}
+            {error && (entries.length ? <RefreshFailed error={error} /> : <RegionState status="error" object="messages" error={error} onRetry={refresh} />)}
             {loaded && !error && entries.length === 0 && <p className="m-0 text-table text-muted">No messages yet. Write the first one below.</p>}
             {more && <Marker text={LIMIT_NOTE} />}
             {turns.map((t, i) => t.kind === "user" ? <UserTurn key={t.id} e={t} agent={agent} session={session} />
               : t.kind === "marker" ? <Marker key={t.id} text={t.text} />
               : <AnswerTurn key={t.id} turn={t} live={live && busy} ongoing={live && busy && i === turns.length - 1} agent={agent} session={session} />)}
-            {live && busy && !waiting.length && (
+            {live && busy && !waiting.length && !(error && !entries.length) && (
               <div className="flex items-center gap-2 text-caption text-muted">
                 <LoaderCircle className="size-3.5 shrink-0 animate-spin text-brand" aria-hidden />
                 <span className="shimmer min-w-0 flex-1 truncate">{act.tool ? `${toolWords(act.tool)}…${toolFor(act.tool, now) ? ` ${toolFor(act.tool, now)}` : ""}` : act.shells > 0 ? "Waiting for background shells…" : "Thinking…"}</span>
-                {canStop && act.status === "busy" && act.pane && <StopButton agent={agent} session={session} className="shrink-0" />}
               </div>
             )}
             {pending.map((m) => <SentTurn key={m.id} m={m} busy={live && busy} now={now} agent={agent} />)}
@@ -530,7 +557,7 @@ export function ChatPage({ agent, session, from, activity, inbox, onSignedOut })
         </div>
         <div className="absolute bottom-3 right-3 flex flex-col gap-2 sm:right-6">
           {/* Back to your previous message (above what is on screen), and down to the latest. */}
-          {turns.filter((t) => t.kind === "user").length > 1 && <Button size="icon" aria-label="Your previous message" title="Your previous message"
+          {turns.filter((t) => t.kind === "user").length > 1 && <Tip label="Your previous message" side="left"><Button size="icon" aria-label="Your previous message"
             className="rounded-md bg-surface shadow-md" onClick={() => {
               const el = scroller.current;
               const top = el.scrollTop + el.offsetTop - 8;
@@ -539,25 +566,26 @@ export function ChatPage({ agent, session, from, activity, inbox, onSignedOut })
               if (prev) el.scrollTop = Math.max(0, prev.offsetTop - el.offsetTop - 16);
             }}>
             <MessageSquareText />
-          </Button>}
+          </Button></Tip>}
           {!atEnd && (
-            <Button size="icon" aria-label="Jump to the latest message" title="Jump to the latest message"
+            <Tip label="Jump to the latest message" side="left"><Button size="icon" aria-label="Jump to the latest message"
               className="rounded-md bg-surface shadow-md"
               onClick={() => { const el = scroller.current; el.scrollTop = el.scrollHeight; }}>
               <ArrowDown />
-            </Button>
+            </Button></Tip>
           )}
         </div>
       </div>
 
-      <div className="border-t border-line px-3 pt-3 pb-safe sm:px-6">
-        <Composer live={live} act={act} onSend={onSend} onUpload={onUpload} canUpload={canUpload} dropRef={dropRef} />
+      <div ref={toastDock} className="relative border-t border-line px-safe-3 pt-3 pb-safe sm:px-6">
+        <Composer live={live} act={act} onSend={onSend} onUpload={onUpload} canUpload={canUpload} dropRef={dropRef}
+          stop={canStop && act?.status === "busy" && act.pane ? { agent, session } : null} />
         {act?.since && <p className="m-0 mt-1 text-right text-caption text-faint max-sm:hidden">Last activity {rel(new Date(act.since * 1000))} ago</p>}
       </div>
      </div>
       {pane && (
-        <div className="border-line max-lg:fixed max-lg:right-0 max-lg:left-(--nav-w) max-lg:bottom-0 max-lg:top-(--top-h) max-lg:z-40 lg:relative lg:w-(--live-pane-w) lg:shrink-0 lg:border-l">
-          <PaneResizer label="Resize the pane" cssVar="--live-pane-w" storageKey="marathon.chat.pane.width" className="max-lg:hidden" />
+        <div className="border-line max-lg:fixed max-lg:right-0 max-lg:left-(--nav-w) max-lg:bottom-0 max-lg:top-(--top-h) max-lg:z-sheet lg:relative lg:w-(--live-pane-w) lg:shrink-0 lg:border-l">
+          <PaneResizer label="Resize the pane" cssVar={PANE_WIDTH.cssVar} storageKey={PANE_WIDTH.storageKey} className="max-lg:hidden" />
           <LivePane key={`${agent}/${session}`} agent={agent} session={session} entries={entries} live={live} cwd={act?.cwd || ""} onClose={() => togglePane(false)} />
         </div>
       )}

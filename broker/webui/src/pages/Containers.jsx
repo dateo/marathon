@@ -4,9 +4,10 @@ import { ArrowUpCircle, CircleCheck, CircleX, FileText, LoaderCircle, RotateCw, 
 import { Card, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Table, TableHead, TableRow, TableCell } from "@/components/ui/table";
+import { DataTable } from "@/components/ui/table";
 import { ConfirmDialog } from "@/components/ui/dialog";
-import { AgentChip, EmptyState, ErrorLine, useTick } from "@/components/common";
+import { RegionState, RefreshFailed, regionStatus } from "@/components/ui/region-state";
+import { AgentChip, EmptyState, ErrorLine, Why, useTick } from "@/components/common";
 import { SidePanel, Facts } from "@/components/panel";
 import { ModelsSection } from "@/components/models";
 import { api, SignedOut } from "@/lib/api";
@@ -47,7 +48,7 @@ function sessionsOf(activity, agent) {
 function confirmFor(op, svc, activity, services) {
   const all = (activity?.agents || []).reduce((n, a) => n + (a.sessions?.length || 0), 0);
   const ends = (n, agent) => (n
-    ? <> {n === 1 ? "The" : "All"} <b className="text-fg">{plural(n, "running session")}</b> on {agent} and {n === 1 ? "its" : "their"} tmux windows end; the login stays.</>
+    ? <> {n === 1 ? "The" : "All"} <b className="text-fg">{plural(n, "running session")}</b> on {agent} and {n === 1 ? "its" : "their"} terminal windows close; the login stays.</>
     : <> No session runs on {agent} right now.</>);
   const names = (xs) => xs.map((x) => x.name).join(", ");
   switch (op) {
@@ -110,29 +111,53 @@ export function ContainersPage({ activity, admin, jobId, onSignedOut }) {
   const disabled = !worker?.connected || !!active;
   const why = !worker?.connected ? "No host worker is connected" : active ? `“${active.title}” is running` : undefined;
 
+  // Phones: one card per service, its operations always in view.
+  const serviceColumns = [
+    { key: "service", header: "Service", card: "title", cell: (s) => <>
+      {s.agent ? <AgentChip agent={s.name} /> : <span translate="no">{s.name}</span>}
+      <span className="dt-table-only block max-w-[260px] truncate text-data font-normal text-faint" title={s.image} translate="no">{s.image}</span>
+    </> },
+    { key: "state", header: "State", card: "status", cell: (s) => <StatusBadge b={s.state} /> },
+    { key: "image", header: "Image", cell: (s) => <>
+      <StatusBadge b={s.imageState} />
+      {s.notes?.length > 0 && <span className="mt-0.5 block max-w-[320px] text-caption text-faint">{s.notes.join(" · ")}</span>}
+    </> },
+    { key: "config", header: "Configuration", cell: (s) => <StatusBadge b={s.config} /> },
+    { key: "status", header: "Docker status", card: "hide", className: "whitespace-nowrap text-muted", cell: (s) => s.status || "—" },
+    { key: "ops", header: "Operations", headClassName: "text-right", card: "body",
+      cell: (s) => <Ops s={s} needs={needsUpdate(s)} disabled={disabled} why={why} request={request} run={run} className="justify-end @max-[560px]:justify-start" /> },
+  ];
+  const jobColumns = [
+    { key: "op", header: "Operation", card: "title", cell: ({ job: j }) => <a href={`#/containers/job/${j.id}`} data-row-link className="text-fg no-underline hover:underline">{j.title}</a> },
+    { key: "result", header: "Result", card: "status", cell: ({ job: j }) => <JobBadge state={j.state} /> },
+    { key: "started", header: "Started", cell: ({ job: j }) => <span title={absFmt.format(new Date(j.created))}>{rel(j.created)} ago</span> },
+    { key: "output", header: "Output", align: "right", className: "text-muted", cell: ({ lines }) => plural(lines, "line") },
+  ];
+
   return (
     <main id="main" className={`mx-auto flex w-full max-w-[1600px] flex-col gap-4 p-3 sm:p-6`}>
       <header className="flex flex-wrap items-end gap-x-6 gap-y-3">
         <div className="min-w-0 flex-1">
           <h1 className="m-0 text-page-title">Containers</h1>
           <p className="m-0 text-table text-muted">
-            {!data ? "Asking the host…"
+            {!data ? ""
               : worker?.connected && !reported ? "The host worker is connected; waiting for its first report…"
               : worker?.connected ? <>Reported by stackctl {worker.mode === "serve" ? "(service)" : "(terminal UI)"} on {report.host || "the host"}, <span title={absFmt.format(new Date(data.reportAt))}>{rel(data.reportAt)} ago</span>.</>
               : "No host worker is connected."}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Button onClick={() => run("check")} disabled={disabled || report?.checking} title={why}>
+          <Button onClick={() => run("check")} disabled={disabled || report?.checking} aria-describedby={why ? "ops-why" : undefined}>
             {report?.checking ? <LoaderCircle className="animate-spin" /> : <Search />}{report?.checking ? "Checking…" : "Check for updates"}
           </Button>
-          <Button onClick={() => request("apply")} disabled={disabled} title={why}><Settings2 />Apply configuration</Button>
-          <Button variant={updates ? "primary" : "default"} onClick={() => request("update_all")} disabled={disabled} title={why}><ArrowUpCircle />Update all</Button>
+          <Button onClick={() => request("apply")} disabled={disabled} aria-describedby={why ? "ops-why" : undefined}><Settings2 />Apply configuration</Button>
+          <Button variant={updates ? "primary" : "default"} onClick={() => request("update_all")} disabled={disabled} aria-describedby={why ? "ops-why" : undefined}><ArrowUpCircle />Update all</Button>
+          {why && <Why id="ops-why" className="basis-full text-right">Operations are off. {why}.</Why>}
         </div>
       </header>
 
       {failure && <div className="flex"><ErrorLine>{failure}</ErrorLine></div>}
-      {error && <ErrorLine>The broker did not answer ({error}). The page retries every few seconds.</ErrorLine>}
+      {data ? <RefreshFailed error={error} /> : <RegionState status={regionStatus(data, error)} object="containers" error={error} onRetry={reload} />}
 
       {data && !worker?.connected && (
         <Card><EmptyState icon={Server} title={report ? "The host worker is not connected" : "No host worker yet"}>
@@ -161,66 +186,15 @@ export function ContainersPage({ activity, admin, jobId, onSignedOut }) {
             </span>
           </CardHeader>
           {report.error && <p className="m-0 px-4 pb-3 text-table text-danger">Docker Compose answered: {report.error}</p>}
-          {/* Phones: one card per service, the operations always in view. */}
-          <ul className="m-0 flex list-none flex-col p-0 sm:hidden">
-            {services.map((s) => (
-              <li key={s.name} className="flex flex-col gap-2 border-t border-line px-4 py-3">
-                <div className="flex items-center justify-between gap-2">
-                  {s.agent ? <AgentChip agent={s.name} /> : <span className="font-medium" translate="no">{s.name}</span>}
-                  <StatusBadge b={s.state} />
-                </div>
-                <div className="flex flex-wrap gap-1.5"><StatusBadge b={s.imageState} /><StatusBadge b={s.config} /></div>
-                {s.notes?.length > 0 && <span className="text-caption text-faint">{s.notes.join(" · ")}</span>}
-                <Ops s={s} needs={needsUpdate(s)} disabled={disabled} why={why} request={request} run={run} />
-              </li>
-            ))}
-          </ul>
-          <div className="max-sm:hidden"><Table>
-            <thead><tr>
-              <TableHead>Service</TableHead><TableHead>State</TableHead><TableHead>Image</TableHead>
-              <TableHead>Configuration</TableHead><TableHead>Docker status</TableHead><TableHead className="text-right">Operations</TableHead>
-            </tr></thead>
-            <tbody>
-              {services.map((s) => {
-                const needs = needsUpdate(s);
-                return (
-                  <TableRow key={s.name} className="cursor-default">
-                    <TableCell>
-                      {s.agent ? <AgentChip agent={s.name} /> : <span translate="no">{s.name}</span>}
-                      <span className="block max-w-[260px] truncate text-data text-faint" title={s.image} translate="no">{s.image}</span>
-                    </TableCell>
-                    <TableCell><StatusBadge b={s.state} /></TableCell>
-                    <TableCell>
-                      <StatusBadge b={s.imageState} />
-                      {s.notes?.length > 0 && <span className="mt-0.5 block max-w-[320px] text-caption text-faint">{s.notes.join(" · ")}</span>}
-                    </TableCell>
-                    <TableCell><StatusBadge b={s.config} /></TableCell>
-                    <TableCell className="whitespace-nowrap text-muted">{s.status || "—"}</TableCell>
-                    <TableCell><Ops s={s} needs={needs} disabled={disabled} why={why} request={request} run={run} className="justify-end" /></TableCell>
-                  </TableRow>
-                );
-              })}
-            </tbody>
-          </Table></div>
+          <DataTable columns={serviceColumns} rows={services} rowKey={(s) => s.name} label="Services" />
         </Card>
       )}
 
       {data?.jobs?.length > 0 && (
         <Card className="min-w-0">
           <CardHeader><CardTitle>Recent operations</CardTitle><span className="text-caption text-faint">The broker keeps the last 20, until it restarts.</span></CardHeader>
-          <Table>
-            <thead><tr><TableHead>Operation</TableHead><TableHead>Result</TableHead><TableHead>Started</TableHead><TableHead className="text-right">Output</TableHead></tr></thead>
-            <tbody>
-              {data.jobs.map(({ job: j, lines }) => (
-                <TableRow key={j.id} selected={j.id === jobId} onClick={() => { location.hash = `#/containers/job/${j.id}`; }}>
-                  <TableCell><a href={`#/containers/job/${j.id}`} className="text-fg no-underline hover:underline">{j.title}</a></TableCell>
-                  <TableCell><JobBadge state={j.state} /></TableCell>
-                  <TableCell title={absFmt.format(new Date(j.created))}>{rel(j.created)} ago</TableCell>
-                  <TableCell className="text-right tabular-nums text-muted">{plural(lines, "line")}</TableCell>
-                </TableRow>
-              ))}
-            </tbody>
-          </Table>
+          <DataTable columns={jobColumns} rows={data.jobs} rowKey={(j) => j.job.id} label="Recent operations"
+            selected={(j) => j.job.id === jobId} onRowClick={(j) => { location.hash = `#/containers/job/${j.job.id}`; }} />
         </Card>
       )}
 
@@ -240,10 +214,15 @@ const needsUpdate = (s) => ["Update available", "Old image: recreate", "Not buil
 function Ops({ s, needs, disabled, why, request, run, className = "" }) {
   return (
     <span className={`flex flex-wrap gap-1.5 ${className}`}>
-      <Button size="sm" variant={needs ? "primary" : "default"} disabled={disabled || s.orphan} title={why || (s.orphan ? "Not in the selected profile: apply the configuration" : undefined)}
+      <Button size="sm" variant={needs ? "primary" : "default"} disabled={disabled || s.orphan} aria-describedby={why ? "ops-why" : s.orphan ? `why-${s.name}` : undefined}
         onClick={() => request("update", s)}><ArrowUpCircle />Update</Button>
-      <Button size="sm" disabled={disabled || !s.running} title={why || (!s.running ? "Not running" : undefined)} onClick={() => request("restart", s)}><RotateCw />Restart</Button>
-      <Button size="sm" variant="ghost" disabled={disabled} title={why} onClick={() => run("logs", s)}><FileText />Logs</Button>
+      <Button size="sm" disabled={disabled || !s.running} aria-describedby={why ? "ops-why" : !s.running ? `why-${s.name}` : undefined} onClick={() => request("restart", s)}><RotateCw />Restart</Button>
+      <Button size="sm" variant="ghost" disabled={disabled} aria-describedby={why ? "ops-why" : undefined} onClick={() => run("logs", s)}><FileText />Logs</Button>
+      {!why && (s.orphan || !s.running) && (
+        <Why id={`why-${s.name}`} className="basis-full">
+          {[s.orphan && "Not in the selected profile: apply the configuration to update it.", !s.running && "Restart: it is not running."].filter(Boolean).join(" ")}
+        </Why>
+      )}
     </span>
   );
 }

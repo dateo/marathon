@@ -3,6 +3,7 @@ import { ArrowRight, Check, CornerDownRight, Crown, LoaderCircle, MessagesSquare
 import { Card, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Tip } from "@/components/ui/tooltip";
 import { Textarea } from "@/components/ui/input";
 import { AgentChip, ErrorLine, toast, useTick } from "@/components/common";
 import { KIND_LABEL, teamMatch } from "@/components/conversation";
@@ -18,7 +19,7 @@ import { TaskItem } from "@/components/taskhandoff";
 
 const KIND_TONE = { task: "info", result: "success", stop: "danger", question: "warning", prompt: "info" };
 const STATE = {
-  working: { dot: "bg-success animate-pulse", word: "working" },
+  working: { dot: "bg-success", word: "working" },
   waiting: { dot: "bg-warning", word: "waits for you" },
   idle: { dot: "bg-line-strong", word: "idle" },
   ended: { dot: "border border-line-strong bg-transparent", word: "not running" },
@@ -50,14 +51,14 @@ function SessionRow({ r, selected, onSelect, onLead }) {
         style={agentBar(r.agent)} data-session={r.sid}>
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           <button type="button" onClick={onSelect} aria-pressed={selected}
-            className="flex min-w-0 flex-1 items-center gap-2 rounded text-left focus-visible:outline-2 focus-visible:outline-brand"
+            className="flex min-w-0 flex-1 items-center gap-2 rounded text-left"
             title={selected ? "Show the whole conversation" : "Show only this session's messages"}>
             <i className={`size-2.5 shrink-0 rounded-full ${st.dot}`} aria-hidden />
             <AgentChip agent={r.agent} />
             <Badge tone={r.role === "leader" ? "success" : "neutral"}>{r.spawned ? "spawned" : r.role}</Badge>
             <span className="text-caption text-muted">{st.word}</span>
           </button>
-          {r.live && <Button asChild size="icon" variant="ghost" className="size-7"><a href={chatHash(r.agent, r.uuid)} aria-label={`Open the chat of ${r.agent}`} title="Open the chat"><MessagesSquare /></a></Button>}
+          {r.live && <Tip label="Open the chat"><Button asChild size="icon" variant="ghost" className="size-7"><a href={chatHash(r.agent, r.uuid)} aria-label={`Open the chat of ${r.agent}`}><MessagesSquare /></a></Button></Tip>}
           {canLead && <Button size="sm" variant="ghost" onClick={() => onLead(r.sid)}
             aria-label={`Make ${r.agent} ${r.title || shortId(r.sid)} the leader`} title="Make this session the team's leader (it stays leader)"><Crown />Make leader</Button>}
         </div>
@@ -102,7 +103,7 @@ function Line({ m, names, focus }) {
         <Badge tone={KIND_TONE[m.kind] || "neutral"}>{KIND_LABEL[m.kind] || m.kind}</Badge>
         <span className="flex-1" />
         {m.delivered
-          ? <span className="inline-flex items-center gap-0.5 text-faint" title={`Delivered ${absFmt.format(new Date(m.delivered))}`}><Check className="size-3.5" aria-hidden />delivered</span>
+          ? <span className="inline-flex items-center gap-0.5 text-faint"><Check className="size-3.5" aria-hidden />received</span>
           : <span className="text-warning">waiting</span>}
         <time className="text-faint" dateTime={m.created} title={absFmt.format(new Date(m.created))}>{rel(m.created)} ago</time>
       </div>
@@ -132,8 +133,8 @@ export function TeamFlow({ team, admin = false, onSignedOut }) {
   };
   if (!flow) return error ? <ErrorLine>{error}</ErrorLine> : null;
   const box = (key, label, hint) => (
-    <label className="flex items-center gap-2 text-caption text-muted" title={hint}>
-      <input type="checkbox" checked={!!flow[key]} disabled={!admin} onChange={(e) => set(key, e.target.checked)} className="size-4 pointer-coarse:size-5" />
+    <label className="flex items-center gap-2 text-caption text-muted pointer-coarse:min-h-target-touch" title={hint}>
+      <input type="checkbox" checked={!!flow[key]} disabled={!admin} onChange={(e) => set(key, e.target.checked)} className="size-4" />
       {label}
     </label>
   );
@@ -257,7 +258,7 @@ export function TeamBoard({ view, activity, conversation, onReload, admin = fals
           {error && <ErrorLine>{error}</ErrorLine>}
           <form aria-label="Write to a session" onSubmit={send} className="flex flex-col gap-2 border-t border-line pt-3">
             <label className="flex flex-wrap items-center gap-2 text-caption text-muted">To
-              <select className="h-8 min-w-0 rounded-md border border-line-strong bg-surface px-2 text-table text-fg pointer-coarse:min-h-11"
+              <select className="h-8 min-w-0 rounded-md border border-line-strong bg-surface px-2 text-table text-fg pointer-coarse:min-h-target-touch"
                 value={targets.some((r) => r.sid === to) ? to : ""} onChange={(e) => setTo(e.target.value)} required>
                 <option value="">Choose a session…</option>
                 {targets.map((r) => <option key={r.sid} value={r.sid}>{r.agent}{r.role === "leader" ? " (leader)" : ""} · {r.title || shortId(r.sid)}</option>)}

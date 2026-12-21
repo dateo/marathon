@@ -3,6 +3,11 @@ import { render, screen, fireEvent, cleanup, act } from "@testing-library/react"
 import { SessionRail, Switcher } from "@/components/switcher";
 
 afterEach(() => { cleanup(); localStorage.clear(); });
+// jsdom has no modal dialogs, ResizeObserver or scrollIntoView (cmdk uses both).
+HTMLDialogElement.prototype.showModal ||= function showModal() { this.open = true; };
+HTMLDialogElement.prototype.close ||= function close() { this.open = false; };
+globalThis.ResizeObserver ||= class { observe() {} unobserve() {} disconnect() {} };
+Element.prototype.scrollIntoView ||= function scrollIntoView() {};
 
 const S = (agent, id, title, extra = {}) => ({ agent, sessionId: id, pane: `%${id.length}`, title, status: "idle", waiting: "", since: 0, key: `${agent}/${id}`, ...extra });
 const sessions = [
@@ -19,10 +24,12 @@ describe("SessionRail", () => {
     expect(container.querySelector('[data-session="claude-1/a2"]').dataset.status).toBe("waiting");
     expect(screen.queryByText("Spec freeze")).toBeNull(); // collapsed: no titles
   });
-  it("the expanded rail shows each session's current step, the dot's tooltip too", () => {
+  it("the expanded rail shows each session's current step; collapsed, the dot names it", () => {
     const withStep = [S("claude-1", "a1", "Spec freeze", { step: "Running tests" })];
     const { container } = render(<SessionRail sessions={withStep} current="" onPick={() => {}} onAgent={() => {}} />);
-    expect(container.querySelector('[data-session="claude-1/a1"]').getAttribute("title")).toContain("Running tests");
+    const dot = container.querySelector('[data-session="claude-1/a1"]');
+    expect(dot.getAttribute("title")).toBeNull();
+    expect(dot.getAttribute("aria-label")).toContain("Running tests");
     fireEvent.click(screen.getByRole("button", { name: "Expand sessions" }));
     expect(screen.getByText("Running tests")).toBeTruthy();
   });
@@ -37,6 +44,23 @@ describe("SessionRail", () => {
     fireEvent.keyDown(window, { key: "Escape" });
     expect(screen.queryByText("Spec freeze")).toBeNull();
   });
+  it("a mouse resting on the rail opens it; a finger does not (it taps »)", () => {
+    vi.useFakeTimers();
+    try {
+      render(<SessionRail sessions={sessions} current="" onPick={() => {}} onAgent={() => {}} />);
+      const rail = screen.getByRole("navigation", { name: "Sessions" });
+      fireEvent.pointerEnter(rail, { pointerType: "touch" });
+      act(() => vi.advanceTimersByTime(400));
+      expect(screen.queryByText("Spec freeze")).toBeNull();
+      fireEvent.pointerEnter(rail, { pointerType: "mouse" });
+      act(() => vi.advanceTimersByTime(400));
+      expect(screen.getByText("Spec freeze")).toBeTruthy();
+      fireEvent.pointerLeave(rail, { pointerType: "mouse" });
+      expect(screen.queryByText("Spec freeze")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
   it("clicking a session calls onPick with it", () => {
     const onPick = vi.fn();
     const { container } = render(<SessionRail sessions={sessions} current="" onPick={onPick} onAgent={() => {}} />);
@@ -46,7 +70,7 @@ describe("SessionRail", () => {
   it("the agent button calls onAgent with the agent", () => {
     const onAgent = vi.fn();
     render(<SessionRail sessions={sessions} current="" onPick={() => {}} onAgent={onAgent} />);
-    fireEvent.click(screen.getByRole("button", { name: "Open claude-2's tmux" }));
+    fireEvent.click(screen.getByRole("button", { name: "Open claude-2's terminal" }));
     expect(onAgent).toHaveBeenCalledWith("claude-2");
   });
   it("renders with a current key that is not in the list", () => {
@@ -62,18 +86,52 @@ describe("Switcher", () => {
     const onPick = vi.fn(), keyTarget = { current: null };
     render(<Switcher sessions={sessions} current="claude-1/a1" onPick={onPick} keyTarget={keyTarget} />);
     act(() => { expect(keyTarget.current(key("KeyK", { key: "k" }))).toBe(true); });
-    const input = screen.getByRole("searchbox", { name: "Find a session" });
+    expect(screen.getByRole("dialog", { name: "Find a session" })).toBeTruthy();
+    const input = screen.getByRole("combobox", { name: "Find a session" });
     fireEvent.change(input, { target: { value: "login" } });
     expect(screen.queryByText("Import gaps")).toBeNull();
     fireEvent.keyDown(input, { key: "Enter" });
     expect(onPick).toHaveBeenCalledWith(sessions[1]);
+  });
+  it("in the finder ↓ moves the active row while focus stays in the field; Escape closes it", () => {
+    const onPick = vi.fn(), keyTarget = { current: null };
+    render(<Switcher sessions={sessions} current="" onPick={onPick} keyTarget={keyTarget} />);
+    act(() => { keyTarget.current(key("KeyK", { key: "k" })); });
+    const input = screen.getByRole("combobox", { name: "Find a session" });
+    input.focus();
+    const active = () => screen.getAllByRole("option").find((o) => o.getAttribute("aria-selected") === "true")?.textContent;
+    expect(active()).toContain("Spec freeze");
+    fireEvent.keyDown(input, { key: "ArrowDown" });
+    expect(active()).toContain("Fix the login");
+    expect(input.getAttribute("aria-activedescendant")).toBe(screen.getAllByRole("option")[1].id);
+    expect(document.activeElement).toBe(input);
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(onPick).toHaveBeenCalledWith(sessions[1]);
+  });
+  it("the finder opens with focus in its field and gives focus back to where it was on Escape", () => {
+    const keyTarget = { current: null };
+    render(<><button type="button">Opener</button><Switcher sessions={sessions} current="" onPick={() => {}} keyTarget={keyTarget} /></>);
+    const opener = screen.getByRole("button", { name: "Opener" });
+    opener.focus();
+    act(() => { keyTarget.current(key("KeyK", { key: "k" })); });
+    expect(document.activeElement).toBe(screen.getByRole("combobox", { name: "Find a session" }));
+    fireEvent(screen.getByRole("dialog", { name: "Find a session" }), new Event("cancel", { cancelable: true }));
+    expect(screen.queryByRole("dialog", { name: "Find a session" })).toBeNull();
+    expect(document.activeElement).toBe(opener);
+  });
+  it("the finder says when nothing matches", () => {
+    const keyTarget = { current: null };
+    render(<Switcher sessions={sessions} current="" onPick={() => {}} keyTarget={keyTarget} />);
+    act(() => { keyTarget.current(key("KeyK", { key: "k" })); });
+    fireEvent.change(screen.getByRole("combobox", { name: "Find a session" }), { target: { value: "zzz" } });
+    expect(screen.getByText("No running session matches.")).toBeTruthy();
   });
   it("Alt+K lists the sessions in their fixed order, not by recent use", () => {
     localStorage.setItem("stack.mru", JSON.stringify([...sessions].reverse().map((s) => s.key)));
     const keyTarget = { current: null };
     render(<Switcher sessions={sessions} current="" onPick={() => {}} keyTarget={keyTarget} />);
     act(() => { keyTarget.current(key("KeyK", { key: "k" })); });
-    const items = screen.getAllByRole("listitem").map((o) => o.textContent);
+    const items = screen.getAllByRole("option").map((o) => o.textContent);
     sessions.forEach((s, i) => expect(items[i]).toContain(s.title));
   });
   it("Alt+` twice then Alt keyup picks the third MRU entry", () => {

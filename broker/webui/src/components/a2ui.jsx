@@ -2,6 +2,7 @@ import { createContext, useContext, useMemo, useReducer, useRef, useState } from
 import { Button } from "@/components/ui/button";
 import { Field, Input, Textarea } from "@/components/ui/input";
 import { RadioGroup, RadioItem, CheckItem } from "@/components/ui/choice";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Markdown } from "@/components/markdown";
 
 // Renders an A2UI v1.0 createSurface (Basic Catalog subset the broker emits:
@@ -88,18 +89,14 @@ export function Surface({ id, messages, children, onChange, modelRef, agent }) {
         const tabs = c.tabs || [];
         const at = Math.min(shownTab[cid] || 0, tabs.length - 1);
         return (
-          <div key={cid} className="flex flex-col gap-3">
-            <div role="tablist" className="flex gap-1 border-b border-line">
+          <Tabs key={cid} value={String(at)} onValueChange={(v) => setShownTab((s) => ({ ...s, [cid]: Number(v) }))}>
+            <TabsList>
               {tabs.map((t, n) => (
-                <button key={n} type="button" role="tab" id={`${id}-${cid}-tab${n}`} aria-selected={n === at} aria-controls={`${id}-${cid}-panel`}
-                  onClick={() => setShownTab((s) => ({ ...s, [cid]: n }))}
-                  className={`-mb-px border-b-2 px-3 py-2 text-table pointer-coarse:min-h-11 ${n === at ? "border-brand font-medium text-brand" : "border-transparent text-muted hover:text-fg"}`}>
-                  {String(resolve(t.title, model.current) ?? "")}
-                </button>
+                <TabsTrigger key={n} value={String(n)}>{String(resolve(t.title, model.current) ?? "")}</TabsTrigger>
               ))}
-            </div>
-            <div role="tabpanel" id={`${id}-${cid}-panel`} aria-labelledby={`${id}-${cid}-tab${at}`}>{tabs[at] && node(tabs[at].child)}</div>
-          </div>
+            </TabsList>
+            {tabs[at] && <TabsContent value={String(at)}>{node(tabs[at].child)}</TabsContent>}
+          </Tabs>
         );
       }
       case "ChoicePicker": {
@@ -158,7 +155,7 @@ export function Surface({ id, messages, children, onChange, modelRef, agent }) {
                   return (
                     <button key={o.value} type="button" role={multi ? "checkbox" : "radio"} aria-checked={on}
                       onClick={() => (multi ? toggle(o.value, !on) : store(on ? offNone : [o.value]))}
-                      className={`min-h-9 rounded-md border px-3 py-1.5 text-left text-table transition-colors duration-150 pointer-coarse:min-h-11 ${on ? "border-brand bg-brand-soft font-medium text-brand" : "border-line-strong bg-surface text-fg hover:bg-hover"}`}>
+                      className={`min-h-9 rounded-md border px-3 py-1.5 text-left text-table transition-colors duration-in pointer-coarse:min-h-target-touch ${on ? "border-brand bg-brand-soft font-medium text-brand" : "border-line-strong bg-surface text-fg hover:bg-hover"}`}>
                       {o.label}
                     </button>
                   );

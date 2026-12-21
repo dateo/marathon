@@ -15,15 +15,16 @@ const activity = { agents: [
 const nav = (props = {}) => render(<SideNav page="agents" chat={null} activity={activity} waiting={2} admin={false} connected onSignOut={() => {}} {...props} />);
 
 describe("SideNav", () => {
-  it("lists the pages with the inbox count, the admin pages only for admins", () => {
+  it("lists the pages with the inbox count, Settings for everyone, Sign-in only for admins", () => {
     localStorage.setItem("stack.nav.collapsed", "0");
     nav({ page: "inbox" });
     const pages = screen.getByRole("navigation", { name: "Pages" });
-    expect(within(pages).getAllByRole("link").map((a) => a.textContent)).toEqual(["Agents", "Sessions", "claude-1tmux", "Inbox2", "Usage", "Containers", "MCP", "Teams", "Artifacts", "Channels"]);
+    expect(within(pages).getAllByRole("link").map((a) => a.textContent)).toEqual(["Agents", "Sessions", "claude-1Terminal", "Inbox2", "Usage", "Containers", "MCP", "Teams", "Artifacts", "Channels", "Settings"]);
     expect(within(pages).getByRole("link", { name: /Inbox/ }).getAttribute("aria-current")).toBe("page");
     cleanup();
+    expect(within(pages).queryByRole("link", { name: "Sign-in" })).toBeNull();
     nav({ admin: true });
-    expect(screen.getByRole("link", { name: "Settings" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Sign-in" })).toBeTruthy();
   });
   it("shows the running sessions on every page: a row opens the conversation, the icon the tmux window", () => {
     localStorage.setItem("stack.nav.collapsed", "0");
@@ -36,6 +37,18 @@ describe("SideNav", () => {
     expect(location.hash).toBe("#/chat/claude-1/a1?from=%23%2Fusage");
     const term = within(run).getByRole("link", { name: "Fix the login in the terminal" });
     expect(term.getAttribute("href")).toContain("pane=%252");
+  });
+  it("writes on the dark navigation only in inks made for it (4.5:1 in both themes)", () => {
+    // jsdom computes no colours; the page inks (faint, muted, warning, danger, fg) are
+    // made for the page ground and fall under 4.5:1 on nav-bg in the light theme.
+    localStorage.setItem("stack.nav.collapsed", "0");
+    nav();
+    const aside = screen.getByRole("complementary", { name: "Navigation" });
+    const pageInk = [...aside.querySelectorAll("[class]")].filter((el) => /(^|\s)text-(faint|muted|warning|danger|fg)(\s|$)/.test(el.getAttribute("class")));
+    expect(pageInk.map((el) => el.textContent)).toEqual([]);
+    // Attention counts: danger ground, brand-ink text (Mobile 3.2).
+    expect(within(aside).getByText("1 waiting").className).toMatch(/bg-danger.*text-brand-ink/);
+    expect(within(aside).getByText("Running sessions").parentElement.className).toMatch(/text-nav-section/);
   });
   it("lists each agent's tmux under Sessions, opening in the page", () => {
     localStorage.setItem("stack.nav.collapsed", "0");

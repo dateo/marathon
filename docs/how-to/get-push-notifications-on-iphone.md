@@ -128,6 +128,10 @@ curl -s -X POST -H "Authorization: Bearer $BROKER_TOKEN" http://127.0.0.1:8791/a
 
 # When is a notification sent?
 
+The same events reach browsers that turned on **Settings** › **Notifications on this device**
+(Web Push, no Apple key needed: see
+[Use the web UI from your phone](use-the-web-ui-from-your-phone.md#how-do-i-get-notifications-on-this-device)).
+
 | Event | Push? |
 |---|---|
 | A new permission prompt, question, `ask_user` question or finished turn | yes[^inbox] |

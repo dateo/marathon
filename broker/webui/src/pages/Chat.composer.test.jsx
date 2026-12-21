@@ -44,7 +44,10 @@ describe("Composer files", () => {
     expect(onUpload).toHaveBeenCalledTimes(1);
     await screen.findByText("Uploading…");
     fireEvent.change(screen.getByLabelText("Message to the agent"), { target: { value: "What is wrong here?" } });
-    expect(screen.getByRole("button", { name: "Send" }).disabled).toBe(true); // waits for the upload
+    const send = screen.getByRole("button", { name: "Send" });
+    expect(send.disabled).toBe(true); // waits for the upload, and says so in the line under the box
+    expect(send.title).toBe("");
+    expect(document.getElementById(send.getAttribute("aria-describedby")).textContent).toMatch(/^Send waits until the files are uploaded\./);
     finish({ path: "/home/dev/chat-uploads/s/photo.png" });
     await waitFor(() => expect(screen.getByRole("button", { name: "Send" }).disabled).toBe(false));
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
@@ -70,5 +73,24 @@ describe("Composer files", () => {
   it("has no file button for a relay that cannot take files", () => {
     render(<Composer live act={act} onSend={async () => ({})} onUpload={async () => ({})} canUpload={false} />);
     expect(screen.queryByRole("button", { name: "Add photos or files" })).toBeNull();
+  });
+
+  it("says why the file button is off once a message has the most files", async () => {
+    touchScreen(false);
+    render(<Composer live act={act} onSend={async () => ({})} onUpload={async (f) => ({ path: `/u/${f.name}` })} canUpload />);
+    fireEvent.change(screen.getByTestId("file-input"), { target: { files: Array.from({ length: 10 }, (_, i) => new File(["x"], `f${i}.txt`)) } });
+    const add = screen.getByRole("button", { name: "Add photos or files" });
+    await waitFor(() => expect(add.disabled).toBe(true));
+    expect(add.title).toBe("");
+    expect(document.getElementById(add.getAttribute("aria-describedby")).textContent).toMatch(/At most 10 files per message\./);
+  });
+});
+
+describe("Composer words", () => {
+  it("says where the message goes without tmux or pane ids", () => {
+    touchScreen(false);
+    render(<Composer live act={act} onSend={async () => ({})} />);
+    expect(screen.getByText(/Goes to the session's terminal as if typed there\./)).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/tmux|%1/);
   });
 });

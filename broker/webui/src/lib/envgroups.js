@@ -10,8 +10,8 @@ export const ENV_GROUPS = [
     test: (k) => /^BROKER_(TOKEN|BIND|PORT|ALLOW|QUESTION_WAIT)$/.test(k) },
   { id: "signin", title: "Sign-in (SSO)", hint: "OIDC provider, who may sign in, admins",
     test: (k) => /^BROKER_OIDC_/.test(k) },
-  { id: "push", title: "iPhone push", hint: "APNs key for the iOS app",
-    test: (k) => /^BROKER_APNS_/.test(k) },
+  { id: "push", title: "Push notifications", hint: "APNs key for the iOS app, Web Push key for browsers",
+    test: (k) => /^BROKER_(APNS|WEBPUSH)_/.test(k) },
   { id: "phei", title: "phei", hint: "Reaching you on your phone and in other channels",
     test: (k) => /^PHEI_/.test(k) },
   { id: "mcp", title: "MCP servers", hint: "GitLab, GitHub, Sentry, SonarQube, MegaLinter, browsers, VMs",
@@ -32,7 +32,7 @@ export const ENV_GROUPS = [
 // writes them). Shown only on request, or when the value is wrong.
 export function managedElsewhere(key, rows) {
   if (key === "AGENT_COUNT" || key === "LOCAL_AGENT_COUNT") return "Set with + and − on Containers › Agents";
-  if (/^LLM_TOKEN_LOCAL_\d+$/.test(key) || key === "COMPOSE_FILE" || key === "COMPOSE_PROFILES") return "Written by the stack itself";
+  if (/^LLM_TOKEN_LOCAL_\d+$/.test(key) || key === "COMPOSE_FILE" || key === "COMPOSE_PROFILES" || key === "BROKER_WEBPUSH_PRIVATE_KEY") return "Written by the stack itself";
   const m = /^AGENT_(\d+)_LABEL$/.exec(key);
   if (m) {
     const count = Number(rows.find((r) => r.key === "AGENT_COUNT")?.value || 0);

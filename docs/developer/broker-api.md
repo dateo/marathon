@@ -4,7 +4,7 @@ title: "session-broker HTTP API"
 description: "Every endpoint of the session-broker's two listeners: hook and relay endpoints for the agents, the web and stackctl API, and the host worker endpoints, with authentication and purpose."
 tags: [developer, api, session-broker, reference]
 status: stable
-generated: {by: claude-code/opus-5-5, at: "2026-12-11T18:30:00Z"}
+generated: {by: claude-code/opus-5-5, at: "2026-12-18T14:40:00Z"}
 sources:
   - {id: main, resource: ../../broker/main.go, title: "The listeners and every registered route"}
   - {id: hookauth, resource: ../../broker/hookauth.go, title: "Per-agent hook tokens and the agent taken from the token"}
@@ -15,6 +15,7 @@ sources:
   - {id: llm, resource: ../../broker/llm.go, title: "The local-model gateway and its settings"}
   - {id: live, resource: ../../broker/live.go, title: "The browser MCP proxy and the live views"}
   - {id: web, resource: ../../broker/web.go, title: "Sign-in, the cookie and the browser checks"}
+  - {id: webpush, resource: ../../broker/webpush.go, title: "Web Push: subscriptions, encryption, VAPID"}
   - {id: admin, resource: ../../broker/admin.go, title: "Who is an admin"}
   - {id: a2ui, resource: ../../broker/a2ui.go, title: "The New session form, its team choice and the ask surface"}
   - {id: activity, resource: ../../broker/activity.go, title: "The relays' activity reports"}
@@ -159,6 +160,7 @@ sign-in is never an admin's (`broker/admin.go`).[^admin]
 | `GET /api/ports` | The forwarded ports by agent: `{agents: {<agent>: [{port, host}]}}`; empty when `AGENT_PORTS=0`.[^ports] |
 | `GET /port-link?agent=&url=` | 302 from an agent's local URL to the host port that reaches it: its forwarded port, or a spare slot lent to that port; 400 for a URL not of the agent's machine, 409 without a spare slot.[^portlink] |
 | `POST /api/push/register`, `/unregister`, `GET /api/push/status`, `POST /api/push/test` | Push notifications for the iOS app, see below. |
+| `GET /api/webpush`, `POST /api/webpush/subscribe`, `/unsubscribe`, `/test`; admins: `GET /api/webpush/subscriptions`, `DELETE /api/webpush/subscriptions/{id}` | Web Push for browsers, see [Which endpoints serve Web Push?](#which-endpoints-serve-web-push) |
 | `GET /` | The web UI's files. An unknown `/api/…` path answers 404 in JSON. |
 
 A native client such as the iOS app sends `Authorization: Bearer <BROKER_TOKEN>` and needs no
@@ -209,6 +211,45 @@ Headers: `apns-push-type: alert`, `apns-priority: 10`, `apns-topic` (the device'
 `BROKER_APNS_TOPIC`), `apns-collapse-id` (the item ID, at most 64 bytes), `apns-expiration`
 (one hour). APNs' 410 `Unregistered` and 400 `BadDeviceToken` or `DeviceTokenNotForTopic`
 remove the device; other errors are kept as its `lastError`.
+
+# Which endpoints serve Web Push?
+
+The web UI's **Notifications on this device** (Settings) uses them; same access as the rest of
+`/api`, the list and Remove for admins only (see [Which endpoints serve the web UI and stackctl?](#which-endpoints-serve-the-web-ui-and-stackctl)).
+The broker sends a browser the same items as the iOS app (a new inbox item still open
+after 5 seconds), encrypted with RFC 8291 (`aes128gcm`) and signed with VAPID (RFC 8292) using
+`BROKER_WEBPUSH_PRIVATE_KEY`.[^webpush]
+
+A subscription belongs to the user who made it (the OIDC user, or the inbox token): only they or
+an admin may renew, test or end it (403 otherwise). It is signed for that user and the sign-in
+settings of the time; it ends when the inbox token, the OIDC client or the allow and admin lists
+change (as the sessions do), when its user signed in through OIDC and OIDC is off, when it was
+made with the token and `BROKER_OIDC_ONLY` is set, or after 30 days without a renewal (the web
+UI renews it at every start). The broker cannot ask the provider whether one user is still in
+its groups and roles without a session: that takes effect when the allow lists change or after
+those 30 days.
+
+Web pushes go out beside the APNs pushes, never before them: 8 at a time, each request (connect,
+TLS, answer) within 5 seconds. Redirects are not followed and count as failures. A subscription
+is dropped on 404 or 410, after 5 failures in a row, or once it has been failing for more than
+3 days.
+
+| Method and path | Body | Answer |
+|---|---|---|
+| `GET /api/webpush` | | `{"enabled": bool, "publicKey": "<VAPID public key, base64url>", "subscriptions": n}`; with `"error"` when off. |
+| `POST /api/webpush/subscribe` | `PushSubscription.toJSON()` plus `"device"`: `{"endpoint", "keys": {"p256dh", "auth"}, "device"}`; the service worker adds `"oldEndpoint"` when the browser replaced the subscription (that one ends, its device name stays) | 204; stores or renews it. 400 for an endpoint that is not https, not a browser push service (Google, Mozilla, Apple, Microsoft) or not on port 443, or bad keys; 403 when another user's; 409 when Web Push is off, the user has 10 subscriptions or 200 browsers are subscribed. |
+| `POST /api/webpush/unsubscribe` | `{"endpoint"}` | 204, also for an unknown one; 403 when another user's. |
+| `POST /api/webpush/test` | `{"endpoint"}` | `{"device", "ok", "status", "reason"}`: the push service's answer. 404 when that browser is not subscribed (or its subscription ended), 403 when another user's. |
+| `GET /api/webpush/subscriptions` (admins) | | `{"subscriptions": [{"id", "user", "device", "created", "lastOK", "lastError", "failures", "failingSince"}]}`; never the endpoint or the keys. `user` is empty for the inbox token. |
+| `DELETE /api/webpush/subscriptions/{id}` (admins) | | 204; 404 for an unknown id. |
+
+The encrypted message the service worker (`webui/public/sw.js`) gets:
+
+```json
+{"title": "claude-2 · Permission", "body": "Run the migration", "item": "4f1c…", "kind": "permission"}
+```
+
+A push service's 404 or 410 removes the subscription; other errors are kept as its last error.
 
 # Which endpoints serve the host worker?
 
@@ -290,6 +331,7 @@ Use a test broker and test tokens for experiments, see [Run a test broker](test-
 [^ports]: `broker/ports.go`: the listener per forwarded port and `/api/ports`.
 [^portlink]: `broker/portlink.go`: the spare slots and `/port-link`.
 [^push]: `broker/push.go`: push devices, the payload and the APNs headers.
+[^webpush]: `broker/webpush.go`: Web Push subscriptions, encryption, VAPID and the allowed push services.
 [^pushanswer]: `broker/pushanswer.go`: the quick-answer categories and actions.
 [^hostworker]: `tui/hostworker.go`: the host worker reports containers every 20 s and sessions every 30 s.
 [^oidcapp]: `broker/oidcapp.go`: the iOS app's SSO sign-in and `/api/oidc/app-session`.

@@ -22,7 +22,11 @@ vi.mock("@/lib/api", () => ({
     return {};
   }),
 }));
-const { LivePane, livePaneTab, absPath, publicURL } = await import("@/components/livepane");
+// Pictures load at once (jsdom loads none), and dialogs open (jsdom has no showModal).
+globalThis.Image = class { set src(v) { this._src = v; setTimeout(() => this.onload?.(), 0); } get src() { return this._src; } };
+HTMLDialogElement.prototype.showModal ||= function showModal() { this.open = true; };
+HTMLDialogElement.prototype.close ||= function close() { this.open = false; };
+const { LivePane, livePaneTab, absPath, publicURL, wideWidth } = await import("@/components/livepane");
 
 afterEach(() => { cleanup(); calls.length = 0; });
 
@@ -46,7 +50,7 @@ describe("LivePane", () => {
   it("shows the browser live when the broker sees one, and the screenshots taken", async () => {
     browserInfo = { live: true, backend: "playwright" };
     render(<LivePane agent="claude-1" session="s" entries={entries} live cwd="/w/app" onClose={() => {}} />);
-    fireEvent.click(screen.getByRole("tab", { name: /Browser/ }));
+    fireEvent.mouseDown(screen.getByRole("tab", { name: /Browser/ }));
     expect(await screen.findByText(/Playwright, live/)).toBeTruthy();
     expect(screen.getByText("1 / 1")).toBeTruthy();
     expect(screen.getByText(/Example · https:\/\/example.org\//)).toBeTruthy();
@@ -55,18 +59,61 @@ describe("LivePane", () => {
 
   it("lists the session's pictures, files, pages and VMs", () => {
     render(<LivePane agent="claude-1" session="s" entries={entries} live cwd="/w/app" onClose={() => {}} />);
-    fireEvent.click(screen.getByRole("tab", { name: /Session/ }));
+    fireEvent.mouseDown(screen.getByRole("tab", { name: /Session/ }));
     expect(screen.getByRole("button", { name: "Show large: Opened example.org" })).toBeTruthy();
     expect(screen.getByText("src")).toBeTruthy(); // relative to the session's folder
     expect(screen.getByRole("link", { name: "Open main.go" }).getAttribute("href")).toBe("/view.html?agent=claude-1&path=%2Fw%2Fapp%2Fsrc%2Fmain.go");
     expect(screen.getByRole("link", { name: /Example · https:\/\/example.org\// }).getAttribute("href")).toBe("https://example.org/");
     expect(screen.getByText("edited")).toBeTruthy();
     expect(screen.getByText("fw6d")).toBeTruthy();
-    expect(screen.getByText("No skills used.")).toBeTruthy();
-    expect(screen.getByText("No issues or merge requests worked on.")).toBeTruthy();
+    // Empty groups are named in one line, not shown as boxes.
+    expect(screen.getByText("Nothing yet: Issues and merge requests, Skills.")).toBeTruthy();
+    expect(screen.queryByText("Skills")).toBeNull();
     expect(screen.getByText("playwright")).toBeTruthy(); // MCP servers with their tools
     expect(screen.getByText("browser_navigate")).toBeTruthy();
     expect(screen.getByText("vm_start")).toBeTruthy();
+  });
+
+  it("lists the skills the session used and, folded, the ones it can use", () => {
+    const more = [...entries, { kind: "skills", ts: "t", names: ["deploy", "pdf"] },
+      { kind: "tool", id: "k", name: "Skill", detail: JSON.stringify({ skill: "deploy" }), ts: "t" }];
+    render(<LivePane agent="claude-1" session="s" entries={more} live cwd="/w/app" onClose={() => {}} />);
+    fireEvent.mouseDown(screen.getByRole("tab", { name: /Session/ }));
+    expect(screen.getByText("Skills")).toBeTruthy();
+    expect(screen.getByText("2 available to the session")).toBeTruthy();
+    const avail = screen.getByRole("list", { name: "Skills the session can use" });
+    expect(within(avail).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["deploy", "pdf"]);
+    expect(screen.getByText("Nothing yet: Issues and merge requests.")).toBeTruthy();
+  });
+
+  it("names the Skills group even when no skill was used, if the session has some", () => {
+    render(<LivePane agent="claude-1" session="s" entries={[...entries, { kind: "skills", ts: "t", names: ["pdf"] }]} live cwd="/w/app" onClose={() => {}} />);
+    fireEvent.mouseDown(screen.getByRole("tab", { name: /Session/ }));
+    expect(screen.getByText("None used yet.")).toBeTruthy();
+  });
+
+  it("shows a VM's live screen full screen, to zoom", async () => {
+    render(<LivePane agent="claude-1" session="s" entries={entries} live cwd="/w/app" onClose={() => {}} />);
+    fireEvent.click(await screen.findByRole("button", { name: /Full screen/ }));
+    const dialog = screen.getByRole("dialog", { name: "Screen of the VM fw6d, live" });
+    expect(within(dialog).getByRole("img").getAttribute("src")).toMatch(/^\/api\/live\/vm\/screen\?name=fw6d&t=/);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
+    expect(dialog.querySelector("img")).toBeNull();
+  });
+
+  it("leaves the conversation room when wide", () => {
+    expect(wideWidth(1655)).toBe(1159); // 70% of a wide screen beside the navigation
+    expect(wideWidth(1015)).toBe(695); // a laptop: the conversation keeps 320px
+  });
+
+  it("makes the pane wide and back", () => {
+    render(<LivePane agent="claude-1" session="s" entries={entries} live cwd="/w/app" onClose={() => {}} />);
+    const root = document.documentElement;
+    fireEvent.click(screen.getByRole("button", { name: "Wider" }));
+    expect(root.style.getPropertyValue("--live-pane-w")).toMatch(/^\d+px$/);
+    fireEvent.click(screen.getByRole("button", { name: "Default width" }));
+    expect(root.style.getPropertyValue("--live-pane-w")).toBe("");
+    expect(localStorage.getItem("marathon.chat.pane.width")).toBeNull();
   });
 
   it("lists the issues and merge requests the session worked on, with their links", () => {
@@ -78,7 +125,7 @@ describe("LivePane", () => {
       { kind: "tool", id: "h", name: "mcp__gitlab__get_merge_request", detail: JSON.stringify({ project_id: 42, merge_request_iid: 12 }), ts: "2026-12-03T09:05:00Z" },
     ];
     render(<LivePane agent="claude-1" session="s" entries={work} live cwd="/w/app" onClose={() => {}} />);
-    fireEvent.click(screen.getByRole("tab", { name: /Session/ }));
+    fireEvent.mouseDown(screen.getByRole("tab", { name: /Session/ }));
     const pr = screen.getByRole("link", { name: /dateo\/marathon#66/ });
     expect(pr.getAttribute("href")).toBe("https://github.com/dateo/marathon/pull/66");
     expect(pr.getAttribute("target")).toBe("_blank");
@@ -113,7 +160,7 @@ describe("LivePane", () => {
   it("says when Docker for the agents is off", async () => {
     dockerOff = true;
     render(<LivePane agent="claude-1" session="s" entries={entries} live cwd="/w/app" onClose={() => {}} />);
-    fireEvent.click(screen.getByRole("tab", { name: /Docker/ }));
+    fireEvent.mouseDown(screen.getByRole("tab", { name: /Docker/ }));
     expect(await screen.findByText(/Docker for the agents is off/)).toBeTruthy();
     dockerOff = false;
   });
@@ -129,7 +176,7 @@ describe("LivePane first tab", () => {
     expect(screen.getByRole("tab", { name: /Session/ }).getAttribute("aria-selected")).toBe("true");
     rerender(<LivePane agent="claude-1" session="s" entries={entries} live cwd="/w/app" onClose={() => {}} />);
     expect(screen.getByRole("tab", { name: /VM/ }).getAttribute("aria-selected")).toBe("true");
-    fireEvent.click(screen.getByRole("tab", { name: /Session/ }));
+    fireEvent.mouseDown(screen.getByRole("tab", { name: /Session/ }));
     rerender(<LivePane agent="claude-1" session="s" entries={[...entries]} live cwd="/w/app" onClose={() => {}} />);
     expect(screen.getByRole("tab", { name: /Session/ }).getAttribute("aria-selected")).toBe("true");
     cleanup();

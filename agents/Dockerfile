@@ -9,7 +9,8 @@ FROM ${DOCKER_REGISTRY}/golang:1.27-bookworm AS gopls
 ARG GOPLS_VERSION=v0.25.0
 RUN CGO_ENABLED=0 GOBIN=/out go install "golang.org/x/tools/gopls@${GOPLS_VERSION}"
 
-FROM ${DOCKER_REGISTRY}/node:22-bookworm-slim
+# Node 24: context-mode needs 24.15 or newer.
+FROM ${DOCKER_REGISTRY}/node:24-bookworm-slim
 
 ARG USER_NAME=developer
 ARG HOST_UID=1000
@@ -211,9 +212,12 @@ COPY agents/turn-mcp.py /usr/local/bin/stack-turn-mcp
 #     TypeScript language servers' plugins, and frontend-design
 #   stack-anthropic-skills (anthropics/skills, Apache-2.0): skill-creator,
 #     mcp-builder and claude-api as the plugin anthropic-skills
+#   stack-context-mode (mksglu/context-mode v2.2.1, Elastic License 2.0):
+#     context-mode, which keeps large command output out of the context
 ARG PSTACK_REF=12c312016126ccb7243fb2e8103580ffbb1e0dde
 ARG ANTHROPIC_PLUGINS_REF=669039194fe272fe458c3c112cb6441b6dcc25a2
 ARG ANTHROPIC_SKILLS_REF=c82f95bc9d46711013adb11f692bcd915f559ce0
+ARG CONTEXT_MODE_REF=99c5f38b622c918a9a2abfe8a263a2737623e21b
 COPY agents/plugin-market.py /usr/local/lib/claude-stack/plugin-market.py
 RUN set -eux; \
     market() { \
@@ -230,6 +234,7 @@ RUN set -eux; \
       gopls-lsp typescript-lsp frontend-design; \
     market anthropics/skills "$ANTHROPIC_SKILLS_REF" stack-anthropic-skills \
       anthropic-skills=skill-creator,mcp-builder,claude-api; \
+    market mksglu/context-mode "$CONTEXT_MODE_REF" stack-context-mode context-mode; \
     chmod -R a+rX,go-w /opt/claude-plugins
 # The language servers the LSP plugins start: gopls from the gopls stage above,
 # typescript-language-server with a TypeScript for projects without their own.
@@ -257,6 +262,12 @@ RUN chmod +x \
     /usr/local/bin/stack-inbox-relay \
     /usr/local/bin/stack-docker-ask-hook \
     /usr/local/bin/docker
+
+# The root steps above (the global npm installs and others) leave .npm, .cache and .local
+# in the home owned by root, and Docker fills a new home volume from it: npx and
+# go build then fail with EACCES. Drop npm's build cache and hand the rest back.
+RUN rm -rf "/home/${USER_NAME}/.npm" && \
+    chown -R "${USER_NAME}:${USER_NAME}" "/home/${USER_NAME}"
 
 USER ${USER_NAME}
 WORKDIR "/home/$USER_NAME/src/repos"

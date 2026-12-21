@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { LogOut } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { Toaster, hideToast, kindWord, showToast, toast } from "@/components/common";
+import { Search } from "lucide-react";
+import { Toaster, requestWord, toast } from "@/components/common";
+import { BrokerBanner } from "@/components/brokerbanner";
+import { onRetry, setConnected as storeConnected } from "@/lib/connection";
 import { AgentsPage } from "@/pages/Agents";
 import { InboxPage } from "@/pages/Inbox";
 import { ItemPanel, NewSessionPanel } from "@/pages/Panels";
@@ -23,6 +24,8 @@ import { SessionsPage } from "@/pages/Sessions";
 import { ChatPage } from "@/pages/Chat";
 import { chatHash, termLink } from "@/lib/format";
 import { TerminalFrame } from "@/components/terminalframe";
+import { FIND_SESSION } from "@/components/switcher";
+import { PHONE, isPhone, leaveTo, replaceHash, trackHistory, useMedia } from "@/lib/history";
 
 // openChatWhenReady: a session just started on a local-model agent opens as a
 // conversation once its relay reports the session's id (it has no terminal).
@@ -38,8 +41,21 @@ export async function openChatWhenReady({ agent, pane }, from, tries = 30, wait 
   toast(`The session on ${agent} started; open it from the Agents page when it shows.`);
   return false;
 }
-import { isLocalAgent, setAgentLooks } from "@/lib/agentlooks";
+
+// openStarted: where a session started from the New session panel opens. On a
+// phone its conversation (Mobile 1: phones work in conversations, not in the
+// terminal, CR-marathon-09), and so for a local-model agent, which has no
+// terminal; on a desktop straight to its terminal window (not tmux's active
+// one), in place of the panel.
+export function openStarted(started, from, wait) {
+  if (!started?.pane) return undefined;
+  if (isLocalAgent(started.agent) || isPhone()) return openChatWhenReady(started, from, undefined, wait);
+  replaceHash(termLink(started.agent, started.pane, from));
+  return undefined;
+}
+import { agentName, isLocalAgent, setAgentLooks } from "@/lib/agentlooks";
 import { api, signIn, sleep, SignedOut } from "@/lib/api";
+import { disablePush, pushState } from "@/lib/webpush";
 
 // BROKER_GRACE: how long the broker may fail to answer before the page says so.
 const BROKER_GRACE = 10000;
@@ -71,6 +87,20 @@ export function parseRoute(hash) {
   return { page, panel, query: q, range: q.get("range") || "", metric: q.get("metric") || "" };
 }
 
+// The page names, for the window's title and the phone's top bar.
+export const PAGE_TITLES = { agents: "Agents", inbox: "Inbox", usage: "Usage", containers: "Containers", mcp: "MCP servers", signin: "Sign-in", settings: "Settings", channels: "Channels", artifacts: "Artifacts", teams: "Teams", sessions: "Sessions", chat: "Conversation", terminal: "Terminal" };
+
+// theme-color (Mobile 6, CR-marathon-19): the browser's and the phone's bars
+// take the colour of what lies under them: below 640px the top bar on
+// nav-bg, wider the page on bg-page; per theme, from the tokens.
+export function paintThemeColor(root = document.documentElement) {
+  const css = getComputedStyle(root);
+  for (const meta of document.querySelectorAll('meta[name="theme-color"][data-ground]')) {
+    const v = css.getPropertyValue(meta.dataset.ground === "nav" ? "--nav-bg" : "--bg-page").trim();
+    if (v) meta.setAttribute("content", v);
+  }
+}
+
 function useTheme() {
   const [theme, setTheme] = useState(() => (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"));
   useEffect(() => {
@@ -81,10 +111,29 @@ function useTheme() {
   }, []);
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
-    const bg = getComputedStyle(document.documentElement).getPropertyValue("--bg-page").trim();
-    if (bg) document.querySelector('meta[name="theme-color"]')?.setAttribute("content", bg);
+    paintThemeColor();
   }, [theme]);
   return theme;
+}
+
+// usePushRenewal: once signed in, renew this browser's notification
+// subscription with the broker (lib/webpush.js, as Settings does), which keeps
+// it only while it is renewed, for the user signed in. Never asks for the
+// permission.
+export function usePushRenewal(signedIn) {
+  useEffect(() => {
+    if (signedIn) pushState().catch(() => {});
+  }, [signedIn]);
+}
+
+// signOut ends this device's notifications (Settings › Turn off), then the
+// session. An SSO session also ends at the provider, which sends the browser
+// back here.
+export async function signOut() {
+  await disablePush().catch(() => {});
+  const r = await fetch("/api/logout", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" } });
+  const out = r.status === 200 ? await r.json().catch(() => null) : null;
+  if (out?.redirect) location.assign(out.redirect); else location.reload();
 }
 
 export default function App() {
@@ -107,6 +156,7 @@ export default function App() {
   const signedOut = useCallback(() => setAuth({ state: "out", message: "Your sign-in ended. Sign in again with the inbox token." }), []);
 
   useEffect(() => {
+    trackHistory(); // Back closes the topmost layer first (lib/history.js)
     const on = () => setRoute(parseRoute(location.hash));
     window.addEventListener("hashchange", on);
     return () => window.removeEventListener("hashchange", on);
@@ -126,6 +176,7 @@ export default function App() {
     if (auth.state !== "in") { setMe(null); return; }
     api("/api/me").then(setMe).catch(() => setMe({ admin: false }));
   }, [auth.state]);
+  usePushRenewal(auth.state === "in");
 
   // Inbox: long-poll, the broker answers when something changes.
   useEffect(() => {
@@ -140,6 +191,7 @@ export default function App() {
       let failingSince = 0;
       let retryNow = () => {};
       const wake = () => retryNow();
+      onRetry(wake);
       window.addEventListener("online", wake);
       document.addEventListener("visibilitychange", wake);
       cleanup = () => { window.removeEventListener("online", wake); document.removeEventListener("visibilitychange", wake); };
@@ -156,11 +208,13 @@ export default function App() {
             if (!seen.current.has(it.id)) {
               seen.current.add(it.id);
               if (!first) {
-                setLive(`New request from ${it.agent}: ${kindWord(it.kind)}. ${it.summary}`);
+                // The agent's given name and the inbox's word for the request (Decision, Question, 2 open points).
+                const text = `${requestWord(it)} from ${agentName(it.agent)}${it.summary ? `: ${it.summary}` : ""}`;
+                setLive(`New request. ${text}`);
                 // Visible too, unless you are already where it shows.
                 const r = routeNow.current;
                 const here = r.page === "inbox" || (r.page === "chat" && r.chat?.id === it.sessionId);
-                if (!here) toast(`${it.agent} waits for you: ${it.summary || kindWord(it.kind)}`.slice(0, 140), { href: `#/inbox/r/${it.id}`, label: "Open" });
+                if (!here) toast(text.length > 140 ? `${text.slice(0, 139)}…` : text, { href: `#/inbox/r/${it.id}`, label: "Open" });
               }
             }
           }
@@ -180,10 +234,14 @@ export default function App() {
     return () => { stop = true; cleanup(); };
   }, [auth.state, signedOut]);
 
-  // The broker not answering: a toast that stays until it answers again.
+  // The broker not answering: the banner (BrokerBanner) and every region read
+  // it from the connection store; a short toast says when it answers again.
+  const wasDown = useRef(false);
   useEffect(() => {
-    if (auth.state === "in" && !connected) showToast("broker", { tone: "danger", text: "The session broker does not answer. Requests still appear in the agents' terminals; this page retries every few seconds." });
-    else hideToast("broker");
+    const down = auth.state === "in" && !connected;
+    storeConnected(!down);
+    if (!down && wasDown.current) toast("The session broker answers again.");
+    wasDown.current = down;
   }, [connected, auth.state]);
   const loadActivity = useRef(() => {});
   useEvent("activity", () => loadActivity.current(), 250);
@@ -204,7 +262,7 @@ export default function App() {
 
   useEffect(() => {
     const n = inbox.items.length;
-    document.title = `${n ? `(${n}) ` : ""}${{ inbox: "Inbox", usage: "Usage", containers: "Containers", mcp: "MCP servers", signin: "Sign-in", settings: "Settings", channels: "Channels", artifacts: "Artifacts", teams: "Teams", sessions: "Sessions", chat: "Conversation", terminal: "Terminal" }[route.page] || "Agents"} · marathon`;
+    document.title = `${n ? `(${n}) ` : ""}${PAGE_TITLES[route.page] || "Agents"} · marathon`;
   }, [inbox.items.length, route.page]);
 
   // Keyboard: ↑ ↓ (or j k) walk the inbox, n starts a session.
@@ -215,19 +273,23 @@ export default function App() {
       if (route.page !== "inbox" || !inbox.items.length) return;
       const ids = inbox.items.map((it) => it.id);
       const at = route.panel?.type === "item" ? ids.indexOf(route.panel.id) : -1;
-      if (e.key === "ArrowDown" || e.key === "j") { e.preventDefault(); location.hash = `#/inbox/r/${ids[Math.min(ids.length - 1, at + 1)]}`; }
-      if (e.key === "ArrowUp" || e.key === "k") { e.preventDefault(); location.hash = `#/inbox/r/${ids[Math.max(0, at - 1)]}`; }
+      // Walking the open requests keeps one history entry for the panel, so Back closes it.
+      const go = (h) => { if (at >= 0) replaceHash(h); else location.hash = h; };
+      if (e.key === "ArrowDown" || e.key === "j") { e.preventDefault(); go(`#/inbox/r/${ids[Math.min(ids.length - 1, at + 1)]}`); }
+      if (e.key === "ArrowUp" || e.key === "k") { e.preventDefault(); go(`#/inbox/r/${ids[Math.max(0, at - 1)]}`); }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [auth.state, route, inbox.items]);
 
-  const closePanel = useCallback(() => { location.hash = `#/${route.page}`; }, [route.page]);
+  // Closing a panel goes back to its page (Back then leaves the page, it does
+  // not open the panel again); a panel the address has already left is closed.
+  const closePanel = useCallback(() => { if (parseRoute(location.hash).panel) leaveTo(`#/${route.page}`); }, [route.page]);
   const afterAnswer = useCallback((id) => {
     answered.current.add(id);
     const next = inbox.items.find((it) => it.id !== id && !answered.current.has(it.id) && it.kind !== "idle")
       || inbox.items.find((it) => it.id !== id && !answered.current.has(it.id));
-    location.hash = next ? `#/inbox/r/${next.id}` : "#/inbox";
+    if (next) replaceHash(`#/inbox/r/${next.id}`); else leaveTo("#/inbox");
   }, [inbox.items]);
   // A reply is confirmed when its request disappears: then move on, not "closed".
   useEffect(() => {
@@ -236,51 +298,35 @@ export default function App() {
   }, [inbox, route, afterAnswer]);
 
   const waiting = inbox.items.length;
-  const signOut = async () => {
-    const r = await fetch("/api/logout", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" } });
-    // An SSO session also ends at the provider, which sends the browser back here.
-    const out = r.status === 200 ? await r.json().catch(() => null) : null;
-    if (out?.redirect) location.assign(out.redirect); else location.reload();
-  };
   // The phone's tab bar: not on the conversation (its composer sits there) or under an open panel.
   const tabBar = auth.state === "in" && route.page !== "chat" && route.page !== "terminal" && !route.panel;
+  // The conversation and the terminal draw their own top bar on phones (Back, title, actions).
+  const ownTopBar = auth.state === "in" && (route.page === "chat" || route.page === "terminal");
+  useEffect(() => {
+    const root = document.documentElement;
+    if (ownTopBar) root.dataset.topbar = "own"; else delete root.dataset.topbar;
+    return () => { delete root.dataset.topbar; };
+  }, [ownTopBar]);
   return (
     <>
-      <a href="#main" className="absolute -top-24 left-2 z-50 rounded-md bg-surface px-3 py-2 text-fg focus:top-2">Skip to the content</a>
+      <a href="#main" className="absolute -top-24 left-2 z-toast rounded-md bg-surface px-3 py-2 text-fg focus:top-2">Skip to the content</a>
       {auth.state !== "out" && (
-      <header className={`sticky top-0 z-30 flex h-[52px] items-center gap-1 bg-nav px-3 text-nav-fg sm:gap-2 sm:px-4 ${auth.state === "in" ? "sm:hidden" : ""}`}>
-        <a href="#/" className="mr-2 flex shrink-0 items-center rounded-md p-1 focus-visible:outline-2 focus-visible:outline-brand sm:mr-3" aria-label="marathon, Agents" title="marathon">
-          <img src="/brand/marathon-wordmark-dark.svg" alt="" width="119" height="22" className="h-[22px] w-auto max-sm:hidden" />
-          <img src="/brand/marathon-symbol-small-dark.svg" alt="" width="28" height="28" className="size-7 sm:hidden" />
-        </a>
-        {/* From 640 px the side navigation (components/sidenav.jsx) holds the pages; here the phone's top bar. */}
-        <span className="flex-1" />
-        {auth.state === "in" && (
-          <>
-            <span className="flex items-center gap-1.5 text-caption max-sm:hidden">
-              <i className={`size-2 rounded-full ${connected ? "bg-success" : "bg-danger"}`} />{connected ? "Connected" : "Not connected"}
-            </span>
-            {/* On a phone, Sign out is under More in the tab bar; on the conversation, here. */}
-            <Button variant="ghost" className={`text-nav-fg hover:bg-nav-hover hover:text-nav-active max-sm:px-2 ${tabBar ? "max-sm:hidden" : ""}`} aria-label="Sign out" title="Sign out"
-              onClick={signOut}>
-              <LogOut className="sm:hidden" aria-hidden /><span className="max-sm:hidden">Sign out</span>
-            </Button>
-          </>
-        )}
-      </header>
+        <TopBar route={route} signedIn={auth.state === "in"} ownBar={ownTopBar} />
       )}
 
       {auth.state === "out" && <LoginPage message={auth.message} onSignedIn={() => setAuth({ state: "in", message: "" })} />}
       {auth.state === "in" && (
         <div className="sm:flex">
           <SideNav page={route.page} chat={route.chat || null} terminal={route.page === "terminal" ? termShown || route.terminal : null} activity={activity} waiting={waiting} admin={!!me?.admin} connected={connected} onSignOut={signOut} />
-          <div className="min-w-0 flex-1">
-          {route.page !== "chat" && route.page !== "terminal" && <HostJobBar page={route.page} />}
+          {/* In landscape the notch's inset on the right keeps the pages clear of it (Mobile 4.5); the side navigation takes the left one. From 640px the status bar's inset (a home-screen app on a tablet) is --top-h. */}
+          <div className="min-w-0 flex-1 sm:pt-(--top-h) sm:pr-[env(safe-area-inset-right)]">
+          {route.page !== "chat" && route.page !== "terminal" && <HostJobBar page={route.page} className="mx-3 mt-3 sm:mx-6 sm:mt-6" />}
+          {route.page !== "chat" && route.page !== "terminal" && <BrokerBanner className="mx-3 mt-3 sm:mx-6 sm:mt-6" />}
           {route.page === "agents" && <AgentsPage activity={activity} theme={theme} admin={!!me?.admin} />}
           {route.page === "inbox" && <InboxPage items={inbox.items} updated={inbox.updated} openId={route.panel?.id} panelOpen={!!route.panel} />}
           {route.page === "usage" && <UsagePage range={route.range} metric={route.metric} onSignedOut={signedOut} />}
           {route.page === "terminal" && <TerminalFrame key={route.terminal.mode} {...route.terminal} at={route} onShown={setTermShown} />}
-          {route.page === "chat" && <div className="relative max-sm:pl-[44px]"><div className="sm:hidden"><ChatRail activity={activity} agent={route.chat.agent} session={route.chat.id} /></div><ChatPage agent={route.chat.agent} session={route.chat.id} from={route.chat.from} activity={activity} inbox={inbox.items} onSignedOut={signedOut} /></div>}
+          {route.page === "chat" && <div className="relative max-sm:pl-target-touch"><div className="sm:hidden"><ChatRail activity={activity} agent={route.chat.agent} session={route.chat.id} /></div><ChatPage agent={route.chat.agent} session={route.chat.id} from={route.chat.from} activity={activity} inbox={inbox.items} onSignedOut={signedOut} /></div>}
           {route.page === "sessions" && <SessionsPage activity={activity} query={route.query} open={route.panel?.type === "session" ? route.panel : null} onSignedOut={signedOut} />}
           {route.page === "mcp" && <MCPPage onSignedOut={signedOut} />}
           {route.page === "signin" && (me?.admin ? <SignInSettingsPage onSignedOut={signedOut} /> : me && <AdminOnly />)}
@@ -296,10 +342,7 @@ export default function App() {
           )}
           {route.panel?.type === "new" && <NewSessionPanel agent={route.panel.agent} team={route.panel.team} onClose={closePanel} onStarted={(started) => {
             reloadActivity.current();
-            // Straight to the new session's terminal window (not tmux's active one);
-            // a local-model agent's to its conversation, as it has no terminal.
-            if (started?.pane && isLocalAgent(started.agent)) openChatWhenReady(started, `#/${route.page}`);
-            else if (started?.pane) location.assign(termLink(started.agent, started.pane, `#/${route.page}`));
+            openStarted(started, `#/${route.page}`);
           }} onSignedOut={signedOut} />}
           </div>
         </div>
@@ -310,8 +353,34 @@ export default function App() {
           <TabBar page={route.page} waiting={waiting} admin={!!me?.admin} connected={connected} onSignOut={signOut} activity={activity} />
         </>
       )}
-      <Toaster />
+      <Toaster aboveNav={tabBar} />
       <div aria-live="polite" className="sr-only">{live}</div>
     </>
+  );
+}
+
+// TopBar: the phone's top bar (Mobile 3.1), below the status bar's inset: the
+// symbol, the page's name and Find a session; Sign out is under More. The
+// conversation and the terminal are child pages with a top bar of their own
+// (Back, title, actions), so there only the inset's strip is left. From 640px
+// the side navigation takes over (signed in), else the wordmark shows while
+// the sign-in is checked.
+function TopBar({ route, signedIn, ownBar }) {
+  const phone = useMedia(PHONE);
+  if (ownBar) return <div className="sticky top-0 z-topbar h-(--top-h) bg-nav sm:hidden" aria-hidden />;
+  return (
+    <header className={`sticky top-0 z-topbar flex h-[calc(var(--topbar-h)+env(safe-area-inset-top))] items-center gap-1 bg-nav px-safe-1 pt-safe-top text-nav-fg sm:px-safe-4 ${signedIn ? "sm:hidden" : ""}`}>
+      <span className="grid size-target-touch shrink-0 place-items-center">
+        <img src="/brand/marathon-wordmark-dark.svg" alt="marathon" width="119" height="22" className="h-[22px] w-auto max-sm:hidden" />
+        <img src="/brand/marathon-symbol-small-dark.svg" alt="marathon" width="24" height="24" className="size-6 sm:hidden" />
+      </span>
+      {signedIn && <p className="m-0 min-w-0 flex-1 truncate text-section text-nav-active">{PAGE_TITLES[route.page] || "Agents"}</p>}
+      {signedIn && phone && (
+        <button type="button" onClick={() => window.dispatchEvent(new Event(FIND_SESSION))} aria-label="Find a session"
+          className="grid size-target-touch shrink-0 place-items-center rounded-md text-nav-fg hover:bg-nav-hover hover:text-nav-active">
+          <Search className="size-5" aria-hidden />
+        </button>
+      )}
+    </header>
   );
 }

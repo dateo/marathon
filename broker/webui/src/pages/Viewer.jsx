@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Code2, Eye, ExternalLink, File, Folder, FolderOpen } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Segment, SegmentedControl } from "@/components/ui/toggle-group";
 import { Markdown } from "@/components/markdown";
 import { highlight } from "@/components/code";
 
@@ -122,17 +123,11 @@ function Lines({ text, lang, line, mark }) {
 }
 
 function ModeSwitch({ mode, setMode }) {
-  const item = (m, Icon, word) => (
-    <button type="button" onClick={() => setMode(m)} aria-pressed={mode === m}
-      className={`inline-flex items-center gap-1.5 rounded-sm px-2.5 py-1 text-table focus-visible:outline-2 focus-visible:outline-focus pointer-coarse:min-h-10 ${mode === m ? "bg-brand-soft font-semibold text-fg" : "text-muted hover:bg-hover hover:text-fg"}`}>
-      <Icon className="size-4" aria-hidden />{word}
-    </button>
-  );
   return (
-    <div role="group" aria-label="View" className="inline-flex shrink-0 gap-0.5 rounded-md border border-line p-0.5">
-      {item("preview", Eye, "Preview")}
-      {item("code", Code2, "Code")}
-    </div>
+    <SegmentedControl aria-label="View" size="sm" value={mode} onValueChange={setMode}>
+      <Segment value="preview"><Eye aria-hidden />Preview</Segment>
+      <Segment value="code"><Code2 aria-hidden />Code</Segment>
+    </SegmentedControl>
   );
 }
 
@@ -217,7 +212,7 @@ export function Viewer({ agent, path, line, list, onSignedOut }) {
       // No allow-same-origin: the page stays in an opaque origin, as in a tab of its own.
       return (
         <iframe title={`Preview of ${path}`} src={res.grant} sandbox="allow-scripts allow-forms allow-popups" referrerPolicy="no-referrer"
-          className="block min-h-0 w-full flex-1 border-0 bg-white" />
+          className="block min-h-0 w-full flex-1 border-0 bg-figure-ground" />
       );
     }
     if (shown === "preview") {
@@ -232,10 +227,10 @@ export function Viewer({ agent, path, line, list, onSignedOut }) {
 
   return (
     <main className="flex min-h-dvh flex-col bg-page text-fg">
-      <header className="sticky top-0 z-10 flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line bg-surface px-4 py-2 text-table">
-        <span className="min-w-0 flex-1 break-all">
+      <header className="sticky top-0 z-sticky flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line bg-surface px-4 py-2 text-table">
+        <h1 className="m-0 min-w-0 flex-1 break-all text-table font-normal">
           <span className="text-muted" translate="no">{agent}</span> <span className="text-data" translate="no">{path}</span>
-        </span>
+        </h1>
         {previewable && <ModeSwitch mode={shown} setMode={setMode} />}
         {res?.kind === "dir" && res.host && listed && (
           <Button variant="ghost" size="sm" onClick={hostOpen} title={res.host}><FolderOpen />Open on host</Button>
