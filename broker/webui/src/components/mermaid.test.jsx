@@ -1,10 +1,20 @@
 import { describe, it, expect, afterEach, vi } from "vitest";
 import { render, screen, cleanup, fireEvent } from "@testing-library/react";
 
+// Like Mermaid: a diagram that does not parse leaves its error picture in a
+// temporary element on <body>, unless suppressErrorRendering is set.
+let config = {};
 vi.mock("mermaid", () => ({ default: {
-  initialize: vi.fn(),
+  initialize: vi.fn((c) => { config = c; }),
   render: vi.fn(async (id, code) => {
-    if (code.includes("oops")) throw new Error("Parse error on line 2:\n...");
+    if (code.includes("oops")) {
+      if (!config.suppressErrorRendering) {
+        const leftover = document.createElement("div");
+        leftover.id = `d${id}`;
+        document.body.appendChild(leftover);
+      }
+      throw new Error("Parse error on line 2:\n...");
+    }
     return { svg: '<svg id="x" width="100%" viewBox="0 0 120.5 40" style="max-width: 120px;"><text>A</text></svg>' };
   }),
 } }));
@@ -47,6 +57,7 @@ describe("Mermaid in Markdown", () => {
     render(<Markdown text={"```mermaid\nflowchart LR\n  oops\n```"} />);
     expect(await screen.findByText("The diagram could not be drawn: Parse error on line 2:")).toBeTruthy();
     expect(screen.queryByRole("img", { name: "Diagram" })).toBeNull();
+    expect(document.querySelector("body > [id^='dmermaid-']")).toBeNull();
   });
 
   it("gives an SVG its viewBox size", () => {
