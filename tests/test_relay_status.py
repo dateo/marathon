@@ -181,6 +181,20 @@ class MidTurnMessageTest(RelayCase):
         self.assertEqual([(e["text"], e.get("skill", False)) for e in data["entries"]],
                          [("Command /deploy", True), ("Command /mcpskill", True), ("Command /clear", False)])
 
+    def test_skills_the_session_can_use(self):
+        def listing(names, initial):
+            return entry("attachment", attachment={"type": "skill_listing", "isInitial": initial, "names": names, "skillCount": len(names)})
+        self.transcript(listing(["deploy", "review"], True), prompt("hi"), listing(["tdd"], False),
+                        listing(["deploy", "tdd"], True), *[prompt("p%d" % i) for i in range(5)])
+        data, err = self.relay.conversation(SID)
+        self.assertIsNone(err)
+        lists = [e["names"] for e in data["entries"] if e["kind"] == "skills"]
+        self.assertEqual(lists, [["deploy", "review"], ["deploy", "review", "tdd"], ["deploy", "tdd"]])
+        # The latest list stays when the window of the last entries leaves it out.
+        data, _ = self.relay.conversation(SID, limit=3)
+        self.assertEqual([e["kind"] for e in data["entries"]], ["skills", "user", "user", "user"])
+        self.assertEqual(data["entries"][0]["names"], ["deploy", "tdd"])
+
 
 class ChatImagesTest(RelayCase):
     """Screenshots in tool results and pasted pictures reach the chat by reference."""

@@ -14,7 +14,7 @@ import { Button } from "@/components/ui/button";
 import { AgentChip } from "@/components/common";
 import { SessionRail, Switcher } from "@/components/switcher";
 import { LivePane } from "@/components/livepane";
-import { PaneResizer } from "@/components/resize";
+import { PANE_WIDTH, PaneResizer } from "@/components/resize";
 import { api, SignedOut } from "@/lib/api";
 import { findPaths, portLinkHref, rewriteAgentURL, viewerHref } from "@/lib/agentlinks";
 import { flattenSessions, touchMru } from "@/lib/sessions";
@@ -338,7 +338,7 @@ function SessionDetails({ agent, session, cwd, onClose }) {
   const { entries } = useTranscript(agent, session, 5000, signedOut);
   return (
     <div className="relative shrink-0 border-l border-nav-line max-lg:absolute max-lg:inset-0 max-lg:z-sheet lg:w-(--live-pane-w)">
-      <PaneResizer label="Resize the pane" cssVar="--live-pane-w" storageKey="marathon.chat.pane.width" className="max-lg:hidden" />
+      <PaneResizer label="Resize the pane" cssVar={PANE_WIDTH.cssVar} storageKey={PANE_WIDTH.storageKey} className="max-lg:hidden" />
       <LivePane key={`${agent}/${session}`} agent={agent} session={session} entries={entries} live cwd={cwd} onClose={onClose} />
     </div>
   );
