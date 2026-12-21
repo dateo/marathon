@@ -205,8 +205,16 @@ The `dind` image itself also comes through `DOCKER_REGISTRY`. Some pull-through 
 carry the images they were set up for and have no `docker` image; `make up` (or `docker compose
 pull`) then stops with `…/docker@sha256:… not found` or `repository …/docker not found`. Pull
 `dind` from Docker Hub instead: set `DIND_REGISTRY=docker.io` in `.env` and run `make up`. It
-replaces `DOCKER_REGISTRY` for the `dind` image alone, and the digest `compose.docker.yaml` pins
-still applies, so the next update of marathon brings its new `dind` as usual.
+replaces `DOCKER_REGISTRY` for the `dind` image alone, in both services that run it (`dind`
+and `dind-certs`), and the digest `compose.docker.yaml` pins still applies, so the next update
+of marathon brings its new `dind` as usual.
+
+A Harbor registry usually still has the image, in its Docker Hub proxy project rather than at
+the top: `<registry>/<proxy project>/library/docker:28-dind@sha256:…`, for example
+`registry.example.com/dockerhub/library/docker`. Harbor reads the first part of the path as the
+project, so `<registry>/docker` asks for a project named `docker`. To keep pulling through your
+cache, set `DIND_REGISTRY` to the path up to `library`, for example
+`DIND_REGISTRY=registry.example.com/dockerhub/library`.
 
 The containers the agents start still pull through `DOCKER_REGISTRY` as a mirror; when the
 cache lacks an image, `dind` falls back to Docker Hub by itself.
@@ -479,7 +487,7 @@ The volumes carry the compose project's name; `docker volume ls` shows them.
 | A start or restart asks again although you approved the container | It was started more than 5 times in a minute. |
 | `docker-gate only serves the numbered agents` | The request came from somewhere other than a `claude-N` on `docker-net`. |
 | Pulls fail with certificate errors | Mount your CA at `/stack-ca.d/`, see above. |
-| `make up` stops at `dind` with `…/docker@sha256:… not found` | Your `DOCKER_REGISTRY` cache has no `docker` image: pull `dind` from Docker Hub in `compose.override.yaml`, see above. |
+| `make up` stops at `dind` or `dind-certs` with `…/docker@sha256:… not found` | Your `DOCKER_REGISTRY` cache has no `docker` image: set `DIND_REGISTRY=docker.io` in `.env` (or, for Harbor, the path of its Docker Hub proxy project up to `library`), see above. |
 | `docker: … writes local files only inside the repositories` or `… starts with a dot` | Write into a repository or a folder of `agent-mounts.yaml`, outside `.git` and other dot folders; for a build output, a subfolder rather than the repository's top. |
 | `docker login is not allowed`, or a pull from a private registry fails | The agents' docker keeps no credentials; use public images or `DOCKER_REGISTRY`. |
 
