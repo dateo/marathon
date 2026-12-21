@@ -1522,6 +1522,7 @@ def conversation(sid, cursor=0, limit=400):
         data = f.read(size - cursor)
     end = data.rfind(b"\n") + 1
     entries, usage_seen = [], set()
+    skills = None  # the skills Claude Code lists to the session, as its listings say
     pos = cursor
     for raw in data[:end].splitlines(keepends=True):
         off, pos = pos, pos + len(raw)
@@ -1577,6 +1578,12 @@ def conversation(sid, cursor=0, limit=400):
             text = (prompt if isinstance(prompt, str) else _text_of(prompt)).strip()
             if a.get("type") == "queued_command" and a.get("commandMode") == "prompt" and text and not text.startswith("<"):
                 entries.append({"id": uid, "kind": "user", "ts": ts, "text": text[:20000], "midTurn": True})
+            elif a.get("type") == "skill_listing" and isinstance(a.get("names"), list):
+                # The whole list at the start and after a compaction, the skills
+                # added since in between. Sent as one entry with the whole list.
+                names = [n for n in a["names"] if isinstance(n, str)]
+                skills = names if a.get("isInitial") or skills is None else skills + [n for n in names if n not in skills]
+                entries.append({"id": uid, "kind": "skills", "ts": ts, "names": skills[:500]})
         elif t == "assistant":
             mid = msg.get("id") or uid
             u = msg.get("usage") if isinstance(msg.get("usage"), dict) else None
@@ -1600,7 +1607,10 @@ def conversation(sid, cursor=0, limit=400):
                 entries.append(e)
     more = False
     if cursor == 0 and len(entries) > limit:
+        last_skills = next((e for e in reversed(entries) if e["kind"] == "skills"), None)
         entries, more = entries[-limit:], True
+        if last_skills and last_skills not in entries:  # the list the session has now, however long ago it came
+            entries.insert(0, last_skills)
     return {"session": sid, "cursor": cursor + end, "size": size, "entries": entries, "reset": reset, "more": more}, None
 
 
