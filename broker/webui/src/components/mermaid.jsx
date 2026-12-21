@@ -11,7 +11,9 @@ import { useBackLayer } from "@/lib/history";
 // the web UI's CSP refuses inline; as an <img> from a data: URL the SVG is a
 // document of its own and keeps its styles. Labels are SVG text, not HTML
 // (htmlLabels off), as an image does not render HTML inside SVG everywhere.
-// A diagram that does not parse shows as code with the reason.
+// A diagram that does not parse shows as code with the reason; Mermaid's own
+// "Syntax error" picture is suppressed, as Mermaid would leave it in a
+// temporary element on <body>, below the app.
 
 let loading = null;
 let queue = Promise.resolve();
@@ -24,7 +26,7 @@ export function renderMermaid(code, dark) {
   const run = queue.then(async () => {
     const mermaid = await load();
     mermaid.initialize({
-      startOnLoad: false, securityLevel: "strict", theme: dark ? "dark" : "neutral",
+      startOnLoad: false, suppressErrorRendering: true, securityLevel: "strict", theme: dark ? "dark" : "neutral",
       htmlLabels: false, flowchart: { htmlLabels: false }, fontFamily: '"IBM Plex Sans", ui-sans-serif, system-ui, sans-serif',
     });
     const { svg } = await mermaid.render(`mermaid-${++seq}`, code);
