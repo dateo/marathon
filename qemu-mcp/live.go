@@ -1,7 +1,8 @@
 package main
 
 // The live view for the web UI (through the session-broker): which VMs run,
-// the current picture of a VM's screen and the end of its serial console.
+// the current picture of a VM's screen and the end of its serial console,
+// and input for a viewer who joined the VM (input.go).
 // Plain HTTP beside /mcp with the same gateway key; the broker asks for a
 // picture only while someone watches, at most every second or so.
 
@@ -83,5 +84,6 @@ func (g *manager) liveMux() *http.ServeMux {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]any{"text": clean(text), "end": end, "running": m.running()})
 	})
+	mux.HandleFunc("POST /live/input", g.handleInput) // input.go
 	return mux
 }

@@ -4,7 +4,7 @@ title: "session-broker HTTP API"
 description: "Every endpoint of the session-broker's two listeners: hook and relay endpoints for the agents, the web and stackctl API, and the host worker endpoints, with authentication and purpose."
 tags: [developer, api, session-broker, reference]
 status: stable
-generated: {by: claude-code/opus-5-5, at: "2026-12-18T14:40:00Z"}
+generated: {by: claude-code/opus-5-5, at: "2026-12-21T09:45:00Z"}
 sources:
   - {id: main, resource: ../../broker/main.go, title: "The listeners and every registered route"}
   - {id: hookauth, resource: ../../broker/hookauth.go, title: "Per-agent hook tokens and the agent taken from the token"}
@@ -128,6 +128,10 @@ sign-in is never an admin's (`broker/admin.go`).[^admin]
 | `GET /api/transcribe` | `{on, web, app}`: `web` (and `on`, for older clients) whether the web UI's microphone is on (`WHISPER_URL`, from `SPEECH_TO_TEXT`); `app` whether the iPhone app shows its microphone (`SPEECH_TO_TEXT_APP`, default on; the app dictates on the phone). |
 | `POST /api/transcribe` `{audio, language}` | Speech to text: `audio` is a base64 16 kHz WAV (at most 8 MB, about 4 minutes), `language` `auto` (default) or a code such as `de`. Passed to whisper's `/inference` on `speech-net`, two at a time; answers `{text}` without whisper's `[BLANK_AUDIO]` markers. 404 `{off: true}` when it is off. Nothing is kept or logged.[^transcribe] |
 | `GET /api/live/docker/containers[?agent=]`, `/api/live/docker/logs?id=&lines=` | `docker-gate`'s live view (port 2380, `DOCKER_GATE_LIVE_URL`, default `http://docker-gate:2380`), with `DOCKER_GATE_TOKEN`: the containers the gate created `{containers: [{id, name, image, state, status, agent, created, ports}]}`, running first; a container's log end `{text, running, agent}` (at most 2,000 lines, terminal escapes removed). 404 `{off: true}` when Docker for the agents is off. |
+| `GET /api/live/join?vm=&layout=`, `/api/live/join?agent=&session=` | WebSocket (subprotocol `binary`), VNC (RFB 3.8, no VNC password: the sign-in is the web UI's) to a VM or the session's browser, through bmc-console's bridge. Pictures from `qemu-mcp` or the browser's own screenshots (every 0.4–0.5 s while joined); keys and pointer to `qemu-mcp`'s `/live/input` (keys in the VM's `layout`: `en-US`, default, or `de-DE`) or as Playwright code, Chrome DevTools `press_key` and `evaluate_script` on the session's own MCP session. 400 for a bad name or layout, 409 when the session has no open browser. |
+| `GET /api/live/join/layouts` | `{layouts: [{id, name}], default}`: the keyboard layouts a VM can be typed in. |
+| `POST /api/live/join/paste` | `{vm, layout, text}` or `{agent, session, text}`: types `text` (at most 4096 characters) on the VM's keyboard in the layout, or into the browser's focused element (Playwright `insertText`, Chrome DevTools `type_text`). `{typed, skipped}`: `skipped` are the characters the layout has no key for. |
+| `GET /api/live/join/copy?agent=&session=` | `{text}`: the text selected in the session's browser (or in its focused text field). |
 | `GET /api/live/vm/vms`, `/api/live/vm/screen?name=`, `/api/live/vm/console?name=&bytes=` | `qemu-mcp`'s live view, with the gateway key: the VMs `{vms: [{name, running, started}]}`, a VM's screen as PNG, its serial console's end `{text, end, running}` (at most 64 KiB). |
 | `GET /api/chat/image?agent=&session=&ref=` | One picture of a conversation (a tool's screenshot, a pasted picture), read through the relay; `ref` is the picture's reference from `/api/chat` (`images[].ref`). png, jpeg, gif or webp only, sent with `nosniff` and a sandbox CSP; 400 for a bad reference, 502 when the relay sends no picture (an agent image from before pictures). |
 | `POST /api/chat/send` | `{agent, session, text}`: typed into the running session, or resumes an ended one. |
@@ -314,7 +318,7 @@ Use a test broker and test tokens for experiments, see [Run a test broker](test-
 [^docker]: `broker/docker.go`: `POST /hook/docker`, 404 without `DOCKER_GATE_TOKEN`.
 [^spawn]: `broker/spawn.go`: `POST /hook/spawn`, its checks and answers.
 [^llm]: `broker/llm.go`: the local-model gateway and its settings.
-[^live]: `broker/live.go`: `/browser/{name}/mcp`, `/api/live/browser`, `/api/live/vm/…` and `/api/live/docker/…`.
+[^live]: `broker/live.go`: `/browser/{name}/mcp`, `/api/live/browser`, `/api/live/vm/…` and `/api/live/docker/…`; `broker/join.go`: `/api/live/join…`.
 [^web]: `broker/web.go`: the access list, the cookie, Bearer sessions and the JSON and same-origin checks.
 [^admin]: `broker/admin.go`: who is an admin, and the session's admin mark.
 [^a2ui]: `broker/a2ui.go`: the New session form and its `team` choice, and the `ask` surface with its comment field.

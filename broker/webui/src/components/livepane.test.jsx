@@ -22,6 +22,7 @@ vi.mock("@/lib/api", () => ({
     return {};
   }),
 }));
+vi.mock("@novnc/novnc", () => ({ default: class extends EventTarget { focus() {} disconnect() {} } }));
 // Pictures load at once (jsdom loads none), and dialogs open (jsdom has no showModal).
 globalThis.Image = class { set src(v) { this._src = v; setTimeout(() => this.onload?.(), 0); } get src() { return this._src; } };
 HTMLDialogElement.prototype.showModal ||= function showModal() { this.open = true; };
@@ -99,6 +100,19 @@ describe("LivePane", () => {
     expect(within(dialog).getByRole("img").getAttribute("src")).toMatch(/^\/api\/live\/vm\/screen\?name=fw6d&t=/);
     fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
     expect(dialog.querySelector("img")).toBeNull();
+  });
+
+  it("joins a VM's screen from full screen", async () => {
+    render(<LivePane agent="claude-1" session="s" entries={entries} live cwd="/w/app" onClose={() => {}} />);
+    fireEvent.click(await screen.findByRole("button", { name: /Full screen/ }));
+    const viewer = screen.getByRole("dialog", { name: "Screen of the VM fw6d, live" });
+    fireEvent.click(within(viewer).getByRole("button", { name: /Join/ }));
+    expect(viewer.querySelector("img")).toBeNull(); // the zoom view gives way
+    const joined = await screen.findByRole("dialog", { name: "Screen of the VM fw6d, live, joined" });
+    expect(within(joined).getByRole("button", { name: /Leave/ })).toBeTruthy();
+    expect(calls).toContain("/api/live/join/layouts");
+    fireEvent.click(within(joined).getByRole("button", { name: /Leave/ }));
+    expect(screen.queryByRole("button", { name: /Leave/ })).toBeNull();
   });
 
   it("leaves the conversation room when wide", () => {

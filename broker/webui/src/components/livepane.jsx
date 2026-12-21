@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ChevronLeft, ChevronRight, CircleDot, Container, File, Folder, GitMerge, GitPullRequest, Globe, Images, Maximize2, MonitorPlay, PanelRightClose, PanelRightOpen, Plug, Server, Sparkles, SquareCheck, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, CircleDot, Container, File, Folder, GitMerge, GitPullRequest, Globe, Images, Maximize2, MonitorPlay, MousePointerClick, PanelRightClose, PanelRightOpen, Plug, Server, Sparkles, SquareCheck, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Tip } from "@/components/ui/tooltip";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { imageURL, Lightbox } from "@/components/chatmedia";
 import { DiagramViewer } from "@/components/mermaid";
+import { JoinScreen } from "@/components/joinscreen";
 import { PANE_WIDTH, clampWidth, setPaneWidth, storedWidth } from "@/components/resize";
 import { fileTree, sessionMedia } from "@/lib/sessionmedia";
 import { viewerHref } from "@/lib/agentlinks";
@@ -35,15 +36,18 @@ function useVisible() {
 
 // LivePicture: url's picture, fetched again every `every` ms after the last one
 // arrived; the old one stays until the new one is there, so it does not flicker.
-export function LivePicture({ url, every = PICTURE_EVERY, alt, onFail, className = "" }) {
+// join ({vm} or {agent, session}): the screen can be joined, from the caption
+// or from full screen, to take part with mouse and keyboard (JoinScreen).
+export function LivePicture({ url, every = PICTURE_EVERY, alt, onFail, className = "", join = null }) {
   const [src, setSrc] = useState("");
   const [full, setFull] = useState(false);
+  const [joined, setJoined] = useState(false);
   const [at, setAt] = useState(0);
   const visible = useVisible();
   const fail = useRef(onFail);
   fail.current = onFail;
   useEffect(() => {
-    if (!url || !visible) return undefined;
+    if (!url || !visible || joined) return undefined;
     let stop = false, t = null;
     const next = () => {
       if (stop) return;
@@ -55,7 +59,13 @@ export function LivePicture({ url, every = PICTURE_EVERY, alt, onFail, className
     };
     next();
     return () => { stop = true; clearTimeout(t); };
-  }, [url, every, visible]);
+  }, [url, every, visible, joined]);
+  const startJoin = () => { setFull(false); setJoined(true); };
+  const joinButton = (cls) => join && (
+    <button type="button" onClick={startJoin} className={cls}>
+      <MousePointerClick className="size-3.5" aria-hidden />Join
+    </button>
+  );
   if (!src) return <p className="m-0 p-4 text-caption text-muted">Loading the picture…</p>;
   return (
     <figure className={`m-0 flex flex-col gap-1 ${className}`}>
@@ -64,11 +74,14 @@ export function LivePicture({ url, every = PICTURE_EVERY, alt, onFail, className
       </button>
       <figcaption className="flex items-center gap-2 text-caption text-faint">
         <span className="flex-1">Live · {absFmt.format(new Date(at))}</span>
+        {joinButton("inline-flex items-center gap-1 rounded-sm px-1 text-muted hover:text-fg")}
         <button type="button" onClick={() => setFull(true)} className="inline-flex items-center gap-1 rounded-sm px-1 text-muted hover:text-fg">
           <Maximize2 className="size-3.5" aria-hidden />Full screen
         </button>
       </figcaption>
-      <DiagramViewer src={full ? src : null} label={alt} onClose={() => setFull(false)} />
+      <DiagramViewer src={full ? src : null} label={alt} onClose={() => setFull(false)}
+        actions={join && <Tip label="Take part with your mouse and keyboard"><Button size="sm" variant="primary" onClick={startJoin}><MousePointerClick />Join</Button></Tip>} />
+      <JoinScreen target={joined ? join : null} label={alt} onLeave={() => setJoined(false)} />
     </figure>
   );
 }
@@ -99,7 +112,7 @@ function BrowserTab({ agent, session, media, live }) {
             <span className="size-2 rounded-full bg-success" aria-hidden />
             {info.backend === "playwright" ? "Playwright" : "Chrome DevTools"}, live
           </h3>
-          <LivePicture url={`/api/live/browser?${new URLSearchParams({ agent, session })}`} alt="The session's browser, live" />
+          <LivePicture url={`/api/live/browser?${new URLSearchParams({ agent, session })}`} alt="The session's browser, live" join={{ agent, session }} />
         </section>
       )}
       {!info?.live && (
@@ -160,7 +173,7 @@ function VMTab({ media }) {
           ))}
         </div>
       )}
-      <LivePicture url={`/api/live/vm/screen?${new URLSearchParams({ name: shown.name })}`} every={2000} alt={`Screen of the VM ${shown.name}, live`} />
+      <LivePicture url={`/api/live/vm/screen?${new URLSearchParams({ name: shown.name })}`} every={2000} alt={`Screen of the VM ${shown.name}, live`} join={{ vm: shown.name }} />
       <VMConsole name={shown.name} />
     </div>
   );

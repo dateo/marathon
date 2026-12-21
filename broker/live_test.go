@@ -30,7 +30,8 @@ func newFakeBrowserMCP(t *testing.T) *fakeBrowserMCP {
 			ID     any    `json:"id"`
 			Method string `json:"method"`
 			Params struct {
-				Name string `json:"name"`
+				Name      string          `json:"name"`
+				Arguments json.RawMessage `json:"arguments"`
 			} `json:"params"`
 		}
 		_ = json.NewDecoder(r.Body).Decode(&m)
@@ -47,10 +48,13 @@ func newFakeBrowserMCP(t *testing.T) *fakeBrowserMCP {
 		}
 		f.mu.Lock()
 		f.calls = append(f.calls, map[string]string{"tool": m.Params.Name, "session": sid,
-			"version": r.Header.Get("Mcp-Protocol-Version"), "auth": r.Header.Get("Authorization"), "proc": r.Header.Get("X-Phei-Proc")})
+			"version": r.Header.Get("Mcp-Protocol-Version"), "auth": r.Header.Get("Authorization"), "proc": r.Header.Get("X-Phei-Proc"), "args": string(m.Params.Arguments)})
 		f.mu.Unlock()
 		id, _ := json.Marshal(m.ID)
 		content := `[{"type":"text","text":"done"}]`
+		if m.Params.Name == playwrightRunCode && strings.Contains(string(m.Params.Arguments), "mcopy") {
+			content = `[{"type":"text","text":"### Result\n\"mcopy:aMO8bGxv:mcopy\""}]` // "hüllo"
+		}
 		if m.Params.Name == "browser_take_screenshot" {
 			content = fmt.Sprintf(`[{"type":"text","text":"Took the screenshot"},{"type":"image","mimeType":"image/png","data":%q}]`,
 				base64.StdEncoding.EncodeToString([]byte("PNG of "+sid)))
