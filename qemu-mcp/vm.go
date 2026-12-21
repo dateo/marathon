@@ -282,6 +282,13 @@ func (c *config) args(p *plan, dir, vars string) []string {
 		}
 		a = append(a, "-netdev", nd, "-device", fmt.Sprintf("%s,netdev=%s,mac=52:54:00:12:34:%02x", model, id, 0x56+i))
 	}
+	// An absolute pointer, so a click in the web UI's live view lands where it
+	// was made (live.go). Last on the line: the drives and NICs keep their PCI
+	// slots, and so the guest's interface names.
+	if !usb {
+		a = append(a, "-device", "qemu-xhci,id=xhci")
+	}
+	a = append(a, "-device", "usb-tablet,bus=xhci.0")
 	return a
 }
 

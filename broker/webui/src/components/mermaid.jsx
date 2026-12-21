@@ -52,8 +52,9 @@ const clamp = (z) => Math.min(MAX, Math.max(MIN, z));
 // trap, Escape), to zoom and pan. It opens fitted to the window. Buttons, + and
 // - and 0, Ctrl or a pinch on the wheel or trackpad, and two fingers zoom;
 // dragging or scrolling pans. It also shows a live picture (a VM's screen):
-// src may change while it is open, and the zoom stays as it is.
-export function DiagramViewer({ src, onClose, label = "Diagram" }) {
+// src may change while it is open, and the zoom stays as it is. actions are
+// more buttons for its bar (Join, for a live screen).
+export function DiagramViewer({ src, onClose, label = "Diagram", actions = null }) {
   const ref = useRef(null);
   const box = useRef(null);
   const [nat, setNat] = useState(null);
@@ -157,6 +158,7 @@ export function DiagramViewer({ src, onClose, label = "Diagram" }) {
               className="w-14 rounded-sm text-center text-caption tabular-nums text-muted hover:text-fg">{Math.round(zoom * 100)}%</button></Tip>
             <Tip label="Zoom in" kbd="+"><Button size="icon" variant="ghost" aria-label="Zoom in" onClick={() => zoomAt(zoom * 1.25)}><Plus /></Button></Tip>
             <Tip label="Fit to window" kbd="0"><Button size="icon" variant="ghost" aria-label="Fit to window" onClick={() => setZoom(fit())}><Maximize2 /></Button></Tip>
+            {actions}
             <Tip label="Close" kbd="Esc"><Button size="icon" variant="ghost" aria-label="Close" onClick={onClose}><X /></Button></Tip>
           </div>
           <div ref={box} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp}

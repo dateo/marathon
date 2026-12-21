@@ -112,6 +112,14 @@ func fakeQEMU(args []string) {
 					time.Sleep(50 * time.Millisecond)
 					os.Exit(0)
 				}
+			case "input-send-event":
+				if f := os.Getenv("FAKE_QEMU_INPUT"); f != "" {
+					b, _ := json.Marshal(req.Arguments)
+					out, _ := os.OpenFile(f, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+					out.Write(append(b, '\n'))
+					out.Close()
+				}
+				conn.Write([]byte(`{"return": {}}` + "\n"))
 			case "quit":
 				conn.Write([]byte(`{"return": {}}` + "\n"))
 				os.Exit(0)
@@ -201,7 +209,7 @@ func TestArgsForAnApplianceTest(t *testing.T) {
 		"-device qemu-xhci,id=xhci -drive id=d1,if=none,file=" + root + "/stick.raw,format=raw,snapshot=on -device usb-storage,bus=xhci.0,removable=on,drive=d1",
 		"-drive id=d2,if=none,file=" + root + "/ssd.qcow2,format=qcow2 -device nvme,drive=d2,serial=nvme2,bootindex=2",
 		"-netdev user,id=n0 -device e1000e,netdev=n0,mac=52:54:00:12:34:56",
-		"-netdev user,id=n1,net=192.168.1.0/24,hostfwd=tcp::20000-192.168.1.1:443,hostfwd=tcp::20001-192.168.1.1:22 -device virtio-net-pci,netdev=n1,mac=52:54:00:12:34:57",
+		"-netdev user,id=n1,net=192.168.1.0/24,hostfwd=tcp::20000-192.168.1.1:443,hostfwd=tcp::20001-192.168.1.1:22 -device virtio-net-pci,netdev=n1,mac=52:54:00:12:34:57 -device usb-tablet,bus=xhci.0",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("missing %q in\n%s", want, got)
@@ -219,7 +227,8 @@ func TestArgsForAnApplianceTest(t *testing.T) {
 	}
 	got = strings.Join(c.args(p, "/st/b", ""), " ")
 	if strings.Contains(got, "pflash") || !strings.Contains(got, "accel=tcg -cpu max") || !strings.Contains(got, "file="+root+"/a,,b.raw,format=raw") ||
-		!strings.Contains(got, "-netdev user,id=n0 -device virtio-net-pci") {
+		!strings.Contains(got, "-netdev user,id=n0 -device virtio-net-pci") ||
+		!strings.HasSuffix(got, "-device qemu-xhci,id=xhci -device usb-tablet,bus=xhci.0") {
 		t.Fatalf("bios args: %s", got)
 	}
 }

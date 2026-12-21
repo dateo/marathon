@@ -247,16 +247,58 @@ func (l *browserLive) browserOf(agent, pid string) *browserSession {
 const liveShotEvery = 1500 * time.Millisecond
 
 // screenshot is the current picture of s's browser, taken at most every
-// liveShotEvery however many watch it.
+// liveShotEvery however many watch it (every joinShotEvery while someone has
+// joined it, join.go).
 func (l *browserLive) screenshot(ctx context.Context, s *browserSession, key string) ([]byte, string, error) {
+	return l.screenshotEvery(ctx, s, key, liveShotEvery)
+}
+
+func (l *browserLive) screenshotEvery(ctx context.Context, s *browserSession, key string, every time.Duration) ([]byte, string, error) {
 	s.shotMu.Lock()
 	defer s.shotMu.Unlock()
-	if s.shot != nil && time.Since(s.shotAt) < liveShotEvery {
+	if s.shot != nil && time.Since(s.shotAt) < every {
 		return s.shot, s.shotMIME, nil
 	}
+	content, err := l.call(ctx, s, key, l.backends[s.Backend].Shot, map[string]any{})
+	if err != nil {
+		return nil, "", err
+	}
+	for _, c := range content {
+		if c.Type == "image" {
+			img, err := base64.StdEncoding.DecodeString(c.Data)
+			if err != nil {
+				return nil, "", err
+			}
+			s.shot, s.shotMIME, s.shotAt = img, c.MimeType, time.Now()
+			return img, c.MimeType, nil
+		}
+	}
+	return nil, "", fmt.Errorf("no picture in the answer")
+}
+
+// staleShot makes the next screenshot a fresh one: after input the picture
+// should show its effect.
+func (s *browserSession) staleShot() {
+	s.shotMu.Lock()
+	s.shotAt = time.Time{}
+	s.shotMu.Unlock()
+}
+
+// toolContent is one item of a tools/call answer.
+type toolContent struct {
+	Type     string `json:"type"`
+	Data     string `json:"data"`
+	MimeType string `json:"mimeType"`
+	Text     string `json:"text"`
+}
+
+// call runs tool with args on s's own MCP session, as if the agent had, and
+// returns the answer's content; the answer goes only to the caller here,
+// never into the agent's conversation. A tool error is an error.
+func (l *browserLive) call(ctx context.Context, s *browserSession, key, tool string, args map[string]any) ([]toolContent, error) {
 	be := l.backends[s.Backend]
 	body, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": fmt.Sprintf("marathon-live-%d", time.Now().UnixNano()),
-		"method": "tools/call", "params": map[string]any{"name": be.Shot, "arguments": map[string]any{}}})
+		"method": "tools/call", "params": map[string]any{"name": tool, "arguments": args}})
 	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, be.Upstream.String()+"/mcp", bytes.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json, text/event-stream")
@@ -269,23 +311,18 @@ func (l *browserLive) screenshot(ctx context.Context, s *browserSession, key str
 	}
 	resp, err := l.client.Do(req)
 	if err != nil {
-		return nil, "", err
+		return nil, err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode >= 400 {
 		head, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
-		return nil, "", fmt.Errorf("%s: %s %s", be.Name, resp.Status, strings.TrimSpace(string(head)))
+		return nil, fmt.Errorf("%s: %s %s", be.Name, resp.Status, strings.TrimSpace(string(head)))
 	}
-	img, mime, err := imageOfToolResult(resp)
-	if err != nil {
-		return nil, "", err
-	}
-	s.shot, s.shotMIME, s.shotAt = img, mime, time.Now()
-	return img, mime, nil
+	return toolResult(resp)
 }
 
-// imageOfToolResult: the first image of a tools/call answer, JSON or SSE.
-func imageOfToolResult(resp *http.Response) ([]byte, string, error) {
+// toolResult: the content of a tools/call answer, JSON or SSE.
+func toolResult(resp *http.Response) ([]toolContent, error) {
 	var payloads [][]byte
 	if strings.HasPrefix(resp.Header.Get("Content-Type"), "text/event-stream") {
 		sc := bufio.NewScanner(io.LimitReader(resp.Body, 32<<20))
@@ -298,20 +335,15 @@ func imageOfToolResult(resp *http.Response) ([]byte, string, error) {
 	} else {
 		raw, err := io.ReadAll(io.LimitReader(resp.Body, 32<<20))
 		if err != nil {
-			return nil, "", err
+			return nil, err
 		}
 		payloads = [][]byte{raw}
 	}
 	for _, p := range payloads {
 		var m struct {
 			Result *struct {
-				IsError bool `json:"isError"`
-				Content []struct {
-					Type     string `json:"type"`
-					Data     string `json:"data"`
-					MimeType string `json:"mimeType"`
-					Text     string `json:"text"`
-				} `json:"content"`
+				IsError bool          `json:"isError"`
+				Content []toolContent `json:"content"`
 			} `json:"result"`
 			Error *struct {
 				Message string `json:"message"`
@@ -321,27 +353,22 @@ func imageOfToolResult(resp *http.Response) ([]byte, string, error) {
 			continue
 		}
 		if m.Error != nil {
-			return nil, "", fmt.Errorf("%s", m.Error.Message)
+			return nil, fmt.Errorf("%s", m.Error.Message)
 		}
 		if m.Result == nil {
 			continue
 		}
-		for _, c := range m.Result.Content {
-			if c.Type == "image" {
-				img, err := base64.StdEncoding.DecodeString(c.Data)
-				if err != nil {
-					return nil, "", err
+		if m.Result.IsError {
+			for _, c := range m.Result.Content {
+				if c.Type == "text" {
+					return nil, fmt.Errorf("%s", c.Text)
 				}
-				return img, c.MimeType, nil
 			}
+			return nil, fmt.Errorf("the tool failed")
 		}
-		for _, c := range m.Result.Content {
-			if c.Type == "text" && m.Result.IsError {
-				return nil, "", fmt.Errorf("%s", c.Text)
-			}
-		}
+		return m.Result.Content, nil
 	}
-	return nil, "", fmt.Errorf("no picture in the answer")
+	return nil, fmt.Errorf("no answer from the tool")
 }
 
 // sessionPid is the Claude process id of a session, from its relay's report.
@@ -414,10 +441,6 @@ func (b *Broker) handleLiveVM(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusNotFound, "no such view")
 		return
 	}
-	base := os.Getenv("QEMU_MCP_URL")
-	if base == "" {
-		base = "http://qemu-mcp:8000"
-	}
 	q := url.Values{}
 	for _, k := range []string{"name", "bytes"} {
 		if v := r.URL.Query().Get(k); v != "" {
@@ -426,7 +449,7 @@ func (b *Broker) handleLiveVM(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 	defer cancel()
-	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(base, "/")+"/live/"+what+"?"+q.Encode(), nil)
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, qemuMCPURL()+"/live/"+what+"?"+q.Encode(), nil)
 	req.Header.Set("Authorization", "Bearer "+b.cfg.GatewayKey)
 	resp, err := b.browsers.client.Do(req)
 	if err != nil {

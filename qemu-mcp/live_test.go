@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -76,5 +77,50 @@ func TestLiveView(t *testing.T) {
 	}
 	if resp, _ := get("/live/screen?name=nope", "k"); resp.StatusCode != http.StatusNotFound {
 		t.Fatalf("unknown VM: %d", resp.StatusCode)
+	}
+}
+
+// TestLiveInput: a joined viewer's keys and clicks reach QEMU as qcodes and
+// absolute tablet positions; bad input is refused before QEMU sees it.
+func TestLiveInput(t *testing.T) {
+	c, root := testConfig(t)
+	t.Setenv("FAKE_QEMU", "1")
+	log := filepath.Join(t.TempDir(), "input.log")
+	t.Setenv("FAKE_QEMU_INPUT", log)
+	g := newManager(c)
+	t.Cleanup(g.stopAll)
+	if _, err := g.start(t.Context(), Spec{Name: "fw6d", Drives: []Drive{{Path: filepath.Join(root, "ssd.qcow2"), As: "nvme"}}}); err != nil {
+		t.Fatal(err)
+	}
+	hs := httptest.NewServer(authed("k", g.liveMux()))
+	t.Cleanup(hs.Close)
+	post := func(body string) int {
+		req, _ := http.NewRequest(http.MethodPost, hs.URL+"/live/input", strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer k")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		return resp.StatusCode
+	}
+	if code := post(`{"name":"fw6d","keys":[{"usage":225,"down":true},{"usage":4,"down":true}],"pointer":{"x":799,"y":0,"w":800,"h":600,"press":["left"]}}`); code != http.StatusNoContent {
+		t.Fatalf("input: %d", code)
+	}
+	for body, want := range map[string]int{
+		`{"name":"fw6d","keys":[{"usage":1,"down":true}]}`:                       http.StatusBadRequest,
+		`{"name":"fw6d","pointer":{"x":1,"y":1,"w":0,"h":600}}`:                  http.StatusBadRequest,
+		`{"name":"fw6d","pointer":{"x":1,"y":1,"w":8,"h":6,"press":["thumb"]}}`: http.StatusBadRequest,
+		`{"name":"nope","keys":[{"usage":4,"down":true}]}`:                       http.StatusNotFound,
+	} {
+		if code := post(body); code != want {
+			t.Errorf("%s: %d, want %d", body, code, want)
+		}
+	}
+	raw, _ := os.ReadFile(log)
+	got := strings.TrimSpace(string(raw))
+	want := `{"events":[{"data":{"down":true,"key":{"data":"shift","type":"qcode"}},"type":"key"},{"data":{"down":true,"key":{"data":"a","type":"qcode"}},"type":"key"},{"data":{"axis":"x","value":32767},"type":"abs"},{"data":{"axis":"y","value":0},"type":"abs"},{"data":{"button":"left","down":true},"type":"btn"}]}`
+	if got != want {
+		t.Fatalf("QMP got\n%s\nwant\n%s", got, want)
 	}
 }
