@@ -2,6 +2,7 @@
 
 ## 2026-12-21
 
+* **New**: [Troubleshoot the stack](how-to/troubleshoot.md#why-does-docker-refuse-to-start-the-stack): `make up` stopping in a build at `go mod download` with a DNS `i/o timeout` or `network is unreachable`: the build containers get no DNS answer; how to test it and give Docker another name server or let the builds use the host's network.
 * **Fix**: [Let agents use Docker](how-to/let-agents-use-docker.md): `DIND_REGISTRY` covers both services that run the `dind` image, `dind` and `dind-certs`. A Harbor cache usually has the image in its Docker Hub proxy project: `DIND_REGISTRY=<registry>/<proxy project>/library`. The troubleshooting row names `DIND_REGISTRY` instead of the `compose.override.yaml` workaround.
 
 ## 2026-12-18
