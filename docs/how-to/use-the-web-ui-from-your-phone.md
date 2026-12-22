@@ -5,7 +5,7 @@ description: "Publish the web UI on a VPN interface, allow your phone's address,
 tags: [howto, web-ui, phone, vpn, access, sessions]
 aliases: [mobile, handy, wireguard, qr code, session switcher, rename]
 status: stable
-generated: {by: claude-code/opus-5-5, at: "2026-12-18T14:40:00Z"}
+generated: {by: claude-code/opus-5-5, at: "2026-12-21T09:45:00Z"}
 sources:
   - {id: access, resource: ../../broker/access.go, title: "Who may reach the web UI (BROKER_ALLOW)"}
   - {id: web, resource: ../../broker/web.go, title: "The web UI's sign-in, cookie and pages"}
@@ -32,6 +32,7 @@ sources:
   - {id: sessionmedia, resource: ../../broker/webui/src/lib/sessionmedia.js, title: "A session's pictures, files, pages, VMs, skills and MCP servers"}
   - {id: workitems, resource: ../../broker/webui/src/lib/workitems.js, title: "The issues, work items, merge and pull requests a session worked on"}
   - {id: live, resource: ../../broker/live.go, title: "The live view's endpoints in the broker"}
+  - {id: join, resource: ../../broker/join.go, title: "Joining a browser or a VM: VNC over a WebSocket, paste and copy"}
   - {id: gate-live, resource: ../../docker-gate/live.go, title: "The containers and logs the Docker tab shows"}
   - {id: panel, resource: ../../broker/webui/src/components/panel.jsx, title: "Flyouts and how they push the page aside"}
   - {id: panels, resource: ../../broker/webui/src/pages/Panels.jsx, title: "The inbox flyout and the New session flyout"}
@@ -167,6 +168,16 @@ tabs:
   an open browser the tab shows only these screenshots.
 - **VM**: the QEMU VMs that run, the ones this session started first (others are marked "other
   session"). The chosen VM's screen live, about every 2 seconds, and its serial console.
+- **Join** (Browser and VM): **Join** under the live picture, or in its full screen, takes
+  you into the browser or the VM over the whole window (VNC in the page, through the broker):
+  your mouse and keyboard go to it, Escape included, and the picture follows about every half
+  second. **Leave** ends it. **Paste** types your clipboard (or text you paste into the field
+  it opens) into the browser's focused field or on the VM's keyboard; on a VM it types in the
+  keyboard layout you pick in the bar (US or German, kept per VM), so `@` and `z` come out
+  right whatever your own keyboard is. **Copy** (browser) puts the text selected in the page
+  on your clipboard; a VM's text is in its serial console below. **Ctrl+Alt+Del** goes to the
+  VM. With Chrome DevTools a click is handed to the element under the pointer and keys are
+  pressed whole, so drag and hover work with Playwright and VMs only.[^join]
 - **Docker**: the containers the agent created through Docker (see
   [Let the agents use Docker](let-agents-use-docker.md)), running ones first, each with its
   state, image, ports and status. The chosen one's log (its last 300 lines) below, every 2
@@ -355,6 +366,7 @@ allow no silent update. A newer notification for the same request replaces the o
 [^sessionmedia]: `broker/webui/src/lib/sessionmedia.js`: a session's pictures, files, pages, VMs, skills and MCP servers, and the file tree.
 [^workitems]: `broker/webui/src/lib/workitems.js`: the links it recognises (GitHub, GitLab, Azure DevOps, Jira), the GitHub and GitLab MCP tools and what each did, and leaving out lists, searches and failed calls.
 [^live]: `broker/live.go`: `/api/live/browser`, `/api/live/vm/…` and `/api/live/docker/…`, what the live view shows.
+[^join]: `broker/join.go`: the VNC bridge from bmc-console behind `/api/live/join`, paste and copy; `joinvm.go` and `joinbrowser.go` for the VM and the browser; the web UI's `joinscreen.jsx` runs noVNC.
 [^gate-live]: `docker-gate/live.go`: the containers and logs the **Docker** tab shows.
 [^panel]: `broker/webui/src/components/panel.jsx`: the flyouts, full screen below 900 pixels and beside the page above.
 [^panels]: `broker/webui/src/pages/Panels.jsx`: the inbox flyout with Open chat and tmux in its footer, and New session, which keeps its input when the agent changes.

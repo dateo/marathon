@@ -11,7 +11,9 @@ import { useBackLayer } from "@/lib/history";
 // the web UI's CSP refuses inline; as an <img> from a data: URL the SVG is a
 // document of its own and keeps its styles. Labels are SVG text, not HTML
 // (htmlLabels off), as an image does not render HTML inside SVG everywhere.
-// A diagram that does not parse shows as code with the reason.
+// A diagram that does not parse shows as code with the reason; Mermaid's own
+// "Syntax error" picture is suppressed, as Mermaid would leave it in a
+// temporary element on <body>, below the app.
 
 let loading = null;
 let queue = Promise.resolve();
@@ -24,7 +26,7 @@ export function renderMermaid(code, dark) {
   const run = queue.then(async () => {
     const mermaid = await load();
     mermaid.initialize({
-      startOnLoad: false, securityLevel: "strict", theme: dark ? "dark" : "neutral",
+      startOnLoad: false, suppressErrorRendering: true, securityLevel: "strict", theme: dark ? "dark" : "neutral",
       htmlLabels: false, flowchart: { htmlLabels: false }, fontFamily: '"IBM Plex Sans", ui-sans-serif, system-ui, sans-serif',
     });
     const { svg } = await mermaid.render(`mermaid-${++seq}`, code);
@@ -49,8 +51,10 @@ const clamp = (z) => Math.min(MAX, Math.max(MIN, z));
 // DiagramViewer: a diagram over the whole window in a native <dialog> (focus
 // trap, Escape), to zoom and pan. It opens fitted to the window. Buttons, + and
 // - and 0, Ctrl or a pinch on the wheel or trackpad, and two fingers zoom;
-// dragging or scrolling pans.
-export function DiagramViewer({ src, onClose }) {
+// dragging or scrolling pans. It also shows a live picture (a VM's screen):
+// src may change while it is open, and the zoom stays as it is. actions are
+// more buttons for its bar (Join, for a live screen).
+export function DiagramViewer({ src, onClose, label = "Diagram", actions = null }) {
   const ref = useRef(null);
   const box = useRef(null);
   const [nat, setNat] = useState(null);
@@ -60,13 +64,14 @@ export function DiagramViewer({ src, onClose }) {
   const touches = useRef(new Map());
   const pinch = useRef(null);
   const drag = useRef(null);
+  const fitted = useRef(false); // fitted to the window once, on the first picture
 
   useBackLayer(!!src, onClose); // Back closes it (Mobile 3.3)
   useEffect(() => {
     const d = ref.current;
     if (d && src && !d.open) d.showModal?.();
     if (d && !src && d.open) d.close?.();
-    if (!src) setNat(null);
+    if (!src) { setNat(null); fitted.current = false; }
   }, [src]);
 
   const fit = (n = nat) => {
@@ -141,25 +146,30 @@ export function DiagramViewer({ src, onClose }) {
   };
 
   return (
-    <dialog ref={ref} aria-label="Diagram" onCancel={(e) => { e.preventDefault(); onClose(); }} onKeyDown={onKey}
+    <dialog ref={ref} aria-label={label} onCancel={(e) => { e.preventDefault(); onClose(); }} onKeyDown={onKey}
       className="m-0 h-dvh max-h-none w-screen max-w-none border-0 bg-surface p-0 pt-safe-top text-fg backdrop:bg-[color-mix(in_srgb,var(--nav-bg)_70%,transparent)]">
       {src && (
         <LayerContext value={ref.current}>
         <div className="flex h-full flex-col">
           <div className="flex items-center gap-1 border-b border-line px-3 py-1.5">
-            <span className="min-w-0 flex-1 truncate text-caption text-muted">Diagram</span>
+            <span className="min-w-0 flex-1 truncate text-caption text-muted">{label}</span>
             <Tip label="Zoom out" kbd="-"><Button size="icon" variant="ghost" aria-label="Zoom out" onClick={() => zoomAt(zoom / 1.25)}><Minus /></Button></Tip>
             <Tip label="Actual size"><button type="button" onClick={() => zoomAt(1)} aria-label="Actual size"
               className="w-14 rounded-sm text-center text-caption tabular-nums text-muted hover:text-fg">{Math.round(zoom * 100)}%</button></Tip>
             <Tip label="Zoom in" kbd="+"><Button size="icon" variant="ghost" aria-label="Zoom in" onClick={() => zoomAt(zoom * 1.25)}><Plus /></Button></Tip>
             <Tip label="Fit to window" kbd="0"><Button size="icon" variant="ghost" aria-label="Fit to window" onClick={() => setZoom(fit())}><Maximize2 /></Button></Tip>
+            {actions}
             <Tip label="Close" kbd="Esc"><Button size="icon" variant="ghost" aria-label="Close" onClick={onClose}><X /></Button></Tip>
           </div>
           <div ref={box} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp}
             className="min-h-0 flex-1 cursor-grab touch-none overflow-auto select-none active:cursor-grabbing">
             <div className="flex min-h-full min-w-full w-max items-center justify-center p-4">
-              <img src={src} alt="Diagram" draggable={false}
-                onLoad={(e) => { const n = { w: e.currentTarget.naturalWidth || 1, h: e.currentTarget.naturalHeight || 1 }; setNat(n); setZoom(fit(n)); }}
+              <img src={src} alt={label} draggable={false}
+                onLoad={(e) => {
+                  const n = { w: e.currentTarget.naturalWidth || 1, h: e.currentTarget.naturalHeight || 1 };
+                  setNat(n);
+                  if (!fitted.current) { fitted.current = true; setZoom(fit(n)); }
+                }}
                 style={nat ? { width: nat.w * zoom, height: nat.h * zoom } : undefined}
                 className="block max-w-none" />
             </div>

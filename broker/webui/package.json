@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@dateo/tokens": "0.1.2",
+    "@novnc/novnc": "1.7.0",
     "@xterm/addon-clipboard": "0.2.0",
     "@xterm/addon-fit": "0.11.0",
     "@xterm/addon-web-links": "0.12.0",

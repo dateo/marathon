@@ -68,6 +68,16 @@ describe("sessionMedia skills and MCP servers", () => {
       { server: "sentry", calls: 1, errors: 0, ts: "t9", tools: [{ name: "read resource", calls: 1 }] },
     ]);
   });
+
+  it("knows the skills the session can use from the latest listing", () => {
+    expect(sessionMedia([]).available).toEqual([]);
+    const m = sessionMedia([
+      { kind: "skills", ts: "t0", names: ["deploy", "pdf"] },
+      { kind: "user", ts: "t1", text: "hi" },
+      { kind: "skills", ts: "t2", names: ["deploy", "tdd"] },
+    ]);
+    expect(m.available).toEqual(["deploy", "tdd"]);
+  });
 });
 
 describe("sessionMedia docker", () => {

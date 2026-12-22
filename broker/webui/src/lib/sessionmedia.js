@@ -1,7 +1,7 @@
 // What a session worked with, from its conversation's entries: the pictures
 // (tool screenshots and pasted ones), the files it read and changed, the pages
 // its browser visited, the VMs it started, its docker commands, the skills it
-// used, the MCP servers it called, and the issues and merge requests it worked
+// used and the ones it could use (Claude Code's latest listing), the MCP servers it called, and the issues and merge requests it worked
 // on (lib/workitems.js). For the session tree and the live pane beside the chat.
 
 import { BROWSER_TOOL } from "@/components/chatmedia";
@@ -30,6 +30,7 @@ export function sessionMedia(entries) {
   for (const e of entries || []) if (e.kind === "result") results.set(e.tool, e);
   const pictures = [], files = new Map(), pages = [], vms = new Map(), shots = [], docker = [];
   const skills = new Map(), mcps = new Map();
+  let available = [];
   const useSkill = (name, by, ts) => {
     const s = skills.get(name) || { name, uses: 0, by: [], ts };
     s.uses++;
@@ -38,6 +39,7 @@ export function sessionMedia(entries) {
     skills.set(name, s);
   };
   for (const e of entries || []) {
+    if (e.kind === "skills") { available = e.names || []; continue; }
     // A skill you started with /name (the relay marks it: Claude Code loaded
     // the skill right after the command).
     if (e.kind === "marker" && e.skill) {
@@ -99,7 +101,7 @@ export function sessionMedia(entries) {
   }
   return {
     pictures, shots, files: [...files.values()], pages, vms: [...vms.values()], docker,
-    skills: [...skills.values()], mcps: [...mcps.values()], work: workItems(entries, field),
+    skills: [...skills.values()], available, mcps: [...mcps.values()], work: workItems(entries, field),
   };
 }
 

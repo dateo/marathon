@@ -5,7 +5,7 @@ description: "Let an agent boot and test a Linux image in QEMU through the qemu-
 tags: [howto, qemu, kvm, vm, mcp, testing]
 aliases: [qemu, qemu-mcp, kvm, virtual machine, vm_start, OVMF, UEFI]
 status: stable
-generated: {by: claude-code/opus-5-5, at: "2026-12-03T12:39:00Z"}
+generated: {by: claude-code/opus-5-5, at: "2026-12-21T09:45:00Z"}
 sources:
   - {id: qemu-main, resource: ../../qemu-mcp/main.go, title: "The server, its gateway key and the /live/ routes"}
   - {id: qemu-vm, resource: ../../qemu-mcp/vm.go, title: "The drive and network options, the checks and QEMU's command line"}
@@ -16,6 +16,7 @@ sources:
   - {id: qemu-backing, resource: ../../qemu-mcp/image.go, title: "The check of a qcow2 image's backing chain and data file"}
   - {id: qemu-live, resource: ../../qemu-mcp/live.go, title: "/live/vms, /live/screen and /live/console for the live view"}
   - {id: broker-live, resource: ../../broker/live.go, title: "The broker's /api/live/vm, passed on with the gateway key"}
+  - {id: qemu-input, resource: ../../qemu-mcp/input.go, title: "/live/input: a joined viewer's keys and pointer through QMP"}
   - {id: compose, resource: ../../compose.yaml, title: "The qemu-mcp service: user, network and confinement"}
   - {id: agents-config, resource: ../../scripts/agents-config.py, title: "Folders and KVM for qemu-mcp"}
   - {id: mcp-default, resource: ../../config/mcp-servers.default.json, title: "The qemu entry of the default MCP list"}
@@ -81,6 +82,13 @@ tab with the VM's screen and serial console live (see
 [Use the web UI from your phone](use-the-web-ui-from-your-phone.md#how-do-i-watch-the-browser-vms-and-containers-beside-the-conversation)).
 The broker reads them from `qemu-mcp`'s `/live/vms`, `/live/screen` and `/live/console`, which
 need the same gateway key as the tools.[^qemu-live][^broker-live]
+
+**Join** under the screen (or in its full screen) lets you work in the VM yourself: your mouse
+and keyboard go to it, and **Paste** types text on its keyboard in the layout you pick (US or
+German). For the mouse, every VM has a USB tablet, added last on QEMU's command line so the
+drives and network cards keep their PCI slots and the guest its interface names. The
+broker sends the input to `qemu-mcp`'s `POST /live/input` (keys as USB HID usages, the
+pointer as a position on the picture).[^qemu-input]
 
 # How are drives and network cards set?
 
@@ -181,6 +189,7 @@ The service's log: `docker compose logs qemu-mcp`. The serial output of each VM 
 [^qemu-image]: `qemu-mcp/Dockerfile`: the image with QEMU, OVMF and `qemu-img`.
 [^qemu-backing]: `qemu-mcp/image.go`: the check of a qcow2 image's backing chain and data file.
 [^qemu-live]: `qemu-mcp/live.go`: `/live/vms`, `/live/screen` and `/live/console` for the web UI's live view.
+[^qemu-input]: `qemu-mcp/input.go`: `/live/input`, keys and the pointer through QMP `input-send-event`; `qemu-mcp/vm.go`: the `usb-tablet`.
 [^broker-live]: `broker/live.go`: the broker's `/api/live/vm/…`, which passes them on with the gateway key.
 [^compose]: `compose.yaml`: the `qemu-mcp` service, its user, `mcp-net`, `cap_drop` and `no-new-privileges`.
 [^agents-config]: `scripts/agents-config.py`: folders and KVM for `qemu-mcp`.
