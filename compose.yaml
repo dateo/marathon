@@ -27,6 +27,10 @@ x-agent-env: &agent-env
   # `go build` (make, stackctl) links.
   GOCACHE: /home/${USER_NAME:-developer}/.cache/go-build
   GIT_CONFIG_GLOBAL: /etc/claude-shared/gitconfig
+  # Go runs this many compilers (and test binaries) at once, not one per host
+  # CPU: a cold build of a large module took ~1.5 GiB per compiler. GOMAXPROCS,
+  # not GOFLAGS=-p: agents set GOFLAGS in their own commands.
+  GOMAXPROCS: ${AGENT_GOMAXPROCS:-4}
 
 x-agent-volumes:
   go-sdk: &go-sdk "${HOST_GOROOT:?Set HOST_GOROOT in .env (run ./scripts/setup.sh)}:/opt/host-go:ro"
@@ -94,6 +98,9 @@ x-agent: &agent
   command: ["sleep", "infinity"]
   # Chrome inside the agent (chrome-devtools-local) needs more than the 64m default /dev/shm.
   shm_size: ${BROWSER_SHM_SIZE:-1gb}
+  # A runaway build hits the limit in its own agent: without one, the host's OOM
+  # killer picks from every process, the desktop session and stackctl included.
+  mem_limit: ${AGENT_MEM_LIMIT:-8g}
   networks: [mcp-net]
   depends_on:
     - session-broker
@@ -145,6 +152,7 @@ services:
       # No MCP_GATEWAY_KEY: no MCP bridges here. The broker's hooks and relay take
       # the agent's own BROKER_HOOK_TOKEN (compose.agents.yaml).
       GOROOT: /opt/host-go
+      GOMAXPROCS: ${AGENT_GOMAXPROCS:-4}
       GIT_CONFIG_GLOBAL: /etc/claude-shared/gitconfig
       ANTHROPIC_BASE_URL: http://session-broker:8790/llm
       # "local" is an alias: the broker puts the model chosen in the web UI in.
