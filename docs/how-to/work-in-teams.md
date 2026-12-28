@@ -31,6 +31,7 @@ sources:
   - {id: briefs, resource: ../../broker/briefs.go, title: "Repository briefs: kept per repository and commit, and the line in a spawned session's first prompt"}
   - {id: turnmcp, resource: ../../agents/turn-mcp.py, title: "read_repo_brief and write_repo_brief in the marathon MCP server"}
   - {id: weekly, resource: ../../broker/weekly.go, title: "The weekly token summary: last week's figures, sent through phei on Mondays"}
+  - {id: scorecard, resource: ../../broker/teamscore.go, title: "The team scorecard: the team ledger, leader tokens and each team's figures"}
   - {id: comparisons, resource: ../../broker/webui/src/components/comparisons.jsx, title: "A/B comparisons: a comparison's tasks side by side, per variant"}
 ---
 
