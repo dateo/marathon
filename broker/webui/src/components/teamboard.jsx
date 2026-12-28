@@ -11,6 +11,7 @@ import { api, SignedOut } from "@/lib/api";
 import { absFmt, agentNumber, chatHash, rel } from "@/lib/format";
 import { matches, shortId, talkPairs, teamRoster } from "@/lib/teamboard";
 import { TaskItem } from "@/components/taskhandoff";
+import { TeamScorecard } from "@/components/teamscore";
 
 // The team board: one team at a glance. Left, its sessions as a tree (the
 // leader, the sessions it spawned under it, the other members) with what each
@@ -212,6 +213,7 @@ export function TeamBoard({ view, activity, conversation, onReload, admin = fals
         {/* Any team can go, also one its agents formed and left behind. */}
         {admin && <Button size="sm" variant="ghost" onClick={onDelete}><Trash2 />Delete</Button>}
       </CardHeader>
+      <div className="border-b border-line p-4"><TeamScorecard team={t.id} onSignedOut={onSignedOut} /></div>
       <div className="grid gap-4 p-4 lg:grid-cols-[minmax(280px,380px)_minmax(0,1fr)]">
         <section aria-label="Sessions" className="flex min-w-0 flex-col gap-3">
           <h3 className="m-0 text-label">Sessions</h3>

@@ -124,6 +124,7 @@ func main() {
 	b.looks = newAgentLooks(stateDir)
 	b.briefs = newBriefStore(stateDir)
 	b.flows = newTeamFlows(stateDir)
+	b.ledger = newTeamLedger(stateDir)
 	b.arts = newArtifactStore(stateDir)
 	b.browsers = newBrowserLive()
 	b.browsers.key = cfg.GatewayKey
@@ -141,6 +142,7 @@ func main() {
 	b.phei = newPheiSource(os.Getenv("PHEI_URL"), os.Getenv("PHEI_TOKEN"))
 	go b.runPhei()
 	go b.runSpawnEnder()
+	go b.runTeamObserver()
 	go b.runWeeklySummary(stateDir)
 	go b.dialogDefaults()
 	if b.ports, err = parsePortMap(os.Getenv("AGENT_PORT_MAP"), addrPort(cfg.UIAddr), addrPort(cfg.HookAddr)); err != nil {
@@ -198,6 +200,7 @@ type Broker struct {
 	looks      *agentLooks     // the agents' names and icons in the web UI (agentlook.go)
 	briefs     *briefStore     // repository briefs for the sessions after (briefs.go)
 	flows      *teamFlows      // how each team's sessions work: pstack, goal (teamflow.go)
+	ledger     *teamLedger     // teams' finished work and leaders, for the scorecard (teamscore.go)
 	browsers   *browserLive    // the agents' browser MCP sessions, for the live view (live.go)
 	arts       *artifactStore  // the agents' claude.ai artifacts, copied locally (artifacts.go)
 
@@ -629,6 +632,7 @@ func (b *Broker) uiMux() http.Handler {
 	mux.HandleFunc("POST /api/restarted/dismiss", b.authUI(b.handleRestarted))
 	// Everyone signed in sees the teams; only an admin changes them.
 	mux.HandleFunc("GET /api/phei/teams", b.authUI(b.handlePheiTeams))
+	mux.HandleFunc("GET /api/teams/{team}/score", b.authUI(b.handleTeamScore))
 	for _, route := range teamChangeRoutes {
 		mux.HandleFunc(route, b.adminUI(b.handlePheiTeams))
 	}
