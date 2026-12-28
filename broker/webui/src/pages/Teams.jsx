@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Plus, Users } from "lucide-react";
+import { BookOpen, Plus, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -10,6 +10,7 @@ import { SidePanel } from "@/components/panel";
 import { api, SignedOut } from "@/lib/api";
 import { ConversationCard } from "@/components/conversation";
 import { TeamBoard } from "@/components/teamboard";
+import { PlaybooksPanel } from "@/components/playbooks";
 
 // Teams: phei's teams of the user. Standing teams (made here, from agents)
 // can be edited and deleted; a session takes part when it is started for
@@ -128,6 +129,7 @@ export function TeamsPage({ activity, admin, onSignedOut }) {
   const [error, setError] = useState("");
   const [form, setForm] = useState(null); // {team} or {} for new
   const [doomed, setDoomed] = useState(null);
+  const [playbooks, setPlaybooks] = useState(false);
   const load = useCallback(async () => {
     try { setViews(await api("/api/phei/teams")); setError(""); } catch (e) {
       if (e instanceof SignedOut) onSignedOut(); else setError(e.message || "no answer");
@@ -159,7 +161,10 @@ export function TeamsPage({ activity, admin, onSignedOut }) {
           <h1 className="m-0 text-page-title">Teams</h1>
           <p className="m-0 text-table text-muted">Agents that work together through phei: they see each other, hand tasks on, and ask the leader first.{admin ? "" : " Only an admin can change teams."}</p>
         </div>
-        {admin && <Button variant="primary" onClick={() => setForm({})}><Plus />New team</Button>}
+        <div className="flex gap-2">
+          <Button onClick={() => { setForm(null); setPlaybooks(true); }}><BookOpen />Playbooks</Button>
+          {admin && <Button variant="primary" onClick={() => { setPlaybooks(false); setForm({}); }}><Plus />New team</Button>}
+        </div>
       </header>
       {error && <ErrorLine>{error}</ErrorLine>}
       {!views && !error && <p className="m-0 text-table text-muted" role="status">Asking phei for the teams…</p>}
@@ -175,6 +180,7 @@ export function TeamsPage({ activity, admin, onSignedOut }) {
           {!error && tab === ALL && <TabsContent value={ALL}><ConversationCard views={views} onSignedOut={onSignedOut} /></TabsContent>}
         </Tabs>
       )}
+      {playbooks && <PlaybooksPanel admin={admin} agents={agents} onClose={() => setPlaybooks(false)} onTeamsChanged={load} onSignedOut={onSignedOut} />}
       {admin && form && <TeamForm team={form.team} agents={agents} onClose={() => setForm(null)} onSaved={() => { setForm(null); load(); }} onSignedOut={onSignedOut} />}
       <ConfirmDialog open={!!doomed} title={`Delete team ${doomed?.name || ""}?`} action="Delete team" tone="danger" onConfirm={remove} onCancel={() => setDoomed(null)}>
         Its sessions leave the team and are told; its open tasks are dropped. The agents keep working on their own.

@@ -622,7 +622,8 @@ func (b *Broker) handleRelayDone(w http.ResponseWriter, r *http.Request) {
 
 // teamChangeRoutes change phei's teams through the broker: admins only.
 var teamChangeRoutes = []string{"POST /api/phei/teams", "PATCH /api/phei/teams/{team}", "DELETE /api/phei/teams/{team}",
-	"POST /api/phei/teams/{team}/members", "DELETE /api/phei/teams/{team}/members/{session}", "POST /api/phei/teams/{team}/leader"}
+	"POST /api/phei/teams/{team}/members", "DELETE /api/phei/teams/{team}/members/{session}", "POST /api/phei/teams/{team}/leader",
+	"POST /api/phei/teams/playbooks", "PUT /api/phei/teams/playbooks/{playbook}", "DELETE /api/phei/teams/playbooks/{playbook}"}
 
 func (b *Broker) uiMux() http.Handler {
 	mux := http.NewServeMux()
@@ -635,6 +636,8 @@ func (b *Broker) uiMux() http.Handler {
 	mux.HandleFunc("POST /api/restarted/dismiss", b.authUI(b.handleRestarted))
 	// Everyone signed in sees the teams; only an admin changes them.
 	mux.HandleFunc("GET /api/phei/teams", b.authUI(b.handlePheiTeams))
+	mux.HandleFunc("GET /api/phei/teams/playbooks", b.authUI(b.handlePheiTeams))
+	mux.HandleFunc("GET /api/phei/teams/playbooks/{playbook}", b.authUI(b.handlePheiTeams))
 	mux.HandleFunc("GET /api/teams/{team}/score", b.authUI(b.handleTeamScore))
 	for _, route := range teamChangeRoutes {
 		mux.HandleFunc(route, b.adminUI(b.handlePheiTeams))
