@@ -31,6 +31,7 @@ sources:
   - {id: briefs, resource: ../../broker/briefs.go, title: "Repository briefs: kept per repository and commit, and the line in a spawned session's first prompt"}
   - {id: turnmcp, resource: ../../agents/turn-mcp.py, title: "read_repo_brief and write_repo_brief in the marathon MCP server"}
   - {id: weekly, resource: ../../broker/weekly.go, title: "The weekly token summary: last week's figures, sent through phei on Mondays"}
+  - {id: playbooks, resource: ../../broker/webui/src/components/playbooks.jsx, title: "Playbooks: the list, the editor, starting a team from one"}
   - {id: checks, resource: ../../broker/checks.go, title: "Checks run again: done tasks, the queue for the host worker and the result in phei"}
   - {id: scorecard, resource: ../../broker/teamscore.go, title: "The team scorecard: the team ledger, leader tokens and each team's figures"}
   - {id: comparisons, resource: ../../broker/webui/src/components/comparisons.jsx, title: "A/B comparisons: a comparison's tasks side by side, per variant"}
@@ -326,6 +327,23 @@ tasks with a `report.commit` can be checked. A failed check sends the delegator 
 task card shows the result. The checks run one at a time and, unlike the Containers page's
 operations, never wait for one another.[^checks]
 
+**Playbooks** describe a team by its roles, so you can start the same kind of team again. Open
+**Playbooks** on the Teams page; an admin edits them, everyone else reads them. A playbook has:
+
+- roles: each with agents, a tier (or "By the rules") and seats. The `lead` role's agent leads
+  the team. One role may review the others' done tasks;
+- rules: the first match on a task's kind, risk or size picks the tier for a role on "By the
+  rules";
+- how often a failed task is tried again one tier up, and on which tiers;
+- the team's flow (pstack, goal) and how the leader starts sessions.
+
+**Start team** makes a standing team from a playbook. Teams follow every save of their playbook:
+phei updates their agents, leader and spawn limit, and the broker updates their flow. **Earlier
+versions** loads one of the last 20 into the form; save it to make it the latest. phei refuses a
+save over a version someone else saved in between, so load the playbook again. The leader of
+such a team leaves out agent and tier in `team_spawn` and sets the spec's `kind` and `risk`;
+phei picks the rest, tries failed work again and has the review role check done work.[^playbooks]
+
 **Before you change a default** (a tier's model or effort, the MCP servers, the instructions),
 compare on tasks you know. Keep a few typical tasks of a repository in a file of it, for example
 `docs/reference-tasks.md`, each with a goal and a `Done when` line:
@@ -380,6 +398,7 @@ broker.
 [^briefs]: `broker/briefs.go`: repository briefs, kept per repository and commit, and the line in a spawned session's first prompt.
 [^turnmcp]: `agents/turn-mcp.py`: `read_repo_brief` and `write_repo_brief` in the `marathon` MCP server.
 [^weekly]: `broker/weekly.go`: the weekly token summary, last week's figures sent through phei on Mondays.
+[^playbooks]: `broker/webui/src/components/playbooks.jsx`: the list and the editor; `broker/phei.go`: the proxy and the flow of a playbook's teams. phei's side: phei `docs/agent-teams.md`, "Playbooks".
 [^checks]: `broker/checks.go`: finding done tasks, the queue and recording the result in phei; `tui/hostcheck.go`: the clone and the container. phei's side: phei `docs/agent-teams.md`, "Checks run again".
 [^scorecard]: `broker/teamscore.go`: the team ledger and the scorecard; `broker/webui/src/components/teamscore.jsx`: the card. phei's fields: phei `docs/agent-teams.md`, "History for measuring a team".
 [^comparisons]: `broker/webui/src/lib/taskcost.js` and `broker/webui/src/components/comparisons.jsx`: a comparison's tasks side by side, per variant.

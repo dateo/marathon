@@ -386,11 +386,70 @@ func (b *Broker) handlePheiTeams(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadGateway, "phei: it does not accept the broker's token; run ./scripts/phei-config.py and recreate phei")
 		return
 	}
+	out, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+	if resp.StatusCode < 300 && r.Method != http.MethodGet && r.Method != http.MethodDelete {
+		b.followPlaybookFlow(r.Context(), r.Pattern, out)
+	}
 	if ct := resp.Header.Get("Content-Type"); ct != "" {
 		w.Header().Set("Content-Type", ct)
 	}
 	w.WriteHeader(resp.StatusCode)
-	_, _ = io.Copy(w, io.LimitReader(resp.Body, 4<<20))
+	_, _ = w.Write(out)
+}
+
+// followPlaybookFlow keeps the flow (pstack, goal) of teams started from a
+// playbook at the playbook's latest version: phei keeps the playbook and has
+// its teams follow it, the flow lives here. It acts on what phei answered to
+// a saved playbook (its teams are looked up) or to a team started from one.
+func (b *Broker) followPlaybookFlow(ctx context.Context, pattern string, body []byte) {
+	type playbookFlow struct {
+		Flow teamFlow `json:"flow"`
+	}
+	switch {
+	case strings.HasPrefix(pattern, "POST /api/phei/teams/playbooks"), strings.HasPrefix(pattern, "PUT /api/phei/teams/playbooks/"):
+		var pb struct {
+			ID   string       `json:"id"`
+			Spec playbookFlow `json:"spec"`
+		}
+		if json.Unmarshal(body, &pb) != nil || pb.ID == "" {
+			return
+		}
+		var views []struct {
+			Team struct {
+				ID       string `json:"id"`
+				Playbook *struct {
+					ID string `json:"id"`
+				} `json:"playbook"`
+			} `json:"team"`
+		}
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		defer cancel()
+		if err := b.phei.do(ctx, http.MethodGet, "/api/teams", nil, nil, &views); err != nil {
+			log.Printf("playbook flow: phei: %v", err)
+			return
+		}
+		for _, v := range views {
+			if v.Team.Playbook != nil && v.Team.Playbook.ID == pb.ID {
+				b.setFlow(v.Team.ID, pb.Spec.Flow)
+			}
+		}
+	case pattern == "POST /api/phei/teams":
+		var t struct {
+			ID       string `json:"id"`
+			Playbook *struct {
+				Spec playbookFlow `json:"spec"`
+			} `json:"playbook"`
+		}
+		if json.Unmarshal(body, &t) == nil && t.Playbook != nil && teamIDRe.MatchString(t.ID) {
+			b.setFlow(t.ID, t.Playbook.Spec.Flow)
+		}
+	}
+}
+
+func (b *Broker) setFlow(team string, flow teamFlow) {
+	if err := b.flows.set(team, flow); err != nil {
+		log.Printf("playbook flow: team %s: %v", team, err)
+	}
 }
 
 // pheiTeam is the part of a phei team New session needs.
@@ -400,7 +459,10 @@ type pheiTeam struct {
 	Agents []string `json:"agents"`
 }
 
-var teamIDRe = regexp.MustCompile(`^t_[0-9a-f]{16}$`)
+var (
+	teamIDRe     = regexp.MustCompile(`^t_[0-9a-f]{16}$`)
+	playbookIDRe = regexp.MustCompile(`^pb_[0-9a-f]{16}$`)
+)
 
 // pheiSessionRe is a phei session id in a path: one plain segment, never
 // "." or ".." and no escapes ("cc-<uuid>", a worker's id).
@@ -412,6 +474,17 @@ var pheiSessionRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$`)
 // would send those to phei with the admin token.
 func pheiTeamsPath(r *http.Request) (string, bool) {
 	path := "/api/teams"
+	if strings.Contains(r.Pattern, "/playbooks") {
+		path += "/playbooks"
+		if strings.Contains(r.Pattern, "{playbook}") {
+			id := r.PathValue("playbook")
+			if !playbookIDRe.MatchString(id) {
+				return "", false
+			}
+			path += "/" + id
+		}
+		return path, true
+	}
 	if strings.Contains(r.Pattern, "{team}") {
 		team := r.PathValue("team")
 		if !teamIDRe.MatchString(team) {

@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -443,6 +444,9 @@ func TestTeamChangesNeedAnAdmin(t *testing.T) {
 		{http.MethodPost, "/api/phei/teams/t_0123456789abcdef/members", `{"session_id":"cc-x"}`},
 		{http.MethodDelete, "/api/phei/teams/t_0123456789abcdef/members/cc-x", ""},
 		{http.MethodPost, "/api/phei/teams/t_0123456789abcdef/leader", `{"session_id":"cc-x","pin":true}`},
+		{http.MethodPost, "/api/phei/teams/playbooks", `{"name":"feature","spec":{}}`},
+		{http.MethodPut, "/api/phei/teams/playbooks/pb_0123456789abcdef", `{"name":"feature","version":1,"spec":{}}`},
+		{http.MethodDelete, "/api/phei/teams/playbooks/pb_0123456789abcdef", ""},
 	}
 	if len(changes) != len(teamChangeRoutes) {
 		t.Fatalf("test %d of %d team change routes", len(changes), len(teamChangeRoutes))
@@ -482,5 +486,82 @@ func TestTeamChangesNeedAnAdmin(t *testing.T) {
 	}
 	if code := do("ui", http.MethodPut, "/api/teamflows/t_0123456789abcdef", `{"pstack":true,"goal":true}`); code != http.StatusOK {
 		t.Fatalf("admin PUT teamflows: %d", code)
+	}
+}
+
+// Playbooks go to phei's playbook API; a saved playbook's flow reaches the
+// teams started from it, and a team started from one gets its flow.
+func TestPheiPlaybooksForwarded(t *testing.T) {
+	h := newHarness(t)
+	var paths []string
+	fake := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		paths = append(paths, r.Method+" "+r.URL.Path)
+		pb := map[string]any{"id": "pb_0123456789abcdef", "version": 2, "spec": map[string]any{"flow": map[string]any{"pstack": true, "goal": true}}}
+		switch {
+		case r.URL.Path == "/api/teams" && r.Method == http.MethodGet:
+			writeJSON(w, http.StatusOK, []any{
+				map[string]any{"team": map[string]any{"id": "t_00000000000000a1", "playbook": map[string]any{"id": "pb_0123456789abcdef"}}},
+				map[string]any{"team": map[string]any{"id": "t_00000000000000b2"}},
+			})
+		case r.URL.Path == "/api/teams" && r.Method == http.MethodPost:
+			writeJSON(w, http.StatusCreated, map[string]any{"id": "t_00000000000000c3",
+				"playbook": map[string]any{"id": "pb_0123456789abcdef", "spec": map[string]any{"flow": map[string]any{"goal": true}}}})
+		case r.Method == http.MethodDelete:
+			w.WriteHeader(http.StatusNoContent)
+		case r.URL.Path == "/api/teams/playbooks" && r.Method == http.MethodGet:
+			writeJSON(w, http.StatusOK, []any{pb})
+		default:
+			writeJSON(w, http.StatusOK, pb)
+		}
+	}))
+	t.Cleanup(fake.Close)
+	h.b.phei = newPheiSource(fake.URL, "phei-admin")
+	h.b.flows = newTeamFlows("")
+	do := func(method, path, body string) int {
+		req, _ := http.NewRequest(method, h.ui.URL+path, strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer ui")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		return resp.StatusCode
+	}
+	for _, c := range []struct {
+		method, path string
+		code         int
+		phei         string
+	}{
+		{http.MethodGet, "/api/phei/teams/playbooks", 200, "GET /api/teams/playbooks"},
+		{http.MethodGet, "/api/phei/teams/playbooks/pb_0123456789abcdef", 200, "GET /api/teams/playbooks/pb_0123456789abcdef"},
+		{http.MethodPut, "/api/phei/teams/playbooks/pb_0123456789abcdef", 200, "PUT /api/teams/playbooks/pb_0123456789abcdef"},
+		{http.MethodDelete, "/api/phei/teams/playbooks/pb_0123456789abcdef", 204, "DELETE /api/teams/playbooks/pb_0123456789abcdef"},
+		{http.MethodPost, "/api/phei/teams/playbooks", 200, "POST /api/teams/playbooks"},
+	} {
+		n := len(paths)
+		if code := do(c.method, c.path, "{}"); code != c.code || !slices.Contains(paths[n:], c.phei) {
+			t.Fatalf("%s %s: %d, phei got %v", c.method, c.path, code, paths[n:])
+		}
+	}
+	if f := h.b.flows.get("t_00000000000000a1"); !f.Pstack || !f.Goal {
+		t.Fatalf("the playbook's team did not get its flow: %+v", f)
+	}
+	if f := h.b.flows.get("t_00000000000000b2"); f.Pstack || f.Goal {
+		t.Fatalf("another team got the playbook's flow: %+v", f)
+	}
+	if code := do(http.MethodPost, "/api/phei/teams", `{"name":"shop","playbook":"pb_0123456789abcdef"}`); code != http.StatusCreated {
+		t.Fatalf("team from a playbook: %d", code)
+	}
+	if f := h.b.flows.get("t_00000000000000c3"); f.Pstack || !f.Goal {
+		t.Fatalf("a team started from a playbook: %+v", f)
+	}
+	n := len(paths)
+	for _, p := range []string{"/api/phei/teams/playbooks/%2e%2e", "/api/phei/teams/playbooks/pb_0123456789abcdef%2F..%2Ftokens", "/api/phei/teams/playbooks/t_0123456789abcdef"} {
+		if code := do(http.MethodGet, p, ""); code != http.StatusBadRequest {
+			t.Fatalf("%s: %d", p, code)
+		}
+	}
+	if len(paths) != n {
+		t.Fatalf("forwarded to phei: %v", paths[n:])
 	}
 }
