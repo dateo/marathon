@@ -32,9 +32,9 @@ func scoreFixture(h0 time.Time) (*teamLedger, []*UsageReport) {
 		{SessionID: "cc-lead2", Agent: "claude-2", How: "elected", Start: h(10)},
 	}}
 	l.Tasks = map[string]ledgerTask{
-		"k_00000000000000aa": {ID: "k_00000000000000aa", Team: "t1", Status: "done", Tier: "small", Check: "fail", Branch: "spawn/shop/a",
+		"k_00000000000000aa": {ID: "k_00000000000000aa", Team: "t1", Status: "done", Tier: "small", Role: "builder", Check: "fail", Branch: "spawn/shop/a",
 			Created: h(0), TakenAt: h(1), FinishedAt: h(3), Updated: h(3)},
-		"k_00000000000000bb": {ID: "k_00000000000000bb", Team: "t1", Status: "failed", Created: h(0), FinishedAt: h(4), Updated: h(4)},
+		"k_00000000000000bb": {ID: "k_00000000000000bb", Team: "t1", Status: "failed", Role: "builder", Created: h(0), FinishedAt: h(4), Updated: h(4)},
 		"k_00000000000000cc": {ID: "k_00000000000000cc", Team: "t1", Status: "cancelled", Created: h(0), FinishedAt: h(4), Updated: h(4)},
 		"k_00000000000000dd": {ID: "k_00000000000000dd", Team: "t1", Status: "done", Created: h(-50), FinishedAt: h(-40), Updated: h(-40)},
 		"k_00000000000000ee": {ID: "k_00000000000000ee", Team: "t1", Status: "assigned", Branch: "spawn/shop/a", Created: h(5), Updated: h(5)},
@@ -81,6 +81,9 @@ func TestScoreTeam(t *testing.T) {
 	}
 	if !near(float64(s.QuestionWait), 180) || s.Holds["answered"] != 1 || s.Holds["timeout"] != 1 || s.Holds["held"] != 1 {
 		t.Fatalf("questions: %v %v", s.QuestionWait, s.Holds)
+	}
+	if len(s.ByRole) != 1 || s.ByRole[0].Role != "builder" || s.ByRole[0].Tasks != 2 || s.ByRole[0].Done != 1 || s.ByRole[0].Failed != 1 {
+		t.Fatalf("by role: %+v", s.ByRole)
 	}
 	if len(s.Checks) != 1 || s.Checks["fail"] != 1 {
 		t.Fatalf("checks: %v", s.Checks)

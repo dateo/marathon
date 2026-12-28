@@ -38,6 +38,7 @@ type ledgerTask struct {
 	Title         string    `json:"title"`
 	Status        string    `json:"status"`
 	Tier          string    `json:"tier,omitempty"`
+	Role          string    `json:"role,omitempty"` // the playbook role it was spawned in
 	EscalatedFrom string    `json:"escalatedFrom,omitempty"`
 	Branch        string    `json:"branch,omitempty"`
 	Created       time.Time `json:"created"`
@@ -148,6 +149,7 @@ type pheiTeamView struct {
 		Title         string    `json:"title"`
 		Status        string    `json:"status"`
 		Tier          string    `json:"tier"`
+		Role          string    `json:"role"`
 		EscalatedFrom string    `json:"escalatedFrom"`
 		Created       time.Time `json:"created"`
 		Updated       time.Time `json:"updated"`
@@ -193,7 +195,7 @@ func (l *teamLedger) merge(views []pheiTeamView, now time.Time) (gone []string) 
 			if !t.TakenAt.IsZero() || !t.FinishedAt.IsZero() {
 				l.History = true
 			}
-			lt := ledgerTask{ID: t.ID, Team: id, Title: t.Title, Status: t.Status, Tier: t.Tier, EscalatedFrom: t.EscalatedFrom,
+			lt := ledgerTask{ID: t.ID, Team: id, Title: t.Title, Status: t.Status, Tier: t.Tier, Role: t.Role, EscalatedFrom: t.EscalatedFrom,
 				Created: t.Created, Updated: t.Updated, TakenAt: t.TakenAt, FinishedAt: t.FinishedAt}
 			if t.Report != nil {
 				lt.Branch = t.Report.Branch
@@ -343,6 +345,16 @@ type teamScore struct {
 	// again: pass, fail, error, not_runnable (TEAM_CHECKS=on).
 	Checks map[string]int `json:"checks"`
 	ByTier []tierLine     `json:"byTier"`
+	// ByRole is the same by playbook role, for tasks spawned in one.
+	ByRole []roleLine `json:"byRole"`
+}
+
+type roleLine struct {
+	Role    string    `json:"role"`
+	Tasks   int       `json:"tasks"`
+	Done    int       `json:"done"`
+	Failed  int       `json:"failed"`
+	PerDone jsonFloat `json:"perDone"`
 }
 
 type tierLine struct {
@@ -421,6 +433,8 @@ func (l *teamLedger) scoreTeam(reps []*UsageReport, team string, from, to time.T
 
 	tiers := map[string]*tierLine{}
 	tierCost := map[string]float64{}
+	roles := map[string]*roleLine{}
+	roleCost := map[string]float64{}
 	var lead, work []float64
 	for id, t := range finished {
 		tier := cmpOr(t.Tier, "default")
@@ -431,6 +445,22 @@ func (l *teamLedger) scoreTeam(reps []*UsageReport, team string, from, to time.T
 		}
 		tl.Tasks++
 		c := taskCost[id]
+		if t.Role != "" {
+			rl := roles[t.Role]
+			if rl == nil {
+				rl = &roleLine{Role: t.Role}
+				roles[t.Role] = rl
+			}
+			rl.Tasks++
+			switch t.Status {
+			case "done":
+				rl.Done++
+				roleCost[t.Role] += c
+			case "failed":
+				rl.Failed++
+				roleCost[t.Role] += c
+			}
+		}
 		switch t.Status {
 		case "done":
 			s.Done++
@@ -467,6 +497,12 @@ func (l *teamLedger) scoreTeam(reps []*UsageReport, team string, from, to time.T
 		s.ByTier = append(s.ByTier, *tl)
 	}
 	slices.SortFunc(s.ByTier, func(a, b tierLine) int { return strings.Compare(tierOrder(a.Tier), tierOrder(b.Tier)) })
+	s.ByRole = []roleLine{}
+	for _, rl := range roles {
+		rl.PerDone = ratio(roleCost[rl.Role], float64(rl.Done))
+		s.ByRole = append(s.ByRole, *rl)
+	}
+	slices.SortFunc(s.ByRole, func(a, b roleLine) int { return strings.Compare(a.Role, b.Role) })
 
 	var waits []float64
 	for _, q := range l.Questions {

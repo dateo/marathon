@@ -76,6 +76,21 @@ function checkWords(checks) {
   return parts.join(", ");
 }
 
+// Breakdown: tasks, done and cost per done task by tier or playbook role.
+function Breakdown({ caption, head, rows, k }) {
+  if (!rows?.length) return null;
+  return (
+    <table className="w-full border-collapse text-table">
+      <caption className="text-left text-caption text-muted">{caption}</caption>
+      <thead><tr className="text-caption text-faint"><th className="py-1 text-left font-normal">{head}</th><th className="text-right font-normal">Tasks</th><th className="text-right font-normal">Done</th><th className="text-right font-normal">Per done</th></tr></thead>
+      <tbody>{rows.map((t) => (
+        <tr key={t[k]} className="border-t border-line"><td className="py-1">{t[k]}</td><td className="text-right tabular-nums">{t.tasks}</td>
+          <td className="text-right tabular-nums">{t.done}</td><td className="text-right tabular-nums">{t.perDone == null ? "–" : usd(t.perDone)}</td></tr>))}
+      </tbody>
+    </table>
+  );
+}
+
 export function TeamScorecard({ team, onSignedOut }) {
   const [days, setDays] = useState("7");
   const [data, setData] = useState(null);
@@ -122,14 +137,8 @@ export function TeamScorecard({ team, onSignedOut }) {
         </div>
         <Split s={s} />
         <div className="grid gap-3 sm:grid-cols-2">
-          {s.byTier?.length > 0 && <table className="w-full border-collapse text-table">
-            <caption className="text-left text-caption text-muted">By tier</caption>
-            <thead><tr className="text-caption text-faint"><th className="py-1 text-left font-normal">Tier</th><th className="text-right font-normal">Tasks</th><th className="text-right font-normal">Done</th><th className="text-right font-normal">Per done</th></tr></thead>
-            <tbody>{s.byTier.map((t) => (
-              <tr key={t.tier} className="border-t border-line"><td className="py-1">{t.tier}</td><td className="text-right tabular-nums">{t.tasks}</td>
-                <td className="text-right tabular-nums">{t.done}</td><td className="text-right tabular-nums">{t.perDone == null ? "–" : usd(t.perDone)}</td></tr>))}
-            </tbody>
-          </table>}
+          <Breakdown caption="By tier" head="Tier" rows={s.byTier} k="tier" />
+          <Breakdown caption="By role" head="Role" rows={s.byRole} k="role" />
           <div className="flex flex-col gap-1 text-table">
             <span className="text-caption text-muted">Held questions</span>
             {holds.length === 0 ? <span className="text-muted">None in this period.</span>

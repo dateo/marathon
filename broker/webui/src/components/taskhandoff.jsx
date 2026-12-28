@@ -1,6 +1,7 @@
 import { Badge } from "@/components/ui/badge";
 import { AgentChip } from "@/components/common";
 import { BUDGET_TONE, budgetWords } from "@/lib/budget";
+import { REVIEW, escalations } from "@/lib/teamroles";
 
 // A team task's handoff on the team board (#110): what it asks for (phei's
 // spec: goal, scope, constraints, done when, inputs) and what its worker
@@ -83,7 +84,28 @@ function Check({ check }) {
 
 const Text = ({ children }) => <p className="m-0 whitespace-pre-wrap break-words text-table">{children}</p>;
 
-export function TaskItem({ k, names }) {
+// Placed: how phei placed a spawned task with the team's playbook: its role,
+// the rule that gave its tier, the attempts before it and its review.
+function Placed({ k, tasks }) {
+  const before = escalations(k, tasks);
+  const review = k.review && (tasks || []).find((t) => t.id === k.review);
+  const of = k.reviewOf && (tasks || []).find((t) => t.id === k.reviewOf);
+  return (
+    <section aria-label="How phei placed it" className="flex flex-col gap-1">
+      <h4 className="m-0 text-caption font-medium text-muted">How phei placed it</h4>
+      {k.role && <p className="m-0 text-caption text-muted">Role {k.role}{k.tier ? `, ${k.tier} tier` : ", default tier"}{k.rule ? ` · ${k.rule}` : ""}</p>}
+      {k.escalatedFrom && <p className="m-0 text-caption text-muted">
+        Attempt {before.length + 1}, after {before.length ? before.map((t) => `${t.id} (${t.tier || "default"})`).join(", ") : k.escalatedFrom} failed
+      </p>}
+      {k.reviewOf && <p className="m-0 text-caption text-muted">Reviews {of ? `“${of.title}”` : k.reviewOf}</p>}
+      {k.reviewState && <p className="m-0 text-caption text-muted">
+        {(REVIEW[k.reviewState] || { word: k.reviewState }).word}{review ? ` · ${review.spawnAgent || ""} in ${review.id}` : k.review ? ` · ${k.review}` : ""}
+      </p>}
+    </section>
+  );
+}
+
+export function TaskItem({ k, names, tasks }) {
   const b = TASK_BADGE[k.status] || { tone: "neutral", word: k.status || "unknown" };
   const agent = k.assignee && names.get(k.assignee)?.agent;
   const hasAsk = k.spec || k.instructions, hasResult = k.report || k.result;
@@ -95,6 +117,9 @@ export function TaskItem({ k, names }) {
           <span className="min-w-0 flex-1 truncate" title={k.title}>{k.title}</span>
           {k.spec && <span className="text-caption text-faint" title="Has a structured spec">spec</span>}
           {k.report && <span className="text-caption text-faint" title="Has a structured report">report</span>}
+          {k.role && <span className="text-caption text-faint" title="Playbook role">{k.role}</span>}
+          {k.escalatedFrom && <span className="text-caption text-faint" title="Tried again one tier up">retry</span>}
+          {REVIEW[k.reviewState] && <Badge tone={REVIEW[k.reviewState].tone}>{REVIEW[k.reviewState].word}</Badge>}
           {k.check && CHECK[k.check.state] && k.check.state !== "not_runnable" && <Badge tone={CHECK[k.check.state].tone}>{CHECK[k.check.state].word}</Badge>}
           {k.breaker && <Badge tone="danger">stopped</Badge>}
           {k.budget > 0 && (BUDGET_TONE[k.budgetState]
@@ -111,6 +136,7 @@ export function TaskItem({ k, names }) {
             <h4 className="m-0 text-caption font-medium text-muted">Reported</h4>
             {k.report ? <Report report={k.report} /> : <Text>{k.result}</Text>}
           </section>}
+          {(k.role || k.escalatedFrom || k.reviewOf || k.reviewState) && <Placed k={k} tasks={tasks} />}
           {k.check && <Check check={k.check} />}
           {k.budget > 0 && <p className={`m-0 text-caption ${k.budgetState ? "text-warning" : "text-muted"}`}>
             Token {budgetWords(k)}.{k.budgetState === "stopped" ? " Its session was stopped; the leader or you raise the budget to let it go on." : ""}
@@ -118,7 +144,7 @@ export function TaskItem({ k, names }) {
           {k.breaker && <p className="m-0 text-caption text-warning">
             Stopped: {k.breaker}. Split it into smaller tasks, cancel it, or let it go on (the leader with <code translate="no">team_task resume</code>, or you in the inbox).
           </p>}
-          {!hasAsk && !hasResult && !k.check && !(k.budget > 0) && !k.breaker && <p className="m-0 text-caption text-muted">No details.</p>}
+          {!hasAsk && !hasResult && !k.check && !k.role && !k.escalatedFrom && !(k.budget > 0) && !k.breaker && <p className="m-0 text-caption text-muted">No details.</p>}
         </div>
       </details>
     </li>
