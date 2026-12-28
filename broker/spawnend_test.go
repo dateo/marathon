@@ -42,7 +42,7 @@ func TestFinishedSpawnsEnd(t *testing.T) {
 		}},
 		{Agent: "claude-2", Sessions: []SessionActivity{idle("s-old-relay", "k_done", time.Hour)}}, // relay cannot end
 	}
-	finished := map[string]bool{"k_done": true, "k_failed": true}
+	finished := map[string]time.Duration{"k_done": spawnEndIdle, "k_failed": spawnEndIdle}
 	var e spawnEnder
 	got := e.finishedSpawns(acts, finished, now)
 	if len(got) != 2 || got[0].Session != "s-done" || got[1].Session != "s-failed" {
@@ -59,5 +59,24 @@ func TestFinishedSpawnsEnd(t *testing.T) {
 	again := e.finishedSpawns(acts, finished, now.Add(spawnEndRetry+time.Second))
 	if len(again) != 3 || again[2].Session != "s-young" {
 		t.Errorf("after the retry time: %+v", again)
+	}
+}
+
+// TestMovedSpawnEndsSoon: a session whose task moved to another agent ends
+// after spawnMovedIdle, not spawnEndIdle.
+func TestMovedSpawnEndsSoon(t *testing.T) {
+	now := time.Unix(100000, 0)
+	s := func(sid string, idleFor time.Duration) SessionActivity {
+		return SessionActivity{SessionID: sid, Pane: "%1", Status: "idle", Task: "k_moved", Since: now.Add(-idleFor).Unix()}
+	}
+	acts := []*Activity{{Agent: "claude-1", Features: []string{"end"}, Sessions: []SessionActivity{s("s-pushing", time.Minute)}}}
+	finished := map[string]time.Duration{"k_moved": spawnMovedIdle}
+	var e spawnEnder
+	if got := e.finishedSpawns(acts, finished, now); len(got) != 0 {
+		t.Fatalf("ended while it may still push: %+v", got)
+	}
+	acts[0].Sessions = []SessionActivity{s("s-handed-over", 3*time.Minute)}
+	if got := e.finishedSpawns(acts, finished, now); len(got) != 1 || got[0].Session != "s-handed-over" {
+		t.Fatalf("got %+v", got)
 	}
 }

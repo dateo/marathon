@@ -14,11 +14,16 @@ import (
 // in memory after that. The broker decides (it knows phei's tasks); the relay
 // ends the process ("end" delivery) and keeps the transcript, so the session
 // can be resumed from the web UI.
+//
+// A session whose task the user moved to another agent (the tuner's
+// rebalancing, phei's move) was told to push its work and hand over; it ends
+// once it has been idle for spawnMovedIdle.
 
 const (
-	spawnEndIdle  = 15 * time.Minute
-	spawnEndEvery = time.Minute
-	spawnEndRetry = 10 * time.Minute // an end the relay refused or missed is asked again after this
+	spawnEndIdle   = 15 * time.Minute
+	spawnMovedIdle = 2 * time.Minute
+	spawnEndEvery  = time.Minute
+	spawnEndRetry  = 10 * time.Minute // an end the relay refused or missed is asked again after this
 )
 
 // The worktree a spawned session works in: <repo>.worktrees/k_<task id>.
@@ -44,10 +49,10 @@ type spawnEnder struct {
 	asked map[string]time.Time // agent/session → when
 }
 
-// finishedSpawns are the sessions to end now: idle for spawnEndIdle, working
-// on a task that is done or failed, on a relay that can end sessions, and not
-// asked for within spawnEndRetry.
-func (e *spawnEnder) finishedSpawns(acts []*Activity, finished map[string]bool, now time.Time) []*Delivery {
+// finishedSpawns are the sessions to end now: working on a finished task
+// and idle for as long as finished says for it, on a relay that can end
+// sessions, and not asked for within spawnEndRetry.
+func (e *spawnEnder) finishedSpawns(acts []*Activity, finished map[string]time.Duration, now time.Time) []*Delivery {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if e.asked == nil {
@@ -60,8 +65,8 @@ func (e *spawnEnder) finishedSpawns(acts []*Activity, finished map[string]bool, 
 		}
 		for _, s := range act.Sessions {
 			task := sessionTask(s)
-			if task == "" || !finished[task] || s.Status != "idle" || s.Shells > 0 ||
-				now.Sub(time.Unix(s.Since, 0)) < spawnEndIdle {
+			idle, ok := finished[task]
+			if task == "" || !ok || s.Status != "idle" || s.Shells > 0 || now.Sub(time.Unix(s.Since, 0)) < idle {
 				continue
 			}
 			key := act.Agent + "/" + s.SessionID
@@ -80,22 +85,27 @@ func (e *spawnEnder) finishedSpawns(acts []*Activity, finished map[string]bool, 
 	return out
 }
 
-// finishedTasks asks phei which team tasks are done or failed.
-func (b *Broker) finishedTasks(ctx context.Context) (map[string]bool, error) {
+// finishedTasks asks phei which team tasks are done or failed, or were
+// moved to another agent, and how long their sessions may sit idle.
+func (b *Broker) finishedTasks(ctx context.Context) (map[string]time.Duration, error) {
 	var views []struct {
 		Tasks []struct {
-			ID     string `json:"id"`
-			Status string `json:"status"`
+			ID      string `json:"id"`
+			Status  string `json:"status"`
+			MovedTo string `json:"movedTo"`
 		} `json:"tasks"`
 	}
 	if err := b.phei.do(ctx, "GET", "/api/teams", nil, nil, &views); err != nil {
 		return nil, err
 	}
-	out := map[string]bool{}
+	out := map[string]time.Duration{}
 	for _, v := range views {
 		for _, t := range v.Tasks {
-			if t.Status == "done" || t.Status == "failed" {
-				out[t.ID] = true
+			switch {
+			case t.Status == "done" || t.Status == "failed":
+				out[t.ID] = spawnEndIdle
+			case t.Status == "cancelled" && t.MovedTo != "":
+				out[t.ID] = spawnMovedIdle
 			}
 		}
 	}

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Check, FlaskConical, Undo2, X } from "lucide-react";
+import { ArrowRightLeft, Check, FlaskConical, Undo2, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ErrorLine, toast } from "@/components/common";
@@ -8,21 +8,29 @@ import { rel } from "@/lib/format";
 
 // The team tuner's suggestions (broker tuner.go, suggestions.go): cheaper
 // tiers, trials on real tasks, ends of trials and spawn seats, from the
-// numbers of every team on the playbook. An admin applies or dismisses
-// them; an applied one can be undone while nobody changed the playbook
-// since.
+// numbers of every team on the playbook, and moves of a task off an agent
+// near its 5-hour limit. An admin applies or dismisses them; an applied
+// change can be undone while nobody changed the playbook since (a move
+// cannot: its first session handed over and ended).
 
 const TYPE = {
   tier: { tone: "success", word: "Cheaper tier" },
   trial: { tone: "info", word: "Trial" },
   end_trial: { tone: "warning", word: "End trial" },
   seats: { tone: "neutral", word: "Seats" },
+  move: { tone: "warning", word: "Usage pressure" },
+};
+
+const APPLY = {
+  trial: { icon: FlaskConical, word: "Start trial" },
+  move: { icon: ArrowRightLeft, word: "Move task" },
 };
 
 const STATE = { applied: "Applied", dismissed: "Dismissed", undone: "Undone" };
 
 function Suggestion({ s, admin, busy, onAct }) {
   const t = TYPE[s.type] || { tone: "neutral", word: s.type };
+  const { icon: Icon, word } = APPLY[s.type] || { icon: Check, word: "Apply" };
   return (
     <li data-suggestion={s.id} className="flex min-w-0 flex-col gap-1.5 rounded-md border border-line p-3">
       <div className="flex flex-wrap items-center gap-2">
@@ -34,7 +42,7 @@ function Suggestion({ s, admin, busy, onAct }) {
       {admin && (
         <div className="flex flex-wrap gap-2">
           <Button size="sm" variant="primary" disabled={busy} onClick={() => onAct(s, "apply")}>
-            {s.type === "trial" ? <FlaskConical /> : <Check />}{s.type === "trial" ? "Start trial" : "Apply"}
+            <Icon />{word}
           </Button>
           <Button size="sm" variant="ghost" disabled={busy} onClick={() => onAct(s, "dismiss")}><X />Dismiss</Button>
         </div>
@@ -66,7 +74,8 @@ export function TeamTuning({ team, admin = false, onSignedOut, onChanged }) {
     setBusy(true); setError("");
     try {
       await api(`/api/teams/suggestions/${s.id}/${action}`, {});
-      toast(action === "apply" ? `Applied: ${s.title}` : action === "undo" ? `Undone: ${s.title}` : "Dismissed for two weeks.");
+      toast(action === "apply" ? (s.type === "move" ? `Moved. ${s.after?.move?.from || "The old session"} hands over and ends.` : `Applied: ${s.title}`)
+        : action === "undo" ? `Undone: ${s.title}` : "Dismissed for two weeks.");
       await load();
       if (action !== "dismiss") onChanged?.();
     } catch (e) {
@@ -100,7 +109,7 @@ export function TeamTuning({ team, admin = false, onSignedOut, onChanged }) {
               <li key={s.id} data-decided={s.id} className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-table">
                 <span className="text-caption text-muted">{STATE[s.state] || s.state} {rel(s.decided)}{s.by ? ` by ${s.by}` : ""}</span>
                 <span className="min-w-0">{s.title}</span>
-                {admin && s.state === "applied" && (
+                {admin && s.state === "applied" && s.type !== "move" && (
                   <Button size="sm" variant="ghost" disabled={busy} onClick={() => act(s, "undo")}><Undo2 />Undo</Button>
                 )}
               </li>

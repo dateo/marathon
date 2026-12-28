@@ -19,7 +19,10 @@ import (
 //     the rule matches), when the kind runs often and that tier has too
 //     little data; and the end of a trial whose tier falls under the floor;
 //   - more spawn seats when a team's seats were all busy for hours, fewer
-//     when a week never used two of them.
+//     when a week never used two of them;
+//   - moving a task off an agent near its 5-hour limit to a teammate of the
+//     same role with room (phei's move; a session already on it is told to
+//     hand over, and the broker ends it, spawnend.go).
 //
 // Numbers are pooled by playbook: every team on it counts (decided
 // 28 Dec 2026). Tasks count by the tier they ran on; review tasks and
@@ -35,7 +38,9 @@ const (
 	seatDays         = 7   // seats are judged on the last week
 	seatFullMinutes  = 240 // all seats busy this long → one more
 	seatStep         = 10 * time.Minute
-	seatRoomFraction = 0.5 // agents' mean 5-hour window use under this
+	seatRoomFraction = 0.5  // agents' mean 5-hour window use under this
+	movePressure     = 0.75 // an agent this far into its 5-hour window gives work away
+	moveRoom         = 0.5  // to a teammate under this
 )
 
 var tunerTiers = []string{"small", "default", "large"}
@@ -67,6 +72,10 @@ type tunePlaybook struct {
 	Spec    struct {
 		Spawn spawnLimit `json:"spawn"`
 		Rules []pbRule   `json:"rules"`
+		Roles []struct {
+			Name   string   `json:"name"`
+			Agents []string `json:"agents"`
+		} `json:"roles"`
 	} `json:"spec"`
 }
 
@@ -193,6 +202,15 @@ func cheaper(tier string) []string {
 type tuneChange struct {
 	Rules *[]pbRule   `json:"rules,omitempty"`
 	Spawn *spawnLimit `json:"spawn,omitempty"`
+	Move  *tuneMove   `json:"move,omitempty"`
+}
+
+// tuneMove moves a spawned task from one agent to another (phei's move).
+type tuneMove struct {
+	Task  string `json:"task"`
+	Title string `json:"title"`
+	From  string `json:"from"`
+	To    string `json:"to"`
 }
 
 // draft is a suggestion before the store gives it an id and a state.
@@ -397,6 +415,7 @@ type tuneInput struct {
 	Playbooks []tunePlaybook
 	Reports   []*UsageReport
 	Room      func(agents []string) float64
+	Use       func(agent string) (float64, bool) // an agent's 5-hour window use, when known
 	Now       time.Time
 }
 
@@ -457,5 +476,98 @@ func (l *teamLedger) drafts(in tuneInput) []draft {
 			out = append(out, d)
 		}
 	}
+	return append(out, l.moveDrafts(in, byID)...)
+}
+
+func localAgent(a string) bool { return strings.HasPrefix(a, "claude-local-") }
+
+// moveDrafts suggests, per team and agent near its 5-hour limit, moving one
+// of its unfinished spawned tasks to the teammate of the same role with the
+// most room: a task that has not started first, else the one started last,
+// which has the least work to hand over. Local agents keep their work: it
+// may be data that must not leave them. The caller holds l.mu.
+func (l *teamLedger) moveDrafts(in tuneInput, byID map[string]tunePlaybook) []draft {
+	if in.Use == nil {
+		return nil
+	}
+	teamIDs := make([]string, 0, len(l.Teams))
+	for id := range l.Teams {
+		teamIDs = append(teamIDs, id)
+	}
+	slices.Sort(teamIDs)
+	var out []draft
+	for _, id := range teamIDs {
+		lt := l.Teams[id]
+		held := map[string][]ledgerTask{}
+		for _, t := range l.Tasks {
+			if t.Team == id && t.SpawnAgent != "" && (t.Status == "approval" || t.Status == "spawning" || t.Status == "assigned") {
+				held[t.SpawnAgent] = append(held[t.SpawnAgent], t)
+			}
+		}
+		agents := make([]string, 0, len(held))
+		for a := range held {
+			agents = append(agents, a)
+		}
+		slices.Sort(agents)
+		for _, from := range agents {
+			use, ok := in.Use(from)
+			if localAgent(from) || !ok || use < movePressure {
+				continue
+			}
+			tasks := held[from]
+			slices.SortFunc(tasks, func(a, b ledgerTask) int {
+				as, bs := a.Status == "assigned", b.Status == "assigned"
+				switch {
+				case as != bs && !as:
+					return -1
+				case as != bs:
+					return 1
+				}
+				return b.TakenAt.Compare(a.TakenAt)
+			})
+			t := tasks[0]
+			pool := lt.Agents
+			if pb, ok := byID[lt.Playbook]; ok && t.Role != "" {
+				for _, r := range pb.Spec.Roles {
+					if r.Name == t.Role {
+						pool = r.Agents
+					}
+				}
+			}
+			to, room := "", 1.0
+			for _, a := range pool {
+				if a == from || localAgent(a) || strings.HasPrefix(a, "worker:") || !slices.Contains(lt.Agents, a) {
+					continue
+				}
+				if u, ok := in.Use(a); ok && u < moveRoom && u < room {
+					to, room = a, u
+				}
+			}
+			if to == "" {
+				continue
+			}
+			state := "It has not started yet."
+			if t.Status == "assigned" {
+				state = "Its session started on it; it is told to push what it has and hand over to the leader, and then ends."
+				if !t.TakenAt.IsZero() {
+					state = fmt.Sprintf("Its session started on it %s ago; it is told to push what it has and hand over to the leader, and then ends.",
+						hoursText(int(in.Now.Sub(t.TakenAt)/time.Minute)))
+				}
+			}
+			title := cmpOr(t.Title, t.ID)
+			out = append(out, draft{Key: "team:" + id + ":move:" + t.ID, Type: "move", Team: id,
+				Title: fmt.Sprintf("Move %q from %s to %s", title, from, to),
+				Why: fmt.Sprintf("%s is at %s of its 5-hour window with %d unfinished %s; %s is at %s. %s",
+					from, pct(use), len(tasks), plural(len(tasks), "task"), to, pct(room), state),
+				After: tuneChange{Move: &tuneMove{Task: t.ID, Title: title, From: from, To: to}}})
+		}
+	}
 	return out
+}
+
+func plural(n int, noun string) string {
+	if n == 1 {
+		return noun
+	}
+	return noun + "s"
 }
