@@ -626,7 +626,7 @@ func (b *Broker) handleRelayDone(w http.ResponseWriter, r *http.Request) {
 // teamChangeRoutes change phei's teams through the broker: admins only.
 var teamChangeRoutes = []string{"POST /api/phei/teams", "PATCH /api/phei/teams/{team}", "DELETE /api/phei/teams/{team}",
 	"POST /api/phei/teams/{team}/members", "DELETE /api/phei/teams/{team}/members/{session}", "POST /api/phei/teams/{team}/leader",
-	"POST /api/phei/teams/{team}/tasks", "POST /api/phei/teams/playbooks", "PUT /api/phei/teams/playbooks/{playbook}", "DELETE /api/phei/teams/playbooks/{playbook}"}
+	"POST /api/phei/teams/{team}/tasks", "POST /api/phei/teams/tasks/{id}/start", "POST /api/phei/teams/playbooks", "PUT /api/phei/teams/playbooks/{playbook}", "DELETE /api/phei/teams/playbooks/{playbook}"}
 
 func (b *Broker) uiMux() http.Handler {
 	mux := http.NewServeMux()

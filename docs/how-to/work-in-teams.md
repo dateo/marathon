@@ -185,7 +185,9 @@ session that set up its own team); a team agents formed without a leader is not 
 
 # How do I give a team a task?
 
-On a standing team's board, an admin clicks **New task for the team** and fills in a title,
+A team's tasks come first on its board, under its header: **For the leader**, **Open**, and
+**Finished lately** (folded). On a standing team's board, an admin clicks **New task for the
+team** in the header and fills in a title,
 **What to do** and **Done when** (a check anyone can run). The task goes to the team's leader,
 which splits it across the team with `team_spawn` and `team_task`.[^teamlead]
 
@@ -195,8 +197,13 @@ which splits it across the team with `team_spawn` and `team_task`.[^teamlead]
   becomes the team's leader. It does not take one of the team's spawn places. Like any spawned
   session, it ends after its task is done and it has sat idle for 15 minutes.
 
-**Tasks for the leader** on the board lists them, newest first. Under each are the tasks the
-leader handed out for it, with how many are done. When the leader reports, you get a report:
+**For the leader** lists them, newest first. Under each are the tasks the leader handed out for
+it, with how many are done.
+
+**Start** sits beside every open task nobody took (the header counts them: "2 nobody took"). It
+asks for an agent of the team and, optionally, a folder; empty means the repository of whoever
+handed the task out. phei starts a session of that agent on the task without asking. A task for
+the leader started this way starts the leader agent, which then leads. When the leader reports, you get a report:
 "Team shop: Login page done", with the result. The **Write to a session** box still sends a
 one-off message to a running session; phei does not track it.
 
@@ -466,7 +473,7 @@ broker.
 [^scorecard]: `broker/teamscore.go`: the team ledger and the scorecard; `broker/webui/src/components/teamscore.jsx`: the card. phei's fields: phei `docs/agent-teams.md`, "History for measuring a team".
 [^comparisons]: `broker/webui/src/lib/taskcost.js` and `broker/webui/src/components/comparisons.jsx`: a comparison's tasks side by side, per variant.
 [^phei]: `broker/phei.go`: the proxy to phei's team API, `pheiTeamsOf` and the errors when phei is not configured.
-[^teamlead]: `broker/webui/src/components/teamlead.jsx`: the form and the list; `broker/main.go`: `GET /api/new-session/folders` and the admin-only `POST /api/phei/teams/{team}/tasks`. phei's side: phei `docs/agent-teams.md`, "Tasks for the leader".
+[^teamlead]: `broker/webui/src/components/teamlead.jsx`: the form and the list; `broker/main.go`: `GET /api/new-session/folders` and the admin-only `POST /api/phei/teams/{team}/tasks` and `POST /api/phei/teams/tasks/{id}/start`. phei's side: phei `docs/agent-teams.md`, "Tasks for the leader".
 [^new-session]: `broker/a2ui.go`: the Team choice of the New session form, shown only when there are teams.
 [^broker-main]: `broker/main.go`: the New session handler and "cannot start team sessions yet".
 [^relay]: `agents/inbox-relay.py`: `start_session`, `make_worktree`, `drop_worktree`, `STACK_REPO_ROOTS`, `GIT_SAFE` and the 20-second `git worktree add`.

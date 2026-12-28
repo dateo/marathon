@@ -2,6 +2,7 @@
 
 ## 2026-12-28
 
+* **Changed**: [Work in teams](how-to/work-in-teams.md#how-do-i-give-a-team-a-task): a team's tasks come first on its board, with **New task for the team** in the header. **Start** starts a session for an open task nobody took (dateo/phei#31).
 * **New**: [Work in teams](how-to/work-in-teams.md#how-do-i-give-a-team-a-task): **New task for the team** on a standing team's board (admins). The leader gets a tracked task and splits it, or phei starts the leader in a folder you pick when none runs (dateo/phei#30). The board lists tasks for the leader with what was handed out for them, and you get a report when one ends.
 * **New**: [Work in teams](how-to/work-in-teams.md#how-do-i-keep-an-eye-on-what-team-work-costs): tuning modes per team (off, suggest, automatic), set by an admin. Automatic mode applies tier, trial and seat suggestions itself, one a day per playbook, and tells the leaders (dateo/phei#29) and you. It undoes a tier that does not hold up on its next 8 tasks. The weekly summary gets a tuner line.
 * **New**: [Work in teams](how-to/work-in-teams.md#how-do-i-keep-an-eye-on-what-team-work-costs): the tuner suggests moving a task off an agent near its 5-hour limit to a teammate of the same role with room. **Move task** stops a session already on it, which hands over and ends after 2 idle minutes. The tuner now runs every 10 minutes.

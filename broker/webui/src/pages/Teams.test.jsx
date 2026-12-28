@@ -113,7 +113,7 @@ describe("TeamsPage", () => {
     const card = document.querySelector("[data-team]");
     expect(within(card).getByText(/Port the API/)).toBeTruthy();
     expect(within(card).getByText("working")).toBeTruthy();
-    expect(within(card).getByRole("heading", { name: "Open tasks" }).nextElementSibling.children.length).toBe(2);
+    expect(within(card).getByRole("list", { name: "Open tasks" }).children.length).toBe(2);
     expect(spy.mock.calls.some((c) => c[1] === 10000)).toBe(true);
     spy.mockRestore();
   });
@@ -129,7 +129,7 @@ describe("TeamsPage", () => {
     render(<TeamsPage activity={activity} onSignedOut={() => {}} />);
     await screen.findAllByRole("tab");
     const card = document.querySelector("[data-team]");
-    const items = within(card).getByRole("heading", { name: "Finished tasks" }).nextElementSibling.children;
+    const items = within(card).getByRole("list", { name: "Finished tasks" }).children;
     expect(items.length).toBe(2);
     expect(items[0].textContent).toContain("Add the index");
     for (const text of ["Add a users.email index", "go test ./db/... passes", "db · abc123", "ok shop/db 0.4s", "Backfill now?"]) {
@@ -146,7 +146,7 @@ describe("TeamsPage", () => {
     render(<TeamsPage activity={activity} onSignedOut={() => {}} />);
     await screen.findAllByRole("tab");
     const card = document.querySelector("[data-team]");
-    const item = within(card).getByRole("heading", { name: "Open tasks" }).nextElementSibling.children[0];
+    const item = within(card).getByRole("list", { name: "Open tasks" }).children[0];
     expect(within(item).getByText("over budget")).toBeTruthy();
     expect(within(item).getByText(/stopped at its budget of 10k/)).toBeTruthy();
   });
@@ -159,7 +159,7 @@ describe("TeamsPage", () => {
     ] }];
     render(<TeamsPage activity={activity} onSignedOut={() => {}} />);
     await screen.findAllByRole("tab");
-    const items = within(document.querySelector("[data-team]")).getByRole("heading", { name: "Finished tasks" }).nextElementSibling.children;
+    const items = within(document.querySelector("[data-team]")).getByRole("list", { name: "Finished tasks" }).children;
     expect(within(items[0]).getAllByText("check failed", { exact: false }).length).toBe(2); // badge and details
     expect(within(items[0]).getByText("go test ./db/...")).toBeTruthy();
     expect(within(items[0]).getByText("abc1234def56")).toBeTruthy();
@@ -186,12 +186,12 @@ describe("TeamsPage", () => {
     expect(card.querySelector("[data-role='builder']").textContent).toContain("by the rules · 0 of 3 seats busy");
     expect(card.querySelector("[data-role='reviewer']").textContent).toContain("large · 1 of 1 seat busy · reviews done tasks");
     expect(card.querySelector("[data-role='lead']").textContent).toContain("leads");
-    const finished = within(card).getByRole("heading", { name: "Finished tasks" }).nextElementSibling.children;
+    const finished = within(card).getByRole("list", { name: "Finished tasks" }).children;
     const retry = [...finished].find((li) => li.textContent.includes("in review"));
     expect(within(retry).getByText("retry")).toBeTruthy();
     expect(within(retry).getByText(/Attempt 2, after k_1 \(small\) failed/)).toBeTruthy();
     expect(within(retry).getByText(/claude-5 in k_3/)).toBeTruthy();
-    const open = within(card).getByRole("heading", { name: "Open tasks" }).nextElementSibling.children[0];
+    const open = within(card).getByRole("list", { name: "Open tasks" }).children[0];
     expect(within(open).getByText("Reviews “Fix the README”")).toBeTruthy();
     expect(within(open).getByText(/Role reviewer, large tier/)).toBeTruthy();
   });
@@ -202,7 +202,7 @@ describe("TeamsPage", () => {
     ] }];
     render(<TeamsPage activity={activity} onSignedOut={() => {}} />);
     await screen.findAllByRole("tab");
-    const item = within(document.querySelector("[data-team]")).getByRole("heading", { name: "Open tasks" }).nextElementSibling.children[0];
+    const item = within(document.querySelector("[data-team]")).getByRole("list", { name: "Open tasks" }).children[0];
     expect(within(item).getByText("stopped")).toBeTruthy();
     expect(within(item).getByText(/failed 4 times\. Split it/)).toBeTruthy();
   });

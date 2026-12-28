@@ -10,11 +10,10 @@ import { KIND_LABEL, teamMatch } from "@/components/conversation";
 import { api, SignedOut } from "@/lib/api";
 import { absFmt, agentNumber, chatHash, rel } from "@/lib/format";
 import { matches, shortId, talkPairs, teamRoster } from "@/lib/teamboard";
-import { TaskItem } from "@/components/taskhandoff";
 import { TeamScorecard } from "@/components/teamscore";
 import { TeamRoles } from "@/components/teamroles";
 import { TeamTuning } from "@/components/teamtuning";
-import { LeadTaskForm, LeadTasks, leadTree } from "@/components/teamlead";
+import { NewTaskButton, TeamTasks } from "@/components/teamlead";
 
 // The team board: one team at a glance. Left, its sessions as a tree (the
 // leader, the sessions it spawned under it, the other members) with what each
@@ -171,12 +170,7 @@ export function TeamBoard({ view, activity, conversation, onReload, admin = fals
   const names = useMemo(() => new Map(roster.map((r) => [r.sid, r])), [roster]);
   const pairs = useMemo(() => talkPairs(all), [all]);
   const shown = all.filter((m) => matches(m, filter));
-  // Tasks for the leader carry what was handed out for them; the rest lists apart.
-  const { leads, rest } = useMemo(() => leadTree(view.tasks), [view.tasks]);
-  const open = rest.filter((k) => ["open", "assigned", "approval", "spawning"].includes(k.status));
-  // The last finished tasks, newest first: their reports are the handoff the leader reads.
-  const finished = rest.filter((k) => ["done", "failed", "cancelled"].includes(k.status))
-    .sort((a, b) => String(b.updated || "").localeCompare(String(a.updated || ""))).slice(0, 8);
+  const [adding, setAdding] = useState(false);
   const leaderRow = roster.find((r) => r.role === "leader");
   const last = shown.at(-1)?.id;
   useEffect(() => { const el = list.current; if (el) el.scrollTop = el.scrollHeight; }, [last]);
@@ -209,7 +203,8 @@ export function TeamBoard({ view, activity, conversation, onReload, admin = fals
         </span>
         <span className="flex-1" />
         {standing && <>
-          <Button asChild size="sm" variant="primary">
+          {admin && <NewTaskButton onClick={() => setAdding(true)} />}
+          <Button asChild size="sm">
             <a href={`#/teams/new?agent=${encodeURIComponent(t.leaderAgent || t.agents[0])}&team=${encodeURIComponent(t.id)}`}><Plus />Start session</a>
           </Button>
           {admin && <Button size="sm" onClick={onEdit}><Pencil />Edit</Button>}
@@ -218,6 +213,11 @@ export function TeamBoard({ view, activity, conversation, onReload, admin = fals
         {/* Any team can go, also one its agents formed and left behind. */}
         {admin && <Button size="sm" variant="ghost" onClick={onDelete}><Trash2 />Delete</Button>}
       </CardHeader>
+      <div className="border-b border-line p-4">
+        <TeamTasks team={t} tasks={view.tasks} names={names} admin={admin} adding={adding} onCloseAdd={() => setAdding(false)}
+          leaderAgent={t.leaderAgent || leaderRow?.agent || (t.agents || []).find((a) => !a.startsWith("worker:"))}
+          leaderRunning={!!leaderRow && leaderRow.state !== "ended"} onReload={onReload} onSignedOut={onSignedOut} />
+      </div>
       <div className="border-b border-line p-4"><TeamScorecard team={t.id} onSignedOut={onSignedOut} /></div>
       {standing && <div className="border-b border-line p-4"><TeamTuning team={t.id} admin={admin} onSignedOut={onSignedOut} onChanged={onReload} /></div>}
       <div className="grid gap-4 p-4 lg:grid-cols-[minmax(280px,380px)_minmax(0,1fr)]">
@@ -232,21 +232,6 @@ export function TeamBoard({ view, activity, conversation, onReload, admin = fals
               {roster.map((r) => <SessionRow key={r.sid} r={r} selected={filter?.session === r.sid} onLead={admin ? onLead : undefined}
                 onSelect={() => setFilter(filter?.session === r.sid ? null : { session: r.sid })} />)}
             </ul>}
-          {standing && admin && <LeadTaskForm team={t.id} leaderAgent={t.leaderAgent || leaderRow?.agent || t.agents.find((a) => !a.startsWith("worker:"))}
-            leaderRunning={!!leaderRow && leaderRow.state !== "ended"} onSent={onReload} onSignedOut={onSignedOut} />}
-          <LeadTasks leads={leads} names={names} tasks={view.tasks} />
-          {open.length > 0 && <>
-            <h3 className="m-0 mt-1 text-label">Open tasks</h3>
-            <ul className="m-0 flex list-none flex-col gap-1.5 p-0 text-table">
-              {open.map((k) => <TaskItem key={k.id} k={k} names={names} tasks={view.tasks} />)}
-            </ul>
-          </>}
-          {finished.length > 0 && <>
-            <h3 className="m-0 mt-1 text-label">Finished tasks</h3>
-            <ul className="m-0 flex list-none flex-col gap-1.5 p-0 text-table">
-              {finished.map((k) => <TaskItem key={k.id} k={k} names={names} tasks={view.tasks} />)}
-            </ul>
-          </>}
         </section>
         <section aria-label="Conversation" className="flex min-w-0 flex-col gap-3">
           <h3 className="m-0 text-label">Who talks to whom</h3>
