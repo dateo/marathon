@@ -222,6 +222,8 @@ type draft struct {
 	Title    string
 	Why      string
 	Saving   float64 // the share of cost it saves, when it can say
+	Kind     string  // a tier suggestion's kind of task and the tier it gives
+	Tier     string
 	Before   tuneChange
 	After    tuneChange
 }
@@ -265,7 +267,7 @@ func tierDrafts(pb tunePlaybook, stats map[string]map[string]*tierStat) []draft 
 			}
 			after := withKindRule(rules, kind, c, nil)
 			saving := 1 - s.perHeld()/now.perHeld()
-			out = append(out, draft{Key: key + ":tier", Type: "tier", Playbook: pb.ID, Saving: saving,
+			out = append(out, draft{Key: key + ":tier", Type: "tier", Playbook: pb.ID, Saving: saving, Kind: kind, Tier: c,
 				Title: fmt.Sprintf("Use %s for %q tasks", c, kind),
 				Why: fmt.Sprintf("%s held up on %d of %d %s tasks (%s) at %s per task that held; %s costs %s for %s (%d of %d).",
 					c, s.Held, s.Tasks, kind, pct(s.rate()), usd2(s.perHeld()), cur, usd2(now.perHeld()), pct(now.rate()), now.Held, now.Tasks),

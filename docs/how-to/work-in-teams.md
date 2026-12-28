@@ -374,7 +374,19 @@ are. The tuner looks again every 10 minutes, so usage pressure shows while it la
 
 **Move task** hands the task to the other agent at once, without asking again. A session that
 had started on it is told to push what it has and send the leader what is done; the broker ends
-it after it has sat idle for 2 minutes, and its transcript stays. A move has no Undo.[^tuner]
+it after it has sat idle for 2 minutes, and its transcript stays. A move has no Undo.
+
+**Tuning mode**, which an admin sets on the card, is per team:
+
+- **Off**: no suggestions for the team.
+- **Suggest** (the default): an admin decides on each one.
+- **Automatic**: tier, trial and seat suggestions apply by themselves once every team on the
+  playbook is automatic, at most one change a day per playbook. phei tells the leaders of its
+  teams what changed and why, and you get a report. A tier the tuner chose that holds up on
+  less than 80 % of its next 8 tasks is undone by itself, and reported; the log shows
+  "watching", "held up" or "undone". Moves still wait for an admin.
+
+The weekly summary lists what was applied and undone, and by whom.[^tuner]
 
 **Before you change a default** (a tier's model or effort, the MCP servers, the instructions),
 compare on tasks you know. Keep a few typical tasks of a repository in a file of it, for example
@@ -430,7 +442,7 @@ broker.
 [^briefs]: `broker/briefs.go`: repository briefs, kept per repository and commit, and the line in a spawned session's first prompt.
 [^turnmcp]: `agents/turn-mcp.py`: `read_repo_brief` and `write_repo_brief` in the `marathon` MCP server.
 [^weekly]: `broker/weekly.go`: the weekly token summary, last week's figures sent through phei on Mondays.
-[^tuner]: `broker/tuner.go`: the numbers and the rules for each suggestion; `broker/suggestions.go`: the store, apply and undo; `broker/spawnend.go`: ending a moved task's session. phei's side: phei `docs/agent-teams.md`, "Playbooks" (trials).
+[^tuner]: `broker/tuner.go`: the numbers and the rules for each suggestion; `broker/suggestions.go`: the store, apply and undo; `broker/spawnend.go`: ending a moved task's session; `broker/autotune.go`: tuning modes, automatic changes and their undo. phei's side: phei `docs/agent-teams.md`, "Playbooks" (trials).
 [^playbooks]: `broker/webui/src/components/playbooks.jsx`: the list and the editor; `broker/phei.go`: the proxy and the flow of a playbook's teams. phei's side: phei `docs/agent-teams.md`, "Playbooks".
 [^checks]: `broker/checks.go`: finding done tasks, the queue and recording the result in phei; `tui/hostcheck.go`: the clone and the container. phei's side: phei `docs/agent-teams.md`, "Checks run again".
 [^scorecard]: `broker/teamscore.go`: the team ledger and the scorecard; `broker/webui/src/components/teamscore.jsx`: the card. phei's fields: phei `docs/agent-teams.md`, "History for measuring a team".

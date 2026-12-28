@@ -5,9 +5,10 @@ const calls = [];
 let answers = {};
 vi.mock("@/lib/api", () => ({
   SignedOut: class extends Error {},
-  api: vi.fn(async (path, body) => {
-    calls.push(body === undefined ? path : `POST ${path}`);
-    const a = answers[body === undefined ? path : `POST ${path}`];
+  api: vi.fn(async (path, body, method) => {
+    const key = body === undefined ? path : `${method || "POST"} ${path}`;
+    calls.push(key);
+    const a = answers[key];
     if (a instanceof Error) throw a;
     return a ?? {};
   }),
@@ -41,7 +42,7 @@ describe("TeamTuning", () => {
     expect(changed).toHaveBeenCalledTimes(1);
 
     const log = document.querySelector("[data-decided='s_0000000000000003']");
-    expect(log.textContent).toContain("by ada@example.org");
+    expect(log.textContent).toContain("ago by ada@example.org");
     fireEvent.click(within(log).getByRole("button", { name: "Undo" }));
     await waitFor(() => expect(calls).toContain("POST /api/teams/suggestions/s_0000000000000003/undo"));
   });
@@ -70,6 +71,23 @@ describe("TeamTuning", () => {
     fireEvent.click(within(item).getByRole("button", { name: "Move task" }));
     await waitFor(() => expect(calls).toContain("POST /api/teams/suggestions/s_0000000000000005/apply"));
     expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+  });
+
+  it("lets an admin switch the mode, and shows what the tuner did by itself", async () => {
+    const auto = { ...applied, id: "s_0000000000000007", type: "tier", title: 'Use small for "docs" tasks', by: "tuner", watch: "watching" };
+    answers["/api/teams/t_1/suggestions"] = { open: [], decided: [auto], mode: "suggest" };
+    render(<TeamTuning team="t_1" admin />);
+    await screen.findByText('Use small for "docs" tasks');
+    const log = document.querySelector("[data-decided='s_0000000000000007']");
+    expect(log.textContent).toContain("by the tuner");
+    expect(within(log).getByText("watching its next 8 tasks")).toBeTruthy();
+    fireEvent.click(screen.getByRole("radio", { name: "Automatic" }));
+    await waitFor(() => expect(calls).toContain("PUT /api/teams/t_1/tuning"));
+    cleanup();
+    answers["/api/teams/t_1/suggestions"] = { open: [tier], decided: [], mode: "off" };
+    render(<TeamTuning team="t_1" />);
+    expect(await screen.findByText("Tuning: Off")).toBeTruthy();
+    expect(screen.getByText("No suggestions for this team.")).toBeTruthy();
   });
 
   it("says what the tuner needs when it has nothing", async () => {

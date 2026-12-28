@@ -39,6 +39,9 @@ type weekFigures struct {
 	// Teams are the scorecards of the teams that finished work in the week
 	// (teamscore.go), by name.
 	Teams []teamScore
+	// Tuned is what the team tuner's suggestions led to in the week
+	// (suggestions.go): "applied: Use small for "docs" tasks (by the tuner)".
+	Tuned []string
 }
 
 func (f weekFigures) perDone() float64 {
@@ -157,6 +160,9 @@ func weeklyText(cur, prev weekFigures) string {
 	for _, t := range cur.Teams {
 		b.WriteString("\n" + teamLine(t, before[t.Team]))
 	}
+	if len(cur.Tuned) > 0 {
+		b.WriteString("\nTeam tuner: " + strings.Join(cur.Tuned, "; ") + ".")
+	}
 	return b.String()
 }
 
@@ -226,6 +232,7 @@ func (b *Broker) weeklyFigures(ctx context.Context, now time.Time) (cur, prev we
 	b.usage.mu.Unlock()
 	cur.Teams = b.weekTeams(reps, cur.From, cur.To)
 	prev.Teams = b.weekTeams(reps, prev.From, prev.To)
+	cur.Tuned = b.suggestions.week(cur.From, cur.To)
 	return cur, prev, err
 }
 

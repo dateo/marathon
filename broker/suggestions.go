@@ -62,17 +62,26 @@ type suggestion struct {
 	By       string     `json:"by,omitempty"`
 	// Version is the playbook version an apply or undo saved.
 	Version int `json:"version,omitempty"`
+	// Kind and Tier: what a tier suggestion gives which kind of task.
+	Kind string `json:"kind,omitempty"`
+	Tier string `json:"tier,omitempty"`
+	// Auto: the tuner applied it by itself (autotune.go); Watch is how its
+	// next tasks went: watching, held or undone.
+	Auto  bool   `json:"auto,omitempty"`
+	Watch string `json:"watch,omitempty"`
 }
 
 type suggestionStore struct {
 	mu    sync.Mutex
 	path  string
 	Items map[string]*suggestion `json:"items"`
+	// Modes is each team's tuning mode (autotune.go); a team not in it suggests.
+	Modes map[string]string `json:"modes,omitempty"`
 	tuned time.Time
 }
 
 func newSuggestionStore(stateDir string) *suggestionStore {
-	s := &suggestionStore{Items: map[string]*suggestion{}}
+	s := &suggestionStore{Items: map[string]*suggestion{}, Modes: map[string]string{}}
 	if stateDir == "" {
 		return s
 	}
@@ -89,6 +98,9 @@ func newSuggestionStore(stateDir string) *suggestionStore {
 	}
 	if s.Items == nil {
 		s.Items = map[string]*suggestion{}
+	}
+	if s.Modes == nil {
+		s.Modes = map[string]string{}
 	}
 	return s
 }
@@ -138,11 +150,11 @@ func (s *suggestionStore) refresh(drafts []draft, now time.Time) {
 		}
 		switch {
 		case open != nil:
-			open.Type, open.Playbook, open.Team, open.Title, open.Why = d.Type, d.Playbook, d.Team, d.Title, d.Why
+			open.Type, open.Playbook, open.Team, open.Title, open.Why, open.Kind, open.Tier = d.Type, d.Playbook, d.Team, d.Title, d.Why, d.Kind, d.Tier
 			open.Saving, open.Before, open.After, open.Updated = jsonFloat(d.Saving), d.Before, d.After, now
 		case quiet:
 		default:
-			it := &suggestion{ID: newSuggestionID(), Key: d.Key, Type: d.Type, Playbook: d.Playbook, Team: d.Team, Title: d.Title, Why: d.Why,
+			it := &suggestion{ID: newSuggestionID(), Key: d.Key, Type: d.Type, Playbook: d.Playbook, Team: d.Team, Title: d.Title, Why: d.Why, Kind: d.Kind, Tier: d.Tier,
 				Saving: jsonFloat(d.Saving), Before: d.Before, After: d.After, State: sugOpen, Created: now, Updated: now}
 			s.Items[it.ID] = it
 		}
@@ -175,12 +187,14 @@ func (b *Broker) tune(ctx context.Context) error {
 		}}
 	b.ledger.mu.Lock()
 	drafts := b.ledger.drafts(in)
+	scopes := b.ledger.playbookTeams()
 	b.ledger.mu.Unlock()
 	s := b.suggestions
 	s.mu.Lock()
-	s.refresh(drafts, in.Now)
+	s.refresh(s.withoutOff(drafts, scopes), in.Now)
 	s.save()
 	s.mu.Unlock()
+	b.autoTune(ctx, scopes, in)
 	return nil
 }
 
@@ -243,11 +257,13 @@ func (b *Broker) handleSuggestions(w http.ResponseWriter, r *http.Request) {
 	open, decided := []suggestion{}, []suggestion{}
 	cut := time.Now().AddDate(0, 0, -30)
 	s.mu.Lock()
+	mode := s.mode(team)
 	for _, it := range s.Items {
 		if it.Team != team && (pb == "" || it.Playbook != pb) {
 			continue
 		}
 		switch {
+		case it.State == sugOpen && mode == tuneOff:
 		case it.State == sugOpen:
 			open = append(open, *it)
 		case it.Decided.After(cut):
@@ -258,7 +274,7 @@ func (b *Broker) handleSuggestions(w http.ResponseWriter, r *http.Request) {
 	s.mu.Unlock()
 	slices.SortFunc(open, func(a, b suggestion) int { return b.Created.Compare(a.Created) })
 	slices.SortFunc(decided, func(a, b suggestion) int { return b.Decided.Compare(a.Decided) })
-	writeJSON(w, http.StatusOK, map[string]any{"open": open, "decided": decided, "tuned": tuned, "playbook": pb, "error": errText})
+	writeJSON(w, http.StatusOK, map[string]any{"open": open, "decided": decided, "tuned": tuned, "playbook": pb, "mode": mode, "error": errText})
 }
 
 // errChanged: the playbook or team no longer looks as the suggestion saw it.
@@ -293,13 +309,13 @@ func (b *Broker) handleSuggestionAction(w http.ResponseWriter, r *http.Request) 
 		next = sugDismissed
 	case action == "apply" && cur.State == sugOpen:
 		next = sugApplied
-		version, err = b.applyChange(r.Context(), cur, cur.Before, cur.After)
+		version, err = b.applyChange(r.Context(), cur, cur.Before, cur.After, fmt.Sprintf("%s (applied by %s). %s", cur.Title, cmpOr(who, "an admin"), cur.Why))
 	case action == "undo" && cur.After.Move != nil:
 		fail(w, http.StatusConflict, "a moved task cannot be moved back by undo: its first session handed over and ended")
 		return
 	case action == "undo" && cur.State == sugApplied:
 		next = sugUndone
-		version, err = b.applyChange(r.Context(), cur, cur.After, cur.Before)
+		version, err = b.applyChange(r.Context(), cur, cur.After, cur.Before, fmt.Sprintf("%s was undone by %s.", cur.Title, cmpOr(who, "an admin")))
 	case action != "apply" && action != "dismiss" && action != "undo":
 		fail(w, http.StatusNotFound, "action is apply, dismiss or undo")
 		return
@@ -318,6 +334,9 @@ func (b *Broker) handleSuggestionAction(w http.ResponseWriter, r *http.Request) 
 	s.mu.Lock()
 	if it, ok := s.Items[id]; ok {
 		it.State, it.Decided, it.By, it.Version = next, time.Now(), cmpOr(who, "admin"), version
+		if next == sugUndone && it.Watch == watching {
+			it.Watch = ""
+		}
 		cur = *it
 		s.save()
 	}
@@ -328,7 +347,8 @@ func (b *Broker) handleSuggestionAction(w http.ResponseWriter, r *http.Request) 
 // applyChange changes the suggestion's playbook or team from want to to.
 // It answers errChanged when the part is no longer want: someone changed
 // it, or the change was made or undone already.
-func (b *Broker) applyChange(ctx context.Context, sg suggestion, want, to tuneChange) (int, error) {
+// note tells the leaders of a playbook's teams why it changed (phei).
+func (b *Broker) applyChange(ctx context.Context, sg suggestion, want, to tuneChange, note string) (int, error) {
 	if mv := to.Move; mv != nil {
 		if !taskIDRe.MatchString(mv.Task) {
 			return 0, fmt.Errorf("bad task id %q", mv.Task)
@@ -380,7 +400,7 @@ func (b *Broker) applyChange(ctx context.Context, sg suggestion, want, to tuneCh
 		var saved struct {
 			Version int `json:"version"`
 		}
-		err := b.phei.do(ctx, http.MethodPut, path, map[string]any{"name": pb.Name, "version": pb.Version, "spec": pb.Spec}, nil, &saved)
+		err := b.phei.do(ctx, http.MethodPut, path, map[string]any{"name": pb.Name, "version": pb.Version, "spec": pb.Spec, "note": note}, nil, &saved)
 		if pheiStatus(err) == http.StatusConflict {
 			return 0, fmt.Errorf("%w: someone saved the playbook meanwhile; try again", errChanged)
 		}
