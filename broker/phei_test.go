@@ -444,6 +444,7 @@ func TestTeamChangesNeedAnAdmin(t *testing.T) {
 		{http.MethodPost, "/api/phei/teams/t_0123456789abcdef/members", `{"session_id":"cc-x"}`},
 		{http.MethodDelete, "/api/phei/teams/t_0123456789abcdef/members/cc-x", ""},
 		{http.MethodPost, "/api/phei/teams/t_0123456789abcdef/leader", `{"session_id":"cc-x","pin":true}`},
+		{http.MethodPost, "/api/phei/teams/t_0123456789abcdef/tasks", `{"title":"Login","spec":{"goal":"x","doneWhen":"y"}}`},
 		{http.MethodPost, "/api/phei/teams/playbooks", `{"name":"feature","spec":{}}`},
 		{http.MethodPut, "/api/phei/teams/playbooks/pb_0123456789abcdef", `{"name":"feature","version":1,"spec":{}}`},
 		{http.MethodDelete, "/api/phei/teams/playbooks/pb_0123456789abcdef", ""},

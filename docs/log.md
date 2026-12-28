@@ -2,6 +2,7 @@
 
 ## 2026-12-28
 
+* **New**: [Work in teams](how-to/work-in-teams.md#how-do-i-give-a-team-a-task): **New task for the team** on a standing team's board (admins). The leader gets a tracked task and splits it, or phei starts the leader in a folder you pick when none runs (dateo/phei#30). The board lists tasks for the leader with what was handed out for them, and you get a report when one ends.
 * **New**: [Work in teams](how-to/work-in-teams.md#how-do-i-keep-an-eye-on-what-team-work-costs): tuning modes per team (off, suggest, automatic), set by an admin. Automatic mode applies tier, trial and seat suggestions itself, one a day per playbook, and tells the leaders (dateo/phei#29) and you. It undoes a tier that does not hold up on its next 8 tasks. The weekly summary gets a tuner line.
 * **New**: [Work in teams](how-to/work-in-teams.md#how-do-i-keep-an-eye-on-what-team-work-costs): the tuner suggests moving a task off an agent near its 5-hour limit to a teammate of the same role with room. **Move task** stops a session already on it, which hands over and ends after 2 idle minutes. The tuner now runs every 10 minutes.
 * **New**: [Work in teams](how-to/work-in-teams.md#how-do-i-keep-an-eye-on-what-team-work-costs): the team tuner. A standing team's board shows **Suggestions** built from every team on its playbook: a cheaper tier for a kind of task, a trial of a cheaper tier, the end of a failing trial, and one spawn seat more or fewer. An admin applies or dismisses them; applied ones can be undone. Needs phei with trials (dateo/phei#28).
