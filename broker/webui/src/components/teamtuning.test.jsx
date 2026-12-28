@@ -60,6 +60,18 @@ describe("TeamTuning", () => {
     expect(await screen.findByText(/the playbook's rules changed since/)).toBeTruthy();
   });
 
+  it("moves a task under usage pressure, with no undo after", async () => {
+    const move = { id: "s_0000000000000005", type: "move", title: 'Move "Port the API" from claude-2 to claude-3', why: "claude-2 is at 86 % of its 5-hour window.", state: "open",
+      after: { move: { task: "k_1", from: "claude-2", to: "claude-3" } } };
+    answers["/api/teams/t_1/suggestions"] = { open: [move], decided: [{ ...move, id: "s_0000000000000006", state: "applied", decided: "2026-12-28T09:00:00Z" }] };
+    render(<TeamTuning team="t_1" admin />);
+    const item = (await screen.findByText(/claude-2 is at 86 %/)).closest("[data-suggestion]");
+    expect(within(item).getByText("Usage pressure")).toBeTruthy();
+    fireEvent.click(within(item).getByRole("button", { name: "Move task" }));
+    await waitFor(() => expect(calls).toContain("POST /api/teams/suggestions/s_0000000000000005/apply"));
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+  });
+
   it("says what the tuner needs when it has nothing", async () => {
     answers["/api/teams/t_1/suggestions"] = { open: [], decided: [], playbook: "" };
     render(<TeamTuning team="t_1" />);

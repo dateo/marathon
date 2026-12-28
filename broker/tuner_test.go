@@ -365,3 +365,100 @@ func TestSuggestionActionsNeedAnAdmin(t *testing.T) {
 		t.Fatalf("a user applied a suggestion: %d", resp.StatusCode)
 	}
 }
+
+// open puts an unfinished spawned task of role on agent in.
+func (f *tuneFixture) open(id, agent, role, status string, takenAgo time.Duration) {
+	t := ledgerTask{ID: id, Team: "t1", Title: "Task " + id[len(id)-2:], Status: status, Role: role, SpawnAgent: agent, Created: f.now.Add(-2 * time.Hour)}
+	if status == "assigned" {
+		t.TakenAt = f.now.Add(-takenAgo)
+	}
+	f.l.Tasks[id] = t
+}
+
+func TestTunerMoves(t *testing.T) {
+	f := newTuneFixture()
+	f.l.Teams["t1"].Agents = []string{"claude-1", "claude-2", "claude-3", "claude-4", "claude-local-1"}
+	f.open("k_00000000000000a1", "claude-2", "builder", "assigned", 90*time.Minute)
+	f.open("k_00000000000000a2", "claude-2", "builder", "assigned", 20*time.Minute)
+	f.open("k_00000000000000a3", "claude-local-1", "builder", "assigned", time.Hour)
+	use := map[string]float64{"claude-2": 0.86, "claude-3": 0.22, "claude-4": 0.1, "claude-local-1": 0.95}
+	pb := tunePlaybook{ID: tunePB, Name: "feature"}
+	pb.Spec.Roles = append(pb.Spec.Roles, struct {
+		Name   string   `json:"name"`
+		Agents []string `json:"agents"`
+	}{"builder", []string{"claude-2", "claude-3", "claude-local-1"}})
+	in := tuneInput{Playbooks: []tunePlaybook{pb}, Reports: []*UsageReport{f.rep}, Now: f.now,
+		Use: func(a string) (float64, bool) { u, ok := use[a]; return u, ok }}
+	ds := onlyType(f.l.drafts(in), "move")
+	if len(ds) != 1 {
+		t.Fatalf("one move, none for the local agent: %+v", ds)
+	}
+	d := ds[0]
+	// claude-4 has more room but is not a builder; the task started last moves.
+	if m := d.After.Move; m == nil || m.Task != "k_00000000000000a2" || m.From != "claude-2" || m.To != "claude-3" || d.Team != "t1" ||
+		d.Key != "team:t1:move:k_00000000000000a2" {
+		t.Fatalf("move: %+v %+v", d, d.After.Move)
+	}
+	if !strings.Contains(d.Why, "claude-2 is at 86 % of its 5-hour window with 2 unfinished tasks; claude-3 is at 22 %") ||
+		!strings.Contains(d.Why, "started on it 20 minutes ago") {
+		t.Fatalf("why: %q", d.Why)
+	}
+	// A task not started yet goes first.
+	f.open("k_00000000000000a4", "claude-2", "builder", "approval", 0)
+	if ds := onlyType(f.l.drafts(in), "move"); len(ds) != 1 || ds[0].After.Move.Task != "k_00000000000000a4" || !strings.Contains(ds[0].Why, "has not started") {
+		t.Fatalf("not started first: %+v", ds)
+	}
+	// Nobody in the role has room, or the agent is not under pressure: no move.
+	use["claude-3"] = 0.6
+	if ds := onlyType(f.l.drafts(in), "move"); len(ds) != 0 {
+		t.Fatalf("no room: %+v", ds)
+	}
+	use["claude-3"], use["claude-2"] = 0.2, 0.7
+	if ds := onlyType(f.l.drafts(in), "move"); len(ds) != 0 {
+		t.Fatalf("no pressure: %+v", ds)
+	}
+}
+
+func TestSuggestionMoveApply(t *testing.T) {
+	var got []string
+	status := http.StatusOK
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var in map[string]string
+		_ = json.NewDecoder(r.Body).Decode(&in)
+		got = append(got, r.Method+" "+r.URL.Path+" "+in["agent"]+" "+in["why"])
+		if status != http.StatusOK {
+			writeJSON(w, status, map[string]string{"error": "no unfinished spawned task"})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"id": "k_00000000000000b1"})
+	}))
+	t.Cleanup(srv.Close)
+	b := &Broker{phei: newPheiSource(srv.URL, "phei-admin"), ledger: newTeamLedger(""), suggestions: newSuggestionStore("")}
+	mv := tuneChange{Move: &tuneMove{Task: "k_00000000000000a2", Title: "Task a2", From: "claude-2", To: "claude-3"}}
+	b.suggestions.refresh([]draft{{Key: "m1", Type: "move", Team: "t1", Title: "Move", After: mv}, {Key: "m2", Type: "move", Team: "t1", Title: "Move", After: mv}}, time.Now())
+	ids := map[string]string{}
+	for k, it := range b.suggestions.Items {
+		ids[it.Key] = k
+	}
+	act := func(id, action string) (int, string) {
+		req := httptest.NewRequest(http.MethodPost, "/", nil)
+		req.SetPathValue("id", id)
+		req.SetPathValue("action", action)
+		w := httptest.NewRecorder()
+		b.handleSuggestionAction(w, req)
+		return w.Code, w.Body.String()
+	}
+	if code, body := act(ids["m1"], "apply"); code != http.StatusOK || !strings.Contains(body, `"applied"`) {
+		t.Fatalf("apply: %d %s", code, body)
+	}
+	if len(got) != 1 || got[0] != "POST /api/teams/tasks/k_00000000000000a2/move claude-3 claude-2 is near its 5-hour limit" {
+		t.Fatalf("phei got %v", got)
+	}
+	if code, body := act(ids["m1"], "undo"); code != http.StatusConflict || !strings.Contains(body, "cannot be moved back") {
+		t.Fatalf("undo: %d %s", code, body)
+	}
+	status = http.StatusNotFound
+	if code, body := act(ids["m2"], "apply"); code != http.StatusConflict || !strings.Contains(body, "ended or moved meanwhile") {
+		t.Fatalf("a task that moved meanwhile: %d %s", code, body)
+	}
+}

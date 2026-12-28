@@ -2,6 +2,7 @@
 
 ## 2026-12-28
 
+* **New**: [Work in teams](how-to/work-in-teams.md#how-do-i-keep-an-eye-on-what-team-work-costs): the tuner suggests moving a task off an agent near its 5-hour limit to a teammate of the same role with room. **Move task** stops a session already on it, which hands over and ends after 2 idle minutes. The tuner now runs every 10 minutes.
 * **New**: [Work in teams](how-to/work-in-teams.md#how-do-i-keep-an-eye-on-what-team-work-costs): the team tuner. A standing team's board shows **Suggestions** built from every team on its playbook: a cheaper tier for a kind of task, a trial of a cheaper tier, the end of a failing trial, and one spawn seat more or fewer. An admin applies or dismisses them; applied ones can be undone. Needs phei with trials (dateo/phei#28).
 * **New**: [Work in teams](how-to/work-in-teams.md#how-do-i-keep-an-eye-on-what-team-work-costs): a playbook team's board lists its roles with seats in use. Task cards show their role, the matched rule, earlier attempts and the review state. The scorecard counts by role as well as by tier.
 * **New**: [Work in teams](how-to/work-in-teams.md#how-do-i-keep-an-eye-on-what-team-work-costs): playbooks on the Teams page. **Playbooks** lists them. The editor covers roles (agents, tier, seats, review), rules, escalation, flow and spawn; it shows a read-only YAML view and earlier versions with restore, and can start a team. The broker proxies phei's playbook API and keeps the flow of a playbook's teams at its latest version. Needs phei with playbooks (dateo/phei#26, #27).

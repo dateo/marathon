@@ -30,7 +30,8 @@ const (
 	suggestionsFile = "team-suggestions.json"
 	dismissDays     = 14
 	suggestionDays  = 90 // decided suggestions are kept this long
-	tuneEvery       = time.Hour
+	// tuneEvery: tiers and seats change slowly, usage pressure does not.
+	tuneEvery = 10 * time.Minute
 )
 
 var suggestionIDRe = regexp.MustCompile(`^s_[0-9a-f]{16}$`)
@@ -166,7 +167,12 @@ func (b *Broker) tune(ctx context.Context) error {
 	if err := b.phei.do(ctx, http.MethodGet, "/api/teams/playbooks", nil, nil, &pbs); err != nil {
 		return err
 	}
-	in := tuneInput{Playbooks: pbs, Reports: b.usageReports(), Room: b.windowRoom, Now: time.Now()}
+	now := time.Now()
+	in := tuneInput{Playbooks: pbs, Reports: b.usageReports(), Room: b.windowRoom, Now: now,
+		Use: func(agent string) (float64, bool) {
+			u, _, ok := b.windowUse(agent, now)
+			return u, ok
+		}}
 	b.ledger.mu.Lock()
 	drafts := b.ledger.drafts(in)
 	b.ledger.mu.Unlock()
@@ -288,6 +294,9 @@ func (b *Broker) handleSuggestionAction(w http.ResponseWriter, r *http.Request) 
 	case action == "apply" && cur.State == sugOpen:
 		next = sugApplied
 		version, err = b.applyChange(r.Context(), cur, cur.Before, cur.After)
+	case action == "undo" && cur.After.Move != nil:
+		fail(w, http.StatusConflict, "a moved task cannot be moved back by undo: its first session handed over and ended")
+		return
 	case action == "undo" && cur.State == sugApplied:
 		next = sugUndone
 		version, err = b.applyChange(r.Context(), cur, cur.After, cur.Before)
@@ -320,6 +329,20 @@ func (b *Broker) handleSuggestionAction(w http.ResponseWriter, r *http.Request) 
 // It answers errChanged when the part is no longer want: someone changed
 // it, or the change was made or undone already.
 func (b *Broker) applyChange(ctx context.Context, sg suggestion, want, to tuneChange) (int, error) {
+	if mv := to.Move; mv != nil {
+		if !taskIDRe.MatchString(mv.Task) {
+			return 0, fmt.Errorf("bad task id %q", mv.Task)
+		}
+		why := fmt.Sprintf("%s is near its 5-hour limit", mv.From)
+		err := b.phei.do(ctx, http.MethodPost, "/api/teams/tasks/"+mv.Task+"/move", map[string]string{"agent": mv.To, "why": why}, nil, nil)
+		switch pheiStatus(err) {
+		case http.StatusNotFound:
+			return 0, fmt.Errorf("%w: the task ended or moved meanwhile", errChanged)
+		case http.StatusUnprocessableEntity, http.StatusBadRequest:
+			return 0, fmt.Errorf("%w: %v", errChanged, err)
+		}
+		return 0, err
+	}
 	if sg.Playbook != "" {
 		path := "/api/teams/playbooks/" + sg.Playbook
 		if !playbookIDRe.MatchString(sg.Playbook) {
