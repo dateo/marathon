@@ -58,6 +58,29 @@ function Report({ report }) {
   );
 }
 
+// CHECK: a done task's done_when, run again apart from its worker (broker/checks.go).
+const CHECK = {
+  pass: { tone: "success", word: "check passed" },
+  fail: { tone: "danger", word: "check failed" },
+  error: { tone: "warning", word: "check did not run" },
+  not_runnable: { tone: "neutral", word: "no command to check" },
+};
+
+function Check({ check }) {
+  const c = CHECK[check.state] || { tone: "neutral", word: check.state };
+  return (
+    <section aria-label="The check run again" className="flex flex-col gap-1.5">
+      <h4 className="m-0 text-caption font-medium text-muted">Checked again</h4>
+      <p className="m-0 text-caption text-muted">
+        {c.word}{check.command && <> · <code translate="no">{check.command}</code></>}
+        {check.state === "fail" && <> exited {check.exit}</>}
+        {check.commit && <> on <code translate="no">{check.commit.slice(0, 12)}</code></>}
+      </p>
+      {check.tail && <pre className="m-0 max-h-48 overflow-auto whitespace-pre-wrap break-words rounded-sm bg-sunken p-2 text-caption">{check.tail}</pre>}
+    </section>
+  );
+}
+
 const Text = ({ children }) => <p className="m-0 whitespace-pre-wrap break-words text-table">{children}</p>;
 
 export function TaskItem({ k, names }) {
@@ -72,6 +95,7 @@ export function TaskItem({ k, names }) {
           <span className="min-w-0 flex-1 truncate" title={k.title}>{k.title}</span>
           {k.spec && <span className="text-caption text-faint" title="Has a structured spec">spec</span>}
           {k.report && <span className="text-caption text-faint" title="Has a structured report">report</span>}
+          {k.check && CHECK[k.check.state] && k.check.state !== "not_runnable" && <Badge tone={CHECK[k.check.state].tone}>{CHECK[k.check.state].word}</Badge>}
           {k.breaker && <Badge tone="danger">stopped</Badge>}
           {k.budget > 0 && (BUDGET_TONE[k.budgetState]
             ? <Badge tone={BUDGET_TONE[k.budgetState]}>{k.budgetState === "stopped" ? "over budget" : "budget 80 %"}</Badge>
@@ -87,13 +111,14 @@ export function TaskItem({ k, names }) {
             <h4 className="m-0 text-caption font-medium text-muted">Reported</h4>
             {k.report ? <Report report={k.report} /> : <Text>{k.result}</Text>}
           </section>}
+          {k.check && <Check check={k.check} />}
           {k.budget > 0 && <p className={`m-0 text-caption ${k.budgetState ? "text-warning" : "text-muted"}`}>
             Token {budgetWords(k)}.{k.budgetState === "stopped" ? " Its session was stopped; the leader or you raise the budget to let it go on." : ""}
           </p>}
           {k.breaker && <p className="m-0 text-caption text-warning">
             Stopped: {k.breaker}. Split it into smaller tasks, cancel it, or let it go on (the leader with <code translate="no">team_task resume</code>, or you in the inbox).
           </p>}
-          {!hasAsk && !hasResult && !(k.budget > 0) && !k.breaker && <p className="m-0 text-caption text-muted">No details.</p>}
+          {!hasAsk && !hasResult && !k.check && !(k.budget > 0) && !k.breaker && <p className="m-0 text-caption text-muted">No details.</p>}
         </div>
       </details>
     </li>

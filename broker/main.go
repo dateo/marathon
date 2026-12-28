@@ -125,6 +125,7 @@ func main() {
 	b.briefs = newBriefStore(stateDir)
 	b.flows = newTeamFlows(stateDir)
 	b.ledger = newTeamLedger(stateDir)
+	b.checks = newCheckStore()
 	b.arts = newArtifactStore(stateDir)
 	b.browsers = newBrowserLive()
 	b.browsers.key = cfg.GatewayKey
@@ -143,6 +144,7 @@ func main() {
 	go b.runPhei()
 	go b.runSpawnEnder()
 	go b.runTeamObserver()
+	go b.runChecks()
 	go b.runWeeklySummary(stateDir)
 	go b.dialogDefaults()
 	if b.ports, err = parsePortMap(os.Getenv("AGENT_PORT_MAP"), addrPort(cfg.UIAddr), addrPort(cfg.HookAddr)); err != nil {
@@ -201,6 +203,7 @@ type Broker struct {
 	briefs     *briefStore     // repository briefs for the sessions after (briefs.go)
 	flows      *teamFlows      // how each team's sessions work: pstack, goal (teamflow.go)
 	ledger     *teamLedger     // teams' finished work and leaders, for the scorecard (teamscore.go)
+	checks     *checkStore     // done tasks' checks run again by the host worker (checks.go)
 	browsers   *browserLive    // the agents' browser MCP sessions, for the live view (live.go)
 	arts       *artifactStore  // the agents' claude.ai artifacts, copied locally (artifacts.go)
 
@@ -691,6 +694,8 @@ func (b *Broker) uiMux() http.Handler {
 	mux.HandleFunc("GET /host/term-next", b.bearerOnly(b.handleHostTermNext))
 	mux.HandleFunc("GET /host/term", b.bearerOnly(b.handleHostTerm))
 	mux.HandleFunc("GET /host/file-next", b.bearerOnly(b.handleHostFileNext))
+	mux.HandleFunc("GET /host/check-next", b.bearerOnly(b.handleHostCheckNext))
+	mux.HandleFunc("POST /host/check", b.bearerOnly(b.handleHostCheck))
 	mux.HandleFunc("POST /host/file", b.bearerOnly(b.handleHostFile))
 	mux.HandleFunc("GET /api/term", b.authUI(b.handleTerm))
 	mux.HandleFunc("GET /api/file", b.authUI(b.handleFile))

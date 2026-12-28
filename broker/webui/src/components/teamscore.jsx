@@ -66,6 +66,16 @@ function Split({ s }) {
   );
 }
 
+// checkWords sums up the done tasks whose done_when was run again (TEAM_CHECKS=on).
+function checkWords(checks) {
+  const c = checks || {}, ran = (c.pass || 0) + (c.fail || 0);
+  const parts = [];
+  if (ran > 0) parts.push(c.fail ? `${c.fail} of ${ran} checks run again failed` : `All ${ran} checks run again passed`);
+  if (c.error) parts.push(`${c.error} could not run`);
+  if (c.not_runnable) parts.push(`${c.not_runnable} named no command`);
+  return parts.join(", ");
+}
+
 export function TeamScorecard({ team, onSignedOut }) {
   const [days, setDays] = useState("7");
   const [data, setData] = useState(null);
@@ -126,6 +136,7 @@ export function TeamScorecard({ team, onSignedOut }) {
               : holds.map(([how, n]) => <span key={how}><span className="tabular-nums">{n}</span> {HOLD_WORDS[how] || how}</span>)}
             <span className="mt-1 text-caption text-muted">Done that held</span>
             <span>{s.done === 0 ? "No done task." : s.rework === 0 ? `All ${s.done} held for 7 days.` : `${s.rework} of ${s.done} redone within 7 days.`}</span>
+            {checkWords(s.checks) && <span data-checks>{checkWords(s.checks)}</span>}
           </div>
         </div>
       </>}

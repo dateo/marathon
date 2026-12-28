@@ -44,6 +44,7 @@ type ledgerTask struct {
 	Updated       time.Time `json:"updated"`
 	TakenAt       time.Time `json:"takenAt,omitzero"`
 	FinishedAt    time.Time `json:"finishedAt,omitzero"`
+	Check         string    `json:"check,omitempty"` // the state of its check run again (checks.go)
 }
 
 // finished is when the task ended, or zero while it runs. A phei from
@@ -155,6 +156,9 @@ type pheiTeamView struct {
 		Report        *struct {
 			Branch string `json:"branch"`
 		} `json:"report"`
+		Check *struct {
+			State string `json:"state"`
+		} `json:"check"`
 	} `json:"tasks"`
 	Questions []heldQuestion `json:"questions"`
 }
@@ -193,6 +197,9 @@ func (l *teamLedger) merge(views []pheiTeamView, now time.Time) (gone []string) 
 				Created: t.Created, Updated: t.Updated, TakenAt: t.TakenAt, FinishedAt: t.FinishedAt}
 			if t.Report != nil {
 				lt.Branch = t.Report.Branch
+			}
+			if t.Check != nil {
+				lt.Check = t.Check.State
 			}
 			l.Tasks[t.ID] = lt
 		}
@@ -331,8 +338,11 @@ type teamScore struct {
 	QuestionWait jsonFloat      `json:"questionWait"`
 	Holds        map[string]int `json:"holds"` // how held questions ended: answered, forwarded, timeout, ...
 
-	Rework int        `json:"rework"` // done tasks that did not hold
-	ByTier []tierLine `json:"byTier"`
+	Rework int `json:"rework"` // done tasks that did not hold
+	// Checks counts done tasks by how their done_when went when it was run
+	// again: pass, fail, error, not_runnable (TEAM_CHECKS=on).
+	Checks map[string]int `json:"checks"`
+	ByTier []tierLine     `json:"byTier"`
 }
 
 type tierLine struct {
@@ -380,7 +390,7 @@ func bareSession(sid string) string { return strings.TrimPrefix(sid, "cc-") }
 // tokens their sessions used (all of them, whenever), and the leader
 // sessions' tokens while they led, by the hour. The caller holds l.mu.
 func (l *teamLedger) scoreTeam(reps []*UsageReport, team string, from, to time.Time) teamScore {
-	s := teamScore{Team: team, From: from, To: to, History: l.History, Holds: map[string]int{}}
+	s := teamScore{Team: team, From: from, To: to, History: l.History, Holds: map[string]int{}, Checks: map[string]int{}}
 	lt := l.Teams[team]
 	if lt != nil {
 		s.Name = lt.Name
@@ -434,6 +444,9 @@ func (l *teamLedger) scoreTeam(reps []*UsageReport, team string, from, to time.T
 			}
 			if l.reworked(t) {
 				s.Rework++
+			}
+			if t.Check != "" {
+				s.Checks[t.Check]++
 			}
 		case "failed":
 			s.Failed++

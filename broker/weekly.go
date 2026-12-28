@@ -174,6 +174,9 @@ func teamLine(cur, prev teamScore) string {
 	if cur.Rework > 0 {
 		fmt.Fprintf(&b, ", %d redone", cur.Rework)
 	}
+	if ran := cur.Checks["pass"] + cur.Checks["fail"]; ran > 0 {
+		fmt.Fprintf(&b, ", %d of %d checks run again failed", cur.Checks["fail"], ran)
+	}
 	b.WriteString(".")
 	return b.String()
 }

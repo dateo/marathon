@@ -32,7 +32,7 @@ func scoreFixture(h0 time.Time) (*teamLedger, []*UsageReport) {
 		{SessionID: "cc-lead2", Agent: "claude-2", How: "elected", Start: h(10)},
 	}}
 	l.Tasks = map[string]ledgerTask{
-		"k_00000000000000aa": {ID: "k_00000000000000aa", Team: "t1", Status: "done", Tier: "small", Branch: "spawn/shop/a",
+		"k_00000000000000aa": {ID: "k_00000000000000aa", Team: "t1", Status: "done", Tier: "small", Check: "fail", Branch: "spawn/shop/a",
 			Created: h(0), TakenAt: h(1), FinishedAt: h(3), Updated: h(3)},
 		"k_00000000000000bb": {ID: "k_00000000000000bb", Team: "t1", Status: "failed", Created: h(0), FinishedAt: h(4), Updated: h(4)},
 		"k_00000000000000cc": {ID: "k_00000000000000cc", Team: "t1", Status: "cancelled", Created: h(0), FinishedAt: h(4), Updated: h(4)},
@@ -81,6 +81,9 @@ func TestScoreTeam(t *testing.T) {
 	}
 	if !near(float64(s.QuestionWait), 180) || s.Holds["answered"] != 1 || s.Holds["timeout"] != 1 || s.Holds["held"] != 1 {
 		t.Fatalf("questions: %v %v", s.QuestionWait, s.Holds)
+	}
+	if len(s.Checks) != 1 || s.Checks["fail"] != 1 {
+		t.Fatalf("checks: %v", s.Checks)
 	}
 	if s.Rework != 1 {
 		t.Fatalf("rework: %d", s.Rework)
@@ -219,9 +222,9 @@ func TestTeamScoreEndpoint(t *testing.T) {
 }
 
 func TestTeamLine(t *testing.T) {
-	cur := teamScore{Name: "shop", Done: 4, Failed: 1, PerDone: 3.1, LeaderShare: 0.22, Rework: 1}
+	cur := teamScore{Name: "shop", Done: 4, Failed: 1, PerDone: 3.1, LeaderShare: 0.22, Rework: 1, Checks: map[string]int{"pass": 2, "fail": 1, "not_runnable": 1}}
 	prev := teamScore{PerDone: 2.5}
-	want := "Team shop: 4 done, 1 failed; $3.10 per done task with its leader (week before: $2.50, +24 %), leader 22 %, 1 redone."
+	want := "Team shop: 4 done, 1 failed; $3.10 per done task with its leader (week before: $2.50, +24 %), leader 22 %, 1 redone, 1 of 3 checks run again failed."
 	if got := teamLine(cur, prev); got != want {
 		t.Fatalf("got  %q\nwant %q", got, want)
 	}

@@ -2,6 +2,7 @@
 
 ## 2026-12-28
 
+* **New**: [Work in teams](how-to/work-in-teams.md#how-do-i-keep-an-eye-on-what-team-work-costs): checks run again. With `TEAM_CHECKS=on` the host worker runs each done team task's `Done when:` command (the first one in backticks) again on the reported commit, in a throwaway container of the agent image (`TEAM_CHECK_IMAGE`) with the network but without the stack's secrets, as your uid, within 10 minutes, 2 CPUs and 4 GB. phei records the result as the task's check and tells the delegator of a failed one (dateo/phei#25); the task card and the scorecard show it. Needs a rebuilt broker and stackctl.
 * **New**: [Work in teams](how-to/work-in-teams.md#how-do-i-keep-an-eye-on-what-team-work-costs): a scorecard on each team board for the last 7 or 30 days: cost per done task with the leader's tokens, the leader's share, done rate, open-to-done and taken-to-done times, how long held questions waited and how they ended, redone tasks, and figures by tier, against the period before. The broker keeps team history for 90 days in `team-history.json`; the weekly summary gets a line per team. `GET /api/teams/{team}/score`. Timings need phei with task history (dateo/phei#24).
 
 ## 2026-12-21
