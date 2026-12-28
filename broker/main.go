@@ -626,7 +626,7 @@ func (b *Broker) handleRelayDone(w http.ResponseWriter, r *http.Request) {
 // teamChangeRoutes change phei's teams through the broker: admins only.
 var teamChangeRoutes = []string{"POST /api/phei/teams", "PATCH /api/phei/teams/{team}", "DELETE /api/phei/teams/{team}",
 	"POST /api/phei/teams/{team}/members", "DELETE /api/phei/teams/{team}/members/{session}", "POST /api/phei/teams/{team}/leader",
-	"POST /api/phei/teams/playbooks", "PUT /api/phei/teams/playbooks/{playbook}", "DELETE /api/phei/teams/playbooks/{playbook}"}
+	"POST /api/phei/teams/{team}/tasks", "POST /api/phei/teams/playbooks", "PUT /api/phei/teams/playbooks/{playbook}", "DELETE /api/phei/teams/playbooks/{playbook}"}
 
 func (b *Broker) uiMux() http.Handler {
 	mux := http.NewServeMux()
@@ -650,6 +650,7 @@ func (b *Broker) uiMux() http.Handler {
 	}
 	mux.HandleFunc("GET /api/session", b.authUI(b.handleSession))
 	mux.HandleFunc("GET /api/new-session", b.authUI(b.handleNewSessionSurface))
+	mux.HandleFunc("GET /api/new-session/folders", b.authUI(b.handleFolderChoices))
 	mux.HandleFunc("GET /api/activity", b.authUI(b.handleActivity))
 	mux.HandleFunc("PUT /api/agents/look", b.adminUI(b.handleAgentLook))
 	mux.HandleFunc("GET /api/teamflows", b.authUI(b.handleTeamFlows))
@@ -1129,6 +1130,21 @@ func (b *Broker) agentName(agent string) string {
 // folderChoices are the folders New session suggests for agent, at most n: the
 // folders of its recent sessions (newest first), then its repositories. A
 // spawned session's task worktree is no folder to start in and is left out.
+// handleFolderChoices lists the folders a new session of ?agent= could
+// start in, as the new-session form offers them: [{path, recent}].
+func (b *Broker) handleFolderChoices(w http.ResponseWriter, r *http.Request) {
+	agent := r.URL.Query().Get("agent")
+	if !agentRe.MatchString(agent) {
+		fail(w, http.StatusBadRequest, "agent is invalid")
+		return
+	}
+	out := []map[string]any{}
+	for _, f := range b.folderChoices(agent, 60) {
+		out = append(out, map[string]any{"path": f.Path, "recent": f.Recent})
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
 func (b *Broker) folderChoices(agent string, n int) []folderChoice {
 	var out []folderChoice
 	seen := map[string]bool{}

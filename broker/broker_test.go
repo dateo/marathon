@@ -1020,3 +1020,33 @@ func TestLoginCookieSecureBehindTLSProxy(t *testing.T) {
 		t.Fatal("not Secure behind a TLS proxy")
 	}
 }
+
+// TestFolderChoices: the folders a new session of an agent could start in,
+// for the board's task form; a bad agent name is refused.
+func TestFolderChoices(t *testing.T) {
+	h := newHarness(t)
+	h.post(context.Background(), h.hook.URL, "/relay/activity", "hook",
+		map[string]any{"agent": "claude-2", "sessions": []any{}, "repos": []string{"/w/shop", "/w/docs"}}, map[string]string{"X-Agent": "claude-2"})
+	get := func(agent string) (int, []map[string]any) {
+		req, _ := http.NewRequest(http.MethodGet, h.ui.URL+"/api/new-session/folders?agent="+agent, nil)
+		req.Header.Set("Authorization", "Bearer ui")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		var out []map[string]any
+		_ = json.NewDecoder(resp.Body).Decode(&out)
+		return resp.StatusCode, out
+	}
+	code, got := get("claude-2")
+	if code != http.StatusOK || len(got) != 2 || got[0]["path"] != "/w/shop" || got[1]["path"] != "/w/docs" || got[0]["recent"] != false {
+		t.Fatalf("folders: %d %v", code, got)
+	}
+	if code, got := get("claude-99"); code != http.StatusOK || len(got) != 0 {
+		t.Fatalf("agent without folders: %d %v", code, got)
+	}
+	if code, _ := get("..%2Fx"); code != http.StatusBadRequest {
+		t.Fatalf("bad agent: %d", code)
+	}
+}

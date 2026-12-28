@@ -503,6 +503,8 @@ func pheiTeamsPath(r *http.Request) (string, bool) {
 		path += "/members"
 	case strings.HasSuffix(r.Pattern, "/leader"):
 		path += "/leader"
+	case strings.HasSuffix(r.Pattern, "/tasks"):
+		path += "/tasks"
 	}
 	return path, true
 }

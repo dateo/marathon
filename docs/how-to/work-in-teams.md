@@ -10,6 +10,7 @@ sources:
   - {id: teams-page, resource: ../../broker/webui/src/pages/Teams.jsx, title: "The Teams page, its reload intervals and the team form"}
   - {id: teamboard, resource: ../../broker/webui/src/components/teamboard.jsx, title: "A team's board: the session tree, who talks to whom and the conversation"}
   - {id: teamboard-lib, resource: ../../broker/webui/src/lib/teamboard.js, title: "The tree, the pairs and the filters"}
+  - {id: teamlead, resource: ../../broker/webui/src/components/teamlead.jsx, title: "New task for the team, and the tasks for the leader with what was handed out for them"}
   - {id: conversation, resource: ../../broker/webui/src/components/conversation.jsx, title: "All messages: the whole conversation and its message kinds"}
   - {id: phei-conversation, resource: ../../broker/pheiconversation.go, title: "The messages and sessions from phei, and sending"}
   - {id: teams-lib, resource: ../../broker/webui/src/lib/teams.js, title: "Teams in the session rail"}
@@ -181,6 +182,23 @@ offers these controls to admins only. A session in a team shows "team shop" and 
 team…** choice with the standing teams of its agent and the teams a leader formed itself (a lead
 session that set up its own team); a team agents formed without a leader is not offered.[^switcher] In phei a session is named
 `cc-<the session's id>`.[^teams-lib]
+
+# How do I give a team a task?
+
+On a standing team's board, an admin clicks **New task for the team** and fills in a title,
+**What to do** and **Done when** (a check anyone can run). The task goes to the team's leader,
+which splits it across the team with `team_spawn` and `team_task`.[^teamlead]
+
+- **A leader is running:** it gets the task as a message and takes it.
+- **No leader is running:** the form asks for a **Folder**, offering the leader agent's folders.
+  phei starts the leader agent in a worktree of that folder, without asking, and that session
+  becomes the team's leader. It does not take one of the team's spawn places. Like any spawned
+  session, it ends after its task is done and it has sat idle for 15 minutes.
+
+**Tasks for the leader** on the board lists them, newest first. Under each are the tasks the
+leader handed out for it, with how many are done. When the leader reports, you get a report:
+"Team shop: Login page done", with the result. The **Write to a session** box still sends a
+one-off message to a running session; phei does not track it.
 
 # How does a leader start sessions on other agents?
 
@@ -448,6 +466,7 @@ broker.
 [^scorecard]: `broker/teamscore.go`: the team ledger and the scorecard; `broker/webui/src/components/teamscore.jsx`: the card. phei's fields: phei `docs/agent-teams.md`, "History for measuring a team".
 [^comparisons]: `broker/webui/src/lib/taskcost.js` and `broker/webui/src/components/comparisons.jsx`: a comparison's tasks side by side, per variant.
 [^phei]: `broker/phei.go`: the proxy to phei's team API, `pheiTeamsOf` and the errors when phei is not configured.
+[^teamlead]: `broker/webui/src/components/teamlead.jsx`: the form and the list; `broker/main.go`: `GET /api/new-session/folders` and the admin-only `POST /api/phei/teams/{team}/tasks`. phei's side: phei `docs/agent-teams.md`, "Tasks for the leader".
 [^new-session]: `broker/a2ui.go`: the Team choice of the New session form, shown only when there are teams.
 [^broker-main]: `broker/main.go`: the New session handler and "cannot start team sessions yet".
 [^relay]: `agents/inbox-relay.py`: `start_session`, `make_worktree`, `drop_worktree`, `STACK_REPO_ROOTS`, `GIT_SAFE` and the 20-second `git worktree add`.
