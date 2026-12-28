@@ -474,6 +474,10 @@ var pheiSessionRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$`)
 // would send those to phei with the admin token.
 func pheiTeamsPath(r *http.Request) (string, bool) {
 	path := "/api/teams"
+	if strings.HasSuffix(r.Pattern, "/tasks/{id}/start") {
+		id := r.PathValue("id")
+		return path + "/tasks/" + id + "/start", taskIDRe.MatchString(id)
+	}
 	if strings.Contains(r.Pattern, "/playbooks") {
 		path += "/playbooks"
 		if strings.Contains(r.Pattern, "{playbook}") {

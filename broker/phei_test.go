@@ -353,6 +353,8 @@ func TestPheiTeamsForwarded(t *testing.T) {
 		{http.MethodPost, "/api/phei/teams/t_0123456789abcdef/members", `{"session_id":"cc-x"}`, 200, "/api/teams/t_0123456789abcdef/members"},
 		{http.MethodDelete, "/api/phei/teams/t_0123456789abcdef/members/cc-x", "", 204, "/api/teams/t_0123456789abcdef/members/cc-x"},
 		{http.MethodPost, "/api/phei/teams/t_0123456789abcdef/leader", `{"session_id":"cc-x","pin":true}`, 200, "/api/teams/t_0123456789abcdef/leader"},
+		{http.MethodPost, "/api/phei/teams/t_0123456789abcdef/tasks", `{"title":"Login"}`, 200, "/api/teams/t_0123456789abcdef/tasks"},
+		{http.MethodPost, "/api/phei/teams/tasks/k_0123456789abcdef/start", `{"agent":"claude-2"}`, 200, "/api/teams/tasks/k_0123456789abcdef/start"},
 	}
 	for i, c := range cases {
 		code, body := do(c.method, c.path, c.body)
@@ -377,6 +379,7 @@ func TestPheiTeamsForwarded(t *testing.T) {
 		{http.MethodPost, "/api/phei/teams/workers%2Fx%2Fnext/leader"},
 		{http.MethodDelete, "/api/phei/teams/t_0123456789abcdef/members/%2e%2e"},
 		{http.MethodDelete, "/api/phei/teams/t_0123456789abcdef/members/..%2F..%2Fworkers%2Fx"},
+		{http.MethodPost, "/api/phei/teams/tasks/k_0123456789abcdef%2F..%2Fmove/start"},
 	} {
 		if code, body := do(c.method, c.path, ""); code != http.StatusBadRequest {
 			t.Fatalf("%s %s: %d %s", c.method, c.path, code, body)
@@ -445,6 +448,7 @@ func TestTeamChangesNeedAnAdmin(t *testing.T) {
 		{http.MethodDelete, "/api/phei/teams/t_0123456789abcdef/members/cc-x", ""},
 		{http.MethodPost, "/api/phei/teams/t_0123456789abcdef/leader", `{"session_id":"cc-x","pin":true}`},
 		{http.MethodPost, "/api/phei/teams/t_0123456789abcdef/tasks", `{"title":"Login","spec":{"goal":"x","doneWhen":"y"}}`},
+		{http.MethodPost, "/api/phei/teams/tasks/k_0123456789abcdef/start", `{"agent":"claude-2"}`},
 		{http.MethodPost, "/api/phei/teams/playbooks", `{"name":"feature","spec":{}}`},
 		{http.MethodPut, "/api/phei/teams/playbooks/pb_0123456789abcdef", `{"name":"feature","version":1,"spec":{}}`},
 		{http.MethodDelete, "/api/phei/teams/playbooks/pb_0123456789abcdef", ""},

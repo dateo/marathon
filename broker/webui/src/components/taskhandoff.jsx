@@ -105,13 +105,14 @@ function Placed({ k, tasks }) {
   );
 }
 
-export function TaskItem({ k, names, tasks }) {
+// action: a control beside the task (outside its summary, so it does not open it).
+export function TaskItem({ k, names, tasks, action }) {
   const b = TASK_BADGE[k.status] || { tone: "neutral", word: k.status || "unknown" };
   const agent = k.assignee && names.get(k.assignee)?.agent;
   const hasAsk = k.spec || k.instructions, hasResult = k.report || k.result;
   return (
-    <li className="min-w-0">
-      <details className="group rounded-md border border-line">
+    <li className="flex min-w-0 flex-wrap items-start gap-1.5">
+      <details className="group min-w-0 flex-1 rounded-md border border-line">
         <summary className="flex min-w-0 cursor-pointer list-none flex-wrap items-center gap-2 px-2 py-1.5 pointer-coarse:min-h-target-touch [&::-webkit-details-marker]:hidden">
           <Badge tone={b.tone}>{b.word}</Badge>
           <span className="min-w-0 flex-1 truncate" title={k.title}>{k.title}</span>
@@ -147,6 +148,7 @@ export function TaskItem({ k, names, tasks }) {
           {!hasAsk && !hasResult && !k.check && !k.role && !k.escalatedFrom && !(k.budget > 0) && !k.breaker && <p className="m-0 text-caption text-muted">No details.</p>}
         </div>
       </details>
+      {action}
     </li>
   );
 }

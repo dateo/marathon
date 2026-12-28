@@ -176,7 +176,7 @@ export function TeamsPage({ activity, admin, onSignedOut }) {
             <TeamTab label="All messages" value={ALL} />
           </TabsList>
           {shownView && <TabsContent value={shownView.team.id}><TeamBoard key={shownView.team.id} view={shownView} activity={activity} conversation={conversation}
-            onReload={loadConversation} admin={admin} onEdit={() => setForm({ team: shownView.team })} onDelete={() => setDoomed(shownView.team)} onLead={lead} onSignedOut={onSignedOut} /></TabsContent>}
+            onReload={() => { loadConversation(); load(); }} admin={admin} onEdit={() => setForm({ team: shownView.team })} onDelete={() => setDoomed(shownView.team)} onLead={lead} onSignedOut={onSignedOut} /></TabsContent>}
           {!error && tab === ALL && <TabsContent value={ALL}><ConversationCard views={views} onSignedOut={onSignedOut} /></TabsContent>}
         </Tabs>
       )}
