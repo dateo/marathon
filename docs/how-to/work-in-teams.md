@@ -31,6 +31,7 @@ sources:
   - {id: briefs, resource: ../../broker/briefs.go, title: "Repository briefs: kept per repository and commit, and the line in a spawned session's first prompt"}
   - {id: turnmcp, resource: ../../agents/turn-mcp.py, title: "read_repo_brief and write_repo_brief in the marathon MCP server"}
   - {id: weekly, resource: ../../broker/weekly.go, title: "The weekly token summary: last week's figures, sent through phei on Mondays"}
+  - {id: scorecard, resource: ../../broker/teamscore.go, title: "The team scorecard: the team ledger, leader tokens and each team's figures"}
   - {id: comparisons, resource: ../../broker/webui/src/components/comparisons.jsx, title: "A/B comparisons: a comparison's tasks side by side, per variant"}
 ---
 
@@ -286,6 +287,23 @@ counts in the week its sessions spent tokens in. A week without usage sends noth
 install starts with the coming week, and `WEEKLY_SUMMARY=off` in `.env` switches it off. The
 web UI's `GET /api/usage/weekly` shows the text as it would be sent now.[^weekly]
 
+**Each team board has a scorecard** for the last 7 or 30 days, set against the period before:
+
+- what a done task cost with the leader's own tokens included, and the leader's share of what
+  the team spent (the leader's session counts while it led, by the hour);
+- the done rate, and how long done tasks took from open to done and from taken to done;
+- how long questions waited with the leader, and how they ended: answered by the leader,
+  forwarded to you, reached you after the 5 minutes, or released by a restart;
+- done tasks that had to be redone: a task escalated from one, or one on its branch, within 7
+  days;
+- tasks and cost per done task by tier.
+
+The broker keeps what it learns from phei for 90 days in `team-history.json` in its state
+directory, because phei drops finished tasks after 7 days. Task times, leader terms and held
+questions need a phei that reports them; with an older one the card says so and shows costs
+only. The weekly summary adds one line per team that finished work in the week.
+`GET /api/teams/{team}/score?days=7` (1 to 90) returns the card's figures.[^scorecard]
+
 **Before you change a default** (a tier's model or effort, the MCP servers, the instructions),
 compare on tasks you know. Keep a few typical tasks of a repository in a file of it, for example
 `docs/reference-tasks.md`, each with a goal and a `Done when` line:
@@ -340,6 +358,7 @@ broker.
 [^briefs]: `broker/briefs.go`: repository briefs, kept per repository and commit, and the line in a spawned session's first prompt.
 [^turnmcp]: `agents/turn-mcp.py`: `read_repo_brief` and `write_repo_brief` in the `marathon` MCP server.
 [^weekly]: `broker/weekly.go`: the weekly token summary, last week's figures sent through phei on Mondays.
+[^scorecard]: `broker/teamscore.go`: the team ledger and the scorecard; `broker/webui/src/components/teamscore.jsx`: the card. phei's fields: phei `docs/agent-teams.md`, "History for measuring a team".
 [^comparisons]: `broker/webui/src/lib/taskcost.js` and `broker/webui/src/components/comparisons.jsx`: a comparison's tasks side by side, per variant.
 [^phei]: `broker/phei.go`: the proxy to phei's team API, `pheiTeamsOf` and the errors when phei is not configured.
 [^new-session]: `broker/a2ui.go`: the Team choice of the New session form, shown only when there are teams.

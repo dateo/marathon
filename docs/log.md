@@ -1,5 +1,9 @@
 # Documentation update log
 
+## 2026-12-28
+
+* **New**: [Work in teams](how-to/work-in-teams.md#how-do-i-keep-an-eye-on-what-team-work-costs): a scorecard on each team board for the last 7 or 30 days: cost per done task with the leader's tokens, the leader's share, done rate, open-to-done and taken-to-done times, how long held questions waited and how they ended, redone tasks, and figures by tier, against the period before. The broker keeps team history for 90 days in `team-history.json`; the weekly summary gets a line per team. `GET /api/teams/{team}/score`. Timings need phei with task history (dateo/phei#24).
+
 ## 2026-12-21
 
 * **New**: Join a session's browser or a VM from the live pane ([Use the web UI](how-to/use-the-web-ui-from-your-phone.md#how-do-i-watch-the-browser-vms-and-containers-beside-the-conversation), [Test images in VMs](how-to/test-images-in-vms.md), [broker API](developer/broker-api.md)): **Join** under the live picture or in its full screen opens it over the whole window in noVNC, with your mouse and keyboard; **Paste** types the clipboard (on a VM in the layout picked per VM, US or German, from bmc-console's keyboard maps), **Copy** takes the browser's selection. Playwright, Chrome DevTools (clicks on the element under the pointer, keys pressed whole) and QEMU VMs. The broker serves VNC over `GET /api/live/join` with bmc-console's bridge; `qemu-mcp` has `POST /live/input`, and every VM gets a `usb-tablet`, last on the command line so PCI slots stay. Needs rebuilt broker and `qemu-mcp` images; a VM started before gets no tablet, so its clicks miss until it is started again.

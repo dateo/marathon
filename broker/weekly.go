@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -35,6 +36,9 @@ type weekFigures struct {
 	Escalations int // tasks that tried a failed one again a tier up
 	BudgetStops int
 	Breakers    int
+	// Teams are the scorecards of the teams that finished work in the week
+	// (teamscore.go), by name.
+	Teams []teamScore
 }
 
 func (f weekFigures) perDone() float64 {
@@ -146,7 +150,49 @@ func weeklyText(cur, prev weekFigures) string {
 		b.WriteString(".")
 	}
 	fmt.Fprintf(&b, "\nEscalations: %d. Budget stops: %d. Circuit breakers: %d.", cur.Escalations, cur.BudgetStops, cur.Breakers)
+	before := map[string]teamScore{}
+	for _, t := range prev.Teams {
+		before[t.Team] = t
+	}
+	for _, t := range cur.Teams {
+		b.WriteString("\n" + teamLine(t, before[t.Team]))
+	}
 	return b.String()
+}
+
+// teamLine is a team's line in the weekly summary: "Team shop: 4 done, 1
+// failed; $3.10 per done task with its leader (week before: ...), leader 22 %."
+func teamLine(cur, prev teamScore) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "Team %s: %d done, %d failed", cmpOr(cur.Name, cur.Team), cur.Done, cur.Failed)
+	if pd := float64(cur.PerDone); !math.IsNaN(pd) {
+		fmt.Fprintf(&b, "; %s per done task with its leader%s", usd(pd), change(pd, float64(prev.PerDone), true))
+	}
+	if ls := float64(cur.LeaderShare); !math.IsNaN(ls) {
+		fmt.Fprintf(&b, ", leader %.0f %%", ls*100)
+	}
+	if cur.Rework > 0 {
+		fmt.Fprintf(&b, ", %d redone", cur.Rework)
+	}
+	b.WriteString(".")
+	return b.String()
+}
+
+// weekTeams scores every team that finished work in [from, to).
+func (b *Broker) weekTeams(reps []*UsageReport, from, to time.Time) []teamScore {
+	if b.ledger == nil {
+		return nil
+	}
+	b.ledger.mu.Lock()
+	defer b.ledger.mu.Unlock()
+	var out []teamScore
+	for id := range b.ledger.Teams {
+		if s := b.ledger.scoreTeam(reps, id, from, to); s.Done+s.Failed > 0 {
+			out = append(out, s)
+		}
+	}
+	slices.SortFunc(out, func(a, b teamScore) int { return strings.Compare(cmpOr(a.Name, a.Team), cmpOr(b.Name, b.Team)) })
+	return out
 }
 
 // weekStart is the Monday 00:00 of t's week, in t's location.
@@ -175,6 +221,8 @@ func (b *Broker) weeklyFigures(ctx context.Context, now time.Time) (cur, prev we
 	cur = weekFiguresOf(reps, tasks, this.AddDate(0, 0, -7), this)
 	prev = weekFiguresOf(reps, tasks, this.AddDate(0, 0, -14), this.AddDate(0, 0, -7))
 	b.usage.mu.Unlock()
+	cur.Teams = b.weekTeams(reps, cur.From, cur.To)
+	prev.Teams = b.weekTeams(reps, prev.From, prev.To)
 	return cur, prev, err
 }
 
