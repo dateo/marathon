@@ -239,10 +239,12 @@ func TestSuggestionRefresh(t *testing.T) {
 
 // fakePlaybookPhei serves a playbook and records what the broker saves.
 type fakePlaybookPhei struct {
-	mu    sync.Mutex
-	rules []pbRule
-	ver   int
-	puts  int
+	mu      sync.Mutex
+	rules   []pbRule
+	ver     int
+	puts    int
+	notes   []string
+	reports []string
 }
 
 func (f *fakePlaybookPhei) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -254,7 +256,8 @@ func (f *fakePlaybookPhei) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			"spec": map[string]any{"rules": f.rules, "roles": []any{map[string]any{"name": "lead"}}}})
 	case "PUT /api/teams/playbooks/" + tunePB:
 		var in struct {
-			Version int `json:"version"`
+			Note    string `json:"note"`
+			Version int    `json:"version"`
 			Spec    struct {
 				Rules []pbRule `json:"rules"`
 				Roles []any    `json:"roles"`
@@ -265,8 +268,13 @@ func (f *fakePlaybookPhei) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusConflict, map[string]string{"error": "stale"})
 			return
 		}
-		f.rules, f.ver, f.puts = in.Spec.Rules, f.ver+1, f.puts+1
+		f.rules, f.ver, f.puts, f.notes = in.Spec.Rules, f.ver+1, f.puts+1, append(f.notes, in.Note)
 		writeJSON(w, http.StatusOK, map[string]any{"version": f.ver})
+	case "POST /api/reports":
+		var in map[string]string
+		_ = json.NewDecoder(r.Body).Decode(&in)
+		f.reports = append(f.reports, in["title"]+": "+in["summary"])
+		writeJSON(w, http.StatusOK, map[string]any{})
 	default:
 		http.NotFound(w, r)
 	}

@@ -644,6 +644,7 @@ func (b *Broker) uiMux() http.Handler {
 	mux.HandleFunc("GET /api/teams/{team}/score", b.authUI(b.handleTeamScore))
 	mux.HandleFunc("GET /api/teams/{team}/suggestions", b.authUI(b.handleSuggestions))
 	mux.HandleFunc("POST /api/teams/suggestions/{id}/{action}", b.adminUI(b.handleSuggestionAction))
+	mux.HandleFunc("PUT /api/teams/{team}/tuning", b.adminUI(b.handleTuningMode))
 	for _, route := range teamChangeRoutes {
 		mux.HandleFunc(route, b.adminUI(b.handlePheiTeams))
 	}
