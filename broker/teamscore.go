@@ -46,6 +46,13 @@ type ledgerTask struct {
 	TakenAt       time.Time `json:"takenAt,omitzero"`
 	FinishedAt    time.Time `json:"finishedAt,omitzero"`
 	Check         string    `json:"check,omitempty"` // the state of its check run again (checks.go)
+	// For the tuner (tuner.go): the spec's kind, the tier a playbook trial
+	// ran it on, the agent it was spawned on, and its review.
+	Kind        string `json:"kind,omitempty"`
+	Trial       string `json:"trial,omitempty"`
+	SpawnAgent  string `json:"spawnAgent,omitempty"`
+	ReviewOf    string `json:"reviewOf,omitempty"`
+	ReviewState string `json:"reviewState,omitempty"`
 }
 
 // finished is when the task ended, or zero while it runs. A phei from
@@ -80,6 +87,16 @@ type ledgerQuestion struct {
 type ledgerTeam struct {
 	Name  string       `json:"name"`
 	Terms []leaderTerm `json:"terms,omitempty"`
+	// Playbook is the playbook it follows, Spawn its spawn policy now.
+	Playbook string     `json:"playbook,omitempty"`
+	Spawn    spawnLimit `json:"spawn,omitzero"`
+	Agents   []string   `json:"agents,omitempty"`
+}
+
+// spawnLimit is phei's spawn policy of a team or playbook.
+type spawnLimit struct {
+	Mode string `json:"mode,omitempty"`
+	Max  int    `json:"max,omitempty"`
 }
 
 type teamLedger struct {
@@ -143,6 +160,11 @@ type pheiTeamView struct {
 		ID          string       `json:"id"`
 		Name        string       `json:"name"`
 		LeaderTerms []leaderTerm `json:"leaderTerms"`
+		Agents      []string     `json:"agents"`
+		Spawn       spawnLimit   `json:"spawn"`
+		Playbook    *struct {
+			ID string `json:"id"`
+		} `json:"playbook"`
 	} `json:"team"`
 	Tasks []struct {
 		ID            string    `json:"id"`
@@ -161,6 +183,13 @@ type pheiTeamView struct {
 		Check *struct {
 			State string `json:"state"`
 		} `json:"check"`
+		Spec *struct {
+			Kind string `json:"kind"`
+		} `json:"spec"`
+		Trial       string `json:"trial"`
+		SpawnAgent  string `json:"spawnAgent"`
+		ReviewOf    string `json:"reviewOf"`
+		ReviewState string `json:"reviewState"`
 	} `json:"tasks"`
 	Questions []heldQuestion `json:"questions"`
 }
@@ -186,7 +215,10 @@ func (l *teamLedger) merge(views []pheiTeamView, now time.Time) (gone []string) 
 			lt = &ledgerTeam{}
 			l.Teams[id] = lt
 		}
-		lt.Name = v.Team.Name
+		lt.Name, lt.Spawn, lt.Agents, lt.Playbook = v.Team.Name, v.Team.Spawn, v.Team.Agents, ""
+		if v.Team.Playbook != nil {
+			lt.Playbook = v.Team.Playbook.ID
+		}
 		if len(v.Team.LeaderTerms) > 0 {
 			l.History = true
 			lt.Terms = mergeTerms(lt.Terms, v.Team.LeaderTerms)
@@ -196,7 +228,11 @@ func (l *teamLedger) merge(views []pheiTeamView, now time.Time) (gone []string) 
 				l.History = true
 			}
 			lt := ledgerTask{ID: t.ID, Team: id, Title: t.Title, Status: t.Status, Tier: t.Tier, Role: t.Role, EscalatedFrom: t.EscalatedFrom,
-				Created: t.Created, Updated: t.Updated, TakenAt: t.TakenAt, FinishedAt: t.FinishedAt}
+				Created: t.Created, Updated: t.Updated, TakenAt: t.TakenAt, FinishedAt: t.FinishedAt,
+				Trial: t.Trial, SpawnAgent: t.SpawnAgent, ReviewOf: t.ReviewOf, ReviewState: t.ReviewState}
+			if t.Spec != nil {
+				lt.Kind = t.Spec.Kind
+			}
 			if t.Report != nil {
 				lt.Branch = t.Report.Branch
 			}

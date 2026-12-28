@@ -125,6 +125,7 @@ func main() {
 	b.briefs = newBriefStore(stateDir)
 	b.flows = newTeamFlows(stateDir)
 	b.ledger = newTeamLedger(stateDir)
+	b.suggestions = newSuggestionStore(stateDir)
 	b.checks = newCheckStore()
 	b.arts = newArtifactStore(stateDir)
 	b.browsers = newBrowserLive()
@@ -145,6 +146,7 @@ func main() {
 	go b.runSpawnEnder()
 	go b.runTeamObserver()
 	go b.runChecks()
+	go b.runTuner()
 	go b.runWeeklySummary(stateDir)
 	go b.dialogDefaults()
 	if b.ports, err = parsePortMap(os.Getenv("AGENT_PORT_MAP"), addrPort(cfg.UIAddr), addrPort(cfg.HookAddr)); err != nil {
@@ -174,38 +176,39 @@ type Broker struct {
 	// (turnask.go); 0 is turnAskAfter. turnLinked: the turn questions this
 	// broker asked or linked, the only ones it withdraws; turnWarned: those
 	// whose failure was logged.
-	turnAfter  time.Duration
-	turnMu     sync.Mutex
-	turnLinked map[string]bool
-	turnWarned map[string]bool
-	cfg        Config
-	store      *Store
-	activity   activityStore
-	owners     sessionOwners // which agent each Claude session belongs to (sessionowner.go)
-	mcpOwners  sessionOwners // which agent each session of the stack's MCP server belongs to
-	events     eventHub      // live updates for the web UI (events.go)
-	usage      usageStore
-	host       hostStore
-	asks       askStore
-	access     accessList
-	term       termStore
-	files      fileStore
-	restore    restoreState // finished turns put back after restarts (restore.go)
-	phei       *pheiSource  // phei's questions in the inbox (phei.go)
-	pheiMu     sync.Mutex
-	pheiSame   map[string]bool // phei questions that repeat a broker item (phei.go)
-	mcp        mcpStore        // MCP status reports of the agents (mcpadmin.go)
-	oidc       *oidcAuth       // OIDC sign-in for the web UI, nil when off (oidc.go)
-	push       *pusher         // APNs notifications for new items (push.go)
-	llm        *llmGateway     // the local agents' model gateway (llm.go); nil: off
-	turns      turnReports     // report_turn of each session's current turn (turnreport.go)
-	looks      *agentLooks     // the agents' names and icons in the web UI (agentlook.go)
-	briefs     *briefStore     // repository briefs for the sessions after (briefs.go)
-	flows      *teamFlows      // how each team's sessions work: pstack, goal (teamflow.go)
-	ledger     *teamLedger     // teams' finished work and leaders, for the scorecard (teamscore.go)
-	checks     *checkStore     // done tasks' checks run again by the host worker (checks.go)
-	browsers   *browserLive    // the agents' browser MCP sessions, for the live view (live.go)
-	arts       *artifactStore  // the agents' claude.ai artifacts, copied locally (artifacts.go)
+	turnAfter   time.Duration
+	turnMu      sync.Mutex
+	turnLinked  map[string]bool
+	turnWarned  map[string]bool
+	cfg         Config
+	store       *Store
+	activity    activityStore
+	owners      sessionOwners // which agent each Claude session belongs to (sessionowner.go)
+	mcpOwners   sessionOwners // which agent each session of the stack's MCP server belongs to
+	events      eventHub      // live updates for the web UI (events.go)
+	usage       usageStore
+	host        hostStore
+	asks        askStore
+	access      accessList
+	term        termStore
+	files       fileStore
+	restore     restoreState // finished turns put back after restarts (restore.go)
+	phei        *pheiSource  // phei's questions in the inbox (phei.go)
+	pheiMu      sync.Mutex
+	pheiSame    map[string]bool  // phei questions that repeat a broker item (phei.go)
+	mcp         mcpStore         // MCP status reports of the agents (mcpadmin.go)
+	oidc        *oidcAuth        // OIDC sign-in for the web UI, nil when off (oidc.go)
+	push        *pusher          // APNs notifications for new items (push.go)
+	llm         *llmGateway      // the local agents' model gateway (llm.go); nil: off
+	turns       turnReports      // report_turn of each session's current turn (turnreport.go)
+	looks       *agentLooks      // the agents' names and icons in the web UI (agentlook.go)
+	briefs      *briefStore      // repository briefs for the sessions after (briefs.go)
+	flows       *teamFlows       // how each team's sessions work: pstack, goal (teamflow.go)
+	ledger      *teamLedger      // teams' finished work and leaders, for the scorecard (teamscore.go)
+	suggestions *suggestionStore // the team tuner's suggestions (tuner.go, suggestions.go)
+	checks      *checkStore      // done tasks' checks run again by the host worker (checks.go)
+	browsers    *browserLive     // the agents' browser MCP sessions, for the live view (live.go)
+	arts        *artifactStore   // the agents' claude.ai artifacts, copied locally (artifacts.go)
 
 	ports          []portForward            // the agents' forwarded ports (ports.go); nil: off
 	portTarget     func(portForward) string // test hook: where a forward goes; nil: the agent in Compose DNS
@@ -639,6 +642,8 @@ func (b *Broker) uiMux() http.Handler {
 	mux.HandleFunc("GET /api/phei/teams/playbooks", b.authUI(b.handlePheiTeams))
 	mux.HandleFunc("GET /api/phei/teams/playbooks/{playbook}", b.authUI(b.handlePheiTeams))
 	mux.HandleFunc("GET /api/teams/{team}/score", b.authUI(b.handleTeamScore))
+	mux.HandleFunc("GET /api/teams/{team}/suggestions", b.authUI(b.handleSuggestions))
+	mux.HandleFunc("POST /api/teams/suggestions/{id}/{action}", b.adminUI(b.handleSuggestionAction))
 	for _, route := range teamChangeRoutes {
 		mux.HandleFunc(route, b.adminUI(b.handlePheiTeams))
 	}

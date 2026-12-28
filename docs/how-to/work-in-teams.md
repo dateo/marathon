@@ -31,6 +31,7 @@ sources:
   - {id: briefs, resource: ../../broker/briefs.go, title: "Repository briefs: kept per repository and commit, and the line in a spawned session's first prompt"}
   - {id: turnmcp, resource: ../../agents/turn-mcp.py, title: "read_repo_brief and write_repo_brief in the marathon MCP server"}
   - {id: weekly, resource: ../../broker/weekly.go, title: "The weekly token summary: last week's figures, sent through phei on Mondays"}
+  - {id: tuner, resource: ../../broker/tuner.go, title: "Team tuner: cheaper tiers, trials and seats from the ledger"}
   - {id: playbooks, resource: ../../broker/webui/src/components/playbooks.jsx, title: "Playbooks: the list, the editor, starting a team from one"}
   - {id: checks, resource: ../../broker/checks.go, title: "Checks run again: done tasks, the queue for the host worker and the result in phei"}
   - {id: scorecard, resource: ../../broker/teamscore.go, title: "The team scorecard: the team ledger, leader tokens and each team's figures"}
@@ -349,6 +350,25 @@ tasks hold. A task card names its role. Under **How phei placed it** it shows th
 its tier, the attempts before it when it is a retry, and its review (in review, passed, rejected,
 not reviewed). The scorecard adds a table by role.
 
+**Suggestions** on a standing team's board come from the tuner, which looks every hour at the
+last 30 days of all teams on the same playbook. A task *held up* when it was done, its check run
+again did not fail, its review was not rejected and nobody redid it within 7 days. The tuner
+suggests:
+
+- a cheaper tier for a kind of task, when that tier held up on at least 80 % of 8 or more tasks
+  and costs at least 20 % less per task that held up;
+- a trial of the next cheaper tier when a kind ran 4 or more times and that tier has fewer than
+  8 tasks: every 3rd task of the kind runs on it, and a failure is tried again one tier up;
+- ending a trial whose tier held up on less than 80 % of its 8 tasks;
+- one spawn seat more when all seats were busy for 4 hours in a week while the agents had room
+  in their 5-hour windows, one fewer when a week never used two of them.
+
+An admin applies, starts or dismisses a suggestion; the playbook (or the team) changes as it
+says. **Applied and dismissed** lists the last 30 days, and **Undo** puts an applied change back
+while nobody changed that part since. After a decision the tuner stays quiet on the same thing
+for 14 days. A suggestion only reads rules on a kind alone; rules on risk or size stay as they
+are.[^tuner]
+
 **Before you change a default** (a tier's model or effort, the MCP servers, the instructions),
 compare on tasks you know. Keep a few typical tasks of a repository in a file of it, for example
 `docs/reference-tasks.md`, each with a goal and a `Done when` line:
@@ -403,6 +423,7 @@ broker.
 [^briefs]: `broker/briefs.go`: repository briefs, kept per repository and commit, and the line in a spawned session's first prompt.
 [^turnmcp]: `agents/turn-mcp.py`: `read_repo_brief` and `write_repo_brief` in the `marathon` MCP server.
 [^weekly]: `broker/weekly.go`: the weekly token summary, last week's figures sent through phei on Mondays.
+[^tuner]: `broker/tuner.go`: the numbers and the rules for each suggestion; `broker/suggestions.go`: the store, apply and undo. phei's side: phei `docs/agent-teams.md`, "Playbooks" (trials).
 [^playbooks]: `broker/webui/src/components/playbooks.jsx`: the list and the editor; `broker/phei.go`: the proxy and the flow of a playbook's teams. phei's side: phei `docs/agent-teams.md`, "Playbooks".
 [^checks]: `broker/checks.go`: finding done tasks, the queue and recording the result in phei; `tui/hostcheck.go`: the clone and the container. phei's side: phei `docs/agent-teams.md`, "Checks run again".
 [^scorecard]: `broker/teamscore.go`: the team ledger and the scorecard; `broker/webui/src/components/teamscore.jsx`: the card. phei's fields: phei `docs/agent-teams.md`, "History for measuring a team".
