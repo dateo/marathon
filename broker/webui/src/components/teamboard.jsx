@@ -12,6 +12,7 @@ import { absFmt, agentNumber, chatHash, rel } from "@/lib/format";
 import { matches, shortId, talkPairs, teamRoster } from "@/lib/teamboard";
 import { TaskItem } from "@/components/taskhandoff";
 import { TeamScorecard } from "@/components/teamscore";
+import { TeamRoles } from "@/components/teamroles";
 
 // The team board: one team at a glance. Left, its sessions as a tree (the
 // leader, the sessions it spawned under it, the other members) with what each
@@ -217,7 +218,8 @@ export function TeamBoard({ view, activity, conversation, onReload, admin = fals
       <div className="grid gap-4 p-4 lg:grid-cols-[minmax(280px,380px)_minmax(0,1fr)]">
         <section aria-label="Sessions" className="flex min-w-0 flex-col gap-3">
           <h3 className="m-0 text-label">Sessions</h3>
-          {standing && <p className="m-0 flex flex-wrap items-center gap-2 text-caption text-muted">Agents: {t.agents.map((a) => <AgentChip key={a} agent={a} />)}</p>}
+          {t.playbook ? <TeamRoles team={t} tasks={view.tasks} />
+            : standing && <p className="m-0 flex flex-wrap items-center gap-2 text-caption text-muted">Agents: {t.agents.map((a) => <AgentChip key={a} agent={a} />)}</p>}
           {standing && <TeamFlow team={t.id} admin={admin} onSignedOut={onSignedOut} />}
           {roster.length === 0
             ? <p className="m-0 text-table text-muted">No session in the team. Start one with Start session.</p>
@@ -228,13 +230,13 @@ export function TeamBoard({ view, activity, conversation, onReload, admin = fals
           {open.length > 0 && <>
             <h3 className="m-0 mt-1 text-label">Open tasks</h3>
             <ul className="m-0 flex list-none flex-col gap-1.5 p-0 text-table">
-              {open.map((k) => <TaskItem key={k.id} k={k} names={names} />)}
+              {open.map((k) => <TaskItem key={k.id} k={k} names={names} tasks={view.tasks} />)}
             </ul>
           </>}
           {finished.length > 0 && <>
             <h3 className="m-0 mt-1 text-label">Finished tasks</h3>
             <ul className="m-0 flex list-none flex-col gap-1.5 p-0 text-table">
-              {finished.map((k) => <TaskItem key={k.id} k={k} names={names} />)}
+              {finished.map((k) => <TaskItem key={k.id} k={k} names={names} tasks={view.tasks} />)}
             </ul>
           </>}
         </section>

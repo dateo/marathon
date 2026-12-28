@@ -298,7 +298,7 @@ web UI's `GET /api/usage/weekly` shows the text as it would be sent now.[^weekly
   forwarded to you, reached you after the 5 minutes, or released by a restart;
 - done tasks that had to be redone: a task escalated from one, or one on its branch, within 7
   days;
-- tasks and cost per done task by tier;
+- tasks and cost per done task by tier, and by playbook role;
 - with checks on (below), how many done tasks passed their check when it was run again.
 
 The broker keeps what it learns from phei for 90 days in `team-history.json` in its state
@@ -343,6 +343,11 @@ versions** loads one of the last 20 into the form; save it to make it the latest
 save over a version someone else saved in between, so load the playbook again. The leader of
 such a team leaves out agent and tier in `team_spawn` and sets the spec's `kind` and `risk`;
 phei picks the rest, tries failed work again and has the review role check done work.[^playbooks]
+
+The board of such a team lists its roles with their agents, tier and how many seats spawned
+tasks hold. A task card names its role. Under **How phei placed it** it shows the rule that gave
+its tier, the attempts before it when it is a retry, and its review (in review, passed, rejected,
+not reviewed). The scorecard adds a table by role.
 
 **Before you change a default** (a tier's model or effort, the MCP servers, the instructions),
 compare on tasks you know. Keep a few typical tasks of a repository in a file of it, for example

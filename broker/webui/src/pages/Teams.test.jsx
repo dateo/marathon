@@ -167,6 +167,35 @@ describe("TeamsPage", () => {
     expect(within(items[1]).getAllByText("no command to check").length).toBe(1); // no badge, only details
   });
 
+  it("shows a playbook team by role, with how phei placed its tasks", async () => {
+    const playbook = { id: "pb_0123456789abcdef", name: "feature", version: 4, spec: { roles: [
+      { name: "lead", agents: ["claude-3"] },
+      { name: "builder", agents: ["claude-2", "claude-4"], tier: "by_rule", seats: 3 },
+      { name: "reviewer", agents: ["claude-5"], tier: "large", review: true },
+    ] } };
+    teams = [{ ...shop, team: { ...shop.team, agents: ["claude-2", "claude-3", "claude-4", "claude-5"], playbook }, peers: [], tasks: [
+      { id: "k_1", title: "Fix the README", status: "failed", updated: "2026-12-28T08:00:00Z", spawnAgent: "claude-2", role: "builder", tier: "small", rule: "rule 1 (kind docs) → small" },
+      { id: "k_2", title: "Fix the README", status: "done", updated: "2026-12-28T09:00:00Z", spawnAgent: "claude-4", role: "builder", escalatedFrom: "k_1",
+        rule: "escalated after 1 of 2 failures", review: "k_3", reviewState: "pending" },
+      { id: "k_3", title: "Review: Fix the README", status: "assigned", spawnAgent: "claude-5", role: "reviewer", tier: "large", reviewOf: "k_2" },
+    ] }];
+    render(<TeamsPage activity={activity} onSignedOut={() => {}} />);
+    await screen.findAllByRole("tab");
+    const card = document.querySelector("[data-team]");
+    expect(within(card).getByText("Playbook feature, version 4")).toBeTruthy();
+    expect(card.querySelector("[data-role='builder']").textContent).toContain("by the rules · 0 of 3 seats busy");
+    expect(card.querySelector("[data-role='reviewer']").textContent).toContain("large · 1 of 1 seat busy · reviews done tasks");
+    expect(card.querySelector("[data-role='lead']").textContent).toContain("leads");
+    const finished = within(card).getByRole("heading", { name: "Finished tasks" }).nextElementSibling.children;
+    const retry = [...finished].find((li) => li.textContent.includes("in review"));
+    expect(within(retry).getByText("retry")).toBeTruthy();
+    expect(within(retry).getByText(/Attempt 2, after k_1 \(small\) failed/)).toBeTruthy();
+    expect(within(retry).getByText(/claude-5 in k_3/)).toBeTruthy();
+    const open = within(card).getByRole("heading", { name: "Open tasks" }).nextElementSibling.children[0];
+    expect(within(open).getByText("Reviews “Fix the README”")).toBeTruthy();
+    expect(within(open).getByText(/Role reviewer, large tier/)).toBeTruthy();
+  });
+
   it("says why a circuit breaker stopped a task (#108)", async () => {
     teams = [{ ...shop, peers: [], tasks: [
       { id: "k_4", title: "Fix CI", status: "assigned", breaker: "`go test ./...` failed 4 times" },
