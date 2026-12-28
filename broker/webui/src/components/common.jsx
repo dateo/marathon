@@ -125,7 +125,7 @@ export function Toaster({ aboveNav = false }) {
   const dock = useDock();
   const shown = entries[entries.length - 1];
   const host = (
-    <div id="toasts" role="status" aria-live="polite"
+    <div id="toasts" role="status" aria-live="polite" data-docked={dock ? "" : undefined}
       className={dock
         ? "pointer-events-none absolute inset-x-0 bottom-full z-toast mb-2 flex justify-center px-3 sm:justify-start sm:px-6"
         : `pointer-events-none fixed inset-x-4 z-toast flex justify-center sm:right-auto sm:left-[calc(var(--nav-w)+1rem)] sm:bottom-4 sm:justify-start ${aboveNav ? "bottom-[calc(64px+env(safe-area-inset-bottom)+1rem)]" : "bottom-[max(1rem,env(safe-area-inset-bottom))]"}`}>
