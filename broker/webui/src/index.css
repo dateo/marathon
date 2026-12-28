@@ -247,8 +247,9 @@
 :root { --live-pane-w: min(46vw, 780px); }
 @media (min-width: 900px) {
   html[data-side-panel] #main { margin-right: var(--side-panel-w); width: auto; }
-  /* Toasts (components/common.jsx) sit bottom right, left of an open panel. */
-  html[data-side-panel] #toasts { right: calc(var(--side-panel-w) + 1rem); }
+  /* Toasts (components/common.jsx) sit bottom right, left of an open panel;
+     docked in the panel's footer they already sit inside it. */
+  html[data-side-panel] #toasts:not([data-docked]) { right: calc(var(--side-panel-w) + 1rem); }
 }
 
 /* --top-h: what the top of the screen takes, the status bar's inset included.
