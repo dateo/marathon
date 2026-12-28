@@ -151,6 +151,22 @@ describe("TeamsPage", () => {
     expect(within(item).getByText(/stopped at its budget of 10k/)).toBeTruthy();
   });
 
+  it("shows a done task's check run again", async () => {
+    teams = [{ ...shop, peers: [], tasks: [
+      { id: "k_5", title: "Add the index", status: "done", updated: "2026-12-28T10:00:00Z",
+        check: { state: "fail", command: "go test ./db/...", commit: "abc1234def5678aa", exit: 1, tail: "--- FAIL: TestIndex" } },
+      { id: "k_6", title: "Write docs", status: "done", updated: "2026-12-28T09:00:00Z", check: { state: "not_runnable", tail: "no command" } },
+    ] }];
+    render(<TeamsPage activity={activity} onSignedOut={() => {}} />);
+    await screen.findAllByRole("tab");
+    const items = within(document.querySelector("[data-team]")).getByRole("heading", { name: "Finished tasks" }).nextElementSibling.children;
+    expect(within(items[0]).getAllByText("check failed", { exact: false }).length).toBe(2); // badge and details
+    expect(within(items[0]).getByText("go test ./db/...")).toBeTruthy();
+    expect(within(items[0]).getByText("abc1234def56")).toBeTruthy();
+    expect(within(items[0]).getByText("--- FAIL: TestIndex")).toBeTruthy();
+    expect(within(items[1]).getAllByText("no command to check").length).toBe(1); // no badge, only details
+  });
+
   it("says why a circuit breaker stopped a task (#108)", async () => {
     teams = [{ ...shop, peers: [], tasks: [
       { id: "k_4", title: "Fix CI", status: "assigned", breaker: "`go test ./...` failed 4 times" },

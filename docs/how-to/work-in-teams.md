@@ -31,6 +31,7 @@ sources:
   - {id: briefs, resource: ../../broker/briefs.go, title: "Repository briefs: kept per repository and commit, and the line in a spawned session's first prompt"}
   - {id: turnmcp, resource: ../../agents/turn-mcp.py, title: "read_repo_brief and write_repo_brief in the marathon MCP server"}
   - {id: weekly, resource: ../../broker/weekly.go, title: "The weekly token summary: last week's figures, sent through phei on Mondays"}
+  - {id: checks, resource: ../../broker/checks.go, title: "Checks run again: done tasks, the queue for the host worker and the result in phei"}
   - {id: scorecard, resource: ../../broker/teamscore.go, title: "The team scorecard: the team ledger, leader tokens and each team's figures"}
   - {id: comparisons, resource: ../../broker/webui/src/components/comparisons.jsx, title: "A/B comparisons: a comparison's tasks side by side, per variant"}
 ---
@@ -296,13 +297,34 @@ web UI's `GET /api/usage/weekly` shows the text as it would be sent now.[^weekly
   forwarded to you, reached you after the 5 minutes, or released by a restart;
 - done tasks that had to be redone: a task escalated from one, or one on its branch, within 7
   days;
-- tasks and cost per done task by tier.
+- tasks and cost per done task by tier;
+- with checks on (below), how many done tasks passed their check when it was run again.
 
 The broker keeps what it learns from phei for 90 days in `team-history.json` in its state
 directory, because phei drops finished tasks after 7 days. Task times, leader terms and held
 questions need a phei that reports them; with an older one the card says so and shows costs
 only. The weekly summary adds one line per team that finished work in the week.
 `GET /api/teams/{team}/score?days=7` (1 to 90) returns the card's figures.[^scorecard]
+
+**Checks run again** test a worker's "done" apart from the worker. Set `TEAM_CHECKS=on` in
+`.env` and recreate the broker. Every minute the broker looks for tasks finished in the last 24
+hours that have no check yet. For each one it takes the first command in backticks from the
+task's `Done when:` line, or from its spec's `done_when`. The host worker (stackctl) then runs
+that command:
+
+1. It clones the agent's repository at the commit the worker reported (`git clone --shared`, so
+   the repository itself is only read).
+2. It runs the command in a throwaway container of the agent image (`TEAM_CHECK_IMAGE`, default
+   `local/claude-tmux:latest`), with the clone as the only mount and your uid. The container
+   has the network but none of the stack's secrets, at most 2 CPUs, 4 GB of memory and 512
+   processes, and 10 minutes.
+
+The result goes to phei as the task's check: passed, failed (with the exit code and the end of
+the output), did not run, or no command to check. A task without a command in backticks gets
+"no command to check". A task without a reported commit gets "did not run": only spawned
+tasks with a `report.commit` can be checked. A failed check sends the delegator a note. The
+task card shows the result. The checks run one at a time and, unlike the Containers page's
+operations, never wait for one another.[^checks]
 
 **Before you change a default** (a tier's model or effort, the MCP servers, the instructions),
 compare on tasks you know. Keep a few typical tasks of a repository in a file of it, for example
@@ -358,6 +380,7 @@ broker.
 [^briefs]: `broker/briefs.go`: repository briefs, kept per repository and commit, and the line in a spawned session's first prompt.
 [^turnmcp]: `agents/turn-mcp.py`: `read_repo_brief` and `write_repo_brief` in the `marathon` MCP server.
 [^weekly]: `broker/weekly.go`: the weekly token summary, last week's figures sent through phei on Mondays.
+[^checks]: `broker/checks.go`: finding done tasks, the queue and recording the result in phei; `tui/hostcheck.go`: the clone and the container. phei's side: phei `docs/agent-teams.md`, "Checks run again".
 [^scorecard]: `broker/teamscore.go`: the team ledger and the scorecard; `broker/webui/src/components/teamscore.jsx`: the card. phei's fields: phei `docs/agent-teams.md`, "History for measuring a team".
 [^comparisons]: `broker/webui/src/lib/taskcost.js` and `broker/webui/src/components/comparisons.jsx`: a comparison's tasks side by side, per variant.
 [^phei]: `broker/phei.go`: the proxy to phei's team API, `pheiTeamsOf` and the errors when phei is not configured.

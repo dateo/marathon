@@ -14,7 +14,7 @@ afterEach(() => { cleanup(); calls.length = 0; });
 const score = {
   history: true, done: 4, failed: 1, cancelled: 0, doneCost: 6, failedCost: 1, leaderCost: 3,
   perDone: 2.5, leaderShare: 0.3, doneRate: 0.8, leadTime: 5400, workTime: 2700, questionWait: 200,
-  holds: { answered: 3, timeout: 1 }, rework: 1, byTier: [{ tier: "small", tasks: 3, done: 3, failed: 0, perDone: 1.2 }, { tier: "default", tasks: 2, done: 1, failed: 1, perDone: null }],
+  holds: { answered: 3, timeout: 1 }, rework: 1, checks: { pass: 2, fail: 1, not_runnable: 1 }, byTier: [{ tier: "small", tasks: 3, done: 3, failed: 0, perDone: 1.2 }, { tier: "default", tasks: 2, done: 1, failed: 1, perDone: null }],
 };
 
 describe("TeamScorecard", () => {
@@ -29,6 +29,7 @@ describe("TeamScorecard", () => {
     expect(screen.getByText("working 45 min")).toBeTruthy();
     expect(screen.getByText("answered by the leader")).toBeTruthy();
     expect(screen.getByText("1 of 4 redone within 7 days.")).toBeTruthy();
+    expect(screen.getByText("1 of 3 checks run again failed, 1 named no command")).toBeTruthy();
     expect(screen.getByRole("img").getAttribute("aria-label")).toContain("Leader 30%");
   });
 
