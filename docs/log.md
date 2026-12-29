@@ -3,6 +3,7 @@
 ## 2026-12-29
 
 * **New**: [Work in teams](how-to/work-in-teams.md#how-do-i-give-a-team-a-task): **Continue** beside an assigned task resumes the session that took it, or tells it to go on while it runs.
+
 ## 2026-12-28
 
 * **Changed**: [Work in teams](how-to/work-in-teams.md#how-do-i-give-a-team-a-task): a team's tasks come first on its board, with **New task for the team** in the header. **Start** starts a session for an open task nobody took (dateo/phei#31).
