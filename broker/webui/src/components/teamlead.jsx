@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ClipboardList, CornerDownRight, LoaderCircle, Play, Send, X } from "lucide-react";
+import { ClipboardList, CornerDownRight, LoaderCircle, Play, Send, StepForward, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Select, Textarea } from "@/components/ui/input";
@@ -143,6 +143,33 @@ function StartTask({ k, agents, leaderAgent, onStarted, onSignedOut }) {
   );
 }
 
+// ContinueTask: Continue on an assigned task. The broker resumes the session
+// that took it (in its folder, with its team) or, while it runs, prompts it
+// to go on.
+function ContinueTask({ k, onDone, onSignedOut }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const go = async () => {
+    setBusy(true); setError("");
+    try {
+      const res = await api(`/api/teams/tasks/${encodeURIComponent(k.id)}/continue`, {});
+      toast(`Told ${res?.agent || "its session"} to go on with it.`);
+      onDone?.();
+    } catch (err) {
+      if (err instanceof SignedOut) onSignedOut?.(); else setError(err.message);
+    } finally { setBusy(false); }
+  };
+  return (
+    <>
+      <Button size="sm" variant="ghost" className="shrink-0" onClick={go} disabled={busy} aria-label={`Continue ${k.title}`}
+        title="Resume the session that took it, or tell it to go on">
+        {busy ? <LoaderCircle className="animate-spin" /> : <StepForward />}Continue
+      </Button>
+      {error && <div className="basis-full"><ErrorLine>{error}</ErrorLine></div>}
+    </>
+  );
+}
+
 // leadTree: the tasks for the leader, newest first, each with the tasks
 // handed out for it; rest is every other task.
 export function leadTree(tasks) {
@@ -164,12 +191,13 @@ export function TeamTasks({ team, tasks, names, admin, adding, onCloseAdd, leade
     .sort((a, b) => String(b.updated || "").localeCompare(String(a.updated || ""))).slice(0, 8);
   const agents = (team.agents || []).filter((a) => !a.startsWith("worker:"));
   const standing = agents.length > 0;
-  const item = (k) => (
-    <TaskItem key={k.id} k={k} names={names} tasks={tasks}
-      action={admin && standing && startable(k)
-        ? <StartTask k={k} agents={agents} leaderAgent={leaderAgent} onStarted={onReload} onSignedOut={onSignedOut} />
-        : null} />
-  );
+  const action = (k) => {
+    if (!admin) return null;
+    if (standing && startable(k)) return <StartTask k={k} agents={agents} leaderAgent={leaderAgent} onStarted={onReload} onSignedOut={onSignedOut} />;
+    if (k.status === "assigned" && k.assignee) return <ContinueTask k={k} onDone={onReload} onSignedOut={onSignedOut} />;
+    return null;
+  };
+  const item = (k) => <TaskItem key={k.id} k={k} names={names} tasks={tasks} action={action(k)} />;
   const waiting = [...leads.map((l) => l.k), ...leads.flatMap((l) => l.subs), ...open].filter(startable).length;
   return (
     <section aria-label="Tasks" className="flex min-w-0 flex-col gap-3">

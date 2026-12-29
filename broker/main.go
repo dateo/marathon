@@ -648,6 +648,7 @@ func (b *Broker) uiMux() http.Handler {
 	for _, route := range teamChangeRoutes {
 		mux.HandleFunc(route, b.adminUI(b.handlePheiTeams))
 	}
+	mux.HandleFunc("POST /api/teams/tasks/{id}/continue", b.adminUI(b.handleTaskContinue))
 	mux.HandleFunc("GET /api/session", b.authUI(b.handleSession))
 	mux.HandleFunc("GET /api/new-session", b.authUI(b.handleNewSessionSurface))
 	mux.HandleFunc("GET /api/new-session/folders", b.authUI(b.handleFolderChoices))

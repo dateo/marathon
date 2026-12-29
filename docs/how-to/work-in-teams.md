@@ -203,7 +203,12 @@ it, with how many are done.
 **Start** sits beside every open task nobody took (the header counts them: "2 nobody took"). It
 asks for an agent of the team and, optionally, a folder; empty means the repository of whoever
 handed the task out. phei starts a session of that agent on the task without asking. A task for
-the leader started this way starts the leader agent, which then leads. When the leader reports, you get a report:
+the leader started this way starts the leader agent, which then leads.
+
+**Continue** sits beside every assigned task. It resumes the Claude session that took the task, in
+its own folder and team, and tells it to pick up where it left off; a session that still runs gets
+that as its next prompt. A spawned task goes back to its resumed session. Only a Claude Code session
+can be resumed, not a phei worker, and only on the agent that ran it. When the leader reports, you get a report:
 "Team shop: Login page done", with the result. The **Write to a session** box still sends a
 one-off message to a running session; phei does not track it.
 
@@ -473,7 +478,7 @@ broker.
 [^scorecard]: `broker/teamscore.go`: the team ledger and the scorecard; `broker/webui/src/components/teamscore.jsx`: the card. phei's fields: phei `docs/agent-teams.md`, "History for measuring a team".
 [^comparisons]: `broker/webui/src/lib/taskcost.js` and `broker/webui/src/components/comparisons.jsx`: a comparison's tasks side by side, per variant.
 [^phei]: `broker/phei.go`: the proxy to phei's team API, `pheiTeamsOf` and the errors when phei is not configured.
-[^teamlead]: `broker/webui/src/components/teamlead.jsx`: the form and the list; `broker/main.go`: `GET /api/new-session/folders` and the admin-only `POST /api/phei/teams/{team}/tasks` and `POST /api/phei/teams/tasks/{id}/start`. phei's side: phei `docs/agent-teams.md`, "Tasks for the leader".
+[^teamlead]: `broker/webui/src/components/teamlead.jsx`: the form and the list; `broker/main.go`: `GET /api/new-session/folders` and the admin-only `POST /api/phei/teams/{team}/tasks` and `POST /api/phei/teams/tasks/{id}/start`; `broker/taskcontinue.go`: Continue. phei's side: phei `docs/agent-teams.md`, "Tasks for the leader".
 [^new-session]: `broker/a2ui.go`: the Team choice of the New session form, shown only when there are teams.
 [^broker-main]: `broker/main.go`: the New session handler and "cannot start team sessions yet".
 [^relay]: `agents/inbox-relay.py`: `start_session`, `make_worktree`, `drop_worktree`, `STACK_REPO_ROOTS`, `GIT_SAFE` and the 20-second `git worktree add`.

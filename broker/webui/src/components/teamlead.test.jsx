@@ -135,3 +135,31 @@ describe("TeamTasks", () => {
     expect(screen.getByText(/No tasks yet\. Give the team one with New task for the team\./)).toBeTruthy();
   });
 });
+
+describe("Continue", () => {
+  const tasks = [
+    { id: "k_1", lead: true, title: "Login page", status: "assigned", assignee: "cc-l", created: "2026-12-28T10:00:00Z" },
+    { id: "k_6", title: "Taken", status: "assigned", assignee: "cc-x" },
+    { id: "k_4", title: "Unrelated", status: "open" },
+  ];
+
+  it("continues an assigned task, and only for an admin", async () => {
+    answers["POST /api/teams/tasks/k_6/continue"] = { ok: true, agent: "claude-2" };
+    const reload = vi.fn();
+    render(<TeamTasks team={team} tasks={tasks} names={new Map()} admin leaderAgent="claude-1" onReload={reload} />);
+    expect(screen.getAllByRole("button", { name: /^Continue / }).map((b) => b.getAttribute("aria-label"))).toEqual(["Continue Login page", "Continue Taken"]);
+    fireEvent.click(screen.getByRole("button", { name: "Continue Taken" }));
+    await waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
+    expect(calls.at(-1)).toEqual({ key: "POST /api/teams/tasks/k_6/continue", body: {} });
+    cleanup();
+    render(<TeamTasks team={team} tasks={tasks} names={new Map()} leaderAgent="claude-1" />);
+    expect(screen.queryAllByRole("button", { name: /^Continue / })).toEqual([]);
+  });
+
+  it("shows why it could not continue", async () => {
+    answers["POST /api/teams/tasks/k_6/continue"] = new Error("no agent of the stack has the session 33333333");
+    render(<TeamTasks team={team} tasks={tasks} names={new Map()} admin leaderAgent="claude-1" />);
+    fireEvent.click(screen.getByRole("button", { name: "Continue Taken" }));
+    expect(await screen.findByText(/no agent of the stack has the session/)).toBeTruthy();
+  });
+});
